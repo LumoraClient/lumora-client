@@ -23,8 +23,8 @@ Tokens werden nie geloggt.
 
 ## Etappen
 
-1. **Gerüst.** Tauri 2 mit Svelte, Lumora-Design und Sprachdateien, Datenverzeichnis, DPAPI-Speicher und Kontenliste (lesend).
-2. **Anmeldung.** Microsoft → Xbox → Minecraft mit Loopback und PKCE, mehrere Konten, Abmelden.
+1. **Gerüst** (fertig). Tauri 2 mit Svelte, Lumora-Design und Sprachdateien, Datenverzeichnis, DPAPI-Speicher und Kontenliste (lesend).
+2. **Anmeldung** (fertig). Microsoft → Xbox → Minecraft im Browser (PKCE, Loopback nur mit passendem `state`) oder mit Code, mehrere Konten, Abmelden, Erneuerung abgelaufener Sitzungen beim Start.
 3. **Spielstart.** Mojang-Metadaten, Downloads mit Prüfsummen, Java-Laufzeiten, Startbefehl, Lumora-Profile, mitgelieferte Mods und eingebaute Addons.
 4. **Instanzen und Mods.** Instanzen, Fabric/Quilt/Forge/NeoForge, Modrinth/CurseForge, Modpacks (mrpack, CurseForge), Backups.
 5. **Restliche Seiten.** News, Server, Bibliothek, Absturzanalyse, Skins, Social, Discord, Leistung, Einstellungen.

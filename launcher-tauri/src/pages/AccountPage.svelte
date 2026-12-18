@@ -1,10 +1,17 @@
 <script lang="ts">
-  import { t } from "../lib/i18n";
-  import { api, isUiError, type AccountList } from "../lib/api";
+  import { t, te } from "../lib/i18n";
+  import { api, type AccountList } from "../lib/api";
+  import LoginDialog from "../components/LoginDialog.svelte";
 
   let { accounts, onchange }: { accounts: AccountList; onchange: (l: AccountList) => void } = $props();
   let error = $state<string | null>(null);
   let busy = $state(false);
+  let signingIn = $state(false);
+
+  function loginClosed(list?: AccountList) {
+    signingIn = false;
+    if (list) onchange(list);
+  }
 
   async function run(action: () => Promise<AccountList>) {
     busy = true;
@@ -12,7 +19,7 @@
     try {
       onchange(await action());
     } catch (e) {
-      error = isUiError(e) ? t(e.key) : t("common.failed");
+      error = te(e);
     } finally {
       busy = false;
     }
@@ -29,8 +36,17 @@
   }
 </script>
 
-<h2>{t("account.accounts")}</h2>
-<p class="muted">{t("account.accounts.hint")}</p>
+<div class="head">
+  <div>
+    <h2>{t("account.accounts")}</h2>
+    <p class="muted">{t("account.accounts.hint")}</p>
+  </div>
+  <button class="primary" disabled={busy} onclick={() => (signingIn = true)}>
+    {accounts.accounts.length === 0 ? t("account.sign_in_microsoft") : t("account.add")}
+  </button>
+</div>
+
+{#if signingIn}<LoginDialog onclose={loginClosed} />{/if}
 
 {#if error}<p class="error">{error}</p>{/if}
 
@@ -58,6 +74,13 @@
 {/if}
 
 <style>
+  .head {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 16px;
+  }
+
   h2 {
     font-size: 22px;
   }

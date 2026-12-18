@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount } from "svelte";
-  import { t } from "./lib/i18n";
+  import { t, te } from "./lib/i18n";
   import { api, type AccountList, type AppInfo } from "./lib/api";
   import logo from "../../launcher-app/src/main/resources/lumora/icon-64.png";
   import HomePage from "./pages/HomePage.svelte";
@@ -16,6 +16,21 @@
   let page = $state<PageId>("home");
   let accounts = $state<AccountList>({ active: null, accounts: [] });
   let info = $state<AppInfo | null>(null);
+  let sessionError = $state<string | null>(null);
+
+  async function checkSession() {
+    sessionError = null;
+    try {
+      await api.ensureSession();
+    } catch (e) {
+      sessionError = te(e);
+    }
+  }
+
+  function accountsChanged(l: AccountList) {
+    accounts = l;
+    checkSession();
+  }
 
   async function refresh() {
     accounts = await api.accounts();
@@ -24,6 +39,7 @@
   onMount(async () => {
     info = await api.appInfo();
     await refresh();
+    await checkSession();
   });
 </script>
 
@@ -41,9 +57,9 @@
   </nav>
   <main>
     {#if page === "home"}
-      <HomePage {accounts} />
+      <HomePage {accounts} {sessionError} />
     {:else if page === "account"}
-      <AccountPage {accounts} onchange={(l: AccountList) => (accounts = l)} />
+      <AccountPage {accounts} onchange={accountsChanged} />
     {/if}
   </main>
 </div>

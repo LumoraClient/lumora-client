@@ -23,3 +23,24 @@ export function t(key: string, ...args: (string | number)[]): string {
 export function tn(key: string, n: number): string {
   return t(n === 1 ? `${key}.one` : `${key}.other`, n);
 }
+
+function escapeHtml(s: string): string {
+  return s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
+}
+
+/**
+ * For the few language texts that contain simple markup (`<b>`, `<br>`): the text itself comes from our own
+ * language files, every argument is escaped.
+ */
+export function th(key: string, ...args: (string | number)[]): string {
+  return t(key, ...args.map((a) => escapeHtml(String(a))));
+}
+
+/** Text of an error from Rust. */
+export function te(e: unknown, fallback = "common.failed"): string {
+  if (typeof e === "object" && e !== null && typeof (e as { key?: unknown }).key === "string") {
+    const err = e as { key: string; args?: string[] };
+    return t(err.key, ...(err.args ?? []));
+  }
+  return t(fallback);
+}

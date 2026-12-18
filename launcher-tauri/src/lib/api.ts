@@ -1,5 +1,6 @@
 // Typed wrappers around the Rust commands. The web view never receives tokens.
 import { invoke } from "@tauri-apps/api/core";
+import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 
 export interface Account {
   uuid: string;
@@ -18,10 +19,17 @@ export interface AppInfo {
   dataDir: string;
 }
 
-/** Error as sent by Rust: a language key plus an optional technical detail. */
+/** Code sign-in: open `verificationUri` and enter `userCode`. */
+export interface DevicePrompt {
+  userCode: string;
+  verificationUri: string;
+  expiresIn: number;
+}
+
+/** Error as sent by Rust: a language key plus its arguments. */
 export interface UiError {
   key: string;
-  detail?: string | null;
+  args: string[];
 }
 
 export const api = {
@@ -30,6 +38,14 @@ export const api = {
   setActive: (uuid: string) => invoke<AccountList>("accounts_set_active", { uuid }),
   remove: (uuid: string) => invoke<AccountList>("accounts_remove", { uuid }),
   sessionReadable: () => invoke<boolean>("accounts_session_readable"),
+  ensureSession: () => invoke<boolean>("accounts_ensure_session"),
+  loginBrowser: () => invoke<AccountList>("login_browser"),
+  loginDevice: () => invoke<AccountList>("login_device"),
+  loginCancel: () => invoke<void>("login_cancel"),
+  loginReopenBrowser: () => invoke<void>("login_reopen_browser"),
+  loginOpenVerification: () => invoke<void>("login_open_verification"),
+  onDevicePrompt: (f: (p: DevicePrompt) => void): Promise<UnlistenFn> =>
+    listen<DevicePrompt>("login-device", (e) => f(e.payload)),
 };
 
 export function isUiError(e: unknown): e is UiError {
