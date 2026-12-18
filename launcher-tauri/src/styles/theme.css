@@ -1,0 +1,125 @@
+/* Lumora launcher design: the same colours as the Swing launcher's Theme. */
+@font-face {
+  font-family: "Silkscreen";
+  src: url("../../../launcher-app/src/main/resources/lumora/fonts/silkscreen-regular.ttf") format("truetype");
+  font-display: swap;
+}
+
+:root {
+  --bg: #070b14;
+  --surface: #0d1424;
+  --surface-2: #16213a;
+  --border: #22314f;
+  --text: #e8eefa;
+  --muted: #8d9bb8;
+  --accent: #3b82f6;
+  --accent-hover: #5e9bf8;
+  --accent-pressed: #306aca;
+  --accent-2: #22c3ee;
+  --accent-deep: #2d4bd8;
+  --accent-text: #cfe0fd;
+  --ok: #3dd68c;
+  --warn: #f5b342;
+  --fail: #f2555a;
+  --radius: 12px;
+  --font: "Inter", "Segoe UI", system-ui, sans-serif;
+  --display: "Silkscreen", var(--font);
+  color-scheme: dark;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#app {
+  height: 100%;
+  margin: 0;
+}
+
+body {
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--font);
+  font-size: 14px;
+  user-select: none;
+  -webkit-font-smoothing: antialiased;
+}
+
+h1,
+h2,
+h3 {
+  font-family: var(--display);
+  font-weight: 400;
+  letter-spacing: 0.5px;
+  margin: 0;
+}
+
+button {
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  border-radius: 8px;
+  padding: 7px 14px;
+  transition: background 0.15s, border-color 0.15s;
+}
+
+button:hover {
+  border-color: var(--accent);
+}
+
+button.primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+}
+
+button.primary:hover {
+  background: var(--accent-hover);
+}
+
+button.danger:hover {
+  border-color: var(--fail);
+  color: var(--fail);
+}
+
+button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 18px;
+}
+
+.muted {
+  color: var(--muted);
+}
+
+.chip {
+  display: inline-block;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 12px;
+  background: color-mix(in srgb, var(--accent) 22%, transparent);
+  color: var(--accent-text);
+}
+
+.error {
+  color: var(--fail);
+}
+
+::-webkit-scrollbar {
+  width: 10px;
+}
+
+::-webkit-scrollbar-thumb {
+  background: var(--surface-2);
+  border-radius: 5px;
+}

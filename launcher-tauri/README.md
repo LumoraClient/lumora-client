@@ -1,0 +1,43 @@
+# Lumora Launcher (Tauri)
+
+Neubau des Lumora Launchers in Rust mit Tauri 2. Die Oberfläche ist eine Web-Oberfläche
+(Svelte + TypeScript + Vite), die Logik läuft vollständig in Rust. Im Launcher gibt es kein Java mehr.
+Java wird nur noch zum Starten von Minecraft heruntergeladen.
+
+Der bisherige Swing-Launcher (`launcher-app`, `launcher-core`) bleibt das ausgelieferte Produkt, bis
+dieser Neubau gleichwertig ist. Der Umstieg erfolgt über einen neuen Installer: Nutzer laden ihn einmal neu herunter.
+
+## Kompatibilität mit dem Java-Launcher
+
+Beide Launcher teilen sich das Datenverzeichnis. Konten, Instanzen und Einstellungen bleiben beim Umstieg erhalten.
+
+| Daten | Ort | Format |
+|---|---|---|
+| Datenverzeichnis | `%APPDATA%\LumoraClient`, Override `LUMORA_HOME` | wie `LauncherPaths` |
+| Konten | `auth/accounts.json` und `auth/accounts/<uuid>.bin` | Index-JSON plus DPAPI-Hülle `LMD1`, Entropy `dev.lumora.launcher.session` |
+| Eigene Geheimnisse | z. B. CurseForge-Schlüssel | DPAPI-Hülle `LMS1`, Entropy `dev.lumora.launcher.<zweck>` |
+| Sprachtexte | `../launcher-core/src/main/resources/lumora/lang/*.json` | dieselben Schlüssel, Platzhalter `{0}` |
+
+Die Microsoft-Anmeldung nutzt dieselbe öffentliche Client-ID wie `AppIds`: PKCE, kein Client-Secret.
+Tokens werden nie geloggt.
+
+## Etappen
+
+1. **Gerüst.** Tauri 2 mit Svelte, Lumora-Design und Sprachdateien, Datenverzeichnis, DPAPI-Speicher und Kontenliste (lesend).
+2. **Anmeldung.** Microsoft → Xbox → Minecraft mit Loopback und PKCE, mehrere Konten, Abmelden.
+3. **Spielstart.** Mojang-Metadaten, Downloads mit Prüfsummen, Java-Laufzeiten, Startbefehl, Lumora-Profile, mitgelieferte Mods und eingebaute Addons.
+4. **Instanzen und Mods.** Instanzen, Fabric/Quilt/Forge/NeoForge, Modrinth/CurseForge, Modpacks (mrpack, CurseForge), Backups.
+5. **Restliche Seiten.** News, Server, Bibliothek, Absturzanalyse, Skins, Social, Discord, Leistung, Einstellungen.
+6. **Auslieferung.** NSIS-Installer, signierte Updates (eigener Schlüssel), Release.
+
+## Entwickeln
+
+Voraussetzungen: Rust (rustup, MSVC-Toolchain), Node.js LTS, Microsoft C++ Build Tools und WebView2 (bei Windows 11 dabei).
+
+```powershell
+cd launcher-tauri
+npm install
+npm run tauri dev
+```
+
+Zum Testen mit einem eigenen Datenverzeichnis wird `LUMORA_HOME` gesetzt.
