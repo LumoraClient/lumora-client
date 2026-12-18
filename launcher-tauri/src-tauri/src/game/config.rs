@@ -143,6 +143,24 @@ impl Config {
         self.get::<String>("instancesView").filter(|s| s == "grid" || s == "list").unwrap_or_else(|| "grid".into())
     }
 
+    /// The Discover page: view ("list" default, "grid", "compact"), card size 1..3, category chips on cards.
+    pub fn discover_view(&self) -> (String, u32, bool) {
+        let view = self.get::<String>("discoverView").filter(|s| ["grid", "list", "compact"].contains(&s.as_str())).unwrap_or_else(|| "list".into());
+        (view, self.get::<u32>("discoverCardSize").unwrap_or(2).clamp(1, 3), self.bool_or("discoverShowCategories", true))
+    }
+
+    /// Favourite projects as `platform:id`, newest first.
+    pub fn favorite_projects(&self) -> Vec<String> {
+        static RE: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+        let re = RE.get_or_init(|| regex::Regex::new("^[a-z]{2,16}:[A-Za-z0-9_-]{1,64}$").unwrap());
+        self.list("favoriteProjects").into_iter().filter(|f| re.is_match(f)).collect()
+    }
+
+    /// The last ten searches of the Discover page.
+    pub fn recent_searches(&self) -> Vec<String> {
+        self.list("recentSearches").into_iter().filter(|s| !s.trim().is_empty() && s.chars().count() <= 100).take(10).collect()
+    }
+
     pub fn multiple_instances(&self) -> bool {
         self.bool_or("multipleInstances", false)
     }

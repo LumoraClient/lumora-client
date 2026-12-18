@@ -24,6 +24,15 @@ pub fn resolve_inside(base: &Path, name: &str) -> io::Result<PathBuf> {
     }
 }
 
+/// `base` joined with a relative path of plain names (`mods/a.jar`): no root, drive, `..` or `.` parts.
+pub fn resolve_relative(base: &Path, rel: &str) -> io::Result<PathBuf> {
+    let p = Path::new(rel);
+    if rel.is_empty() || !p.components().all(|c| matches!(c, Component::Normal(_))) {
+        return Err(io::Error::new(io::ErrorKind::InvalidInput, "invalid file name"));
+    }
+    Ok(base.join(p))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -35,6 +44,7 @@ mod tests {
         assert!(resolve_inside(b, "../a.bin").is_err());
         assert!(resolve_inside(b, "x/a.bin").is_err());
         assert!(resolve_inside(b, "").is_err());
+        assert!(resolve_relative(b, "mods/a.jar").is_ok() && resolve_relative(b, "mods/../../a").is_err() && resolve_relative(b, "/etc").is_err());
     }
 
     #[test]

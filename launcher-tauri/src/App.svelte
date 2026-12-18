@@ -16,6 +16,8 @@
   import HomePage from "./pages/HomePage.svelte";
   import AccountPage from "./pages/AccountPage.svelte";
   import InstancesPage from "./pages/InstancesPage.svelte";
+  import DiscoverPage from "./pages/DiscoverPage.svelte";
+  import type { ProjectType } from "./lib/content";
   import type { InstanceInfo } from "./lib/api";
 
   // The pages of the Swing launcher's rail, in its order; each appears as soon as it is ported.
@@ -34,7 +36,7 @@
     { kind: "item", id: "news", label: t("nav.news"), icon: "bell" },
     { kind: "item", id: "crashes", label: t("nav.crashes"), icon: "alert" },
   ];
-  const READY = new Set(["home", "instances", "account"]);
+  const READY = new Set(["home", "instances", "browser", "account"]);
 
   /** Items of the ported pages; a separator only when both of its groups have an item. */
   function visible(): NavEntry[] {
@@ -107,6 +109,14 @@
   /** Instance whose page the instances page shows (null: the list). */
   let openInstance = $state<string | null>(null);
 
+  /** What the Discover page shows when it is opened from an instance (content type, instance, project). */
+  let discover = $state<{ type: ProjectType; instance: string | null; project: { platform: string; id: string } | null; stamp: number } | null>(null);
+
+  function showDiscover(instance: string, type: ProjectType, project: { platform: string; id: string } | null = null) {
+    discover = { type, instance, project, stamp: Date.now() };
+    show("browser");
+  }
+
   function showInstance(key: string) {
     openInstance = key;
     show("instances");
@@ -166,7 +176,13 @@
 </script>
 
 <div class="window">
-  <NavRail {entries} selected={page} onselect={show} />
+  <NavRail
+    {entries}
+    selected={page}
+    onselect={(id) => {
+      if (id === "browser") discover = null;
+      show(id);
+    }} />
   <div class="main">
     <div class="page">
       {#key fade}
@@ -178,7 +194,10 @@
               bind:open={openInstance}
               onplay={(i) => playInstance(i)}
               onrepair={(i) => playInstance(i, true)}
-              oncreate={() => (creating = true)} />
+              oncreate={() => (creating = true)}
+              ondiscover={showDiscover} />
+          {:else if page === "browser"}
+            <DiscoverPage request={discover} />
           {:else if page === "account"}
             <AccountPage {accounts} onchange={accountsChanged} />
           {/if}
@@ -263,6 +282,7 @@
   }
 
   .fade {
+    height: 100%;
     animation: page-in 0.22s ease-out;
   }
 

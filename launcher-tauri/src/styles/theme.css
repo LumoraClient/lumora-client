@@ -212,6 +212,12 @@ progress::-webkit-progress-value {
   clip-path: var(--px-clip);
 }
 
+/* small native boxes keep their own shape (stepped corners would cut them into a cross) */
+:root.pixel input[type="checkbox"],
+:root.pixel input[type="radio"] {
+  clip-path: none;
+}
+
 :root.pixel .chip,
 :root.pixel .stepped-1 {
   clip-path: var(--px-clip-1);

@@ -229,6 +229,68 @@ pub fn servers(game_dir: &Path) -> Vec<Server> {
         .collect()
 }
 
+/// One world of a game folder (`saves/<folder>/level.dat`).
+#[derive(Debug, Clone, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct World {
+    pub folder: String,
+    pub name: String,
+    /// Epoch milliseconds.
+    pub last_played: Option<i64>,
+    /// survival, creative, adventure, spectator, unknown
+    pub mode: &'static str,
+    pub hardcore: bool,
+    #[serde(skip)]
+    pub dir: std::path::PathBuf,
+    /// The world's icon as a PNG data URL.
+    pub icon: Option<String>,
+}
+
+/// The worlds of a game folder, last played first (Java `InstanceLibrary.worlds`).
+pub fn worlds(game_dir: &Path) -> Vec<World> {
+    let Ok(read) = std::fs::read_dir(game_dir.join("saves")) else { return Vec::new() };
+    let mut out = Vec::new();
+    for e in read.flatten() {
+        let dir = e.path();
+        let level = dir.join("level.dat");
+        if !dir.is_dir() || !level.is_file() {
+            continue;
+        }
+        let folder = e.file_name().to_string_lossy().into_owned();
+        let modified = std::fs::metadata(&level).and_then(|m| m.modified()).ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map(|d| d.as_millis() as i64);
+        let mut w = World { name: folder.clone(), folder, last_played: modified, mode: "unknown", hardcore: false, dir: dir.clone(), icon: None };
+        match read_file(&level) {
+            Ok(root) => {
+                if let Some(data) = root.get("Data") {
+                    if let Some(n) = data.get("LevelName").and_then(Tag::as_str).filter(|n| !n.trim().is_empty()) {
+                        w.name = n.to_string();
+                    }
+                    if let Some(Tag::Long(lp)) = data.get("LastPlayed") {
+                        if *lp > 0 {
+                            w.last_played = Some(*lp);
+                        }
+                    }
+                    if let Some(Tag::Int(gt)) = data.get("GameType") {
+                        w.mode = match gt {
+                            0 => "survival",
+                            1 => "creative",
+                            2 => "adventure",
+                            3 => "spectator",
+                            _ => "unknown",
+                        };
+                    }
+                    w.hardcore = matches!(data.get("hardcore"), Some(Tag::Byte(b)) if *b != 0);
+                }
+            }
+            Err(err) => log::warn!("Could not read {}: {err}", level.display()),
+        }
+        w.icon = std::fs::read(dir.join("icon.png")).ok().and_then(|b| crate::content::installed::png_url(&b));
+        out.push(w);
+    }
+    out.sort_by_key(|w| std::cmp::Reverse(w.last_played));
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

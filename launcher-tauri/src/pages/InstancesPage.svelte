@@ -5,6 +5,7 @@
   // (Import and modpacks follow with the content stages of the new launcher.)
   import { onMount } from "svelte";
   import { api, type InstanceInfo } from "../lib/api";
+  import type { ProjectType } from "../lib/content";
   import { t, te, tn } from "../lib/i18n";
   import { brighter, creator, importGroup, KIND_ORDER, kindColor, lastPlayed, modded, summary, versionKey } from "../lib/instanceUi";
   import { play } from "../lib/play.svelte";
@@ -24,12 +25,14 @@
     onplay,
     onrepair,
     oncreate,
+    ondiscover,
   }: {
     /** Key of the instance whose page is shown, null for the list. */
     open?: string | null;
     onplay: (i: InstanceInfo) => void;
     onrepair: (i: InstanceInfo) => void;
     oncreate: () => void;
+    ondiscover: (instance: string, type: ProjectType, project?: { platform: string; id: string } | null) => void;
   } = $props();
 
   let query = $state("");
@@ -220,7 +223,8 @@
       onrename={() => rename(detail!)}
       onduplicate={() => duplicate(detail!)}
       ondelete={() => remove(detail!)}
-      onchanged={() => changed()} />
+      onchanged={() => changed()}
+      ondiscover={(type, project) => ondiscover(detail!.key, type, project)} />
   {/key}
 {:else}
   <div class="page">

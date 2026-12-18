@@ -2,12 +2,15 @@
   // The page of one instance, as the Swing launcher's InstanceView: header with icon, name, loader chip, summary and
   // last start, the play / open folder / more buttons, then its settings. Built-in versions choose their game folder;
   // own instances set name, icon, loader version, Java, memory, window and JVM arguments. Nothing here touches another
-  // instance. (The "Inhalte" tab follows with the mods and content stage of the new launcher.)
+  // instance. Tabs "Inhalte" (mods, packs, shaders, updates, worlds) and "Einstellungen".
   import { onMount } from "svelte";
   import { api, type FolderChoice, type InstanceInfo, type LoaderVersion } from "../lib/api";
   import { t, te } from "../lib/i18n";
   import { brighter, kindColor, lastPlayed, modded, summary } from "../lib/instanceUi";
+  import type { ProjectType } from "../lib/content";
+  import ContentTab from "./ContentTab.svelte";
   import ContextMenu, { type MenuEntry } from "./ContextMenu.svelte";
+  import TabBar from "./TabBar.svelte";
   import Icon from "./Icon.svelte";
   import InstanceIcon from "./InstanceIcon.svelte";
   import MessageDialog from "./MessageDialog.svelte";
@@ -23,6 +26,7 @@
     onduplicate,
     ondelete,
     onchanged,
+    ondiscover,
   }: {
     instance: InstanceInfo;
     defaults: { maxMemoryMb: number; minMemoryMb: number };
@@ -34,7 +38,10 @@
     onduplicate: () => void;
     ondelete: () => void;
     onchanged: (i: InstanceInfo) => void;
+    ondiscover: (type: ProjectType, project?: { platform: string; id: string } | null) => void;
   } = $props();
+
+  let tab = $state("content");
 
   const rgb = (c: number[], a = 1) => `rgba(${c.join(",")},${a})`;
 
@@ -202,6 +209,17 @@
     </div>
   </div>
 
+  <TabBar
+    tabs={[
+      { id: "content", label: t("instance.tab.content") },
+      { id: "settings", label: t("instance.tab.settings") },
+    ]}
+    selected={tab}
+    onselect={(id) => (tab = id)} />
+
+  {#if tab === "content"}
+    {#key instance.key}<ContentTab {instance} {ondiscover} />{/key}
+  {:else}
   <div class="body">
     {#if instance.builtIn}
       <div class="card calm">
@@ -292,6 +310,7 @@
       </div>
     {/if}
   </div>
+  {/if}
 </div>
 
 {#if menu}

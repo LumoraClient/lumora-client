@@ -33,6 +33,14 @@ pub const TRUSTED_HOSTS: &[&str] = &[
     "maven.minecraftforge.net",
     "files.minecraftforge.net",
     "maven.neoforged.net",
+    // Modrinth: API, files and images (Entdecken, instances)
+    "api.modrinth.com",
+    "cdn.modrinth.com",
+    // CurseForge: official API (only with the player's own key), file CDN and images
+    "api.curseforge.com",
+    "edge.forgecdn.net",
+    "mediafilez.forgecdn.net",
+    "media.forgecdn.net",
 ];
 
 #[derive(Clone, Debug)]

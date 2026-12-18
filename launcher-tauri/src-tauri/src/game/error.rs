@@ -15,6 +15,11 @@ impl GameError {
         Self { key, args: args.iter().map(|a| a.to_string()).collect() }
     }
 
+    /// A message shown as it is (already readable, e.g. "HTTP 404 from api.modrinth.com"); the UI puts it into context.
+    pub fn plain(detail: impl Into<String>) -> Self {
+        Self { key: "error.plain", args: vec![detail.into()] }
+    }
+
     /// A technical failure (network, file system, unexpected data); the UI shows it under "Start fehlgeschlagen".
     pub fn tech(detail: impl Into<String>) -> Self {
         Self { key: "play.failed_details", args: vec![crate::i18n::t("play.failed", &[]), detail.into()] }

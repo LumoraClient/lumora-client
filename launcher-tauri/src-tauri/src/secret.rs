@@ -25,6 +25,14 @@ pub const SESSION: Envelope = Envelope {
     description: "Lumora session",
 };
 
+/// The player's own CurseForge API key (`SecretStore` "curseforge" in the Java launcher, `auth/curseforge.bin`).
+pub const CURSEFORGE: Envelope = Envelope {
+    magic_dpapi: *b"LMS1",
+    magic_plain: *b"LMQ1",
+    entropy: "dev.lumora.launcher.curseforge",
+    description: "Lumora secret",
+};
+
 /// Writes `plain` encrypted to `file` (atomically).
 pub fn save(file: &Path, env: &Envelope, plain: &[u8]) -> io::Result<()> {
     let mut out = Vec::with_capacity(plain.len() + 256);

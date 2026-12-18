@@ -4,6 +4,8 @@
 
 mod accounts;
 mod auth;
+mod content;
+mod content_commands;
 mod fsutil;
 mod game;
 mod i18n;
@@ -28,6 +30,7 @@ pub struct AppState {
     auth: Authenticator,
     login: Mutex<Option<Login>>,
     game: game::Game,
+    content: content::Content,
     http: reqwest::Client,
 }
 
@@ -447,6 +450,7 @@ pub fn run() {
         auth: Authenticator::new(net::client()),
         login: Mutex::new(None),
         game: game::Game::new(paths.clone(), net::download_client(), bundled_dir()),
+        content: content::Content::new(net::client(), net::download_client(), paths.auth_dir()),
         paths: paths.clone(),
         http: net::client(),
     };
@@ -504,7 +508,44 @@ pub fn run() {
             play_start,
             play_cancel,
             quick_play_servers,
-            play_stop
+            play_stop,
+            content_commands::discover_settings,
+            content_commands::discover_set_view,
+            content_commands::discover_toggle_favorite,
+            content_commands::discover_remember_search,
+            content_commands::content_instances,
+            content_commands::content_search,
+            content_commands::content_categories,
+            content_commands::content_image,
+            content_commands::content_project,
+            content_commands::content_projects,
+            content_commands::content_versions,
+            content_commands::content_changelog,
+            content_commands::content_open_page,
+            content_commands::content_open_link,
+            content_commands::content_plan,
+            content_commands::content_install,
+            content_commands::content_cancel,
+            content_commands::content_counts,
+            content_commands::content_list,
+            content_commands::content_set_enabled,
+            content_commands::content_remove,
+            content_commands::content_set_pinned,
+            content_commands::content_reveal,
+            content_commands::content_open_folder,
+            content_commands::content_pick_files,
+            content_commands::content_classify,
+            content_commands::content_add_files,
+            content_commands::content_transfer,
+            content_commands::content_export,
+            content_commands::content_addons,
+            content_commands::content_addon_set_enabled,
+            content_commands::content_worlds,
+            content_commands::content_datapack_remove,
+            content_commands::content_updates,
+            content_commands::content_apply_updates,
+            content_commands::curseforge_key_present,
+            content_commands::curseforge_key_set
         ])
         .run(tauri::generate_context!())
         .expect("error while running the Lumora launcher");

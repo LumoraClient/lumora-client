@@ -72,6 +72,26 @@ pub struct FolderChoice {
     pub config_dir: String,
 }
 
+#[derive(Serialize, Clone, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct DiscoverSettings {
+    pub view: String,
+    pub card_size: u32,
+    pub show_categories: bool,
+    pub favorites: Vec<String>,
+    pub recent_searches: Vec<String>,
+}
+
+/// An instance as the content pages see it.
+#[derive(Clone, Debug)]
+pub struct ContentTarget {
+    pub name: String,
+    pub kind: instances::Kind,
+    pub mc: String,
+    pub game_dir: PathBuf,
+    pub addons_dir: PathBuf,
+}
+
 /// A Minecraft version of the Lumora catalog and its (first) profile, the built-in instance of that version.
 #[derive(Serialize, Clone, Debug)]
 #[serde(rename_all = "camelCase")]
@@ -319,6 +339,81 @@ impl Game {
         let dir = inst.layout(&config, &self.own(key)?).game_dir;
         std::fs::create_dir_all(&dir)?;
         Ok(dir)
+    }
+
+    /// What the content pages need of an instance: kind, Minecraft version and folders (created when missing).
+    pub fn content_target(&self, key: &str) -> GResult<ContentTarget> {
+        let (config, paths) = self.config();
+        let i = self.own(key)?;
+        let layout = self.instances(&paths).layout(&config, &i);
+        std::fs::create_dir_all(&layout.game_dir)?;
+        Ok(ContentTarget {
+            name: i.name.clone(),
+            kind: i.kind(),
+            mc: i.minecraft_version.clone(),
+            addons_dir: layout.lumora_dir.join("addons"),
+            game_dir: layout.game_dir,
+        })
+    }
+
+    /// View, card size, category chips, favourites and recent searches of the Discover page.
+    pub fn discover_settings(&self) -> DiscoverSettings {
+        let (config, _) = self.config();
+        let (view, card_size, show_categories) = config.discover_view();
+        DiscoverSettings { view, card_size, show_categories, favorites: config.favorite_projects(), recent_searches: config.recent_searches() }
+    }
+
+    pub fn set_discover_view(&self, view: &str, card_size: u32) -> GResult<DiscoverSettings> {
+        if !["grid", "list", "compact"].contains(&view) {
+            return Err(GameError::plain(format!("unknown view {view}")));
+        }
+        let (mut config, _) = self.config();
+        config.set("discoverView", view);
+        config.set("discoverCardSize", card_size.clamp(1, 3));
+        config.save()?;
+        Ok(self.discover_settings())
+    }
+
+    /// Marks or unmarks a project (`platform:id`) as favourite; the newest first.
+    pub fn toggle_favorite(&self, key: &str) -> GResult<DiscoverSettings> {
+        let (mut config, _) = self.config();
+        let mut favs = config.favorite_projects();
+        if let Some(i) = favs.iter().position(|f| f == key) {
+            favs.remove(i);
+        } else {
+            favs.insert(0, key.to_string());
+        }
+        config.set("favoriteProjects", &favs);
+        config.save()?;
+        Ok(self.discover_settings())
+    }
+
+    /// Remembers a search (at least two characters, ten at most); `None` clears the list.
+    pub fn remember_search(&self, text: Option<&str>) -> GResult<DiscoverSettings> {
+        let (mut config, _) = self.config();
+        let mut recent = config.recent_searches();
+        match text.map(str::trim) {
+            Some(s) if s.chars().count() >= 2 && s.chars().count() <= 100 => {
+                recent.retain(|r| !r.eq_ignore_ascii_case(s));
+                recent.insert(0, s.to_string());
+                recent.truncate(10);
+            }
+            Some(_) => return Ok(self.discover_settings()),
+            None => recent.clear(),
+        }
+        config.set("recentSearches", &recent);
+        config.save()?;
+        Ok(self.discover_settings())
+    }
+
+    /// Parallel downloads (Einstellungen › Downloads).
+    pub fn parallel_downloads(&self) -> usize {
+        self.config().0.parallel_downloads()
+    }
+
+    /// True while a game runs from this instance's game folder.
+    pub fn game_running_in(&self, game_dir: &std::path::Path) -> bool {
+        instances::running(game_dir)
     }
 
     /// Sort ("recent", "name", "version", "loader") and view ("grid", "list") of the instances page.
