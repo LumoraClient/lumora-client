@@ -25,7 +25,7 @@ Tokens werden nie geloggt.
 
 1. **Gerüst** (fertig). Tauri 2 mit Svelte, Lumora-Design und Sprachdateien, Datenverzeichnis, DPAPI-Speicher und Kontenliste (lesend).
 2. **Anmeldung** (fertig). Microsoft → Xbox → Minecraft im Browser (PKCE, Loopback nur mit passendem `state`) oder mit Code, mehrere Konten, Abmelden, Erneuerung abgelaufener Sitzungen beim Start.
-3. **Spielstart.** Mojang-Metadaten, Downloads mit Prüfsummen, Java-Laufzeiten, Startbefehl, Lumora-Profile, mitgelieferte Mods und eingebaute Addons.
+3. **Spielstart** (fertig). Lumora- und Vanilla-Profile aller Versionen: Mojang-Metadaten, Downloads nur von offiziellen Hosts mit Prüfsumme, Java-Laufzeiten von Mojang oder eigenes Java, Natives, Startbefehl wie im Java-Launcher, Lumora Client, Loader und LumoraVoice aus `bundled/` (SHA-512), Sperre pro Spielordner, Ausgabe-Log ohne Tokens, Beenden. Ressourcenpakete eigener Instanzen folgen mit Etappe 4.
 4. **Instanzen und Mods.** Instanzen, Fabric/Quilt/Forge/NeoForge, Modrinth/CurseForge, Modpacks (mrpack, CurseForge), Backups.
 5. **Restliche Seiten.** News, Server, Bibliothek, Absturzanalyse, Skins, Social, Discord, Leistung, Einstellungen.
 6. **Auslieferung.** NSIS-Installer, signierte Updates (eigener Schlüssel), Release.
@@ -40,4 +40,4 @@ npm install
 npm run tauri dev
 ```
 
-Zum Testen mit einem eigenen Datenverzeichnis wird `LUMORA_HOME` gesetzt.
+Zum Testen mit einem eigenen Datenverzeichnis wird `LUMORA_HOME` gesetzt. Der Ordner `bundled` (Lumora Client, Loader, LumoraVoice mit `bundled-mods.json`) liegt im fertigen Launcher neben der exe; beim Entwickeln zeigt `LUMORA_BUNDLED_DIR` auf die Ausgabe des Gradle-Builds (`launcher-app/build/bundled`).

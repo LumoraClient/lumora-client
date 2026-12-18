@@ -20,3 +20,14 @@ pub fn client() -> reqwest::Client {
         .build()
         .expect("HTTP client")
 }
+
+/// Client for game downloads: no overall timeout (large files; every request sets its own), https only.
+pub fn download_client() -> reqwest::Client {
+    reqwest::Client::builder()
+        .user_agent(user_agent())
+        .connect_timeout(Duration::from_secs(15))
+        .read_timeout(Duration::from_secs(60))
+        .https_only(!cfg!(test))
+        .build()
+        .expect("HTTP client")
+}

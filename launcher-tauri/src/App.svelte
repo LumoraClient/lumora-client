@@ -5,6 +5,7 @@
   import logo from "../../launcher-app/src/main/resources/lumora/icon-64.png";
   import HomePage from "./pages/HomePage.svelte";
   import AccountPage from "./pages/AccountPage.svelte";
+  import { play } from "./lib/play.svelte";
 
   // Only pages that already work are listed; the others follow with the next stages.
   const pages = [
@@ -38,6 +39,7 @@
 
   onMount(async () => {
     info = await api.appInfo();
+    await play.init();
     await refresh();
     await checkSession();
   });

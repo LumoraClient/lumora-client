@@ -32,6 +32,37 @@ export interface UiError {
   args: string[];
 }
 
+export interface ProfileInfo {
+  id: string;
+  displayName: string;
+  minecraftVersion: string;
+}
+
+export interface Selection {
+  profiles: ProfileInfo[];
+  selected: string;
+  flavor: "lumora" | "vanilla";
+}
+
+export interface RunningGame {
+  instanceId: string;
+  pid: number;
+}
+
+/** Progress of a start and the state of a running game (event `play`). */
+export interface PlayEvent {
+  instanceId: string;
+  state: "preparing" | "signing_in" | "launching" | "running" | "exited" | "failed";
+  stage: string;
+  fraction: number;
+  detail: string;
+  pid: number | null;
+  exitCode: number | null;
+  crashReport: string | null;
+  outputLog: string | null;
+  error: [string, string[]] | null;
+}
+
 export const api = {
   appInfo: () => invoke<AppInfo>("app_info"),
   accounts: () => invoke<AccountList>("accounts_list"),
@@ -44,6 +75,14 @@ export const api = {
   loginCancel: () => invoke<void>("login_cancel"),
   loginReopenBrowser: () => invoke<void>("login_reopen_browser"),
   loginOpenVerification: () => invoke<void>("login_open_verification"),
+  playSelection: () => invoke<Selection>("play_selection"),
+  playSelect: (profile: string, flavor: string) => invoke<void>("play_select", { profile, flavor }),
+  playRunning: () => invoke<RunningGame[]>("play_running"),
+  playStart: (profile: string, flavor: string, repair: boolean) =>
+    invoke<number>("play_start", { profile, flavor, repair }),
+  playCancel: () => invoke<void>("play_cancel"),
+  playStop: (pid: number) => invoke<void>("play_stop", { pid }),
+  onPlay: (f: (e: PlayEvent) => void): Promise<UnlistenFn> => listen<PlayEvent>("play", (e) => f(e.payload)),
   onDevicePrompt: (f: (p: DevicePrompt) => void): Promise<UnlistenFn> =>
     listen<DevicePrompt>("login-device", (e) => f(e.payload)),
 };

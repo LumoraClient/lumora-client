@@ -5,12 +5,13 @@
 mod accounts;
 mod auth;
 mod fsutil;
+mod game;
 mod i18n;
 mod net;
 mod paths;
 mod secret;
 
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
 use accounts::{AccountList, AccountStore};
 use auth::{AuthError, Authenticator, DevicePrompt};
@@ -24,6 +25,7 @@ pub struct AppState {
     accounts: AccountStore,
     auth: Authenticator,
     login: Mutex<Option<Login>>,
+    game: game::Game,
 }
 
 /// The sign-in in progress (at most one).
@@ -196,16 +198,88 @@ fn login_open_verification(state: State<'_, AppState>) -> Result<(), UiError> {
 /// five minutes. `Ok(false)` if there is no active account; an error means the user has to sign in again.
 #[tauri::command]
 async fn accounts_ensure_session(state: State<'_, AppState>) -> Result<bool, UiError> {
+    Ok(fresh_session(&state).await?.is_some())
+}
+
+impl From<game::error::GameError> for UiError {
+    fn from(e: game::error::GameError) -> Self {
+        Self { key: e.key.into(), args: e.args }
+    }
+}
+
+/// The launcher's `bundled` folder (Lumora Client, Loader, LumoraVoice): `LUMORA_BUNDLED_DIR` for development,
+/// else next to the executable, where the installer puts it.
+fn bundled_dir() -> std::path::PathBuf {
+    if let Some(v) = std::env::var_os("LUMORA_BUNDLED_DIR").filter(|v| !v.is_empty()) {
+        return v.into();
+    }
+    std::env::current_exe()
+        .ok()
+        .and_then(|e| e.parent().map(|p| p.join("bundled")))
+        .unwrap_or_else(|| "bundled".into())
+}
+
+/// The active account's session with a token valid for at least five more minutes (renewed if needed).
+async fn fresh_session(state: &AppState) -> Result<Option<accounts::Session>, AuthError> {
     let Some(session) = state.accounts.active_session() else {
-        return Ok(false);
+        return Ok(None);
     };
     let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0);
     if session.access_token.is_some() && session.access_token_expires_at > now + 300 {
-        return Ok(true);
+        return Ok(Some(session));
     }
     let fresh = state.auth.refresh(&session).await?;
-    state.accounts.save(&fresh).map_err(|e| UiError::io("account.sign_in.failed", e))?;
-    Ok(true)
+    if let Err(e) = state.accounts.save(&fresh) {
+        log::warn!("Could not store the renewed session: {e}");
+    }
+    Ok(Some(fresh))
+}
+
+#[tauri::command]
+fn play_selection(state: State<'_, AppState>) -> game::Selection {
+    state.game.selection()
+}
+
+#[tauri::command]
+fn play_select(state: State<'_, AppState>, profile: String, flavor: String) -> Result<(), UiError> {
+    Ok(state.game.select(&profile, &flavor)?)
+}
+
+#[tauri::command]
+fn play_running(state: State<'_, AppState>) -> Vec<game::RunningGame> {
+    state.game.running()
+}
+
+/// Installs or repairs the profile and starts Minecraft; progress and the end of the game arrive as `play` events.
+#[tauri::command]
+async fn play_start(app: AppHandle, state: State<'_, AppState>, profile: String, flavor: String, repair: bool) -> Result<u32, UiError> {
+    let emit: game::Emit = Arc::new(move |e: game::PlayEvent| {
+        let _ = app.emit("play", e);
+    });
+    let st: &AppState = &state;
+    let session = || async move {
+        let s = fresh_session(st)
+            .await
+            .map_err(|e| game::error::GameError { key: e.key, args: e.args })?
+            .ok_or_else(|| game::error::GameError::new("play.error.signed_out", &[]))?;
+        Ok(game::launch::Identity {
+            username: s.username.clone(),
+            uuid: s.uuid.replace('-', ""),
+            access_token: s.access_token.clone().unwrap_or_default(),
+            xuid: s.xuid.clone(),
+        })
+    };
+    Ok(state.game.play(&profile, flavor != "vanilla", repair, emit, session).await?)
+}
+
+#[tauri::command]
+fn play_cancel(state: State<'_, AppState>) {
+    state.game.cancel();
+}
+
+#[tauri::command]
+fn play_stop(state: State<'_, AppState>, pid: u32) {
+    state.game.stop(pid);
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -215,6 +289,7 @@ pub fn run() {
         accounts: AccountStore::new(&paths.auth_dir()),
         auth: Authenticator::new(net::client()),
         login: Mutex::new(None),
+        game: game::Game::new(paths.clone(), net::download_client(), bundled_dir()),
         paths: paths.clone(),
     };
     tauri::Builder::default()
@@ -241,7 +316,13 @@ pub fn run() {
             login_device,
             login_cancel,
             login_reopen_browser,
-            login_open_verification
+            login_open_verification,
+            play_selection,
+            play_select,
+            play_running,
+            play_start,
+            play_cancel,
+            play_stop
         ])
         .run(tauri::generate_context!())
         .expect("error while running the Lumora launcher");

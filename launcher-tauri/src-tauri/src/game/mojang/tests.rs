@@ -1,0 +1,88 @@
+use super::*;
+use serde_json::json;
+
+fn win() -> Os {
+    Os { name: "windows", arch: "x86_64", version: "10.0".into(), arm64: false, bits64: true }
+}
+
+fn rule(v: Value) -> Rule {
+    serde_json::from_value(v).unwrap()
+}
+
+#[test]
+fn rules_follow_mojang_semantics() {
+    let os = win();
+    let none = HashMap::new();
+    assert!(allowed(None, &os, &none));
+    let only_osx = vec![rule(json!({"action": "allow", "os": {"name": "osx"}}))];
+    assert!(!allowed(Some(&only_osx), &os, &none));
+    let not_osx = vec![rule(json!({"action": "allow"})), rule(json!({"action": "disallow", "os": {"name": "osx"}}))];
+    assert!(allowed(Some(&not_osx), &os, &none));
+    let x86 = vec![rule(json!({"action": "allow", "os": {"arch": "x86"}}))];
+    assert!(!allowed(Some(&x86), &os, &none));
+    let win10 = vec![rule(json!({"action": "allow", "os": {"name": "windows", "version": "^10\\."}}))];
+    assert!(allowed(Some(&win10), &os, &none));
+    let demo = vec![rule(json!({"action": "allow", "features": {"is_demo_user": true}}))];
+    assert!(!allowed(Some(&demo), &os, &none));
+    assert!(allowed(Some(&demo), &os, &HashMap::from([("is_demo_user", true)])));
+}
+
+#[test]
+fn maven_paths() {
+    let m = Maven::parse("org.lwjgl:lwjgl:3.3.3:natives-windows").unwrap();
+    assert_eq!(m.path(), "org/lwjgl/lwjgl/3.3.3/lwjgl-3.3.3-natives-windows.jar");
+    assert_eq!(Maven::parse("a.b:c:1@zip").unwrap().file_name(), "c-1.zip");
+    assert!(Maven::parse("a:../b:1").is_err());
+    assert!(Maven::parse("a:b").is_err());
+}
+
+fn dl(path: &str) -> Value {
+    json!({"path": path, "sha1": "a9993e364706816aba3e25717850c26c9cd0d89d", "size": 3, "url": format!("https://libraries.minecraft.net/{path}")})
+}
+
+#[test]
+fn resolves_legacy_version_with_natives() {
+    let v: VersionJson = serde_json::from_value(json!({
+        "id": "1.8.9", "type": "release", "mainClass": "net.minecraft.client.main.Main",
+        "minecraftArguments": "--username ${auth_player_name} --version ${version_name}",
+        "assetIndex": {"id": "1.8", "sha1": "a9993e364706816aba3e25717850c26c9cd0d89d", "size": 1, "url": "https://piston-meta.mojang.com/1.8.json"},
+        "downloads": {"client": {"sha1": "a9993e364706816aba3e25717850c26c9cd0d89d", "size": 3, "url": "https://piston-data.mojang.com/client.jar"}},
+        "libraries": [
+            {"name": "com.mojang:netty:1.6", "downloads": {"artifact": dl("com/mojang/netty/1.6/netty-1.6.jar")}},
+            {"name": "org.lwjgl.lwjgl:lwjgl-platform:2.9.4", "natives": {"windows": "natives-windows-${arch}", "osx": "natives-osx"},
+             "extract": {"exclude": ["META-INF/"]},
+             "downloads": {"classifiers": {"natives-windows-64": dl("org/lwjgl/lwjgl/lwjgl-platform/2.9.4/lwjgl-platform-2.9.4-natives-windows-64.jar")}}},
+            {"name": "ca.weblite:java-objc-bridge:1.0.0", "rules": [{"action": "allow", "os": {"name": "osx"}}], "downloads": {"artifact": dl("x.jar")}},
+            {"name": "com.mojang:netty:1.6", "downloads": {"artifact": dl("dup.jar")}}
+        ]
+    })).unwrap();
+    let r = Resolved::new(&v, &win()).unwrap();
+    assert_eq!(r.libraries.len(), 1, "osx-only and duplicate dropped");
+    assert_eq!(r.natives.len(), 1);
+    assert!(r.natives[0].path.ends_with("natives-windows-64.jar"));
+    assert_eq!(r.natives[0].excludes, vec!["META-INF/".to_string()]);
+    assert_eq!(r.jvm_args.len(), 5, "legacy JVM defaults");
+    assert_eq!(r.game_args.len(), 4);
+}
+
+#[test]
+fn rejects_unsafe_metadata_paths() {
+    let b = Path::new("base");
+    assert!(inside(b, "a/b.jar").is_ok());
+    assert!(inside(b, "../x").is_err());
+    assert!(inside(b, "C:/x").is_err() || cfg!(not(windows)));
+    assert!(inside(b, "").is_err());
+}
+
+#[test]
+fn asset_tasks_dedupe_and_validate() {
+    let d = tempfile::tempdir().unwrap();
+    let idx = d.path().join("i.json");
+    let h = "a9993e364706816aba3e25717850c26c9cd0d89d";
+    std::fs::write(&idx, json!({"objects": {"a": {"hash": h, "size": 3}, "b": {"hash": h, "size": 3}}}).to_string()).unwrap();
+    let t = asset_tasks(&idx, d.path()).unwrap();
+    assert_eq!(t.len(), 1);
+    assert_eq!(t[0].url, format!("{RESOURCES}a9/{h}"));
+    std::fs::write(&idx, json!({"objects": {"a": {"hash": "../../x", "size": 3}}}).to_string()).unwrap();
+    assert!(asset_tasks(&idx, d.path()).is_err());
+}
