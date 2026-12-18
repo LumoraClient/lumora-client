@@ -1,30 +1,72 @@
 <script lang="ts">
+  // Launcher window as in the Swing launcher (LauncherWindow): navigation rail on the left, the page in the middle
+  // (fading in), the play bar at the bottom, on a deep navy backdrop with one soft accent light at the top right.
   import { onMount } from "svelte";
   import { t, te } from "./lib/i18n";
-  import { api, type AccountList, type AppInfo } from "./lib/api";
-  import logo from "../../launcher-app/src/main/resources/lumora/icon-64.png";
+  import { api, type AccountList, type QuickPlayServer } from "./lib/api";
+  import { applyAppearance } from "./lib/theme";
+  import { play } from "./lib/play.svelte";
+  import NavRail, { type NavEntry } from "./components/NavRail.svelte";
+  import PlayBar from "./components/PlayBar.svelte";
+  import LoginDialog from "./components/LoginDialog.svelte";
+  import MessageDialog from "./components/MessageDialog.svelte";
+  import InstancePicker from "./components/InstancePicker.svelte";
+  import CreateInstanceDialog from "./components/CreateInstanceDialog.svelte";
+  import type { PlayEvent } from "./lib/api";
   import HomePage from "./pages/HomePage.svelte";
   import AccountPage from "./pages/AccountPage.svelte";
-  import { play } from "./lib/play.svelte";
+  import InstancesPage from "./pages/InstancesPage.svelte";
+  import type { InstanceInfo } from "./lib/api";
 
-  // Only pages that already work are listed; the others follow with the next stages.
-  const pages = [
-    { id: "home", label: "nav.home_page" },
-    { id: "account", label: "nav.account" },
-  ] as const;
-  type PageId = (typeof pages)[number]["id"];
+  // The pages of the Swing launcher's rail, in its order; each appears as soon as it is ported.
+  const ALL: NavEntry[] = [
+    { kind: "item", id: "home", label: t("nav.home_page"), icon: "home" },
+    { kind: "item", id: "instances", label: t("nav.instances"), icon: "cube" },
+    { kind: "item", id: "browser", label: t("nav.browser"), icon: "compass" },
+    { kind: "item", id: "performance", label: t("nav.performance"), icon: "chart" },
+    { kind: "item", id: "library", label: t("nav.library"), icon: "puzzle" },
+    { kind: "item", id: "account", label: t("nav.account"), icon: "user" },
+    { kind: "item", id: "settings", label: t("nav.settings"), icon: "gear" },
+    { kind: "separator" },
+    { kind: "item", id: "social", label: t("nav.social"), icon: "users" },
+    { kind: "item", id: "servers", label: t("nav.servers"), icon: "globe" },
+    { kind: "glue" },
+    { kind: "item", id: "news", label: t("nav.news"), icon: "bell" },
+    { kind: "item", id: "crashes", label: t("nav.crashes"), icon: "alert" },
+  ];
+  const READY = new Set(["home", "instances", "account"]);
 
-  let page = $state<PageId>("home");
+  /** Items of the ported pages; a separator only when both of its groups have an item. */
+  function visible(): NavEntry[] {
+    const sep = ALL.findIndex((e) => e.kind === "separator");
+    const glue = ALL.findIndex((e) => e.kind === "glue");
+    const has = (from: number, to: number) => ALL.slice(from, to).some((e) => e.kind === "item" && READY.has(e.id));
+    return ALL.filter((e, i) => {
+      if (e.kind === "item") return READY.has(e.id);
+      if (i === sep) return has(0, sep) && has(sep + 1, glue);
+      return true;
+    });
+  }
+  const entries = visible();
+
+  let page = $state("home");
+  let fade = $state(0);
   let accounts = $state<AccountList>({ active: null, accounts: [] });
-  let info = $state<AppInfo | null>(null);
-  let sessionError = $state<string | null>(null);
+  let status = $state<string | null>(null);
+  let signingIn = $state(false);
+  let servers = $state<QuickPlayServer[]>([]);
+
+  function show(id: string) {
+    page = id;
+    fade++;
+  }
 
   async function checkSession() {
-    sessionError = null;
     try {
       await api.ensureSession();
+      status = null;
     } catch (e) {
-      sessionError = te(e);
+      status = te(e);
     }
   }
 
@@ -33,95 +75,205 @@
     checkSession();
   }
 
-  async function refresh() {
-    accounts = await api.accounts();
+  function loginClosed(list?: AccountList) {
+    signingIn = false;
+    if (list) {
+      accountsChanged(list);
+      const a = list.accounts.find((x) => x.uuid === list.active);
+      if (a) status = t("account.signed_in_as", a.username);
+    }
   }
 
+  /** Play: without an account the sign-in comes first. */
+  function startPlay(repair = false) {
+    if (!accounts.active) {
+      signingIn = true;
+      return;
+    }
+    play.start(repair);
+  }
+
+  function quickPlay(s: QuickPlayServer) {
+    if (!accounts.active) {
+      signingIn = true;
+      return;
+    }
+    play.start(false, { kind: "multiplayer", target: s.address });
+  }
+
+  /** Instance choice: below the banner's arrow, above the play bar's instance button. */
+  let picker = $state<{ anchor: HTMLElement; above: boolean } | null>(null);
+  let creating = $state(false);
+  /** Instance whose page the instances page shows (null: the list). */
+  let openInstance = $state<string | null>(null);
+
+  function showInstance(key: string) {
+    openInstance = key;
+    show("instances");
+  }
+
+  async function playInstance(i: InstanceInfo, repair = false) {
+    await play.choose(i.key);
+    startPlay(repair);
+  }
+  function togglePicker(anchor: HTMLElement, above: boolean) {
+    picker = picker?.anchor === anchor ? null : { anchor, above };
+  }
+
+  /** Start failure (LauncherWindow.error) and crash (showCrashDialog) as modal dialogs, wherever the player is. */
+  let message = $state<{ title: string; text: string; options: string[]; restart: boolean } | null>(null);
+  let seen: PlayEvent | null = null;
+  $effect(() => {
+    const e = play.last;
+    if (!e || e === seen) return;
+    seen = e;
+    if (e.state === "failed" && e.error) {
+      message = { title: t("play.failed"), text: t(e.error[0], ...e.error[1]), options: [t("common.close")], restart: false };
+    } else if (e.state === "exited" && e.exitCode !== null && e.exitCode !== 0) {
+      let text = `${t("crash.dialog.exited")} (Code ${e.exitCode})`;
+      if (e.crashReport) text += "\n\n" + t("play.status.crash_report", e.crashReport);
+      message = { title: t("crash.dialog.title"), text, options: [t("crash.dialog.restart"), t("common.close")], restart: true };
+    }
+  });
+
+  function messageChosen(i: number) {
+    const restart = message?.restart && i === 0;
+    message = null;
+    if (restart) startPlay();
+  }
+
+  async function refreshQuickPlay() {
+    try {
+      servers = await api.quickPlayServers();
+    } catch {
+      servers = [];
+    }
+  }
+
+  // servers added in the game appear after it ended; another version has its own list
+  $effect(() => {
+    void play.instanceId;
+    void play.running.length;
+    refreshQuickPlay();
+  });
+
   onMount(async () => {
-    info = await api.appInfo();
+    applyAppearance(await api.appearance());
     await play.init();
-    await refresh();
+    accounts = await api.accounts();
     await checkSession();
   });
 </script>
 
-<div class="shell">
-  <nav class="rail">
-    <div class="brand">
-      <img src={logo} alt="" width="32" height="32" />
-      <span>LUMORA</span>
+<div class="window">
+  <NavRail {entries} selected={page} onselect={show} />
+  <div class="main">
+    <div class="page">
+      {#key fade}
+        <div class="fade">
+          {#if page === "home"}
+            <HomePage {servers} onplay={() => startPlay()} onpicker={(a) => togglePicker(a, false)} onquickplay={quickPlay} />
+          {:else if page === "instances"}
+            <InstancesPage
+              bind:open={openInstance}
+              onplay={(i) => playInstance(i)}
+              onrepair={(i) => playInstance(i, true)}
+              oncreate={() => (creating = true)} />
+          {:else if page === "account"}
+            <AccountPage {accounts} onchange={accountsChanged} />
+          {/if}
+        </div>
+      {/key}
     </div>
-    {#each pages as p}
-      <button class="nav" class:active={page === p.id} onclick={() => (page = p.id)}>{t(p.label)}</button>
-    {/each}
-    <div class="grow"></div>
-    {#if info}<div class="version muted">{t("common.version")} {info.version}</div>{/if}
-  </nav>
-  <main>
-    {#if page === "home"}
-      <HomePage {accounts} {sessionError} />
-    {:else if page === "account"}
-      <AccountPage {accounts} onchange={accountsChanged} />
-    {/if}
-  </main>
+    <PlayBar
+      {accounts}
+      {status}
+      showPlay={page !== "home"}
+      onaccount={() => show("account")}
+      onsignin={() => (signingIn = true)}
+      onpicker={(a) => togglePicker(a, true)}
+      onplay={() => startPlay()} />
+  </div>
 </div>
 
+{#if signingIn}
+  <LoginDialog onclose={loginClosed} />
+{/if}
+{#if picker}
+  <InstancePicker
+    anchor={picker.anchor}
+    above={picker.above}
+    onclose={() => (picker = null)}
+    onselect={(i) => {
+      picker = null;
+      play.choose(i.key);
+    }}
+    onplay={async (i) => {
+      picker = null;
+      await play.choose(i.key);
+      startPlay();
+    }}
+    onopen={(i) => {
+      picker = null;
+      showInstance(i.key);
+    }}
+    oncreate={() => {
+      picker = null;
+      creating = true;
+    }}
+    onrepair={() => {
+      picker = null;
+      startPlay(true);
+    }} />
+{/if}
+{#if creating}
+  <CreateInstanceDialog
+    onclose={() => (creating = false)}
+    oncreated={async (i) => {
+      creating = false;
+      await play.refresh();
+      showInstance(i.key);
+    }} />
+{/if}
+{#if message}
+  <MessageDialog title={message.title} text={message.text} options={message.options} onchoose={messageChosen} />
+{/if}
+
 <style>
-  .shell {
+  .window {
     display: flex;
     height: 100%;
+    background:
+      radial-gradient(circle at 95% -10%, color-mix(in srgb, var(--accent) 8%, transparent), transparent 60vmax),
+      var(--bg);
   }
 
-  .rail {
-    width: 210px;
+  .main {
+    flex: 1;
+    min-width: 0;
     display: flex;
     flex-direction: column;
-    gap: 4px;
-    padding: 16px 12px;
-    background: var(--surface);
-    border-right: 1px solid var(--border);
   }
 
-  .brand {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    font-family: var(--display);
-    font-size: 18px;
-    margin: 0 4px 18px;
-  }
-
-  .brand img {
-    image-rendering: pixelated;
-  }
-
-  .nav {
-    text-align: left;
-    border-color: transparent;
-    background: transparent;
-    font-family: var(--display);
-    font-size: 13px;
-  }
-
-  .nav.active {
-    background: color-mix(in srgb, var(--accent) 20%, transparent);
-    border-color: color-mix(in srgb, var(--accent) 55%, transparent);
-    color: var(--accent-text);
-  }
-
-  .grow {
+  .page {
     flex: 1;
-  }
-
-  .version {
-    font-size: 12px;
-    padding: 0 6px;
-  }
-
-  main {
-    flex: 1;
+    min-height: 0;
     overflow: auto;
-    padding: 28px 32px;
-    background: radial-gradient(1200px 500px at 85% -10%, color-mix(in srgb, var(--accent-deep) 28%, transparent), transparent 70%);
+    padding: 20px 26px 16px;
+  }
+
+  .fade {
+    animation: page-in 0.22s ease-out;
+  }
+
+  @keyframes page-in {
+    from {
+      opacity: 0;
+      transform: translateY(6px);
+    }
+    to {
+      opacity: 1;
+      transform: none;
+    }
   }
 </style>

@@ -68,6 +68,29 @@ pub struct Loader {
     pub mappings: Option<PathBuf>,
 }
 
+/// Minecraft's official Quick Play (since 1.20): straight into a world (folder name in saves/) or onto a server
+/// ("host[:port]"); older versions get --server/--port for servers.
+#[derive(Clone, Debug, PartialEq, Eq, serde::Deserialize)]
+#[serde(tag = "kind", content = "target", rename_all = "lowercase")]
+pub enum QuickPlay {
+    Singleplayer(String),
+    Multiplayer(String),
+}
+
+impl QuickPlay {
+    pub fn target(&self) -> &str {
+        match self {
+            QuickPlay::Singleplayer(t) | QuickPlay::Multiplayer(t) => t,
+        }
+    }
+
+    /// No empty target, nothing that looks like an option, no line breaks (as the Java record checks it).
+    pub fn valid(&self) -> bool {
+        let t = self.target();
+        !t.trim().is_empty() && !t.starts_with('-') && !t.contains(['\n', '\r'])
+    }
+}
+
 pub struct Request<'a> {
     pub version: &'a Resolved,
     pub java: &'a Path,
@@ -84,6 +107,7 @@ pub struct Request<'a> {
     pub window: Option<(u32, u32)>,
     pub system_properties: Vec<String>,
     pub loader: Option<&'a Loader>,
+    pub quick_play: Option<&'a QuickPlay>,
 }
 
 fn sep() -> &'static str {
@@ -125,7 +149,18 @@ pub fn build(r: &Request, os: &Os) -> Vec<String> {
         vars.insert("resolution_width", w.to_string());
         vars.insert("resolution_height", h.to_string());
     }
-    let features: HashMap<&str, bool> = HashMap::from([("is_demo_user", false), ("has_custom_resolution", r.window.is_some())]);
+    let mut features: HashMap<&str, bool> = HashMap::from([("is_demo_user", false), ("has_custom_resolution", r.window.is_some())]);
+    match r.quick_play {
+        Some(QuickPlay::Singleplayer(t)) => {
+            features.insert("is_quick_play_singleplayer", true);
+            vars.insert("quickPlaySingleplayer", t.clone());
+        }
+        Some(QuickPlay::Multiplayer(t)) => {
+            features.insert("is_quick_play_multiplayer", true);
+            vars.insert("quickPlayMultiplayer", t.clone());
+        }
+        None => {}
+    }
 
     let mut cmd = vec![abs(r.java), format!("-Xms{}M", r.min_memory_mb), format!("-Xmx{}M", r.max_memory_mb)];
     cmd.extend(r.system_properties.iter().cloned());
@@ -144,8 +179,26 @@ pub fn build(r: &Request, os: &Os) -> Vec<String> {
     }
     cmd.extend(expand(&r.version.jvm_args, &vars, os, &features));
     cmd.push(if r.loader.is_some() { LOADER_MAIN.into() } else { r.version.main_class.clone() });
-    cmd.extend(expand(&r.version.game_args, &vars, os, &features));
+    let mut game = expand(&r.version.game_args, &vars, os, &features);
+    if let Some(QuickPlay::Multiplayer(target)) = r.quick_play {
+        if !game.iter().any(|a| a == "--quickPlayMultiplayer") {
+            // versions before 1.20 have no Quick Play, but every version since 1.6 understands --server/--port
+            let (host, port) = split_host_port(target);
+            game.extend(["--server".into(), host, "--port".into(), port]);
+        }
+    }
+    cmd.extend(game);
     cmd
+}
+
+/// "host:port" with exactly one colon and a numeric port, otherwise the whole target and 25565.
+fn split_host_port(target: &str) -> (String, String) {
+    if let Some((h, p)) = target.rsplit_once(':') {
+        if !h.is_empty() && !h.contains(':') && (1..=5).contains(&p.len()) && p.bytes().all(|b| b.is_ascii_digit()) {
+            return (h.into(), p.into());
+        }
+    }
+    (target.into(), "25565".into())
 }
 
 fn classpath(r: &Request) -> String {
@@ -330,3 +383,47 @@ pub fn redact_command(cmd: &[String], token: &str) -> String {
 
 #[cfg(test)]
 mod tests;
+
+/// When a built-in instance's settings folder changes (own ↔ standard folder, shared ↔ own settings), its Lumora
+/// `config` and `addons` come along into the new folder if that has none yet (InstanceLayout.carrySettings). The copy
+/// goes to `<name>.copying` first and is renamed when complete, so an interrupted copy never looks finished.
+pub fn carry_settings(from: &Layout, to: &Layout) -> std::io::Result<Vec<&'static str>> {
+    let mut copied = Vec::new();
+    let same = |a: &Path, b: &Path| a == b || matches!((a.canonicalize(), b.canonicalize()), (Ok(x), Ok(y)) if x == y);
+    if same(&from.lumora_dir, &to.lumora_dir) {
+        return Ok(copied);
+    }
+    for name in ["config", "addons"] {
+        let src = from.lumora_dir.join(name);
+        let dst = to.lumora_dir.join(name);
+        if !src.is_dir() || dst.exists() {
+            continue;
+        }
+        let tmp = to.lumora_dir.join(format!("{name}.copying"));
+        if tmp.exists() {
+            std::fs::remove_dir_all(&tmp)?; // left over from an interrupted copy
+        }
+        copy_dir(&src, &tmp)?;
+        std::fs::rename(&tmp, &dst)?;
+        copied.push(name);
+    }
+    Ok(copied)
+}
+
+fn copy_dir(from: &Path, to: &Path) -> std::io::Result<()> {
+    std::fs::create_dir_all(to)?;
+    for e in std::fs::read_dir(from)? {
+        let e = e?;
+        let ft = e.file_type()?;
+        if ft.is_symlink() {
+            continue;
+        }
+        let target = to.join(e.file_name());
+        if ft.is_dir() {
+            copy_dir(&e.path(), &target)?;
+        } else {
+            std::fs::copy(e.path(), &target)?;
+        }
+    }
+    Ok(())
+}

@@ -86,3 +86,34 @@ fn asset_tasks_dedupe_and_validate() {
     std::fs::write(&idx, json!({"objects": {"a": {"hash": "../../x", "size": 3}}}).to_string()).unwrap();
     assert!(asset_tasks(&idx, d.path()).is_err());
 }
+
+#[test]
+fn merges_loader_profile_over_vanilla() {
+    let lib = |name: &str, path: &str| json!({"name": name, "downloads": {"artifact": {"path": path, "url": format!("https://libraries.minecraft.net/{path}"), "sha1": "0123456789012345678901234567890123456789", "size": 1}}});
+    let parent: VersionJson = serde_json::from_value(json!({
+        "id": "1.21.1", "mainClass": "net.minecraft.client.main.Main",
+        "arguments": {"game": ["--username", "${auth_player_name}"], "jvm": ["-cp", "${classpath}"]},
+        "libraries": [lib("org.ow2.asm:asm:9.6", "org/ow2/asm/asm/9.6/asm-9.6.jar"), lib("com.mojang:brigadier:1.3.10", "b.jar")],
+        "assetIndex": {"id": "17", "sha1": "0123456789012345678901234567890123456789", "size": 1, "url": "https://piston-meta.mojang.com/x.json"},
+        "downloads": {"client": {"sha1": "0123456789012345678901234567890123456789", "size": 1, "url": "https://piston-data.mojang.com/c.jar"}}
+    }))
+    .unwrap();
+    let child: VersionJson = serde_json::from_value(json!({
+        "id": "fabric-loader-0.16.9-1.21.1", "inheritsFrom": "1.21.1", "mainClass": "net.fabricmc.loader.impl.launch.knot.KnotClient",
+        "arguments": {"game": [], "jvm": ["-DFabricMcEmu= net.minecraft.client.main.Main "]},
+        "libraries": [{"name": "org.ow2.asm:asm:9.7", "url": "https://maven.fabricmc.net/"}, {"name": "net.fabricmc:fabric-loader:0.16.9", "url": "https://maven.fabricmc.net/"}]
+    }))
+    .unwrap();
+    let r = Resolved::merge(Some(&child), &parent, &win()).unwrap();
+    assert_eq!(r.id, "fabric-loader-0.16.9-1.21.1");
+    assert_eq!(r.vanilla_id, "1.21.1");
+    assert_eq!(r.main_class, "net.fabricmc.loader.impl.launch.knot.KnotClient");
+    let names: Vec<_> = r.libraries.iter().map(|l| l.name.as_str()).collect();
+    assert_eq!(names, ["org.ow2.asm:asm:9.7", "net.fabricmc:fabric-loader:0.16.9", "com.mojang:brigadier:1.3.10"]);
+    assert_eq!(r.libraries[0].url.as_deref(), Some("https://maven.fabricmc.net/org/ow2/asm/asm/9.7/asm-9.7.jar"));
+    assert!(r.libraries[0].sha1.is_none());
+    assert_eq!(r.jvm_args.len(), 3);
+    let mut wrong = child.clone();
+    wrong.inherits_from = Some("1.20.1".into());
+    assert!(Resolved::merge(Some(&wrong), &parent, &win()).is_err());
+}

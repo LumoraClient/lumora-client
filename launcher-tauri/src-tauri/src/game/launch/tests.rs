@@ -22,6 +22,7 @@ fn version(modern: bool) -> Resolved {
     };
     Resolved {
         id: "1.21.11".into(),
+        vanilla_id: "1.21.11".into(),
         kind: Some("release".into()),
         main_class: "net.minecraft.client.main.Main".into(),
         jvm_args: jvm,
@@ -61,6 +62,7 @@ fn builds_lumora_loader_command() {
         window: Some((1280, 720)),
         system_properties: vec!["-Dlumora.profile=1.21.11".into()],
         loader: Some(&loader),
+        quick_play: None,
     };
     let cmd = build(&r, &win());
     let pos = |s: &str| cmd.iter().position(|a| a == s).unwrap_or_else(|| panic!("{s} missing in {cmd:?}"));
@@ -103,6 +105,7 @@ fn vanilla_classpath_ends_with_client_jar() {
         window: None,
         system_properties: vec![],
         loader: None,
+        quick_play: None,
     };
     let cmd = build(&r, &win());
     let cp = cmd.iter().position(|a| a == "-cp").map(|i| &cmd[i + 1]).unwrap();
@@ -169,4 +172,25 @@ fn theme_seed_applies_once() {
     std::fs::write(lumora.join("config/lumora-client.json"), r#"{"theme":"lumora"}"#).unwrap();
     seed_theme(&lumora, &Config::load(&f));
     assert!(std::fs::read_to_string(lumora.join("config/lumora-client.json")).unwrap().contains("\"lumora\""));
+}
+
+#[test]
+fn carries_lumora_settings_into_an_empty_folder_only() {
+    let dir = tempfile::tempdir().unwrap();
+    let from = Layout { game_dir: dir.path().join("g"), version_dir: dir.path().join("v"), lumora_dir: dir.path().join("shared") };
+    let to = Layout { lumora_dir: dir.path().join("own"), ..from.clone() };
+    std::fs::create_dir_all(from.lumora_dir.join("config/hud")).unwrap();
+    std::fs::write(from.lumora_dir.join("config/hud/layout.json"), "{}").unwrap();
+    std::fs::create_dir_all(to.lumora_dir.join("addons")).unwrap();
+    std::fs::create_dir_all(to.lumora_dir.join("config.copying/stale")).unwrap();
+    std::fs::create_dir_all(from.lumora_dir.join("addons")).unwrap();
+    std::fs::write(from.lumora_dir.join("addons/a.jar"), "x").unwrap();
+
+    let copied = carry_settings(&from, &to).unwrap();
+    assert_eq!(copied, vec!["config"]);
+    assert_eq!(std::fs::read_to_string(to.lumora_dir.join("config/hud/layout.json")).unwrap(), "{}");
+    assert!(!to.lumora_dir.join("config.copying").exists());
+    // an existing folder is never overwritten
+    assert!(!to.lumora_dir.join("addons/a.jar").exists());
+    assert!(carry_settings(&from, &from).unwrap().is_empty());
 }

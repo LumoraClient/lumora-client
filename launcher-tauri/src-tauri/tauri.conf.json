@@ -13,11 +13,11 @@
     "windows": [
       {
         "label": "main",
-        "title": "Lumora Launcher",
-        "width": 1200,
-        "height": 760,
-        "minWidth": 960,
-        "minHeight": 620,
+        "title": "Lumora Client",
+        "width": 1320,
+        "height": 840,
+        "minWidth": 1180,
+        "minHeight": 720,
         "backgroundColor": "#070B14"
       }
     ],

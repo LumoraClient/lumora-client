@@ -74,6 +74,11 @@ impl LauncherPaths {
         self.root.join("custom-instances")
     }
 
+    /// Play time per instance (`config/playstats.json` of the game data folder).
+    pub fn play_stats(&self) -> PathBuf {
+        self.root.join("config").join("playstats.json")
+    }
+
     pub fn addon_library(&self) -> PathBuf {
         self.root.join("addons")
     }

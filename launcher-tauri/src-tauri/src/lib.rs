@@ -7,9 +7,11 @@ mod auth;
 mod fsutil;
 mod game;
 mod i18n;
+mod nbt;
 mod net;
 mod paths;
 mod secret;
+mod skin;
 
 use std::sync::{Arc, Mutex};
 
@@ -26,6 +28,7 @@ pub struct AppState {
     auth: Authenticator,
     login: Mutex<Option<Login>>,
     game: game::Game,
+    http: reqwest::Client,
 }
 
 /// The sign-in in progress (at most one).
@@ -236,13 +239,149 @@ async fn fresh_session(state: &AppState) -> Result<Option<accounts::Session>, Au
 }
 
 #[tauri::command]
+fn appearance(state: State<'_, AppState>) -> game::config::Appearance {
+    state.game.appearance()
+}
+
+/// Skin of a player (public profile UUID) for the account head; None offline or without skin.
+#[tauri::command]
+async fn player_skin(state: State<'_, AppState>, uuid: String) -> Result<Option<String>, ()> {
+    Ok(skin::skin_data_url(&state.http, &uuid).await)
+}
+
+#[tauri::command]
 fn play_selection(state: State<'_, AppState>) -> game::Selection {
     state.game.selection()
 }
 
 #[tauri::command]
-fn play_select(state: State<'_, AppState>, profile: String, flavor: String) -> Result<(), UiError> {
-    Ok(state.game.select(&profile, &flavor)?)
+fn play_select(state: State<'_, AppState>, key: String) -> Result<(), UiError> {
+    Ok(state.game.select(&key)?)
+}
+
+/// All instances on the list (built-in ones first, then own ones by name).
+#[tauri::command]
+fn instances_list(state: State<'_, AppState>) -> Vec<game::instances::InstanceInfo> {
+    state.game.instance_list()
+}
+
+#[tauri::command]
+fn instances_addable(state: State<'_, AppState>) -> Vec<game::instances::InstanceInfo> {
+    state.game.instances_addable()
+}
+
+#[tauri::command]
+fn instances_add_built_in(state: State<'_, AppState>, profile: String, lumora: bool) -> Result<game::instances::InstanceInfo, UiError> {
+    Ok(state.game.instance_add_built_in(&profile, lumora)?)
+}
+
+#[tauri::command]
+fn instances_remove_built_in(state: State<'_, AppState>, key: String) -> Result<(), UiError> {
+    Ok(state.game.instance_remove_built_in(&key)?)
+}
+
+#[tauri::command]
+fn instances_create(state: State<'_, AppState>, spec: game::instances::Instance) -> Result<game::instances::InstanceInfo, UiError> {
+    Ok(state.game.instance_create(&spec)?)
+}
+
+#[tauri::command]
+fn instances_rename(state: State<'_, AppState>, key: String, name: String) -> Result<game::instances::InstanceInfo, UiError> {
+    Ok(state.game.instance_rename(&key, &name)?)
+}
+
+#[tauri::command]
+fn instances_update(state: State<'_, AppState>, key: String, changes: game::instances::Instance) -> Result<game::instances::InstanceInfo, UiError> {
+    Ok(state.game.instance_update(&key, &changes)?)
+}
+
+#[tauri::command]
+fn instances_duplicate(state: State<'_, AppState>, key: String, name: String) -> Result<game::instances::InstanceInfo, UiError> {
+    Ok(state.game.instance_duplicate(&key, &name)?)
+}
+
+/// Deletes an own instance with its worlds; the UI has asked the player first.
+#[tauri::command]
+fn instances_delete(state: State<'_, AppState>, key: String) -> Result<(), UiError> {
+    Ok(state.game.instance_delete(&key)?)
+}
+
+/// Opens the game folder of an instance (saves, mods, options) in the file explorer.
+#[tauri::command]
+fn instances_open_folder(state: State<'_, AppState>, key: String) -> Result<(), UiError> {
+    let dir = state.game.instance_game_dir(&key)?;
+    tauri_plugin_opener::open_path(&dir, None::<&str>).map_err(|e| {
+        log::warn!("Open folder failed: {e}");
+        UiError { key: "error.open_folder".into(), args: Vec::new() }
+    })
+}
+
+/// Lets the player choose a PNG/JPEG for an own instance (native file dialog); None when cancelled.
+#[tauri::command]
+async fn instances_choose_icon(app: tauri::AppHandle, state: State<'_, AppState>, key: String) -> Result<Option<game::instances::InstanceInfo>, UiError> {
+    use tauri_plugin_dialog::DialogExt;
+    let picked = app.dialog().file().add_filter("PNG / JPEG", &["png", "jpg", "jpeg"]).blocking_pick_file();
+    let Some(path) = picked.and_then(|p| p.into_path().ok()) else { return Ok(None) };
+    Ok(Some(state.game.instance_set_icon(&key, &path)?))
+}
+
+/// Lets the player choose a Java executable for an instance (native file dialog); None when cancelled.
+#[tauri::command]
+async fn pick_java(app: tauri::AppHandle) -> Option<String> {
+    use tauri_plugin_dialog::DialogExt;
+    let picked = app.dialog().file().add_filter("Java", &["exe"]).blocking_pick_file();
+    picked.and_then(|p| p.into_path().ok()).map(|p| p.display().to_string())
+}
+
+#[tauri::command]
+fn instances_folder_choice(state: State<'_, AppState>, key: String) -> Result<game::FolderChoice, UiError> {
+    Ok(state.game.folder_choice(&key)?)
+}
+
+#[tauri::command]
+fn instances_set_folder_choice(state: State<'_, AppState>, key: String, own: bool, shared: bool) -> Result<game::FolderChoice, UiError> {
+    Ok(state.game.set_folder_choice(&key, own, shared)?)
+}
+
+/// Sort and view of the instances page, and the launcher-wide memory an instance without its own setting uses.
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct InstancesView {
+    sort: String,
+    view: String,
+    default_max_memory_mb: u32,
+    default_min_memory_mb: u32,
+}
+
+#[tauri::command]
+fn instances_view(state: State<'_, AppState>) -> InstancesView {
+    let (sort, view, (max, min)) = state.game.instances_view();
+    InstancesView { sort, view, default_max_memory_mb: max, default_min_memory_mb: min }
+}
+
+#[tauri::command]
+fn instances_set_view(state: State<'_, AppState>, sort: String, view: String) -> Result<(), UiError> {
+    Ok(state.game.set_instances_view(&sort, &view)?)
+}
+
+#[tauri::command]
+async fn game_versions(state: State<'_, AppState>, snapshots: bool, loader: Option<String>) -> Result<Vec<game::mojang::GameVersion>, UiError> {
+    Ok(state.game.game_versions(snapshots, loader.as_deref()).await?)
+}
+
+#[tauri::command]
+async fn loader_versions(state: State<'_, AppState>, loader: String, minecraft: String) -> Result<Vec<game::loader::LoaderVersion>, UiError> {
+    Ok(state.game.loader_versions(&loader, &minecraft).await?)
+}
+
+#[tauri::command]
+fn lumora_versions(state: State<'_, AppState>) -> Vec<game::LumoraVersion> {
+    state.game.lumora_versions()
+}
+
+#[tauri::command]
+fn lumora_on_loader(state: State<'_, AppState>, loader: String, minecraft: String) -> bool {
+    state.game.lumora_on_loader(&loader, &minecraft)
 }
 
 #[tauri::command]
@@ -250,9 +389,19 @@ fn play_running(state: State<'_, AppState>) -> Vec<game::RunningGame> {
     state.game.running()
 }
 
-/// Installs or repairs the profile and starts Minecraft; progress and the end of the game arrive as `play` events.
+/// Installs or repairs an instance (None = the selected one) and starts Minecraft; progress and the end of the game arrive as `play` events.
 #[tauri::command]
-async fn play_start(app: AppHandle, state: State<'_, AppState>, profile: String, flavor: String, repair: bool) -> Result<u32, UiError> {
+#[allow(clippy::too_many_arguments)]
+async fn play_start(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    instance: Option<String>,
+    repair: bool,
+    quick_play: Option<game::launch::QuickPlay>,
+) -> Result<u32, UiError> {
+    if quick_play.as_ref().is_some_and(|q| !q.valid()) {
+        return Err(UiError { key: "play.failed".into(), args: vec![] });
+    }
     let emit: game::Emit = Arc::new(move |e: game::PlayEvent| {
         let _ = app.emit("play", e);
     });
@@ -269,7 +418,15 @@ async fn play_start(app: AppHandle, state: State<'_, AppState>, profile: String,
             xuid: s.xuid.clone(),
         })
     };
-    Ok(state.game.play(&profile, flavor != "vanilla", repair, emit, session).await?)
+    let key = instance.unwrap_or_else(|| state.game.selection().selected.key);
+    Ok(state.game.play(&key, repair, quick_play, emit, session).await?)
+}
+
+/// The first five servers of the selected version's server list for the start page (Quick Play); empty when
+/// switched off in the settings.
+#[tauri::command]
+fn quick_play_servers(state: State<'_, AppState>) -> Vec<game::QuickPlayServer> {
+    state.game.quick_play_servers()
 }
 
 #[tauri::command]
@@ -291,8 +448,10 @@ pub fn run() {
         login: Mutex::new(None),
         game: game::Game::new(paths.clone(), net::download_client(), bundled_dir()),
         paths: paths.clone(),
+        http: net::client(),
     };
     tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
         .plugin(
             tauri_plugin_log::Builder::new()
                 .clear_targets()
@@ -307,6 +466,8 @@ pub fn run() {
         .manage(state)
         .invoke_handler(tauri::generate_handler![
             app_info,
+            appearance,
+            player_skin,
             accounts_list,
             accounts_set_active,
             accounts_remove,
@@ -319,9 +480,30 @@ pub fn run() {
             login_open_verification,
             play_selection,
             play_select,
+            instances_list,
+            instances_addable,
+            instances_add_built_in,
+            instances_remove_built_in,
+            instances_create,
+            instances_rename,
+            instances_update,
+            instances_duplicate,
+            instances_delete,
+            instances_open_folder,
+            instances_choose_icon,
+            instances_view,
+            instances_set_view,
+            instances_folder_choice,
+            instances_set_folder_choice,
+            pick_java,
+            game_versions,
+            loader_versions,
+            lumora_versions,
+            lumora_on_loader,
             play_running,
             play_start,
             play_cancel,
+            quick_play_servers,
             play_stop
         ])
         .run(tauri::generate_context!())

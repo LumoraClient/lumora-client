@@ -22,6 +22,17 @@ pub const TRUSTED_HOSTS: &[&str] = &[
     "launcher.mojang.com",
     "libraries.minecraft.net",
     "resources.download.minecraft.net",
+    // mod loaders: Fabric and Legacy Fabric (1.8.9 / 1.12.2) meta and Maven, Quilt meta and Maven, Forge and NeoForge
+    // Maven (installers, libraries, version lists); every file is checked against the hash its publisher states
+    "meta.fabricmc.net",
+    "maven.fabricmc.net",
+    "meta.legacyfabric.net",
+    "maven.legacyfabric.net",
+    "meta.quiltmc.org",
+    "maven.quiltmc.org",
+    "maven.minecraftforge.net",
+    "files.minecraftforge.net",
+    "maven.neoforged.net",
 ];
 
 #[derive(Clone, Debug)]
@@ -88,6 +99,11 @@ impl Downloader {
         Ok(())
     }
 
+    /// The token that cancels this preparation (also ends a running loader installer tool).
+    pub fn cancel_token(&self) -> CancellationToken {
+        self.cancel.clone()
+    }
+
     fn cancelled(&self) -> GResult<()> {
         if self.cancel.is_cancelled() {
             return Err(GameError::new("install.cancelled", &[]));
@@ -124,6 +140,44 @@ impl Downloader {
             self.backoff(attempt).await;
         }
         Err(GameError::tech(last))
+    }
+
+    /// A small binary file (at most `max` bytes), e.g. an old Forge library whose accepted hashes the caller checks.
+    pub async fn fetch_bytes(&self, url: &str, max: usize) -> GResult<Vec<u8>> {
+        self.check_trusted(url)?;
+        let mut last = String::new();
+        for attempt in 1..=self.max_attempts {
+            self.cancelled()?;
+            match self.http.get(url).timeout(Duration::from_secs(120)).send().await {
+                Ok(r) if r.status().as_u16() == 200 => {
+                    if r.content_length().is_some_and(|l| l > max as u64) {
+                        bail!("{url} is larger than {max} bytes");
+                    }
+                    match r.bytes().await {
+                        Ok(b) if b.len() <= max => return Ok(b.to_vec()),
+                        Ok(_) => bail!("{url} is larger than {max} bytes"),
+                        Err(e) => last = format!("{url}: {}", short(&e)),
+                    }
+                }
+                Ok(r) => {
+                    let s = r.status().as_u16();
+                    last = format!("HTTP {s} for {url}");
+                    if !retryable(s) {
+                        bail!("{last}");
+                    }
+                }
+                Err(e) => last = format!("{url}: {}", short(&e)),
+            }
+            self.backoff(attempt).await;
+        }
+        Err(GameError::tech(last))
+    }
+
+    /// The `.sha1` a Maven publishes next to an artifact (first word, checked to be a SHA-1).
+    pub async fn maven_sha1(&self, artifact_url: &str) -> GResult<Expected> {
+        let body = self.fetch_string(&format!("{artifact_url}.sha1")).await?;
+        let sha1 = body.split_whitespace().next().unwrap_or("");
+        Expected::sha1(sha1).map_err(|_| GameError::tech(format!("invalid SHA-1 for {artifact_url}")))
     }
 
     /// A metadata document checked against its known hash.

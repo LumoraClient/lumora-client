@@ -13,6 +13,17 @@ use crate::paths::{LauncherPaths, APP_DIR_NAME};
 
 pub const MIN_MEMORY_MB: u32 = 1024;
 pub const MAX_MEMORY_MB: u32 = 65536;
+pub const DEFAULT_ACCENT: &str = "#3B82F6";
+
+/// Look of the launcher (Einstellungen › Darstellung), as the Swing launcher's Theme reads it.
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Appearance {
+    pub accent_color: String,
+    pub pixel_style: bool,
+    pub reduce_motion: bool,
+    pub quick_play: bool,
+}
 
 #[derive(Clone, Debug)]
 pub struct Config {
@@ -83,12 +94,20 @@ impl Config {
         self.string("selectedProfile")
     }
 
-    pub fn selected_flavor(&self) -> String {
-        self.string("selectedFlavor").filter(|f| f == "vanilla").unwrap_or_else(|| "lumora".into())
+    /// Selection key of the selected instance (`custom:<id>` or a built-in id), if one was chosen.
+    pub fn selected_instance(&self) -> Option<String> {
+        static KEY: std::sync::LazyLock<regex::Regex> =
+            std::sync::LazyLock::new(|| regex::Regex::new(r"^(custom:)?[a-z0-9][a-z0-9.-]{0,47}$").expect("valid regex"));
+        self.string("selectedInstance").filter(|s| KEY.is_match(s))
     }
 
-    pub fn visible_profiles(&self) -> Vec<String> {
-        self.list("visibleProfiles")
+    /// Built-in instances on the instance list; None until the list was first set up.
+    pub fn added_instances(&self) -> Option<Vec<String>> {
+        self.doc.get("addedInstances").filter(|v| v.is_array()).map(|_| self.list("addedInstances"))
+    }
+
+    pub fn selected_flavor(&self) -> String {
+        self.string("selectedFlavor").filter(|f| f == "vanilla").unwrap_or_else(|| "lumora".into())
     }
 
     pub fn max_memory_mb(&self) -> u32 {
@@ -114,6 +133,16 @@ impl Config {
         }
     }
 
+    /// Sort of the instances page: "recent" (default), "name", "version" or "loader".
+    pub fn instances_sort(&self) -> String {
+        self.get::<String>("instancesSort").filter(|s| ["recent", "name", "version", "loader"].contains(&s.as_str())).unwrap_or_else(|| "recent".into())
+    }
+
+    /// View of the instances page: "grid" (default) or "list".
+    pub fn instances_view(&self) -> String {
+        self.get::<String>("instancesView").filter(|s| s == "grid" || s == "list").unwrap_or_else(|| "grid".into())
+    }
+
     pub fn multiple_instances(&self) -> bool {
         self.bool_or("multipleInstances", false)
     }
@@ -130,6 +159,17 @@ impl Config {
                 shared_settings: o.get("sharedSettings").and_then(Value::as_bool).unwrap_or(true),
             },
             None => InstanceChoice { own: false, shared_settings: true },
+        }
+    }
+
+    /// Stores a built-in instance's game folder choice (`instances.<id>` = {own, sharedSettings}).
+    pub fn set_instance_choice(&mut self, id: &str, choice: InstanceChoice) {
+        let map = self.doc.entry("instances").or_insert_with(|| Value::Object(Map::new()));
+        if !map.is_object() {
+            *map = Value::Object(Map::new());
+        }
+        if let Value::Object(m) = map {
+            m.insert(id.into(), serde_json::json!({ "own": choice.own, "sharedSettings": choice.shared_settings }));
         }
     }
 
@@ -181,6 +221,43 @@ impl Config {
 
     pub fn social_share_server(&self) -> bool {
         self.bool_or("socialShareServer", true)
+    }
+
+    fn schema_version(&self) -> u32 {
+        self.get("schemaVersion").unwrap_or(0)
+    }
+
+    /// Accent colour `#RRGGBB` (Einstellungen › Darstellung); the old default violet of schema 1 became blue.
+    pub fn accent_color(&self) -> String {
+        let valid = regex::Regex::new(r"^#[0-9a-fA-F]{6}$").expect("valid regex");
+        match self.string("accentColor") {
+            Some(c) if self.schema_version() < 2 && c.eq_ignore_ascii_case("#8B5CF6") => DEFAULT_ACCENT.into(),
+            Some(c) if valid.is_match(&c) => c,
+            _ => DEFAULT_ACCENT.into(),
+        }
+    }
+
+    /// Lumora pixel design; it became the default with schema 3 (then it can be switched off again).
+    pub fn pixel_style(&self) -> bool {
+        self.schema_version() < 3 || self.bool_or("pixelStyle", true)
+    }
+
+    pub fn reduce_motion(&self) -> bool {
+        self.bool_or("reduceMotion", false)
+    }
+
+    /// Quick Play bar of the start page.
+    pub fn quick_play(&self) -> bool {
+        self.bool_or("quickPlay", true)
+    }
+
+    pub fn appearance(&self) -> Appearance {
+        Appearance {
+            accent_color: self.accent_color(),
+            pixel_style: self.pixel_style(),
+            reduce_motion: self.reduce_motion(),
+            quick_play: self.quick_play(),
+        }
     }
 
     pub fn game_theme(&self) -> Option<String> {

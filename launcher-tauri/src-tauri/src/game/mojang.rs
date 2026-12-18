@@ -22,6 +22,8 @@ pub struct VersionJson {
     #[serde(default, rename = "type")]
     pub kind: Option<String>,
     #[serde(default)]
+    pub inherits_from: Option<String>,
+    #[serde(default)]
     pub main_class: Option<String>,
     #[serde(default)]
     pub arguments: Option<Arguments>,
@@ -311,10 +313,12 @@ const LEGACY_JVM_ARGS: &[&str] = &[
     "${classpath}",
 ];
 
-/// A version JSON filtered for this OS (merging with a loader profile follows with the mod loaders).
+/// A version JSON filtered for this OS, merged with a loader profile where there is one (`ResolvedVersion.merge`).
 #[derive(Clone, Debug)]
 pub struct Resolved {
     pub id: String,
+    /// Id of the vanilla version (the loader profile's parent).
+    pub vanilla_id: String,
     pub kind: Option<String>,
     pub main_class: String,
     pub jvm_args: Vec<Value>,
@@ -329,87 +333,117 @@ pub struct Resolved {
 
 impl Resolved {
     pub fn new(v: &VersionJson, os: &Os) -> GResult<Self> {
-        let legacy = v.minecraft_arguments.as_deref().filter(|s| !s.trim().is_empty());
-        if v.arguments.is_none() && legacy.is_none() {
-            bail!("Version {} has neither 'arguments' nor 'minecraftArguments'", v.id);
+        Self::merge(None, v, os)
+    }
+
+    /// The vanilla version with a loader profile on top: the profile's libraries first (they win over the vanilla ones
+    /// with the same group and artifact), its arguments after the vanilla ones, its main class.
+    pub fn merge(child: Option<&VersionJson>, parent: &VersionJson, os: &Os) -> GResult<Self> {
+        if let Some(c) = child {
+            if c.inherits_from.as_ref().is_some_and(|i| *i != parent.id) {
+                bail!("Profile {} inherits from {} but parent is {}", c.id, c.inherits_from.as_deref().unwrap_or(""), parent.id);
+            }
+        }
+        let legacy = parent.minecraft_arguments.as_deref().filter(|s| !s.trim().is_empty());
+        if parent.arguments.is_none() && legacy.is_none() {
+            bail!("Version {} has neither 'arguments' nor 'minecraftArguments'", parent.id);
         }
         let mut libs: Vec<ResolvedLibrary> = Vec::new();
         let mut natives: Vec<NativeLibrary> = Vec::new();
         let mut taken: HashSet<String> = HashSet::new();
-        for l in &v.libraries {
-            if !allowed(l.rules.as_deref(), os, &HashMap::new()) {
-                continue;
-            }
-            let c = Maven::parse(&l.name)?;
-            let key = c.dedupe_key();
-            if let Some(map) = l.natives.as_ref().filter(|m| !m.is_empty()) {
-                // own namespace: Mojang lists e.g. org.lwjgl:lwjgl twice (classes and natives) from 1.13 to 1.18
-                if !taken.insert(format!("natives:{key}")) {
-                    continue;
-                }
-                add_native(&mut natives, l, map, &c, os);
-                if let Some(a) = l.downloads.as_ref().and_then(|d| d.artifact.as_ref()).filter(|a| a.url.is_some()) {
-                    if taken.insert(key) {
-                        libs.push(ResolvedLibrary {
-                            name: l.name.clone(),
-                            path: a.path.clone().filter(|p| !p.is_empty()).unwrap_or_else(|| c.path()),
-                            url: a.url.clone(),
-                            sha1: a.sha1.clone(),
-                            size: a.size,
-                        });
-                    }
-                }
-                continue;
-            }
-            if !taken.insert(key) {
-                continue;
-            }
-            let lib = match l.downloads.as_ref().and_then(|d| d.artifact.as_ref()) {
-                Some(a) => ResolvedLibrary {
-                    name: l.name.clone(),
-                    path: a.path.clone().filter(|p| !p.is_empty()).unwrap_or_else(|| c.path()),
-                    url: a.url.clone().filter(|u| !u.is_empty()),
-                    sha1: a.sha1.clone(),
-                    size: a.size,
-                },
-                None => {
-                    let base = l.url.clone().unwrap_or_else(|| "https://libraries.minecraft.net/".into());
-                    let base = if base.ends_with('/') { base } else { format!("{base}/") };
-                    ResolvedLibrary {
-                        name: l.name.clone(),
-                        path: c.path(),
-                        url: Some(format!("{base}{}", c.path())),
-                        sha1: l.sha1.clone().filter(|s| !s.is_empty()),
-                        size: l.size.unwrap_or(0),
-                    }
-                }
-            };
-            libs.push(lib);
+        if let Some(c) = child {
+            add_libraries(&mut libs, &mut natives, &mut taken, &c.libraries, os)?;
         }
-        let (jvm, game) = match &v.arguments {
+        add_libraries(&mut libs, &mut natives, &mut taken, &parent.libraries, os)?;
+        let (mut jvm, mut game) = match &parent.arguments {
             Some(a) => (a.jvm.clone(), a.game.clone()),
-            None => (
-                LEGACY_JVM_ARGS.iter().map(|s| Value::String((*s).into())).collect(),
-                legacy.unwrap_or("").split_whitespace().map(|s| Value::String(s.into())).collect(),
-            ),
+            None => {
+                // a loader profile with its own legacy string replaces the vanilla one (as the official launcher does)
+                let own = child.and_then(|c| c.minecraft_arguments.as_deref()).filter(|s| !s.trim().is_empty());
+                (
+                    LEGACY_JVM_ARGS.iter().map(|s| Value::String((*s).into())).collect(),
+                    own.or(legacy).unwrap_or("").split_whitespace().map(|s| Value::String(s.into())).collect(),
+                )
+            }
         };
-        let client = v.downloads.get("client").filter(|c| c.sha1.is_some() && c.url.is_some()).cloned();
-        let Some(client_jar) = client else { bail!("Version {} has no client download", v.id) };
-        let Some(asset_index) = v.asset_index.clone() else { bail!("Version {} has no asset index", v.id) };
+        if let Some(a) = child.and_then(|c| c.arguments.as_ref()) {
+            jvm.extend(a.jvm.iter().cloned());
+            game.extend(a.game.iter().cloned());
+        }
+        let client = parent.downloads.get("client").filter(|c| c.sha1.is_some() && c.url.is_some()).cloned();
+        let Some(client_jar) = client else { bail!("Version {} has no client download", parent.id) };
+        let Some(asset_index) = parent.asset_index.clone() else { bail!("Version {} has no asset index", parent.id) };
+        let main_class = child.and_then(|c| c.main_class.clone()).or_else(|| parent.main_class.clone());
         Ok(Self {
-            id: v.id.clone(),
-            kind: v.kind.clone(),
-            main_class: v.main_class.clone().ok_or_else(|| GameError::tech(format!("Version {} has no main class", v.id)))?,
+            id: child.map(|c| c.id.clone()).unwrap_or_else(|| parent.id.clone()),
+            vanilla_id: parent.id.clone(),
+            kind: parent.kind.clone(),
+            main_class: main_class.ok_or_else(|| GameError::tech(format!("Version {} has no main class", parent.id)))?,
             jvm_args: jvm,
             game_args: game,
             libraries: libs,
             natives,
             asset_index,
             client_jar,
-            java_version: v.java_version.clone(),
-            logging: v.logging.as_ref().and_then(|l| l.client.clone()),
+            java_version: parent.java_version.clone(),
+            logging: parent.logging.as_ref().and_then(|l| l.client.clone()),
         })
     }
+}
+
+fn add_libraries(libs: &mut Vec<ResolvedLibrary>, natives: &mut Vec<NativeLibrary>, taken: &mut HashSet<String>, list: &[Library], os: &Os) -> GResult<()> {
+    for l in list {
+        if !allowed(l.rules.as_deref(), os, &HashMap::new()) {
+            continue;
+        }
+        let c = Maven::parse(&l.name)?;
+        let key = c.dedupe_key();
+        if let Some(map) = l.natives.as_ref().filter(|m| !m.is_empty()) {
+            // own namespace: Mojang lists e.g. org.lwjgl:lwjgl twice (classes and natives) from 1.13 to 1.18
+            if !taken.insert(format!("natives:{key}")) {
+                continue;
+            }
+            add_native(natives, l, map, &c, os);
+            if let Some(a) = l.downloads.as_ref().and_then(|d| d.artifact.as_ref()).filter(|a| a.url.is_some()) {
+                if taken.insert(key) {
+                    libs.push(ResolvedLibrary {
+                        name: l.name.clone(),
+                        path: a.path.clone().filter(|p| !p.is_empty()).unwrap_or_else(|| c.path()),
+                        url: a.url.clone(),
+                        sha1: a.sha1.clone(),
+                        size: a.size,
+                    });
+                }
+            }
+            continue;
+        }
+        if !taken.insert(key) {
+            continue;
+        }
+        let lib = match l.downloads.as_ref().and_then(|d| d.artifact.as_ref()) {
+            Some(a) => ResolvedLibrary {
+                name: l.name.clone(),
+                path: a.path.clone().filter(|p| !p.is_empty()).unwrap_or_else(|| c.path()),
+                // an empty url: created by the loader installer (no download source)
+                url: a.url.clone().filter(|u| !u.is_empty()),
+                sha1: a.sha1.clone().filter(|s| !s.is_empty()),
+                size: a.size,
+            },
+            None => {
+                let base = l.url.clone().unwrap_or_else(|| "https://libraries.minecraft.net/".into());
+                let base = if base.ends_with('/') { base } else { format!("{base}/") };
+                ResolvedLibrary {
+                    name: l.name.clone(),
+                    path: c.path(),
+                    url: Some(format!("{base}{}", c.path())),
+                    sha1: l.sha1.clone().filter(|s| !s.is_empty()),
+                    size: l.size.unwrap_or(0),
+                }
+            }
+        };
+        libs.push(lib);
+    }
+    Ok(())
 }
 
 fn add_native(out: &mut Vec<NativeLibrary>, l: &Library, map: &HashMap<String, String>, c: &Maven, os: &Os) {
@@ -447,8 +481,39 @@ struct Manifest {
 #[derive(Deserialize)]
 struct ManifestEntry {
     id: String,
+    #[serde(default, rename = "type")]
+    kind: String,
     url: String,
     sha1: String,
+}
+
+/// One entry of Mojang's version list.
+#[derive(Clone, Debug, serde::Serialize)]
+pub struct GameVersion {
+    pub id: String,
+    #[serde(rename = "type")]
+    pub kind: String,
+}
+
+/// Minecraft versions from Mojang's manifest, newest first: releases, and snapshots too if asked. The list is kept in
+/// `versions/version_manifest_v2.json` so instance creation also works offline.
+pub async fn game_versions(dl: &Downloader, versions_dir: &Path, snapshots: bool) -> GResult<Vec<GameVersion>> {
+    let cached = versions_dir.join("version_manifest_v2.json");
+    let body = match dl.fetch_string(VERSION_MANIFEST).await {
+        Ok(b) => {
+            fsutil::write_atomically(&cached, b.as_bytes())?;
+            b
+        }
+        Err(e) => std::fs::read_to_string(&cached).map_err(|_| e)?,
+    };
+    let m: Manifest = serde_json::from_str(&body)?;
+    let id = regex::Regex::new(r"^[0-9A-Za-z._ -]{1,32}$").expect("valid regex");
+    Ok(m
+        .versions
+        .into_iter()
+        .filter(|e| id.is_match(&e.id) && (e.kind == "release" || snapshots && e.kind == "snapshot"))
+        .map(|e| GameVersion { id: e.id, kind: e.kind })
+        .collect())
 }
 
 /// Mojang's version JSON for `version`, verified against the manifest and cached in `versions/<v>/<v>.json`;

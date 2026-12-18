@@ -14,6 +14,14 @@ export interface AccountList {
   accounts: Account[];
 }
 
+/** Look from the settings (Einstellungen › Darstellung). */
+export interface Appearance {
+  accentColor: string;
+  pixelStyle: boolean;
+  reduceMotion: boolean;
+  quickPlay: boolean;
+}
+
 export interface AppInfo {
   version: string;
   dataDir: string;
@@ -32,17 +40,94 @@ export interface UiError {
   args: string[];
 }
 
-export interface ProfileInfo {
+export interface InstanceInfo {
+  key: string;
   id: string;
-  displayName: string;
+  name: string;
+  kind: "lumora" | "vanilla" | "fabric" | "quilt" | "forge" | "neoforge";
+  kindLabel: string;
   minecraftVersion: string;
+  loaderVersion: string | null;
+  loaderPinned: boolean;
+  lumoraClient: boolean;
+  builtIn: boolean;
+  profileId: string | null;
+  /** Own icon as a data URL. */
+  icon: string | null;
+  source: string | null;
+  author: string | null;
+  group: string | null;
+  created: string | null;
+  javaPath: string | null;
+  minMemoryMb: number | null;
+  maxMemoryMb: number | null;
+  windowWidth: number | null;
+  windowHeight: number | null;
+  jvmArgs: string[];
+  /** Epoch ms of the last start, 0 = never. */
+  lastPlayed: number;
+  playSeconds: number;
+  launches: number;
+  folder: string | null;
+}
+
+/** Fields for creating or changing an own instance (the instance.json format). */
+export interface InstanceSpec {
+  name: string;
+  kind: string;
+  minecraftVersion: string;
+  loaderVersion?: string | null;
+  loaderPinned?: boolean;
+  lumoraClient?: boolean;
+  javaPath?: string | null;
+  minMemoryMb?: number | null;
+  maxMemoryMb?: number | null;
+  windowWidth?: number | null;
+  windowHeight?: number | null;
+  jvmArgs?: string[];
+  group?: string | null;
+}
+
+export interface GameVersion {
+  id: string;
+  type: string;
+}
+
+/** Game folder of a built-in instance: the standard folder or its own; Lumora settings shared or its own. */
+export interface FolderChoice {
+  own: boolean;
+  sharedSettings: boolean;
+  gameDir: string;
+  configDir: string;
+}
+
+/** A Minecraft version the Lumora Client runs on and its built-in profile. */
+export interface LumoraVersion {
+  minecraftVersion: string;
+  profile: string;
+}
+
+export interface LoaderVersion {
+  version: string;
+  label: string;
+  stable: boolean;
+  recommended: boolean;
 }
 
 export interface Selection {
-  profiles: ProfileInfo[];
-  selected: string;
-  flavor: "lumora" | "vanilla";
+  selected: InstanceInfo;
+  multipleInstances: boolean;
 }
+
+/** A server of the start page's Quick Play bar (icon: PNG data URL). */
+export interface QuickPlayServer {
+  name: string;
+  address: string;
+  icon: string | null;
+}
+
+/** Start straight into a world (folder name) or onto a server ("host[:port]"). */
+export type QuickPlay = { kind: "singleplayer" | "multiplayer"; target: string };
 
 export interface RunningGame {
   instanceId: string;
@@ -65,6 +150,9 @@ export interface PlayEvent {
 
 export const api = {
   appInfo: () => invoke<AppInfo>("app_info"),
+  appearance: () => invoke<Appearance>("appearance"),
+  /** The player's skin as a data URL (public profile, Mojang servers only), null when not available. */
+  playerSkin: (uuid: string) => invoke<string | null>("player_skin", { uuid }),
   accounts: () => invoke<AccountList>("accounts_list"),
   setActive: (uuid: string) => invoke<AccountList>("accounts_set_active", { uuid }),
   remove: (uuid: string) => invoke<AccountList>("accounts_remove", { uuid }),
@@ -76,10 +164,35 @@ export const api = {
   loginReopenBrowser: () => invoke<void>("login_reopen_browser"),
   loginOpenVerification: () => invoke<void>("login_open_verification"),
   playSelection: () => invoke<Selection>("play_selection"),
-  playSelect: (profile: string, flavor: string) => invoke<void>("play_select", { profile, flavor }),
+  playSelect: (key: string) => invoke<void>("play_select", { key }),
+  instances: () => invoke<InstanceInfo[]>("instances_list"),
+  instancesAddable: () => invoke<InstanceInfo[]>("instances_addable"),
+  instanceAddBuiltIn: (profile: string, lumora: boolean) => invoke<InstanceInfo>("instances_add_built_in", { profile, lumora }),
+  instanceRemoveBuiltIn: (key: string) => invoke<void>("instances_remove_built_in", { key }),
+  instanceCreate: (spec: InstanceSpec) => invoke<InstanceInfo>("instances_create", { spec }),
+  instanceRename: (key: string, name: string) => invoke<InstanceInfo>("instances_rename", { key, name }),
+  instanceUpdate: (key: string, changes: InstanceSpec) => invoke<InstanceInfo>("instances_update", { key, changes }),
+  instanceDuplicate: (key: string, name: string) => invoke<InstanceInfo>("instances_duplicate", { key, name }),
+  instanceDelete: (key: string) => invoke<void>("instances_delete", { key }),
+  instanceOpenFolder: (key: string) => invoke<void>("instances_open_folder", { key }),
+  /** Native file dialog for a PNG/JPEG; null when cancelled. */
+  instanceChooseIcon: (key: string) => invoke<InstanceInfo | null>("instances_choose_icon", { key }),
+  instancesView: () => invoke<{ sort: string; view: string; defaultMaxMemoryMb: number; defaultMinMemoryMb: number }>("instances_view"),
+  instancesSetView: (sort: string, view: string) => invoke<void>("instances_set_view", { sort, view }),
+  instanceFolderChoice: (key: string) => invoke<FolderChoice>("instances_folder_choice", { key }),
+  instanceSetFolderChoice: (key: string, own: boolean, shared: boolean) =>
+    invoke<FolderChoice>("instances_set_folder_choice", { key, own, shared }),
+  /** Native file dialog for a Java executable; null when cancelled. */
+  pickJava: () => invoke<string | null>("pick_java"),
+  gameVersions: (snapshots: boolean, loader: string | null = null) => invoke<GameVersion[]>("game_versions", { snapshots, loader }),
+  loaderVersions: (loader: string, minecraft: string) => invoke<LoaderVersion[]>("loader_versions", { loader, minecraft }),
+  lumoraVersions: () => invoke<LumoraVersion[]>("lumora_versions"),
+  lumoraOnLoader: (loader: string, minecraft: string) => invoke<boolean>("lumora_on_loader", { loader, minecraft }),
   playRunning: () => invoke<RunningGame[]>("play_running"),
-  playStart: (profile: string, flavor: string, repair: boolean) =>
-    invoke<number>("play_start", { profile, flavor, repair }),
+  /** Starts an instance (null = the selected one). */
+  playStart: (instance: string | null, repair: boolean, quickPlay: QuickPlay | null = null) =>
+    invoke<number>("play_start", { instance, repair, quickPlay }),
+  quickPlayServers: () => invoke<QuickPlayServer[]>("quick_play_servers"),
   playCancel: () => invoke<void>("play_cancel"),
   playStop: (pid: number) => invoke<void>("play_stop", { pid }),
   onPlay: (f: (e: PlayEvent) => void): Promise<UnlistenFn> => listen<PlayEvent>("play", (e) => f(e.payload)),

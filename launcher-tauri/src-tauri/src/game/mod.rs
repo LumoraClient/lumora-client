@@ -8,24 +8,28 @@ pub mod download;
 pub mod error;
 pub mod hashing;
 pub mod install;
+pub mod instances;
 pub mod java;
 pub mod launch;
+pub mod loader;
 pub mod mojang;
 pub mod natives;
 pub mod process;
+pub mod stats;
 
 use std::future::Future;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
 use serde::Serialize;
+use serde_json::Value;
 use tokio_util::sync::CancellationToken;
 
 use catalog::Catalog;
 use config::Config;
 use download::Downloader;
 use error::{GResult, GameError};
-use launch::{Identity, Layout};
+use launch::Identity;
 use mojang::Os;
 
 use crate::i18n::t;
@@ -58,20 +62,39 @@ pub struct RunningGame {
     pub pid: u32,
 }
 
+/// Game folder choice of a built-in instance for its settings page.
 #[derive(Serialize, Clone, Debug)]
 #[serde(rename_all = "camelCase")]
-pub struct ProfileInfo {
-    pub id: String,
-    pub display_name: String,
+pub struct FolderChoice {
+    pub own: bool,
+    pub shared_settings: bool,
+    pub game_dir: String,
+    pub config_dir: String,
+}
+
+/// A Minecraft version of the Lumora catalog and its (first) profile, the built-in instance of that version.
+#[derive(Serialize, Clone, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct LumoraVersion {
     pub minecraft_version: String,
+    pub profile: String,
 }
 
 #[derive(Serialize, Clone, Debug)]
 #[serde(rename_all = "camelCase")]
 pub struct Selection {
-    pub profiles: Vec<ProfileInfo>,
-    pub selected: String,
-    pub flavor: String,
+    /// The instance the play button starts.
+    pub selected: instances::InstanceInfo,
+    /// Several games at once (Einstellungen › Spiel): the play button stays usable while one runs.
+    pub multiple_instances: bool,
+}
+
+/// A server of the start page's Quick Play bar; `icon` is the favicon the game stored, as a PNG data URL.
+#[derive(Clone, Debug, Serialize)]
+pub struct QuickPlayServer {
+    pub name: String,
+    pub address: String,
+    pub icon: Option<String>,
 }
 
 pub struct Game {
@@ -84,6 +107,17 @@ pub struct Game {
     running: Arc<Mutex<Vec<RunningGame>>>,
     /// Games the player ended with "Beenden": their exit code (the forced end) is no crash.
     stopped: Arc<Mutex<std::collections::HashSet<u32>>>,
+}
+
+/// A stored favicon (base64 PNG) as a data URL, only if it really is a small PNG.
+fn png_data_url(b64: &str) -> Option<String> {
+    use base64::Engine;
+    let b64 = b64.trim();
+    if b64.len() > 96 * 1024 {
+        return None;
+    }
+    let bytes = base64::engine::general_purpose::STANDARD.decode(b64).ok()?;
+    bytes.starts_with(b"\x89PNG\r\n\x1a\n").then(|| format!("data:image/png;base64,{}", base64::engine::general_purpose::STANDARD.encode(&bytes)))
 }
 
 pub fn instance_id(profile: &str, lumora: bool) -> String {
@@ -114,35 +148,279 @@ impl Game {
         (config, data)
     }
 
-    /// The versions shown (installer / settings choice; empty = all) and the selected one.
-    pub fn selection(&self) -> Selection {
-        let (config, _) = self.config();
-        let visible = config.visible_profiles();
-        let profiles: Vec<ProfileInfo> = self
-            .catalog
-            .profiles
-            .iter()
-            .filter(|p| visible.is_empty() || visible.contains(&p.id))
-            .map(|p| ProfileInfo { id: p.id.clone(), display_name: p.display_name.clone(), minecraft_version: p.minecraft_version.clone() })
-            .collect();
-        let selected = config
-            .selected_profile()
-            .filter(|s| profiles.iter().any(|p| p.id == *s))
-            .or_else(|| profiles.iter().find(|p| p.id == self.catalog.default_profile).map(|p| p.id.clone()))
-            .or_else(|| profiles.first().map(|p| p.id.clone()))
-            .unwrap_or_default();
-        Selection { profiles, selected, flavor: config.selected_flavor() }
+    fn instances<'a>(&'a self, paths: &'a LauncherPaths) -> instances::Instances<'a> {
+        instances::Instances { paths, catalog: &self.catalog }
     }
 
-    pub fn select(&self, profile: &str, flavor: &str) -> GResult<()> {
-        if self.catalog.profile(profile).is_none() || !matches!(flavor, "lumora" | "vanilla") {
-            error::bail!("Unknown profile {profile} / {flavor}");
+    /// The first five servers of the selected instance's game folder (Quick Play), none when switched off.
+    pub fn quick_play_servers(&self) -> Vec<QuickPlayServer> {
+        let (config, paths) = self.config();
+        if !config.quick_play() {
+            return Vec::new();
         }
-        let mut config = Config::load(&self.bootstrap.config_file());
-        config.set("selectedProfile", profile);
-        config.set("selectedFlavor", flavor);
+        let inst = self.instances(&paths);
+        let layout = inst.layout(&config, &inst.selected(&config));
+        crate::nbt::servers(&layout.game_dir)
+            .into_iter()
+            .take(5)
+            .map(|s| QuickPlayServer { icon: s.icon_png_base64.as_deref().and_then(png_data_url), name: s.name, address: s.address })
+            .collect()
+    }
+
+    pub fn appearance(&self) -> config::Appearance {
+        Config::load(&self.bootstrap.config_file()).appearance()
+    }
+
+    fn info(&self, inst: &instances::Instances, config: &Config, i: &instances::Instance, stats: &std::collections::BTreeMap<String, stats::Entry>) -> instances::InstanceInfo {
+        let layout = inst.layout(config, i);
+        instances::InstanceInfo::of(i, stats, Some(&layout.game_dir))
+    }
+
+    /// The selected instance (the play button's target).
+    pub fn selection(&self) -> Selection {
+        let (config, paths) = self.config();
+        let inst = self.instances(&paths);
+        let stats = stats::all(&paths.play_stats());
+        Selection { selected: self.info(&inst, &config, &inst.selected(&config), &stats), multiple_instances: config.multiple_instances() }
+    }
+
+    /// All instances on the list (built-in ones first, then own ones by name).
+    pub fn instance_list(&self) -> Vec<instances::InstanceInfo> {
+        let (mut config, paths) = self.config();
+        let inst = self.instances(&paths);
+        let stats = stats::all(&paths.play_stats());
+        inst.list(&mut config).iter().map(|i| self.info(&inst, &config, i, &stats)).collect()
+    }
+
+    /// Makes the instance with `key` the selected one.
+    pub fn select(&self, key: &str) -> GResult<()> {
+        let (mut config, paths) = self.config();
+        let Some(i) = self.instances(&paths).find(key) else { error::bail!("Unknown instance {key}") };
+        instances::select(&mut config, &i);
         config.save()?;
         Ok(())
+    }
+
+    fn info_of(&self, i: &instances::Instance) -> instances::InstanceInfo {
+        let (config, paths) = self.config();
+        let inst = self.instances(&paths);
+        self.info(&inst, &config, i, &stats::all(&paths.play_stats()))
+    }
+
+    fn own(&self, key: &str) -> GResult<instances::Instance> {
+        let (_, paths) = self.config();
+        self.instances(&paths).find(key).ok_or_else(|| GameError::new("instances.error.missing", &[&key]))
+    }
+
+    fn is_running(&self, key: &str) -> bool {
+        self.running().iter().any(|g| g.instance_id == key)
+    }
+
+    /// Built-in instances that can still be added to the list (Lumora / Vanilla of each version).
+    pub fn instances_addable(&self) -> Vec<instances::InstanceInfo> {
+        let (mut config, paths) = self.config();
+        let inst = self.instances(&paths);
+        let stats = stats::all(&paths.play_stats());
+        inst.addable_built_ins(&mut config).iter().map(|i| self.info(&inst, &config, i, &stats)).collect()
+    }
+
+    pub fn instance_add_built_in(&self, profile: &str, lumora: bool) -> GResult<instances::InstanceInfo> {
+        let (mut config, paths) = self.config();
+        let i = self.instances(&paths).add_built_in(&mut config, profile, lumora)?;
+        config.save()?;
+        Ok(self.info_of(&i))
+    }
+
+    /// Takes a built-in instance off the list (its folders stay). If it was selected, the next listed instance is.
+    pub fn instance_remove_built_in(&self, key: &str) -> GResult<()> {
+        let (mut config, paths) = self.config();
+        let i = self.own(key)?;
+        let inst = self.instances(&paths);
+        let was_selected = instances::selected_key(&config) == key;
+        inst.remove_built_in(&mut config, &i);
+        if was_selected {
+            if let Some(next) = inst.list(&mut config).into_iter().find(|o| o.key() != key) {
+                instances::select(&mut config, &next);
+            }
+        }
+        config.save()?;
+        Ok(())
+    }
+
+    pub fn instance_create(&self, spec: &instances::Instance) -> GResult<instances::InstanceInfo> {
+        let (_, paths) = self.config();
+        let i = self.instances(&paths).create(spec)?;
+        Ok(self.info_of(&i))
+    }
+
+    pub fn instance_rename(&self, key: &str, name: &str) -> GResult<instances::InstanceInfo> {
+        let (_, paths) = self.config();
+        let i = self.instances(&paths).rename(&self.own(key)?, name)?;
+        Ok(self.info_of(&i))
+    }
+
+    /// Saves the settings a player can change on an own instance (everything but id, folder and origin).
+    pub fn instance_update(&self, key: &str, changes: &instances::Instance) -> GResult<instances::InstanceInfo> {
+        let (_, paths) = self.config();
+        let mut i = self.own(key)?;
+        if i.built_in {
+            return Err(GameError::new("instances.error.builtin", &[]));
+        }
+        if (changes.kind != i.kind || changes.minecraft_version != i.minecraft_version) && self.is_running(key) {
+            return Err(GameError::new("instances.error.running", &[]));
+        }
+        i.name = changes.name.trim().to_string();
+        i.kind = changes.kind.clone();
+        i.minecraft_version = changes.minecraft_version.clone();
+        i.loader_version = changes.loader_version.clone();
+        i.loader_pinned = changes.loader_pinned;
+        i.lumora_client = changes.lumora_client;
+        i.java_path = changes.java_path.clone().filter(|j| !j.trim().is_empty());
+        i.min_memory_mb = changes.min_memory_mb;
+        i.max_memory_mb = changes.max_memory_mb;
+        i.window_width = changes.window_width;
+        i.window_height = changes.window_height;
+        i.jvm_args = changes.jvm_args.iter().map(|a| a.trim().to_string()).filter(|a| !a.is_empty()).collect();
+        i.group = changes.group.clone().map(|g| g.trim().to_string()).filter(|g| !g.is_empty());
+        self.instances(&paths).save(&mut i)?;
+        Ok(self.info_of(&i))
+    }
+
+    pub fn instance_duplicate(&self, key: &str, name: &str) -> GResult<instances::InstanceInfo> {
+        let (config, paths) = self.config();
+        let i = self.instances(&paths).duplicate(&config, &self.own(key)?, name)?;
+        Ok(self.info_of(&i))
+    }
+
+    /// Deletes an own instance for good (the UI asks first); a selected one falls back to the default selection.
+    pub fn instance_delete(&self, key: &str) -> GResult<()> {
+        if self.is_running(key) {
+            return Err(GameError::new("instances.error.running", &[]));
+        }
+        let (mut config, paths) = self.config();
+        self.instances(&paths).delete(&self.own(key)?)?;
+        if config.selected_instance().as_deref() == Some(key) {
+            config.set("selectedInstance", Value::Null);
+            config.save()?;
+        }
+        Ok(())
+    }
+
+    pub fn instance_set_icon(&self, key: &str, image: &std::path::Path) -> GResult<instances::InstanceInfo> {
+        let (_, paths) = self.config();
+        let i = self.instances(&paths).set_icon(&self.own(key)?, image)?;
+        Ok(self.info_of(&i))
+    }
+
+    /// Game folder of an instance (saves, mods, options), created when missing so it can be opened.
+    pub fn instance_game_dir(&self, key: &str) -> GResult<std::path::PathBuf> {
+        let (config, paths) = self.config();
+        let inst = self.instances(&paths);
+        let dir = inst.layout(&config, &self.own(key)?).game_dir;
+        std::fs::create_dir_all(&dir)?;
+        Ok(dir)
+    }
+
+    /// Sort ("recent", "name", "version", "loader") and view ("grid", "list") of the instances page.
+    pub fn instances_view(&self) -> (String, String, (u32, u32)) {
+        let (config, _) = self.config();
+        (config.instances_sort(), config.instances_view(), (config.max_memory_mb(), config.min_memory_mb()))
+    }
+
+    pub fn set_instances_view(&self, sort: &str, view: &str) -> GResult<()> {
+        let (mut config, _) = self.config();
+        if ["recent", "name", "version", "loader"].contains(&sort) {
+            config.set("instancesSort", sort);
+        }
+        if ["grid", "list"].contains(&view) {
+            config.set("instancesView", view);
+        }
+        config.save()?;
+        Ok(())
+    }
+
+    /// Game folder choice of a built-in instance (standard / own folder, shared Lumora settings) and where that leads.
+    pub fn folder_choice(&self, key: &str) -> GResult<FolderChoice> {
+        let (config, paths) = self.config();
+        let i = self.own(key)?;
+        if !i.built_in {
+            return Err(GameError::new("instances.error.builtin", &[]));
+        }
+        let c = config.instance_choice(&i.id);
+        let l = launch::Layout::of(&paths, &config, &i.id);
+        Ok(FolderChoice {
+            own: c.own,
+            shared_settings: c.shared_settings,
+            game_dir: l.game_dir.display().to_string(),
+            config_dir: l.lumora_dir.join("config").display().to_string(),
+        })
+    }
+
+    /// Stores a built-in instance's game folder choice; its Lumora settings come along into a new, empty settings
+    /// folder. Not while a game runs (its files are in use).
+    pub fn set_folder_choice(&self, key: &str, own: bool, shared: bool) -> GResult<FolderChoice> {
+        let (mut config, paths) = self.config();
+        let i = self.own(key)?;
+        if !i.built_in {
+            return Err(GameError::new("instances.error.builtin", &[]));
+        }
+        let before = config.instance_choice(&i.id);
+        if before.own != own || before.shared_settings != shared {
+            if !self.running().is_empty() {
+                return Err(GameError::new("instance.game_running", &[]));
+            }
+            let from = launch::Layout::of(&paths, &config, &i.id);
+            config.set_instance_choice(&i.id, config::InstanceChoice { own, shared_settings: shared });
+            config.save()?;
+            let to = launch::Layout::of(&paths, &config, &i.id);
+            match launch::carry_settings(&from, &to) {
+                Ok(copied) => log::info!("Instance {}: {}{}{}", i.id, if own { "own" } else { "standard" }, if shared { ", shared settings" } else { ", own settings" }, if copied.is_empty() { String::new() } else { format!(", copied {copied:?}") }),
+                Err(e) => log::warn!("Could not carry the Lumora settings of {}: {e}", i.id),
+            }
+        }
+        self.folder_choice(key)
+    }
+
+    fn metadata_downloader(&self) -> Downloader {
+        let (config, _) = self.config();
+        Downloader::new(self.http.clone(), config.parallel_downloads(), CancellationToken::new())
+    }
+
+    /// Minecraft versions for a new instance (releases, snapshots too if asked), newest first.
+    /// Minecraft versions, newest first; with a loader only those it exists for (Quilt from 1.14, NeoForge from 1.20.1).
+    pub async fn game_versions(&self, snapshots: bool, loader: Option<&str>) -> GResult<Vec<mojang::GameVersion>> {
+        let (_, paths) = self.config();
+        let mut list = mojang::game_versions(&self.metadata_downloader(), &paths.versions(), snapshots).await?;
+        if let Some(kind) = loader.and_then(loader::Kind::of) {
+            list.retain(|v| kind.supports(&v.id));
+        }
+        Ok(list)
+    }
+
+    /// Versions of a mod loader for a Minecraft version, newest first (the recommended one is marked).
+    pub async fn loader_versions(&self, loader: &str, mc: &str) -> GResult<Vec<loader::LoaderVersion>> {
+        let Some(kind) = loader::Kind::of(loader) else { return Err(GameError::new("loader.error.unknown", &[&loader])) };
+        if !kind.supports(mc) {
+            return Ok(Vec::new());
+        }
+        let (_, paths) = self.config();
+        loader::versions(&self.metadata_downloader(), &paths.versions(), kind, mc).await
+    }
+
+    /// Minecraft versions the Lumora Client runs on (Lumora kind, "with Lumora" next to a loader).
+    pub fn lumora_versions(&self) -> Vec<LumoraVersion> {
+        let mut out: Vec<LumoraVersion> = Vec::new();
+        for p in &self.catalog.profiles {
+            if !out.iter().any(|v| v.minecraft_version == p.minecraft_version) {
+                out.push(LumoraVersion { minecraft_version: p.minecraft_version.clone(), profile: p.id.clone() });
+            }
+        }
+        out
+    }
+
+    /// Whether the launcher ships the Lumora Client for this mod loader and Minecraft version.
+    pub fn lumora_on_loader(&self, loader: &str, mc: &str) -> bool {
+        loader::Kind::of(loader).is_some_and(|k| bundled::Bundled::open(&self.bundled_dir).is_ok_and(|b| b.contains(&install::variant_jar_name(mc, k.lumora_variant()))))
     }
 
     pub fn running(&self) -> Vec<RunningGame> {
@@ -165,7 +443,7 @@ impl Game {
 
     /// Prepares and starts the game; resolves once the process runs (its end arrives as an `exited` event).
     /// `session` gives the player's identity with a fresh token; it is asked after the installation, as in Java.
-    pub async fn play<F, Fut>(&self, profile_id: &str, lumora: bool, repair: bool, emit: Emit, session: F) -> GResult<u32>
+    pub async fn play<F, Fut>(&self, key: &str, repair: bool, quick_play: Option<launch::QuickPlay>, emit: Emit, session: F) -> GResult<u32>
     where
         F: FnOnce() -> Fut,
         Fut: Future<Output = GResult<Identity>>,
@@ -178,8 +456,8 @@ impl Game {
             }
             *slot = Some(cancel.clone());
         }
-        let id = instance_id(profile_id, lumora);
-        let result = self.play_inner(profile_id, &id, lumora, repair, emit.clone(), session, cancel).await;
+        let id = key.to_string();
+        let result = self.play_inner(key, repair, quick_play, emit.clone(), session, cancel).await;
         *self.preparing.lock().unwrap_or_else(|e| e.into_inner()) = None;
         if let Err(e) = &result {
             log::warn!("Start of {id} failed: {e}");
@@ -189,13 +467,14 @@ impl Game {
     }
 
     #[allow(clippy::too_many_arguments)]
-    async fn play_inner<F, Fut>(&self, profile_id: &str, id: &str, lumora: bool, repair: bool, emit: Emit, session: F, cancel: CancellationToken) -> GResult<u32>
+    async fn play_inner<F, Fut>(&self, id: &str, repair: bool, quick_play: Option<launch::QuickPlay>, emit: Emit, session: F, cancel: CancellationToken) -> GResult<u32>
     where
         F: FnOnce() -> Fut,
         Fut: Future<Output = GResult<Identity>>,
     {
         let (config, paths) = self.config();
-        let Some(profile) = self.catalog.profile(profile_id) else { error::bail!("Unknown profile {profile_id}") };
+        let inst = self.instances(&paths);
+        let Some(instance) = inst.find(id) else { error::bail!("Unknown instance {id}") };
         if !self.running().is_empty() && !config.multiple_instances() {
             return Err(GameError::new("play.error.already_running", &[&id]));
         }
@@ -214,8 +493,34 @@ impl Game {
         };
         let dl = Downloader::new(self.http.clone(), config.parallel_downloads(), cancel);
         let installer = install::Install { paths: &paths, dl: &dl, catalog: &self.catalog, bundled_dir: &self.bundled_dir, os: &self.os, report };
-        let layout = Layout::of(&paths, &config, id);
-        let prepared = installer.prepare(profile, lumora, layout, &config, repair).await?;
+        let layout = inst.layout(&config, &instance);
+        let mc = instance.minecraft_version.as_str();
+        let lumora_profile = || self.catalog.profiles.iter().find(|p| p.minecraft_version == mc);
+        let java_path = instance.java_path.as_deref();
+        let mut extra_props = Vec::new();
+        let (prepared, lumora) = match instance.kind() {
+            _ if instance.built_in => {
+                let Some(profile) = instance.profile_id.as_deref().and_then(|p| self.catalog.profile(p)) else { error::bail!("Unknown profile of {id}") };
+                let lumora = instance.kind() == instances::Kind::Lumora;
+                (installer.prepare(profile, lumora, layout, None, &config, repair).await?, lumora)
+            }
+            instances::Kind::Lumora => {
+                let Some(profile) = lumora_profile() else { return Err(GameError::new("instances.error.lumora_version", &[&mc])) };
+                (installer.prepare(profile, true, layout, java_path, &config, repair).await?, true)
+            }
+            kind => {
+                // the Lumora Client next to the mod loader, with the Java of its Lumora version
+                let loader = kind.loader();
+                let with_lumora = loader.filter(|l| instance.lumora_client && installer.has_lumora_for(*l, mc)).and(lumora_profile());
+                let component = with_lumora.and_then(|p| p.java_component.as_deref());
+                let p = installer.prepare_game(mc, loader, instance.loader_version.as_deref(), layout, java_path, &config, repair, component).await?;
+                if let Some(l) = loader {
+                    let jar = if with_lumora.is_some() { Some(installer.lumora_for(l, mc)?) } else { None };
+                    extra_props = install::lumora_addon(&p.layout.game_dir, l, jar.as_deref())?;
+                }
+                (p, with_lumora.is_some())
+            }
+        };
 
         let slot = process::lock(&prepared.layout.game_dir, id, config.multiple_instances())?;
         if let Err(e) = launch::apply_graphics_backend(&prepared.layout.game_dir, &prepared.minecraft_version, &config.graphics_backend()) {
@@ -246,6 +551,7 @@ impl Game {
         let status_file = layout.status_file(&slot.suffix());
         let _ = std::fs::remove_file(&status_file);
         props.push(format!("-Dlumora.statusFile={}", abs(&status_file)));
+        props.extend(extra_props);
         props.push(format!("-Dlumora.social.shareServer={}", config.social_share_server()));
         if lumora {
             if let Some(p) = bundled::Bundled::open(&self.bundled_dir).ok().and_then(|b| bundled::builtin_addons_prop(&b, &layout.lumora_dir)) {
@@ -253,7 +559,13 @@ impl Game {
             }
         }
         let mut jvm = config.extra_jvm_args();
+        jvm.extend(instance.jvm_args.iter().cloned());
         jvm.extend(launch::option_jvm_args(&config, &diagnostics));
+        let max_memory = instance.max_memory_mb.unwrap_or(config.max_memory_mb());
+        let window = match (instance.window_width.or(config.window_size().map(|w| w.0)), instance.window_height.or(config.window_size().map(|w| w.1))) {
+            (Some(w), Some(h)) if w > 0 && h > 0 => Some((w, h)),
+            _ => None,
+        };
         let mut cmd = launch::build(
             &launch::Request {
                 version: &prepared.version,
@@ -265,12 +577,13 @@ impl Game {
                 natives: &layout.natives_dir(),
                 logging_config: prepared.logging_config.as_deref(),
                 identity: &identity,
-                min_memory_mb: config.min_memory_mb(),
-                max_memory_mb: config.max_memory_mb(),
+                min_memory_mb: max_memory.min(instance.min_memory_mb.unwrap_or(config.min_memory_mb())),
+                max_memory_mb: max_memory,
                 extra_jvm_args: jvm,
-                window: config.window_size(),
+                window,
                 system_properties: props,
                 loader: prepared.loader.as_ref(),
+                quick_play: quick_play.as_ref(),
             },
             &self.os,
         );
@@ -297,8 +610,10 @@ impl Game {
             ..Default::default()
         });
         let (running, stopped, game_dir, id) = (self.running.clone(), self.stopped.clone(), layout.game_dir.clone(), id.to_string());
+        let (stats_file, started_at) = (paths.play_stats(), stats::now_millis());
         tokio::spawn(async move {
             let exit = process::wait(started, slot, game_dir).await;
+            stats::record(&stats_file, &id, started_at);
             running.lock().unwrap_or_else(|e| e.into_inner()).retain(|g| g.pid != pid);
             let by_player = stopped.lock().unwrap_or_else(|e| e.into_inner()).remove(&pid);
             let ok = exit.code == 0 || by_player;

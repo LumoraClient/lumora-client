@@ -1,8 +1,8 @@
-/* Lumora launcher design: the same colours as the Swing launcher's Theme. */
+/* Lumora launcher design: the tokens and components of the Swing launcher's Theme / Ui / Card (FlatLaf dark). */
 @font-face {
   font-family: "Silkscreen";
   src: url("../../../launcher-app/src/main/resources/lumora/fonts/silkscreen-regular.ttf") format("truetype");
-  font-display: swap;
+  font-display: block;
 }
 
 :root {
@@ -18,13 +18,34 @@
   --accent-2: #22c3ee;
   --accent-deep: #2d4bd8;
   --accent-text: #cfe0fd;
+  --on-accent: #ffffff;
+  --button-hover: #172f5a;
+  --button-pressed: #194172;
+  --card-hover: #6a7896;
+  --nav-label: #9eabc5;
   --ok: #3dd68c;
   --warn: #f5b342;
   --fail: #f2555a;
   --radius: 12px;
+  --arc: 10px;
   --font: "Inter", "Segoe UI", system-ui, sans-serif;
-  --display: "Silkscreen", var(--font);
+  /* Theme.display: Silkscreen in the pixel design, Inter otherwise */
+  --display: var(--font);
+  /* Theme.stepped: two 2 px steps per corner */
+  --px-clip: polygon(4px 0, calc(100% - 4px) 0, calc(100% - 4px) 2px, calc(100% - 2px) 2px, calc(100% - 2px) 4px, 100% 4px,
+      100% calc(100% - 4px), calc(100% - 2px) calc(100% - 4px), calc(100% - 2px) calc(100% - 2px), calc(100% - 4px) calc(100% - 2px),
+      calc(100% - 4px) 100%, 4px 100%, 4px calc(100% - 2px), 2px calc(100% - 2px), 2px calc(100% - 4px), 0 calc(100% - 4px),
+      0 4px, 2px 4px, 2px 2px, 4px 2px);
+  /* one 2 px step (elements from 6 to 20 px) */
+  --px-clip-1: polygon(2px 0, calc(100% - 2px) 0, calc(100% - 2px) 2px, 100% 2px, 100% calc(100% - 2px), calc(100% - 2px) calc(100% - 2px),
+      calc(100% - 2px) 100%, 2px 100%, 2px calc(100% - 2px), 0 calc(100% - 2px), 0 2px, 2px 2px);
   color-scheme: dark;
+}
+
+:root.pixel {
+  --radius: 0px;
+  --arc: 0px;
+  --display: "Silkscreen", var(--font);
 }
 
 * {
@@ -42,60 +63,200 @@ body {
   background: var(--bg);
   color: var(--text);
   font-family: var(--font);
-  font-size: 14px;
+  font-size: 13px;
   user-select: none;
   -webkit-font-smoothing: antialiased;
+  overflow: hidden;
 }
 
 h1,
 h2,
 h3 {
-  font-family: var(--display);
-  font-weight: 400;
-  letter-spacing: 0.5px;
   margin: 0;
 }
 
+/* ---- buttons (FlatLaf: arc 10, SURFACE_2, BORDER, accent tint on hover/press) */
 button {
   font: inherit;
-  color: inherit;
+  color: var(--text);
   cursor: pointer;
   border: 1px solid var(--border);
   background: var(--surface-2);
-  border-radius: 8px;
+  border-radius: var(--arc);
   padding: 7px 14px;
+  min-height: 32px;
   transition: background 0.15s, border-color 0.15s;
 }
 
-button:hover {
-  border-color: var(--accent);
+button:hover:not(:disabled) {
+  background: var(--button-hover);
+}
+
+button:active:not(:disabled) {
+  background: var(--button-pressed);
+}
+
+button:focus-visible {
+  outline: 1px solid color-mix(in srgb, var(--accent) 63%, transparent);
+  outline-offset: 0;
 }
 
 button.primary {
   background: var(--accent);
   border-color: var(--accent);
-  color: #fff;
+  color: var(--on-accent);
+  font-weight: 600;
 }
 
-button.primary:hover {
+button.primary:hover:not(:disabled) {
   background: var(--accent-hover);
 }
 
-button.danger:hover {
+button.primary:active:not(:disabled) {
+  background: var(--accent-pressed);
+}
+
+button.borderless {
+  background: transparent;
+  border-color: transparent;
+}
+
+button.borderless:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--text) 8%, transparent);
+}
+
+button.danger:hover:not(:disabled) {
   border-color: var(--fail);
   color: var(--fail);
 }
 
 button:disabled {
-  opacity: 0.5;
+  color: var(--muted);
   cursor: default;
+  opacity: 0.6;
 }
 
+input,
+select,
+textarea {
+  font: inherit;
+  color: var(--text);
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: var(--arc);
+  padding: 6px 10px;
+  min-height: 32px;
+}
+
+input:focus,
+select:focus,
+textarea:focus {
+  outline: none;
+  border-color: color-mix(in srgb, var(--accent) 63%, transparent);
+}
+
+input[type="checkbox"],
+input[type="radio"] {
+  min-height: 0;
+  accent-color: var(--accent);
+}
+
+progress {
+  appearance: none;
+  height: 6px;
+  width: 100%;
+  border: none;
+  border-radius: 999px;
+  background: var(--surface-2);
+  overflow: hidden;
+}
+
+progress::-webkit-progress-bar {
+  background: var(--surface-2);
+}
+
+progress::-webkit-progress-value {
+  background: var(--accent);
+  border-radius: 999px;
+}
+
+:root.pixel progress,
+:root.pixel progress::-webkit-progress-value {
+  border-radius: 0;
+}
+
+/* ---- Card: flat surface, the outline brightens a little under the mouse */
 .card {
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: var(--radius);
-  padding: 18px;
+  padding: 16px 18px;
+  transition: border-color 0.22s;
+}
+
+.card.hover:hover {
+  border-color: var(--card-hover);
+}
+
+.card.selected {
+  border: 1.5px solid var(--accent);
+}
+
+/* pixel design: stepped corners instead of rounded ones */
+:root.pixel .card,
+:root.pixel button,
+:root.pixel input,
+:root.pixel select,
+:root.pixel textarea,
+:root.pixel .stepped {
+  clip-path: var(--px-clip);
+}
+
+:root.pixel .chip,
+:root.pixel .stepped-1 {
+  clip-path: var(--px-clip-1);
+}
+
+/* ---- Ui.java texts */
+.page-title {
+  font-family: var(--display);
+  font-weight: 700;
+  font-size: 24px;
+  color: var(--text);
+}
+
+:root.pixel .page-title {
+  font-size: 32px;
+  font-weight: 400;
+}
+
+.page-subtitle {
+  margin-top: 4px;
+  font-size: 13.5px;
+  color: var(--muted);
+}
+
+.heading {
+  font-family: var(--display);
+  font-weight: 700;
+  font-size: 19px;
+}
+
+.section-title {
+  font-family: var(--display);
+  font-weight: 700;
+  font-size: 17px;
+}
+
+:root.pixel .heading,
+:root.pixel .section-title {
+  font-size: 16px;
+  font-weight: 400;
+}
+
+.hint {
+  font-size: 13px;
+  color: var(--muted);
 }
 
 .muted {
@@ -104,10 +265,11 @@ button:disabled {
 
 .chip {
   display: inline-block;
-  padding: 2px 8px;
+  padding: 4px 10px;
   border-radius: 999px;
-  font-size: 12px;
-  background: color-mix(in srgb, var(--accent) 22%, transparent);
+  font-size: 11.5px;
+  font-weight: 700;
+  background: color-mix(in srgb, var(--accent) 20%, transparent);
   color: var(--accent-text);
 }
 
@@ -115,11 +277,28 @@ button:disabled {
   color: var(--fail);
 }
 
+/* ---- scroll bars (FlatLaf: 10 px, round thumb with 2 px inset) */
 ::-webkit-scrollbar {
   width: 10px;
+  height: 10px;
+}
+
+::-webkit-scrollbar-track {
+  background: var(--bg);
 }
 
 ::-webkit-scrollbar-thumb {
   background: var(--surface-2);
-  border-radius: 5px;
+  border: 2px solid var(--bg);
+  border-radius: 999px;
+}
+
+:root.pixel ::-webkit-scrollbar-thumb {
+  border-radius: 0;
+}
+
+:root.calm *,
+:root.calm *::before,
+:root.calm *::after {
+  animation-play-state: paused !important;
 }
