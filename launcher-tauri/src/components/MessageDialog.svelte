@@ -103,5 +103,9 @@
     display: flex;
     justify-content: flex-end;
     gap: 8px;
+    flex-wrap: wrap;
+  }
+  .buttons button {
+    white-space: nowrap;
   }
 </style>

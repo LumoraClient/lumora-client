@@ -10,6 +10,8 @@ mod fsutil;
 mod game;
 mod i18n;
 mod nbt;
+mod pack;
+mod pack_commands;
 mod net;
 mod paths;
 mod secret;
@@ -31,6 +33,7 @@ pub struct AppState {
     login: Mutex<Option<Login>>,
     game: game::Game,
     content: content::Content,
+    packs: pack_commands::PackState,
     http: reqwest::Client,
 }
 
@@ -451,6 +454,7 @@ pub fn run() {
         login: Mutex::new(None),
         game: game::Game::new(paths.clone(), net::download_client(), bundled_dir()),
         content: content::Content::new(net::client(), net::download_client(), paths.auth_dir()),
+        packs: Default::default(),
         paths: paths.clone(),
         http: net::client(),
     };
@@ -545,7 +549,27 @@ pub fn run() {
             content_commands::content_updates,
             content_commands::content_apply_updates,
             content_commands::curseforge_key_present,
-            content_commands::curseforge_key_set
+            content_commands::curseforge_key_set,
+            pack_commands::pack_pick_file,
+            pack_commands::pack_analyze,
+            pack_commands::pack_import,
+            pack_commands::modpack_download,
+            pack_commands::archive_import,
+            pack_commands::import_sources,
+            pack_commands::import_scan,
+            pack_commands::import_size,
+            pack_commands::import_found,
+            pack_commands::import_cancel,
+            pack_commands::instance_export,
+            pack_commands::backup_supported,
+            pack_commands::backup_list,
+            pack_commands::backup_create,
+            pack_commands::backup_restore,
+            pack_commands::backup_delete,
+            pack_commands::backup_open_folder,
+            pack_commands::merge_settings_overwrites,
+            pack_commands::merge_settings,
+            pack_commands::merge_content
         ])
         .run(tauri::generate_context!())
         .expect("error while running the Lumora launcher");

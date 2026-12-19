@@ -20,8 +20,8 @@ export function t(key: string, ...args: (string | number)[]): string {
 }
 
 /** Plural form `key.one` / `key.other`, as used by the Java launcher. */
-export function tn(key: string, n: number): string {
-  return t(n === 1 ? `${key}.one` : `${key}.other`, n);
+export function tn(key: string, n: number, ...more: (string | number)[]): string {
+  return t(n === 1 ? `${key}.one` : `${key}.other`, n, ...more);
 }
 
 function escapeHtml(s: string): string {

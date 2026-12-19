@@ -10,6 +10,8 @@
   import Icon from "./Icon.svelte";
   import VersionGrid, { type GridVersion } from "./VersionGrid.svelte";
   import { family } from "../lib/versionArt";
+  import { importFlow } from "../lib/importFlow.svelte";
+  import { packs } from "../lib/packs";
 
   const KINDS = [
     ["lumora", "Lumora"],
@@ -27,7 +29,10 @@
     startKind = "lumora",
     onclose,
     oncreated,
+    onmodpack = null,
   }: {
+    /** "Modpack": Entdecken with the modpacks (not offered without it). */
+    onmodpack?: (() => void) | null;
     startAtVersions?: boolean;
     startKind?: KindId;
     onclose: () => void;
@@ -213,11 +218,22 @@
     if (startAtVersions) toVersions();
   });
 
+  // svelte-ignore state_referenced_locally
   const CHOICES: { icon: IconKind; title: string; text: string; ready: boolean; action: () => void }[] = [
     { icon: "sliders", title: "create.kind.own", text: "create.kind.own.text", ready: true, action: toVersions },
-    // Modrinth/CurseForge modpacks and the .mrpack import follow with the content stages of the new launcher
-    { icon: "archive", title: "create.kind.modpack", text: "create.kind.modpack.text", ready: false, action: () => {} },
-    { icon: "download", title: "create.kind.import", text: "create.kind.import.text", ready: false, action: () => {} },
+    { icon: "archive", title: "create.kind.modpack", text: "create.kind.modpack.text", ready: !!onmodpack, action: () => onmodpack?.() },
+    {
+      icon: "download",
+      title: "create.kind.import",
+      text: "create.kind.import.text",
+      ready: true,
+      action: async () => {
+        const p = await packs.pickFile().catch(() => null);
+        if (!p) return;
+        onclose();
+        importFlow.open([p], null);
+      },
+    },
   ];
   const STEPS = ["create.step.kind", "create.step.version", "create.step.finish"];
 </script>

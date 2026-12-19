@@ -273,6 +273,7 @@ export interface Classified {
   path: string;
   name: string;
   kind: FileKind;
+  folder: boolean;
 }
 
 export interface FilesResult {

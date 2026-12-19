@@ -1,7 +1,11 @@
 <script lang="ts">
   // Launcher window as in the Swing launcher (LauncherWindow): navigation rail on the left, the page in the middle
   // (fading in), the play bar at the bottom, on a deep navy backdrop with one soft accent light at the top right.
-  import { onMount } from "svelte";
+  import { onDestroy, onMount } from "svelte";
+  import { getCurrentWebview } from "@tauri-apps/api/webview";
+  import type { UnlistenFn } from "@tauri-apps/api/event";
+  import { importFlow } from "./lib/importFlow.svelte";
+  import ImportFlow from "./components/ImportFlow.svelte";
   import { t, te } from "./lib/i18n";
   import { api, type AccountList, type QuickPlayServer } from "./lib/api";
   import { applyAppearance } from "./lib/theme";
@@ -167,8 +171,22 @@
     refreshQuickPlay();
   });
 
+  // files dragged onto the window from outside (Explorer): modpacks, archives, launcher folders, mods and packs
+  let dragging = $state(false);
+  let unlistenDrop: UnlistenFn | null = null;
+  onDestroy(() => unlistenDrop?.());
+
   onMount(async () => {
     applyAppearance(await api.appearance());
+    unlistenDrop = await getCurrentWebview().onDragDropEvent((e) => {
+      const p = e.payload;
+      if (p.type === "enter") dragging = true;
+      else if (p.type === "leave") dragging = false;
+      else if (p.type === "drop") {
+        dragging = false;
+        importFlow.open(p.paths, page === "instances" ? openInstance : null);
+      }
+    });
     await play.init();
     accounts = await api.accounts();
     await checkSession();
@@ -215,6 +233,15 @@
   </div>
 </div>
 
+<ImportFlow onopen={showInstance} />
+{#if dragging}
+  <div class="dropzone" role="presentation">
+    <div class="zone card">
+      <div class="ztitle">{page === "instances" && openInstance ? t("drop.title") : t("drop.zone.import")}</div>
+      <div class="zhint">{t("drop.zone.import.hint")}</div>
+    </div>
+  </div>
+{/if}
 {#if signingIn}
   <LoginDialog onclose={loginClosed} />
 {/if}
@@ -248,6 +275,10 @@
 {#if creating}
   <CreateInstanceDialog
     onclose={() => (creating = false)}
+    onmodpack={() => {
+      creating = false;
+      showDiscover(play.instanceId ?? "", "modpack");
+    }}
     oncreated={async (i) => {
       creating = false;
       await play.refresh();
@@ -259,6 +290,30 @@
 {/if}
 
 <style>
+  .dropzone {
+    position: fixed;
+    inset: 0;
+    z-index: 60;
+    display: grid;
+    place-items: center;
+    background: rgba(0, 0, 0, 0.35);
+    pointer-events: none;
+  }
+  .zone {
+    padding: 28px 40px;
+    border: 2px dashed var(--accent);
+    text-align: center;
+  }
+  .ztitle {
+    font-size: 17px;
+    font-weight: 700;
+    color: var(--accent-hover);
+  }
+  .zhint {
+    margin-top: 4px;
+    font-size: 13px;
+    color: var(--muted);
+  }
   .window {
     display: flex;
     height: 100%;

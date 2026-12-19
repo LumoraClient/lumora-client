@@ -2,7 +2,8 @@
   // "Instanzen", as the Swing launcher's InstancesPage: every instance in one place, the player's own (Vanilla,
   // Fabric, Quilt, Forge, NeoForge, Lumora), one group per origin, then the Lumora versions. Cards start the instance
   // directly or open its page; a right click offers the other actions. Search, sort and grid/list view are remembered.
-  // (Import and modpacks follow with the content stages of the new launcher.)
+  // "Importieren" takes modpack files, Lumora archives and other launchers' instances; dragging an instance card onto
+  // another copies its mods or settings over, onto the copy zone duplicates it.
   import { onMount } from "svelte";
   import { api, type InstanceInfo } from "../lib/api";
   import type { ProjectType } from "../lib/content";
@@ -16,6 +17,9 @@
   import InstanceTile from "../components/InstanceTile.svelte";
   import InstanceView from "../components/InstanceView.svelte";
   import MessageDialog from "../components/MessageDialog.svelte";
+  import { importFlow } from "../lib/importFlow.svelte";
+  import { packs } from "../lib/packs";
+  import { tm } from "../lib/content";
 
   const MAX_NAME = 64;
   const SORTS = ["recent", "name", "version", "loader"];
@@ -43,6 +47,88 @@
   let input = $state<{ title: string; text: string; value: string; done: (v: string) => void } | null>(null);
   let confirm = $state<{ title: string; text: string; done: () => void } | null>(null);
   let failure = $state<{ title: string; text: string } | null>(null);
+  let notice = $state<string | null>(null);
+  let importMenu = $state<{ x: number; y: number } | null>(null);
+  let merge = $state<{ from: InstanceInfo; to: InstanceInfo } | null>(null);
+
+  // ---- "Importieren"
+
+  function importEntries(): MenuEntry[] {
+    return [
+      {
+        icon: "archive",
+        text: t("instances.import.file"),
+        action: async () => {
+          const p = await packs.pickFile().catch(() => null);
+          if (p) importFlow.open([p], null);
+        },
+      },
+      { icon: "download", text: t("instances.import.launcher"), action: () => (importFlow.step = { kind: "launcher", folder: null }) },
+    ];
+  }
+
+  // ---- instance on instance (pointer dragging: HTML drag and drop belongs to file drops in the window)
+
+  let drag = $state<{ from: InstanceInfo; x: number; y: number; over: string | null; zone: boolean } | null>(null);
+  let pressed: { i: InstanceInfo; x: number; y: number } | null = null;
+
+  function down(e: PointerEvent, i: InstanceInfo) {
+    if (e.button !== 0) return;
+    pressed = { i, x: e.clientX, y: e.clientY };
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", up, { once: true });
+  }
+
+  function move(e: PointerEvent) {
+    if (!pressed) return;
+    if (!drag && Math.hypot(e.clientX - pressed.x, e.clientY - pressed.y) < 8) return;
+    const at = document.elementFromPoint(e.clientX, e.clientY);
+    const over = (at?.closest("[data-instance]") as HTMLElement | null)?.dataset.instance ?? null;
+    drag = { from: pressed.i, x: e.clientX, y: e.clientY, over: over === pressed.i.key ? null : over, zone: !!at?.closest(".copy-zone") };
+  }
+
+  function up() {
+    window.removeEventListener("pointermove", move);
+    const d = drag;
+    pressed = null;
+    drag = null;
+    if (!d) return;
+    // the click that ends a drag opens nothing
+    const swallow = (e: MouseEvent) => e.stopPropagation();
+    window.addEventListener("click", swallow, { capture: true, once: true });
+    setTimeout(() => window.removeEventListener("click", swallow, { capture: true }), 60);
+    const to = d.over ? all.find((i) => i.key === d.over) : null;
+    if (to) merge = { from: d.from, to };
+    else if (d.zone) duplicate(d.from);
+  }
+
+  async function mergeChosen(n: number) {
+    const m = merge!;
+    merge = null;
+    if (n === 0) {
+      try {
+        const r = await packs.mergeContent(m.from.key, m.to.key);
+        const skipped = [...r.existing, ...r.refused.map(tm)];
+        notice = tn("merge.content.done", r.added.length, m.to.name) + (skipped.length ? `\n\n${t("merge.skipped")}\n${skipped.join("\n")}` : "");
+      } catch (e) {
+        failure = { title: t("merge.failed"), text: te(e) };
+      }
+    } else if (n === 1) {
+      const run = async () => {
+        try {
+          await packs.mergeSettings(m.from.key, m.to.key);
+          notice = t("merge.settings.done", m.to.name);
+        } catch (e) {
+          failure = { title: t("merge.failed"), text: te(e) };
+        }
+      };
+      const over = await packs.mergeOverwrites(m.from.key, m.to.key).catch(() => [] as string[]);
+      if (over.length) confirm = { title: t("merge.settings"), text: t("merge.settings.confirm", over.join(", "), m.to.name), done: run };
+      else run();
+    } else if (n === 2) {
+      duplicate(m.from);
+    }
+  }
 
   let all = $derived(play.instances);
   let selectedKey = $derived(play.instanceId);
@@ -257,7 +343,12 @@
         </div>
       </div>
       <div class="right">
-        <button class="with-icon" disabled title={t("create.kind.later")}><Icon kind="download" size={14} />{t("instances.import")}</button>
+        <button
+          class="with-icon"
+          onclick={(e) => {
+            const r = e.currentTarget.getBoundingClientRect();
+            importMenu = { x: r.left, y: r.bottom + 4 };
+          }}><Icon kind="download" size={14} />{t("instances.import")}</button>
         <button class="primary with-icon" onclick={oncreate}><Icon kind="plus" size={14} />{t("instances.create")}</button>
       </div>
     </div>
@@ -270,7 +361,7 @@
           <p class="hint">{t("instances.empty.text")}</p>
           <div class="row">
             <button class="primary with-icon" onclick={oncreate}><Icon kind="plus" size={14} />{t("instances.create")}</button>
-            <button class="with-icon" disabled title={t("create.kind.later")}><Icon kind="compass" size={14} />{t("instances.find_modpack")}</button>
+            <button class="with-icon" onclick={() => ondiscover(selectedKey ?? "", "modpack")}><Icon kind="compass" size={14} />{t("instances.find_modpack")}</button>
           </div>
         </div>
       {/if}
@@ -281,12 +372,14 @@
           {#if view === "grid"}
             <div class="grid">
               {#each s.list as i (i.key)}
+                <div class="drag-cell" class:target={drag?.over === i.key} data-instance={i.key} onpointerdown={(e) => down(e, i)} role="presentation">
                 <InstanceTile
                   instance={i}
                   selected={i.key === selectedKey}
                   onopen={() => (open = i.key)}
                   onplay={() => onplay(i)}
                   onmenu={(e) => contextMenu(e, i)} />
+                </div>
               {/each}
             </div>
           {:else}
@@ -295,6 +388,9 @@
                 <div
                   class="card row-card"
                   class:selected={i.key === selectedKey}
+                  class:target={drag?.over === i.key}
+                  data-instance={i.key}
+                  onpointerdown={(e) => down(e, i)}
                   role="button"
                   tabindex="0"
                   title={summary(i)}
@@ -337,6 +433,27 @@
 {#if menu}
   <ContextMenu x={menu.x} y={menu.y} entries={entries(menu.i)} onclose={() => (menu = null)} />
 {/if}
+{#if drag}
+  <div class="ghost card" style:left="{drag.x + 12}px" style:top="{drag.y + 12}px">{drag.from.name}</div>
+  <div class="copy-zone card" class:on={drag.zone}>
+    <div class="ztitle">{t("drop.zone.copy")}</div>
+    <div class="zhint">{t("drop.zone.copy.hint")}</div>
+  </div>
+{/if}
+{#if importMenu}
+  <ContextMenu x={importMenu.x} y={importMenu.y} entries={importEntries()} onclose={() => (importMenu = null)} />
+{/if}
+{#if merge}
+  <MessageDialog
+    title={t("merge.title")}
+    text={t("merge.text", merge.from.name, merge.to.name)}
+    kind="info"
+    options={[t("merge.content"), t("merge.settings"), t("merge.copy"), t("common.cancel")]}
+    onchoose={mergeChosen} />
+{/if}
+{#if notice}
+  <MessageDialog title={t("nav.instances")} text={notice} kind="info" options={[t("common.ok")]} onchoose={() => (notice = null)} />
+{/if}
 {#if input}
   <InputDialog
     title={input.title}
@@ -366,6 +483,43 @@
 {/if}
 
 <style>
+  .drag-cell {
+    display: contents;
+  }
+  .drag-cell.target > :global(*),
+  .row-card.target {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
+  .ghost {
+    position: fixed;
+    z-index: 70;
+    padding: 6px 12px;
+    font-size: 13px;
+    font-weight: 700;
+    pointer-events: none;
+    opacity: 0.9;
+  }
+  .copy-zone {
+    position: fixed;
+    right: 28px;
+    bottom: 96px;
+    z-index: 65;
+    padding: 16px 24px;
+    border: 2px dashed var(--border);
+    text-align: center;
+  }
+  .copy-zone.on {
+    border-color: var(--accent);
+  }
+  .ztitle {
+    font-size: 14px;
+    font-weight: 700;
+  }
+  .zhint {
+    font-size: 12px;
+    color: var(--muted);
+  }
   .page {
     display: flex;
     flex-direction: column;

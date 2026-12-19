@@ -565,6 +565,7 @@ pub struct Classified {
     path: String,
     name: String,
     kind: FileKind,
+    folder: bool,
 }
 
 #[tauri::command]
@@ -576,7 +577,7 @@ pub async fn content_classify(paths: Vec<String>) -> CmdResult<Vec<Classified>> 
             .map(|p| {
                 let path = PathBuf::from(&p);
                 let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-                Classified { kind: files::classify(&path).0, path: p, name }
+                Classified { kind: files::classify(&path).0, folder: path.is_dir(), path: p, name }
             })
             .collect())
     })

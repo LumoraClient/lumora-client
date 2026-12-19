@@ -14,6 +14,7 @@ pub mod launch;
 pub mod loader;
 pub mod mojang;
 pub mod natives;
+pub mod packs;
 pub mod process;
 pub mod stats;
 

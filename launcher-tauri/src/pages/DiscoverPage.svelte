@@ -30,6 +30,7 @@
   import InstallDialog from "../components/InstallDialog.svelte";
   import MessageDialog from "../components/MessageDialog.svelte";
   import ProjectView from "../components/ProjectView.svelte";
+  import { importFlow } from "../lib/importFlow.svelte";
   import RemoteIcon from "../components/RemoteIcon.svelte";
 
   let {
@@ -37,7 +38,7 @@
   }: { request?: { type: ProjectType; instance: string | null; project: { platform: string; id: string } | null; stamp: number } | null } = $props();
 
   const PAGE = 24;
-  const TYPES: ProjectType[] = ["mod", "resourcepack", "shader", "datapack"];
+  const TYPES: ProjectType[] = ["mod", "modpack", "resourcepack", "shader", "datapack"];
 
   let settings = $state<ContentSettings | null>(null);
   let instances = $state<ContentInstance[]>([]);
@@ -72,7 +73,8 @@
   let generation = 0;
   let debounce: ReturnType<typeof setTimeout> | undefined;
 
-  let fixed = $derived(onlyCompatible);
+  let pack = $derived(type === "modpack");
+  let fixed = $derived(onlyCompatible && !pack);
   let modes = $derived([...(text.trim() ? ["relevance"] : []), "popular", "trend", "new", "updated", "favorites", ...(type === "mod" ? ["foryou"] : [])]);
   let view = $derived(settings?.view ?? "list");
   let cardSize = $derived(settings?.cardSize ?? 2);
@@ -102,7 +104,7 @@
     notice = null;
     note = null;
     const tg = target;
-    if (onlyCompatible && tg && !tg.supported) {
+    if (fixed && tg && !tg.supported) {
       loading = false;
       hits = [];
       notice =
@@ -151,6 +153,7 @@
 
   function chooseType(tp: ProjectType) {
     type = tp;
+    picked = [];
     categories = [];
     offset = 0;
     if (mode === "foryou" && tp !== "mod") mode = "popular";
@@ -197,6 +200,11 @@
     restart();
   }
 
+  // a modpack becomes a new instance: download, preview, import (lib/importFlow)
+  function installPack(h: ProjectSummary, version: ProjectVersion | null) {
+    importFlow.step = { kind: "download", platform: h.platform, project: h.id, version: version?.id ?? null, title: h.title, iconUrl: h.iconUrl };
+  }
+
   function installed() {
     picked = [];
     installing = null;
@@ -236,7 +244,7 @@
       reload();
     }}
     onfavorite={() => favorite(detail!)}
-    oninstall={(v) => (installing = { projects: [detail!], version: v })} />
+    oninstall={(v) => (pack ? installPack(detail!, v) : (installing = { projects: [detail!], version: v }))} />
 {:else}
   <div class="page">
     <div class="page-title">{t("nav.browser")}</div>
@@ -248,7 +256,7 @@
           <button class:on={type === tp} onclick={() => chooseType(tp)}>{t(`discover.type.${tp}`)}</button>
         {/each}
       </div>
-      <div class="right">
+      <div class="right" class:hidden={pack}>
         <span class="for">{t("discover.for")}</span>
         <select
           class="target"
@@ -350,7 +358,7 @@
         {/each}
         {#if settings && !settings.curseforge}<div class="hint small">{t("discover.curseforge.key")}</div>{/if}
 
-        {#if type === "mod"}
+        {#if type === "mod" || pack}
           <div class="caption">{t("discover.filter.loader")}</div>
           {#if fixed && target}
             <div class="hint">
@@ -389,7 +397,7 @@
         <label class="check spaced"><input type="checkbox" bind:checked={openSource} onchange={restart} />{t("discover.filter.open_source")}</label>
 
         <div class="caption">{t("discover.filter.categories")}</div>
-        {#if type === "mod"}
+        {#if type === "mod" || pack}
           {#each settings?.lumoraCategories ?? [] as c (c)}
             <label class="check"><input type="checkbox" checked={categories.includes(c)} onchange={(e) => ((categories = toggle(categories, c, e.currentTarget.checked)), restart())} />{t(`discover.cat.${c}`)}</label>
           {/each}
@@ -440,7 +448,7 @@
           <div class="cards {view}" class:dim={loading} style:--card-w="{300 + cardSize * 60}px">
             {#each hits as h (key(h))}
               {@const fav = favorites.has(key(h))}
-              {@const have = installedKeys.has(key(h))}
+              {@const have = !pack && installedKeys.has(key(h))}
               <div
                 class="card hover hit"
                 role="button"
@@ -451,10 +459,12 @@
                   if (e.key === "Enter" && e.target === e.currentTarget) detail = h;
                 }}>
                 <div class="west">
+                  {#if !pack}
                   <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
                   <span onclick={(e) => e.stopPropagation()}>
                     <input type="checkbox" title={t("discover.pick")} checked={picked.some((p) => key(p) === key(h))} onchange={(e) => pick(h, e.currentTarget.checked)} />
                   </span>
+                  {/if}
                   <RemoteIcon url={h.iconUrl} title={h.title} size={iconSize} />
                 </div>
                 <div class="center">
@@ -490,7 +500,7 @@
                   {#if have}
                     <button class="with-icon" onclick={() => (detail = h)}><Icon kind="check" size={14} />{t("discover.installed")}</button>
                   {:else}
-                    <button class="primary with-icon" onclick={() => (installing = { projects: [h], version: null })}><Icon kind="download" size={14} />{t("discover.install")}</button>
+                    <button class="primary with-icon" onclick={() => (pack ? installPack(h, null) : (installing = { projects: [h], version: null }))}><Icon kind="download" size={14} />{t(pack ? "discover.install_pack" : "discover.install")}</button>
                   {/if}
                 </div>
               </div>
@@ -549,6 +559,9 @@
     align-items: center;
     gap: 8px;
     flex-wrap: wrap;
+  }
+  .right.hidden {
+    visibility: hidden;
   }
   .for {
     font-size: 13px;

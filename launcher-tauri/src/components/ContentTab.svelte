@@ -24,6 +24,8 @@
   import { t, te, tn } from "../lib/i18n";
   import { modded } from "../lib/instanceUi";
   import { play } from "../lib/play.svelte";
+  import { packs } from "../lib/packs";
+  import { importFlow } from "../lib/importFlow.svelte";
   import ContextMenu, { type MenuEntry } from "./ContextMenu.svelte";
   import Icon from "./Icon.svelte";
   import MessageDialog from "./MessageDialog.svelte";
@@ -59,6 +61,9 @@
   let curseforge = $state(true);
   let updateStatus = $state(" ");
   let updating = $state(false);
+  // "Vorher Sicherung erstellen": not for a built-in instance in the shared standard folder
+  let backupFirst = $state(true);
+  let canBackup = $state(false);
   let selected = $state<string[]>([]);
   let loading = $state(true);
   let generation = 0;
@@ -226,7 +231,19 @@
   }
 
   async function addFile() {
-    const paths = await content.pickFiles().catch(() => [] as string[]);
+    addPaths(await content.pickFiles().catch(() => [] as string[]));
+  }
+
+  // mods and packs dropped on the window for this instance
+  $effect(() => {
+    const p = importFlow.pending;
+    if (p && p.instance === instance.key) {
+      importFlow.pending = null;
+      addPaths(p.paths);
+    }
+  });
+
+  async function addPaths(paths: string[]) {
     if (!paths.length) return;
     try {
       const kinds = await content.classify(paths);
@@ -283,6 +300,17 @@
       return;
     }
     updating = true;
+    if (canBackup && backupFirst) {
+      updateStatus = t("backup.running");
+      try {
+        await packs.backup(instance.key);
+      } catch (e) {
+        updating = false;
+        updateStatus = " ";
+        failed(t("backup.failed"), te(e));
+        return;
+      }
+    }
     updateStatus = list.length === 1 ? t("updates.updating", list[0].title) : t("updates.running");
     try {
       const r = await content.applyUpdates(
@@ -317,6 +345,7 @@
   const dateTime = (ms: number | null) => (ms ? new Date(ms).toLocaleString(navigator.language, { dateStyle: "medium", timeStyle: "short" }) : "");
 
   onMount(() => {
+    packs.backupSupported(instance.key).then((b) => (canBackup = b)).catch(() => {});
     section = sections[0];
     load();
   });
@@ -416,6 +445,9 @@
           <button class="primary with-icon" disabled={updating} onclick={() => applyUpdates(updates!)}><Icon kind="download" size={14} />{t("updates.all", updates.length)}</button>
         {/if}
         <button class="with-icon" disabled={updating} onclick={load}><Icon kind="refresh" size={14} />{t("updates.check")}</button>
+        <label class="check" title={canBackup ? "" : t("backup.error.standard")}>
+          <input type="checkbox" bind:checked={backupFirst} disabled={updating || !canBackup} />{t("updates.backup_first")}
+        </label>
       </div>
       <div class="status">{updateStatus}</div>
       {#if !updates}
@@ -631,9 +663,18 @@
   }
   .bulk {
     display: flex;
+    align-items: center;
     gap: 8px;
     flex-wrap: wrap;
     margin-bottom: 2px;
+  }
+  .bulk .check {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin-left: 6px;
+    font-size: 13px;
+    cursor: pointer;
   }
   .empty {
     font-size: 13px;

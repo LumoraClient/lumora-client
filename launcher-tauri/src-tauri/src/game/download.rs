@@ -36,6 +36,10 @@ pub const TRUSTED_HOSTS: &[&str] = &[
     // Modrinth: API, files and images (Entdecken, instances)
     "api.modrinth.com",
     "cdn.modrinth.com",
+    // further download sources the .mrpack format allows (files there still need the SHA-512 from the pack)
+    "github.com",
+    "raw.githubusercontent.com",
+    "gitlab.com",
     // CurseForge: official API (only with the player's own key), file CDN and images
     "api.curseforge.com",
     "edge.forgecdn.net",

@@ -11,6 +11,10 @@
   import ContentTab from "./ContentTab.svelte";
   import ContextMenu, { type MenuEntry } from "./ContextMenu.svelte";
   import TabBar from "./TabBar.svelte";
+  import BackupsDialog from "./BackupsDialog.svelte";
+  import ExportDialog from "./ExportDialog.svelte";
+  import { packs } from "../lib/packs";
+  import { size } from "../lib/content";
   import Icon from "./Icon.svelte";
   import InstanceIcon from "./InstanceIcon.svelte";
   import MessageDialog from "./MessageDialog.svelte";
@@ -42,6 +46,18 @@
   } = $props();
 
   let tab = $state("content");
+  let tools = $state<"backups" | "export" | null>(null);
+  // bumped after a restore so the content tab reads the instance again
+  let generation = $state(0);
+
+  async function backupNow() {
+    try {
+      const b = await packs.backup(instance.key);
+      info = t("backup.done", b.name, size(b.size));
+    } catch (e) {
+      failure = { title: t("backup.failed"), text: te(e) };
+    }
+  }
 
   const rgb = (c: number[], a = 1) => `rgba(${c.join(",")},${a})`;
 
@@ -168,6 +184,10 @@
     { icon: "check", text: t("instances.action.select"), action: onselect },
     { icon: "copy", text: t("instances.action.duplicate"), action: onduplicate },
     { icon: "refresh", text: t("instance.repair"), action: onrepair },
+    "separator",
+    { icon: "archive", text: t("backup.create"), action: backupNow },
+    { icon: "clock", text: t("backup.manage"), action: () => (tools = "backups") },
+    { icon: "download", text: t("export.title"), action: () => (tools = "export") },
     ...(instance.builtIn
       ? []
       : ([
@@ -218,7 +238,7 @@
     onselect={(id) => (tab = id)} />
 
   {#if tab === "content"}
-    {#key instance.key}<ContentTab {instance} {ondiscover} />{/key}
+    {#key instance.key + ":" + generation}<ContentTab {instance} {ondiscover} />{/key}
   {:else}
   <div class="body">
     {#if instance.builtIn}
@@ -315,6 +335,11 @@
 
 {#if menu}
   <ContextMenu x={menu.x} y={menu.y} {entries} onclose={() => (menu = null)} />
+{/if}
+{#if tools === "backups"}
+  <BackupsDialog {instance} onclose={() => (tools = null)} onrestored={() => { tools = null; generation++; info = t("backup.restored"); }} />
+{:else if tools === "export"}
+  <ExportDialog {instance} onclose={() => (tools = null)} ondone={(text) => { tools = null; info = text; }} />
 {/if}
 {#if info}
   <MessageDialog title={t("nav.instances")} text={info} kind="info" options={[t("common.ok")]} onchoose={() => (info = null)} />

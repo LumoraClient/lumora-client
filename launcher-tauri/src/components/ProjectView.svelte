@@ -188,7 +188,7 @@
       <button class="with-icon" onclick={() => content.openPage(s.platform, type, s.slug ?? s.id).catch(() => {})}>
         <Icon kind="globe" size={14} />{t("project.open_page")}
       </button>
-      <button class="primary with-icon" onclick={() => oninstall(null)}><Icon kind="download" size={14} />{t("discover.install")}</button>
+      <button class="primary with-icon" onclick={() => oninstall(null)}><Icon kind="download" size={14} />{t(type === "modpack" ? "discover.install_pack" : "discover.install")}</button>
     </div>
   </div>
   {#if s.description}<p class="desc">{s.description}</p>{/if}
@@ -238,7 +238,7 @@
             </div>
             <div class="muted small">{loaderNames(v.loaders)} · {summarize(v.gameVersions)} · {date(v.published)} · ⬇ {count(v.downloads)}</div>
           </div>
-          <button class="with-icon" onclick={() => oninstall(v)}><Icon kind="download" size={14} />{t("discover.install")}</button>
+          <button class="with-icon" onclick={() => oninstall(v)}><Icon kind="download" size={14} />{t(type === "modpack" ? "discover.install_pack" : "discover.install")}</button>
         </div>
       {/each}
       {#if versions.length > 150}<div class="muted small">{t("project.versions.more", versions.length - 150)}</div>{/if}
