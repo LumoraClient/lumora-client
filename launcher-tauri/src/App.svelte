@@ -21,6 +21,13 @@
   import AccountPage from "./pages/AccountPage.svelte";
   import InstancesPage from "./pages/InstancesPage.svelte";
   import DiscoverPage from "./pages/DiscoverPage.svelte";
+  import SettingsPage from "./pages/SettingsPage.svelte";
+  import CrashesPage from "./pages/CrashesPage.svelte";
+  import DiagnosticsPage from "./pages/DiagnosticsPage.svelte";
+  import LogsPage from "./pages/LogsPage.svelte";
+  import { diagnostics } from "./lib/diagnostics";
+  import { listen } from "@tauri-apps/api/event";
+  import { settings as settingsApi } from "./lib/settings";
   import type { ProjectType } from "./lib/content";
   import type { InstanceInfo } from "./lib/api";
 
@@ -40,7 +47,8 @@
     { kind: "item", id: "news", label: t("nav.news"), icon: "bell" },
     { kind: "item", id: "crashes", label: t("nav.crashes"), icon: "alert" },
   ];
-  const READY = new Set(["home", "instances", "browser", "account"]);
+  // logs and diagnostics are not on the rail: the settings page opens them
+  const READY = new Set(["home", "instances", "browser", "account", "settings", "crashes", "logs", "diagnostics"]);
 
   /** Items of the ported pages; a separator only when both of its groups have an item. */
   function visible(): NavEntry[] {
@@ -135,25 +143,48 @@
   }
 
   /** Start failure (LauncherWindow.error) and crash (showCrashDialog) as modal dialogs, wherever the player is. */
-  let message = $state<{ title: string; text: string; options: string[]; restart: boolean } | null>(null);
+  let message = $state<{ title: string; text: string; options: string[]; crash: boolean } | null>(null);
   let seen: PlayEvent | null = null;
   $effect(() => {
     const e = play.last;
     if (!e || e === seen) return;
     seen = e;
     if (e.state === "failed" && e.error) {
-      message = { title: t("play.failed"), text: t(e.error[0], ...e.error[1]), options: [t("common.close")], restart: false };
+      message = { title: t("play.failed"), text: t(e.error[0], ...e.error[1]), options: [t("common.close")], crash: false };
     } else if (e.state === "exited" && e.exitCode !== null && e.exitCode !== 0) {
-      let text = `${t("crash.dialog.exited")} (Code ${e.exitCode})`;
-      if (e.crashReport) text += "\n\n" + t("play.status.crash_report", e.crashReport);
-      message = { title: t("crash.dialog.title"), text, options: [t("crash.dialog.restart"), t("common.close")], restart: true };
+      showCrash(e.instanceId, e.exitCode, e.crashReport);
     }
   });
 
+  /** showCrashDialog: headline, exception, likely cause and tips of the report, then view / start again / close. */
+  async function showCrash(instance: string, code: number, file: string | null) {
+    let text = `${t("crash.dialog.exited")} (Code ${code})`;
+    if (file) {
+      try {
+        const r = await diagnostics.crashLoad(instance, file);
+        text = `${r.description} (Code ${code})`;
+        if (r.exception) text += `\n\n${r.exception}`;
+        const s = r.suspects[0];
+        if (s) text += `\n\n${t("crash.dialog.cause")} ${s.name}\n(${s.reason})`;
+        for (const h of r.hints) text += `\n\n${t("crash.dialog.tip")} ${h.title}: ${h.advice}`;
+      } catch {
+        // the short text stays
+      }
+    }
+    message = { title: t("crash.dialog.title"), text, options: [t("crash.dialog.view"), t("crash.dialog.restart"), t("common.close")], crash: true };
+  }
+
   function messageChosen(i: number) {
-    const restart = message?.restart && i === 0;
+    const crash = message?.crash;
     message = null;
-    if (restart) startPlay();
+    if (crash && i === 0) show("crashes");
+    else if (crash && i === 1) startPlay();
+  }
+
+  /** Crash page: start (or repair) a crashed instance. */
+  async function playCrashed(instance: string, repair: boolean) {
+    await play.choose(instance);
+    startPlay(repair);
   }
 
   async function refreshQuickPlay() {
@@ -174,10 +205,31 @@
   // files dragged onto the window from outside (Explorer): modpacks, archives, launcher folders, mods and packs
   let dragging = $state(false);
   let unlistenDrop: UnlistenFn | null = null;
-  onDestroy(() => unlistenDrop?.());
+  let unlistenQuit: UnlistenFn | null = null;
+  onDestroy(() => {
+    unlistenDrop?.();
+    unlistenQuit?.();
+  });
+
+  /** Closing (window or tray) while a game runs: ask first, the game keeps running. */
+  let quitting = $state(false);
+
+  /** A setting changed that other parts of the window show. */
+  function settingChanged(key: string) {
+    if (key === "quickPlay") refreshQuickPlay();
+    if (key === "multipleInstances" || key === "instances" || key === "visibleProfiles") play.refresh();
+  }
 
   onMount(async () => {
     applyAppearance(await api.appearance());
+    unlistenQuit = await listen("quit-requested", () => (quitting = true));
+    // Einstellungen › Darstellung › Startseite (pages not ported yet open the start page)
+    try {
+      const start = (await settingsApi.get()).values.startPage;
+      if (READY.has(start)) show(start);
+    } catch {
+      // the start page stays
+    }
     unlistenDrop = await getCurrentWebview().onDragDropEvent((e) => {
       const p = e.payload;
       if (p.type === "enter") dragging = true;
@@ -218,6 +270,18 @@
             <DiscoverPage request={discover} />
           {:else if page === "account"}
             <AccountPage {accounts} onchange={accountsChanged} />
+          {:else if page === "settings"}
+            <SettingsPage onnavigate={(p) => READY.has(p) && show(p)} onchanged={settingChanged} />
+          {:else if page === "crashes"}
+            <CrashesPage
+              onplay={playCrashed}
+              onsignin={() => (signingIn = true)}
+              onlibrary={(key) => (READY.has("library") ? show("library") : showInstance(key))}
+              onchanged={settingChanged} />
+          {:else if page === "diagnostics"}
+            <DiagnosticsPage onrepair={() => startPlay(true)} />
+          {:else if page === "logs"}
+            <LogsPage />
           {/if}
         </div>
       {/key}
@@ -283,6 +347,17 @@
       creating = false;
       await play.refresh();
       showInstance(i.key);
+    }} />
+{/if}
+{#if quitting}
+  <MessageDialog
+    title={t("quit.title")}
+    text={t("quit.game_running")}
+    kind="warning"
+    options={[t("common.close"), t("common.cancel")]}
+    onchoose={(i) => {
+      quitting = false;
+      if (i === 0) settingsApi.quit();
     }} />
 {/if}
 {#if message}

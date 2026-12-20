@@ -68,7 +68,7 @@ impl Catalog {
         self.profiles.iter().find(|p| p.id == id)
     }
 
-    fn profile_artifacts(&self, p: &Profile) -> Vec<&Artifact> {
+    pub(crate) fn profile_artifacts(&self, p: &Profile) -> Vec<&Artifact> {
         p.mods.iter().chain(&p.extensions).filter_map(|id| self.artifacts.get(id)).collect()
     }
 

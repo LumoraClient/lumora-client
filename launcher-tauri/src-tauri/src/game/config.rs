@@ -66,7 +66,7 @@ impl Config {
         fsutil::write_atomically(&self.file, serde_json::to_string_pretty(&Value::Object(doc))?.as_bytes())
     }
 
-    fn get<T: DeserializeOwned>(&self, key: &str) -> Option<T> {
+    pub(crate) fn get<T: DeserializeOwned>(&self, key: &str) -> Option<T> {
         self.doc.get(key).filter(|v| !v.is_null()).and_then(|v| serde_json::from_value(v.clone()).ok())
     }
 
@@ -74,15 +74,20 @@ impl Config {
         self.doc.insert(key.into(), serde_json::to_value(value).unwrap_or(Value::Null));
     }
 
-    fn string(&self, key: &str) -> Option<String> {
+    /// Whether `instances.<id>` holds a folder choice.
+    pub fn has_instance_choice(&self, id: &str) -> bool {
+        self.doc.get("instances").and_then(|m| m.get(id)).is_some_and(Value::is_object)
+    }
+
+    pub(crate) fn string(&self, key: &str) -> Option<String> {
         self.get::<String>(key).map(|s| s.trim().to_string()).filter(|s| !s.is_empty())
     }
 
-    fn bool_or(&self, key: &str, default: bool) -> bool {
+    pub(crate) fn bool_or(&self, key: &str, default: bool) -> bool {
         self.get(key).unwrap_or(default)
     }
 
-    fn list(&self, key: &str) -> Vec<String> {
+    pub(crate) fn list(&self, key: &str) -> Vec<String> {
         self.get::<Vec<Option<String>>>(key).unwrap_or_default().into_iter().flatten().collect()
     }
 

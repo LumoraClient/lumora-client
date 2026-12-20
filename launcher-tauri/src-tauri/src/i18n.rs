@@ -13,10 +13,18 @@ struct Tables {
     english: HashMap<String, String>,
 }
 
+/// Language chosen in the settings ("de_de" or "en_us"), set once at start before the first text.
+static CHOSEN: OnceLock<bool> = OnceLock::new();
+
+/// Uses the settings' interface language (German unless English was chosen, as the Java launcher).
+pub fn init(language: &str) {
+    let _ = CHOSEN.set(language != "en_us");
+}
+
 fn tables() -> &'static Tables {
     static T: OnceLock<Tables> = OnceLock::new();
     T.get_or_init(|| {
-        let german = sys_locale::get_locale().map(|l| l.to_lowercase().starts_with("de")).unwrap_or(false);
+        let german = *CHOSEN.get().unwrap_or(&true);
         let english: HashMap<String, String> = serde_json::from_str(EN).unwrap_or_default();
         let main = if german { serde_json::from_str(DE).unwrap_or_default() } else { english.clone() };
         Tables { lang: if german { "de" } else { "en" }, main, english }

@@ -308,3 +308,22 @@ progress::-webkit-progress-value {
 :root.calm *::after {
   animation-play-state: paused !important;
 }
+
+/* ---- Ui.segmented: one button per choice, the chosen one filled with the accent */
+.segmented {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.segmented button {
+  height: 34px;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.segmented button.on {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--on-accent);
+}

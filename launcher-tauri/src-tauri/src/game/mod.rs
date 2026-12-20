@@ -128,6 +128,8 @@ pub struct Game {
     running: Arc<Mutex<Vec<RunningGame>>>,
     /// Games the player ended with "Beenden": their exit code (the forced end) is no crash.
     stopped: Arc<Mutex<std::collections::HashSet<u32>>>,
+    /// The data folder chosen at the first use; a new `installDir` takes effect after a restart, as in the Java launcher.
+    data_root: std::sync::OnceLock<PathBuf>,
 }
 
 /// A stored favicon (base64 PNG) as a data URL, only if it really is a small PNG.
@@ -160,13 +162,24 @@ impl Game {
             preparing: Mutex::new(None),
             running: Arc::new(Mutex::new(Vec::new())),
             stopped: Arc::new(Mutex::new(Default::default())),
+            data_root: std::sync::OnceLock::new(),
         }
     }
 
-    fn config(&self) -> (Config, LauncherPaths) {
+    /// The settings (read fresh) and the data folder of this session.
+    pub(crate) fn config(&self) -> (Config, LauncherPaths) {
         let mut config = Config::load(&self.bootstrap.config_file());
-        let data = config::data_paths(&self.bootstrap, &mut config);
-        (config, data)
+        let root = self.data_root.get_or_init(|| config::data_paths(&self.bootstrap, &mut config).root().to_path_buf());
+        (config, LauncherPaths::new(root.clone()))
+    }
+
+    /// The settings file and the launcher folder it lives in (accounts, settings), not the data folder.
+    pub(crate) fn bootstrap(&self) -> &LauncherPaths {
+        &self.bootstrap
+    }
+
+    pub(crate) fn catalog(&self) -> &Catalog {
+        &self.catalog
     }
 
     fn instances<'a>(&'a self, paths: &'a LauncherPaths) -> instances::Instances<'a> {
@@ -340,6 +353,41 @@ impl Game {
         let dir = inst.layout(&config, &self.own(key)?).game_dir;
         std::fs::create_dir_all(&dir)?;
         Ok(dir)
+    }
+
+    /// Game folder of the selected instance (Diagnose › Spielordner), created when missing.
+    pub fn selected_game_dir(&self) -> GResult<std::path::PathBuf> {
+        let (config, paths) = self.config();
+        let inst = self.instances(&paths);
+        let dir = inst.layout(&config, &inst.selected(&config)).game_dir;
+        std::fs::create_dir_all(&dir)?;
+        Ok(dir)
+    }
+
+    /// Every instance on the list with its game folder and the jar names that belong to Lumora (crash page).
+    pub fn crash_targets(&self) -> Vec<crate::crash::Target> {
+        let (mut config, paths) = self.config();
+        let inst = self.instances(&paths);
+        inst.list(&mut config)
+            .iter()
+            .map(|i| {
+                let core_files = match (&i.profile_id, i.lumora_client) {
+                    (Some(p), true) => self
+                        .catalog
+                        .profile(p)
+                        .map(|p| self.catalog.profile_artifacts(p).into_iter().map(|a| a.file_name.clone()).collect())
+                        .unwrap_or_default(),
+                    _ => Default::default(),
+                };
+                crate::crash::Target {
+                    key: i.key(),
+                    name: i.name.clone(),
+                    minecraft_version: i.minecraft_version.clone(),
+                    game_dir: inst.layout(&config, i).game_dir,
+                    core_files,
+                }
+            })
+            .collect()
     }
 
     /// What the content pages need of an instance: kind, Minecraft version and folders (created when missing).
@@ -692,7 +740,9 @@ impl Game {
             launch::redact_command(&cmd, &identity.access_token)
         );
         let redactor = Arc::new(process::Redactor::new(vec![identity.access_token.clone()]));
-        let started = process::start(&cmd, &layout.game_dir, &slot, &config.environment(), redactor, Arc::new(|_line| {}))?;
+        // the masked game output also goes to the live log (Logs page), as in the Java launcher
+        let on_line: Arc<dyn Fn(String) + Send + Sync> = Arc::new(|line| crate::diagnostics::push_line(format!("[game] {line}")));
+        let started = process::start(&cmd, &layout.game_dir, &slot, &config.environment(), redactor, on_line)?;
         drop(cmd);
         let pid = started.pid;
         log::info!("Minecraft started (PID {pid})");
@@ -708,11 +758,18 @@ impl Game {
         let (running, stopped, game_dir, id) = (self.running.clone(), self.stopped.clone(), layout.game_dir.clone(), id.to_string());
         let (stats_file, started_at) = (paths.play_stats(), stats::now_millis());
         tokio::spawn(async move {
-            let exit = process::wait(started, slot, game_dir).await;
+            let mut exit = process::wait(started, slot, game_dir.clone()).await;
             stats::record(&stats_file, &id, started_at);
             running.lock().unwrap_or_else(|e| e.into_inner()).retain(|g| g.pid != pid);
             let by_player = stopped.lock().unwrap_or_else(|e| e.into_inner()).remove(&pid);
             let ok = exit.code == 0 || by_player;
+            if !ok && exit.crash_report.is_none() {
+                // no crash report from Minecraft: keep the end of the output so the crash page can show it
+                match crate::crash::record_exit(&game_dir, &id, exit.code, &exit.output_log) {
+                    Ok(f) => exit.crash_report = Some(f),
+                    Err(e) => log::warn!("Could not record crash: {e}"),
+                }
+            }
             emit(PlayEvent {
                 instance_id: id,
                 state: "exited",

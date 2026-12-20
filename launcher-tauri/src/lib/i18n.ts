@@ -6,9 +6,11 @@ type Table = Record<string, string>;
 
 const tables: Record<string, Table> = { de_de: de as Table, en_us: en as Table };
 
+/** The interface language of the settings, set by Rust before the page loads (German unless English was chosen). */
+export const language: string = (window as { __LUMORA_LANG?: string }).__LUMORA_LANG === "en_us" ? "en_us" : "de_de";
+
 function pick(): Table {
-  const lang = (navigator.language || "en").toLowerCase();
-  return lang.startsWith("de") ? tables.de_de : tables.en_us;
+  return tables[language];
 }
 
 const table = pick();

@@ -6,6 +6,8 @@ mod accounts;
 mod auth;
 mod content;
 mod content_commands;
+mod crash;
+mod diagnostics;
 mod fsutil;
 mod game;
 mod i18n;
@@ -15,7 +17,10 @@ mod pack_commands;
 mod net;
 mod paths;
 mod secret;
+mod settings;
+mod shell;
 mod skin;
+mod storage;
 
 use std::sync::{Arc, Mutex};
 
@@ -23,7 +28,7 @@ use accounts::{AccountList, AccountStore};
 use auth::{AuthError, Authenticator, DevicePrompt};
 use paths::LauncherPaths;
 use serde::Serialize;
-use tauri::{AppHandle, Emitter, State};
+use tauri::{AppHandle, Emitter, Manager, State};
 use tokio_util::sync::CancellationToken;
 
 pub struct AppState {
@@ -77,7 +82,7 @@ impl From<AuthError> for UiError {
     }
 }
 
-fn open_external(url: &str) -> Result<(), String> {
+pub(crate) fn open_external(url: &str) -> Result<(), String> {
     tauri_plugin_opener::open_url(url, None::<&str>).map_err(|e| e.to_string())
 }
 
@@ -408,8 +413,14 @@ async fn play_start(
     if quick_play.as_ref().is_some_and(|q| !q.valid()) {
         return Err(UiError { key: "play.failed".into(), args: vec![] });
     }
+    // the first "running" of this start applies "Aktion nach dem Start" (Einstellungen › Spiel)
+    let launched = Arc::new(std::sync::atomic::AtomicBool::new(false));
     let emit: game::Emit = Arc::new(move |e: game::PlayEvent| {
+        let running = e.state == "running";
         let _ = app.emit("play", e);
+        if running && !launched.swap(true, std::sync::atomic::Ordering::Relaxed) {
+            shell::after_launch(&app);
+        }
     });
     let st: &AppState = &state;
     let session = || async move {
@@ -445,9 +456,18 @@ fn play_stop(state: State<'_, AppState>, pid: u32) {
     state.game.stop(pid);
 }
 
+/// "Beenden" (also after the question while a game runs): the launcher ends, a running game keeps going.
+#[tauri::command]
+fn app_quit(app: AppHandle) {
+    app.exit(0);
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let paths = LauncherPaths::new(LauncherPaths::default_root());
+    let start_config = game::config::Config::load(&paths.config_file());
+    i18n::init(shell::language(&start_config));
+    let tray = std::env::args().any(|a| a == "--tray");
     let state = AppState {
         accounts: AccountStore::new(&paths.auth_dir()),
         auth: Authenticator::new(net::client()),
@@ -458,7 +478,10 @@ pub fn run() {
         paths: paths.clone(),
         http: net::client(),
     };
+    settings::housekeeping(&state);
     tauri::Builder::default()
+        // a second start brings the running launcher to the front instead of opening another one
+        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| shell::show(app)))
         .plugin(tauri_plugin_dialog::init())
         .plugin(
             tauri_plugin_log::Builder::new()
@@ -468,10 +491,21 @@ pub fn run() {
                     file_name: Some("launcher-tauri".into()),
                 }))
                 .target(tauri_plugin_log::Target::new(tauri_plugin_log::TargetKind::Stdout))
+                .target(diagnostics::log_target())
+                .timezone_strategy(tauri_plugin_log::TimezoneStrategy::UseLocal)
                 .level(log::LevelFilter::Info)
                 .build(),
         )
         .manage(state)
+        .setup(move |app| {
+            shell::create_window(app.handle(), &start_config, tray)?;
+            Ok(())
+        })
+        .on_window_event(|window, event| {
+            if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+                shell::on_close_requested(window.app_handle(), api);
+            }
+        })
         .invoke_handler(tauri::generate_handler![
             app_info,
             appearance,
@@ -569,7 +603,37 @@ pub fn run() {
             pack_commands::backup_open_folder,
             pack_commands::merge_settings_overwrites,
             pack_commands::merge_settings,
-            pack_commands::merge_content
+            pack_commands::merge_content,
+            settings::settings_get,
+            settings::settings_set,
+            settings::settings_pick_folder,
+            settings::settings_pick_java,
+            settings::settings_open_folder,
+            settings::open_known_page,
+            settings::curseforge_key_test,
+            settings::autostart_set,
+            settings::settings_ingame_theme,
+            settings::settings_reset_client,
+            settings::settings_restore_instances,
+            settings::settings_reset_defaults,
+            settings::storage_scan,
+            settings::storage_clear,
+            settings::storage_clear_unused,
+            settings::storage_open,
+            settings::launcher_update_check,
+            settings::launcher_update_open,
+            diagnostics::logs_since,
+            diagnostics::diagnostics_check,
+            diagnostics::diagnostics_open,
+            diagnostics::crash_instances,
+            diagnostics::crashes_list,
+            diagnostics::crash_load,
+            diagnostics::crash_text,
+            diagnostics::crash_open_file,
+            diagnostics::crash_zip,
+            diagnostics::crash_analyze,
+            diagnostics::crash_disable_mod,
+            app_quit
         ])
         .run(tauri::generate_context!())
         .expect("error while running the Lumora launcher");

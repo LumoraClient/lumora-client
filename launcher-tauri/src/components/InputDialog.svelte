@@ -9,19 +9,22 @@
     text,
     value = "",
     maxlength = 200,
+    multiline = false,
     onclose,
   }: {
     title: string;
     text: string;
     value?: string;
     maxlength?: number;
+    /** A text area (one entry per line, monospace) instead of one line; Enter starts a new line. */
+    multiline?: boolean;
     /** The entered text, or null when cancelled. */
     onclose: (value: string | null) => void;
   } = $props();
 
   // svelte-ignore state_referenced_locally
   let input = $state(value);
-  let field = $state<HTMLInputElement>();
+  let field = $state<HTMLInputElement | HTMLTextAreaElement>();
 
   onMount(() => field?.select());
 
@@ -41,7 +44,11 @@
       }}>
       <div class="title">{title}</div>
       <label class="text" for="input-dialog-field">{text}</label>
-      <input id="input-dialog-field" bind:this={field} bind:value={input} {maxlength} spellcheck="false" />
+      {#if multiline}
+        <textarea id="input-dialog-field" bind:this={field} bind:value={input} {maxlength} rows="8" spellcheck="false"></textarea>
+      {:else}
+        <input id="input-dialog-field" bind:this={field} bind:value={input} {maxlength} spellcheck="false" />
+      {/if}
       <div class="buttons">
         <button type="submit" class="primary">{t("common.ok")}</button>
         <button type="button" onclick={() => onclose(null)}>{t("common.cancel")}</button>
@@ -83,6 +90,11 @@
   }
   input {
     height: 34px;
+  }
+  textarea {
+    resize: vertical;
+    font-family: Consolas, "Cascadia Mono", monospace;
+    font-size: 13px;
   }
   .buttons {
     display: flex;
