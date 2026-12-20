@@ -2,6 +2,7 @@
 //! tokens stay in Rust. URLs are only opened by Rust (sign-in pages it created or received from Microsoft),
 //! never from an address the web view passes in.
 
+mod account_commands;
 mod accounts;
 mod auth;
 mod content;
@@ -10,6 +11,7 @@ mod crash;
 mod diagnostics;
 mod fsutil;
 mod game;
+mod history;
 mod i18n;
 mod nbt;
 mod pack;
@@ -59,7 +61,7 @@ struct AppInfo {
 
 /// Error for the UI: a language key plus its arguments (never a token).
 #[derive(Serialize, Debug)]
-struct UiError {
+pub(crate) struct UiError {
     key: String,
     args: Vec<String>,
 }
@@ -104,7 +106,11 @@ fn accounts_set_active(state: State<'_, AppState>, uuid: String) -> Result<Accou
 
 #[tauri::command]
 fn accounts_remove(state: State<'_, AppState>, uuid: String) -> Result<AccountList, UiError> {
+    let name = state.accounts.list().accounts.into_iter().find(|a| a.uuid == uuid).map(|a| a.username);
     state.accounts.remove(&uuid).map_err(|e| UiError::io("account.sign_out.failed", e))?;
+    if let (Some(h), Some(name)) = (account_commands::recording(&state), name) {
+        h.record("REMOVED", &uuid, &name, "");
+    }
     Ok(state.accounts.list())
 }
 
@@ -136,6 +142,9 @@ fn end_login(state: &AppState, id: u64) {
 fn finish(state: &AppState, result: Result<accounts::Session, AuthError>) -> Result<AccountList, UiError> {
     let session = result?;
     state.accounts.save(&session).map_err(|e| UiError::io("account.sign_in.failed", e))?;
+    if let Some(h) = account_commands::recording(state) {
+        h.record("SIGN_IN", &session.uuid, &session.username, "");
+    }
     Ok(state.accounts.list())
 }
 
@@ -234,7 +243,7 @@ fn bundled_dir() -> std::path::PathBuf {
 }
 
 /// The active account's session with a token valid for at least five more minutes (renewed if needed).
-async fn fresh_session(state: &AppState) -> Result<Option<accounts::Session>, AuthError> {
+pub(crate) async fn fresh_session(state: &AppState) -> Result<Option<accounts::Session>, AuthError> {
     let Some(session) = state.accounts.active_session() else {
         return Ok(None);
     };
@@ -245,6 +254,9 @@ async fn fresh_session(state: &AppState) -> Result<Option<accounts::Session>, Au
     let fresh = state.auth.refresh(&session).await?;
     if let Err(e) = state.accounts.save(&fresh) {
         log::warn!("Could not store the renewed session: {e}");
+    }
+    if let Some(h) = account_commands::recording(state) {
+        h.record("REFRESH", &fresh.uuid, &fresh.username, "");
     }
     Ok(Some(fresh))
 }
@@ -633,6 +645,22 @@ pub fn run() {
             diagnostics::crash_zip,
             diagnostics::crash_analyze,
             diagnostics::crash_disable_mod,
+            account_commands::skin_of,
+            account_commands::skin_lookup,
+            account_commands::skin_default,
+            account_commands::skin_profile,
+            account_commands::skin_pick_file,
+            account_commands::skin_upload,
+            account_commands::skin_reset,
+            account_commands::skin_cape,
+            account_commands::skin_library,
+            account_commands::skin_library_apply,
+            account_commands::skin_library_delete,
+            account_commands::security_sessions,
+            account_commands::history_get,
+            account_commands::history_set_enabled,
+            account_commands::history_clear,
+            account_commands::history_remove_server,
             app_quit
         ])
         .run(tauri::generate_context!())

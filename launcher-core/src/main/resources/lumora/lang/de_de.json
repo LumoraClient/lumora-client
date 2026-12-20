@@ -1186,6 +1186,7 @@
   "security.sessions.desc": "Alles auf diesem PC, das Zugriff auf deine Konten hat.",
   "security.sessions.empty": "Auf diesem PC ist kein Konto angemeldet.",
   "security.storage": "Die Anmeldung jedes Kontos wird auf diesem PC einzeln verschlüsselt gespeichert (Windows DPAPI). Passwörter speichert der Launcher nie. Geräte außerhalb dieses PCs siehst du unter „Aktivität bei Microsoft“.",
+  "security.type.launcher": "Lumora Launcher",
   "selection.export": "Ausgewählte exportieren …",
   "selection.export.done": "{0} Dateien kopiert, {1} gab es schon.",
   "selection.transfer": "In Instanz kopieren …",

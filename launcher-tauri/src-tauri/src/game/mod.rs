@@ -676,6 +676,10 @@ impl Game {
 
         emit(event("signing_in", t("play.status.signing_in", &[])));
         let identity = session().await?;
+        let history = config.bool_or("connectionHistory", true).then(|| Arc::new(crate::history::History::new(paths.root())));
+        if let Some(h) = &history {
+            h.record("GAME_START", &identity.uuid, &identity.username, id);
+        }
 
         emit(event("launching", t("play.status.launching", &[])));
         let layout = &prepared.layout;
@@ -741,7 +745,16 @@ impl Game {
         );
         let redactor = Arc::new(process::Redactor::new(vec![identity.access_token.clone()]));
         // the masked game output also goes to the live log (Logs page), as in the Java launcher
-        let on_line: Arc<dyn Fn(String) + Send + Sync> = Arc::new(|line| crate::diagnostics::push_line(format!("[game] {line}")));
+        // and server joins go to the connection history (Konto › Verlauf)
+        let (player, instance_key) = (identity.username.clone(), id.to_string());
+        let on_line: Arc<dyn Fn(String) + Send + Sync> = Arc::new(move |line| {
+            if let Some(h) = &history {
+                if let Some(server) = crate::history::server_from_log(&line) {
+                    h.record_server(&server, &player, &instance_key);
+                }
+            }
+            crate::diagnostics::push_line(format!("[game] {line}"));
+        });
         let started = process::start(&cmd, &layout.game_dir, &slot, &config.environment(), redactor, on_line)?;
         drop(cmd);
         let pid = started.pid;

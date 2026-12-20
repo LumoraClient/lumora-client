@@ -107,6 +107,19 @@
     play.start(repair);
   }
 
+  /** Join from the connection history (Konto › Verlauf): straight onto the server with Quick Play. */
+  function joinServer(address: string) {
+    if (play.running.length > 0 && !(play.selection?.multipleInstances ?? false)) {
+      message = { title: t("social.join.title"), text: t("history.game_running"), options: [t("common.close")], crash: false };
+      return;
+    }
+    if (!accounts.active) {
+      signingIn = true;
+      return;
+    }
+    play.start(false, { kind: "multiplayer", target: address });
+  }
+
   function quickPlay(s: QuickPlayServer) {
     if (!accounts.active) {
       signingIn = true;
@@ -269,7 +282,7 @@
           {:else if page === "browser"}
             <DiscoverPage request={discover} />
           {:else if page === "account"}
-            <AccountPage {accounts} onchange={accountsChanged} />
+            <AccountPage {accounts} onchange={accountsChanged} onsignin={() => (signingIn = true)} onjoin={joinServer} />
           {:else if page === "settings"}
             <SettingsPage onnavigate={(p) => READY.has(p) && show(p)} onchanged={settingChanged} />
           {:else if page === "crashes"}

@@ -1,7 +1,7 @@
 <script lang="ts" module>
   import type { IconKind } from "../lib/icons";
 
-  export type MenuEntry = { icon: IconKind; text: string; action: () => void } | "separator";
+  export type MenuEntry = { icon: IconKind; text: string; action: () => void; danger?: boolean } | "separator";
 </script>
 
 <script lang="ts">
@@ -38,6 +38,7 @@
     {:else}
       <button
         class="item"
+        class:danger={e.danger}
         role="menuitem"
         onclick={() => {
           onclose();
@@ -77,6 +78,9 @@
   }
   .item:hover:not(:disabled) {
     background: color-mix(in srgb, var(--accent) 35%, transparent);
+  }
+  .item.danger {
+    color: var(--fail);
   }
   .sep {
     height: 1px;

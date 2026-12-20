@@ -1186,6 +1186,7 @@
   "security.sessions.desc": "Everything on this PC that has access to your accounts.",
   "security.sessions.empty": "No account is signed in on this PC.",
   "security.storage": "Each account's sign-in is stored separately encrypted (Windows DPAPI) on this PC. The launcher never stores passwords. You can see devices outside this PC under \"Activity at Microsoft\".",
+  "security.type.launcher": "Lumora Launcher",
   "selection.export": "Export selected …",
   "selection.export.done": "{0} files copied, {1} existed already.",
   "selection.transfer": "Copy to instance …",

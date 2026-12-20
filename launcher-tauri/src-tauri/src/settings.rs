@@ -41,6 +41,7 @@ const BOOLS: &[(&str, bool)] = &[
     ("performanceFlags", true),
     ("rememberPatch", false),
     ("socialShareServer", true),
+    ("connectionHistory", true),
     ("unreadBadge", true),
     ("discordShowServer", true),
     ("anonymousStats", false),
