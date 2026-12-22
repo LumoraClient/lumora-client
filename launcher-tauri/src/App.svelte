@@ -21,6 +21,9 @@
   import AccountPage from "./pages/AccountPage.svelte";
   import LibraryPage from "./pages/LibraryPage.svelte";
   import PerformancePage from "./pages/PerformancePage.svelte";
+  import NewsPage from "./pages/NewsPage.svelte";
+  import ArticleView from "./components/ArticleView.svelte";
+  import { news } from "./lib/news.svelte";
   import InstancesPage from "./pages/InstancesPage.svelte";
   import DiscoverPage from "./pages/DiscoverPage.svelte";
   import SettingsPage from "./pages/SettingsPage.svelte";
@@ -50,7 +53,7 @@
     { kind: "item", id: "crashes", label: t("nav.crashes"), icon: "alert" },
   ];
   // logs and diagnostics are not on the rail: the settings page opens them
-  const READY = new Set(["home", "library", "performance", "instances", "browser", "account", "settings", "crashes", "logs", "diagnostics"]);
+  const READY = new Set(["home", "library", "performance", "news", "instances", "browser", "account", "settings", "crashes", "logs", "diagnostics"]);
 
   /** Items of the ported pages; a separator only when both of its groups have an item. */
   function visible(): NavEntry[] {
@@ -73,6 +76,7 @@
   let servers = $state<QuickPlayServer[]>([]);
 
   function show(id: string) {
+    news.close();
     page = id;
     fade++;
   }
@@ -296,6 +300,8 @@
             <LibraryPage onquickplay={quickStart} />
           {:else if page === "performance"}
             <PerformancePage />
+          {:else if page === "news"}
+            <NewsPage />
           {:else if page === "crashes"}
             <CrashesPage
               onplay={playCrashed}
@@ -321,6 +327,9 @@
   </div>
 </div>
 
+{#if news.article}
+  {#key news.article}<ArticleView article={news.article} />{/key}
+{/if}
 <ImportFlow onopen={showInstance} />
 {#if dragging}
   <div class="dropzone" role="presentation">

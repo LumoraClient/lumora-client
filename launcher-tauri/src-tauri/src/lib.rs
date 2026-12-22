@@ -19,6 +19,7 @@ mod pack;
 mod pack_commands;
 mod net;
 mod paths;
+mod news;
 mod perf;
 mod secret;
 mod settings;
@@ -668,6 +669,11 @@ pub fn run() {
             library::library_thumbnail,
             library::library_open,
             library::library_backup_world,
+            news::news_lumora,
+            news::news_minecraft,
+            news::news_article,
+            news::news_image,
+            news::news_open_link,
             perf::perf_info,
             perf::perf_system,
             perf::perf_apply,
