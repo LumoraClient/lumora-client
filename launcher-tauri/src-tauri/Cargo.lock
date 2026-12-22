@@ -2081,6 +2081,7 @@ dependencies = [
  "futures-util",
  "hex",
  "log",
+ "png",
  "rand",
  "regex",
  "reqwest",

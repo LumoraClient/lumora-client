@@ -7,7 +7,7 @@
   import { importFlow } from "./lib/importFlow.svelte";
   import ImportFlow from "./components/ImportFlow.svelte";
   import { t, te } from "./lib/i18n";
-  import { api, type AccountList, type QuickPlayServer } from "./lib/api";
+  import { api, type AccountList, type QuickPlay, type QuickPlayServer } from "./lib/api";
   import { applyAppearance } from "./lib/theme";
   import { play } from "./lib/play.svelte";
   import NavRail, { type NavEntry } from "./components/NavRail.svelte";
@@ -19,6 +19,8 @@
   import type { PlayEvent } from "./lib/api";
   import HomePage from "./pages/HomePage.svelte";
   import AccountPage from "./pages/AccountPage.svelte";
+  import LibraryPage from "./pages/LibraryPage.svelte";
+  import PerformancePage from "./pages/PerformancePage.svelte";
   import InstancesPage from "./pages/InstancesPage.svelte";
   import DiscoverPage from "./pages/DiscoverPage.svelte";
   import SettingsPage from "./pages/SettingsPage.svelte";
@@ -48,7 +50,7 @@
     { kind: "item", id: "crashes", label: t("nav.crashes"), icon: "alert" },
   ];
   // logs and diagnostics are not on the rail: the settings page opens them
-  const READY = new Set(["home", "instances", "browser", "account", "settings", "crashes", "logs", "diagnostics"]);
+  const READY = new Set(["home", "library", "performance", "instances", "browser", "account", "settings", "crashes", "logs", "diagnostics"]);
 
   /** Items of the ported pages; a separator only when both of its groups have an item. */
   function visible(): NavEntry[] {
@@ -109,6 +111,11 @@
 
   /** Join from the connection history (Konto › Verlauf): straight onto the server with Quick Play. */
   function joinServer(address: string) {
+    quickStart({ kind: "multiplayer", target: address });
+  }
+
+  /** Starts the selected instance straight into a world or onto a server (Minecraft Quick Play). */
+  function quickStart(q: QuickPlay) {
     if (play.running.length > 0 && !(play.selection?.multipleInstances ?? false)) {
       message = { title: t("social.join.title"), text: t("history.game_running"), options: [t("common.close")], crash: false };
       return;
@@ -117,7 +124,7 @@
       signingIn = true;
       return;
     }
-    play.start(false, { kind: "multiplayer", target: address });
+    play.start(false, q);
   }
 
   function quickPlay(s: QuickPlayServer) {
@@ -285,6 +292,10 @@
             <AccountPage {accounts} onchange={accountsChanged} onsignin={() => (signingIn = true)} onjoin={joinServer} />
           {:else if page === "settings"}
             <SettingsPage onnavigate={(p) => READY.has(p) && show(p)} onchanged={settingChanged} />
+          {:else if page === "library"}
+            <LibraryPage onquickplay={quickStart} />
+          {:else if page === "performance"}
+            <PerformancePage />
           {:else if page === "crashes"}
             <CrashesPage
               onplay={playCrashed}

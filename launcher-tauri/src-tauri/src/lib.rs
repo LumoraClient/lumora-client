@@ -13,11 +13,13 @@ mod fsutil;
 mod game;
 mod history;
 mod i18n;
+mod library;
 mod nbt;
 mod pack;
 mod pack_commands;
 mod net;
 mod paths;
+mod perf;
 mod secret;
 mod settings;
 mod shell;
@@ -661,6 +663,15 @@ pub fn run() {
             account_commands::history_set_enabled,
             account_commands::history_clear,
             account_commands::history_remove_server,
+            library::library_data,
+            library::server_ping,
+            library::library_thumbnail,
+            library::library_open,
+            library::library_backup_world,
+            perf::perf_info,
+            perf::perf_system,
+            perf::perf_apply,
+            perf::perf_restore,
             app_quit
         ])
         .run(tauri::generate_context!())

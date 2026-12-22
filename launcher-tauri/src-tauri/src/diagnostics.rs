@@ -179,7 +179,7 @@ fn hidden(cmd: &mut std::process::Command) -> &mut std::process::Command {
 }
 
 /// Graphics adapters with driver version (at most four, 15 s at most).
-fn gpu_names() -> Vec<String> {
+pub(crate) fn gpu_names() -> Vec<String> {
     let mut cmd = if cfg!(windows) {
         let mut c = std::process::Command::new("powershell.exe");
         c.args([

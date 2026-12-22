@@ -275,7 +275,7 @@ fn local_to_epoch(y: i64, mo: i64, d: i64, h: i64, mi: i64, s: i64) -> Option<i6
 }
 
 /// yyyy-MM-dd_HH.mm.ss in local time (file names of launcher records).
-fn local_file_stamp() -> String {
+pub(crate) fn local_file_stamp() -> String {
     #[cfg(windows)]
     {
         use windows::Win32::System::SystemInformation::GetLocalTime;

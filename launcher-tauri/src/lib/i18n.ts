@@ -46,3 +46,19 @@ export function te(e: unknown, fallback = "common.failed"): string {
   }
   return t(fallback);
 }
+
+/** Texts with Java format patterns (`%s`, `%.1f`, `%+.0f`, `%%`), as String.format(Lang.locale(), …) fills them. */
+export function tf(key: string, ...args: (string | number)[]): string {
+  const raw = table[key] ?? tables.en_us[key] ?? key;
+  const locale = language.replace("_", "-");
+  let next = 0;
+  return raw.replace(/%(\+)?(?:\.(\d+))?([sf%])/g, (_m, plus: string | undefined, digits: string | undefined, kind: string) => {
+    if (kind === "%") return "%";
+    const a = args[next++];
+    if (kind === "s") return a === undefined ? "" : String(a);
+    const n = Number(a);
+    const d = digits === undefined ? 6 : Number(digits);
+    const s = n.toLocaleString(locale, { minimumFractionDigits: d, maximumFractionDigits: d, useGrouping: false });
+    return plus && n >= 0 ? `+${s}` : s;
+  });
+}
