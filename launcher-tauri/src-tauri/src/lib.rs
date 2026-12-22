@@ -14,6 +14,7 @@ mod fsutil;
 mod game;
 mod history;
 mod i18n;
+mod instance_lock;
 mod library;
 mod nbt;
 mod pack;
@@ -30,6 +31,7 @@ mod skin;
 mod social;
 mod storage;
 mod toast;
+mod updater;
 
 use std::sync::{Arc, Mutex};
 
@@ -39,6 +41,9 @@ use paths::LauncherPaths;
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager, State};
 use tokio_util::sync::CancellationToken;
+
+/// `lumora.version` of gradle.properties (build.rs), the same number as the client and the releases.
+pub(crate) const VERSION: &str = env!("LUMORA_VERSION");
 
 pub struct AppState {
     paths: LauncherPaths,
@@ -98,7 +103,7 @@ pub(crate) fn open_external(url: &str) -> Result<(), String> {
 
 #[tauri::command]
 fn app_info(state: State<'_, AppState>) -> AppInfo {
-    AppInfo { version: env!("CARGO_PKG_VERSION"), data_dir: state.paths.root().display().to_string() }
+    AppInfo { version: crate::VERSION, data_dir: state.paths.root().display().to_string() }
 }
 
 #[tauri::command]
@@ -503,6 +508,8 @@ pub fn run() {
     let start_config = game::config::Config::load(&paths.config_file());
     i18n::init(shell::language(&start_config));
     let tray = std::env::args().any(|a| a == "--tray");
+    // one launcher per Lumora folder, the Java launcher included
+    let Ok(lock) = instance_lock::start(paths.root(), tray) else { return };
     let state = AppState {
         accounts: AccountStore::new(&paths.auth_dir()),
         auth: Authenticator::new(net::client()),
@@ -516,8 +523,6 @@ pub fn run() {
     };
     settings::housekeeping(&state);
     tauri::Builder::default()
-        // a second start brings the running launcher to the front instead of opening another one
-        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| shell::show(app)))
         .plugin(tauri_plugin_dialog::init())
         .plugin(
             tauri_plugin_log::Builder::new()
@@ -535,6 +540,11 @@ pub fn run() {
         .manage(state)
         .setup(move |app| {
             shell::create_window(app.handle(), &start_config, tray)?;
+            if let Some(lock) = lock {
+                let handle = app.handle().clone();
+                lock.serve(move || shell::show(&handle));
+            }
+            shell::adopt_autostart();
             discord::start(app.handle());
             social::apply(app.handle());
             Ok(())
@@ -658,8 +668,11 @@ pub fn run() {
             settings::storage_clear,
             settings::storage_clear_unused,
             settings::storage_open,
-            settings::launcher_update_check,
-            settings::launcher_update_open,
+            updater::launcher_update_check,
+            updater::launcher_update_open,
+            updater::launcher_update_install,
+            updater::component_updates_check,
+            updater::component_updates_apply,
             diagnostics::logs_since,
             diagnostics::diagnostics_check,
             diagnostics::diagnostics_open,
@@ -720,6 +733,11 @@ pub fn run() {
             social::social_action,
             app_quit
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running the Lumora launcher");
+        .build(tauri::generate_context!())
+        .expect("error while starting the Lumora launcher")
+        .run(|_, event| {
+            if let tauri::RunEvent::Exit = event {
+                instance_lock::release();
+            }
+        });
 }

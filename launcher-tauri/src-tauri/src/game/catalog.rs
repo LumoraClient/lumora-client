@@ -1,8 +1,12 @@
 //! The runtime profiles (one per Minecraft version), the same lockfile the Java launcher ships.
 
 use std::collections::{HashMap, HashSet, VecDeque};
+use std::path::Path;
+use std::sync::LazyLock;
 
 use serde::{Deserialize, Serialize};
+
+use super::hashing::Expected;
 
 const PROFILES_JSON: &str = include_str!("../../../../launcher-core/src/main/resources/lumora/profiles.json");
 
@@ -20,23 +24,58 @@ pub struct Profile {
     pub mods: Vec<String>,
     #[serde(default)]
     pub extensions: Vec<String>,
+    #[serde(default)]
+    pub resource_packs: Vec<String>,
 }
 
-#[derive(Deserialize, Clone, Debug)]
+#[derive(Deserialize, Serialize, Clone, Debug, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct Artifact {
     pub id: String,
     #[serde(default)]
     pub key: Option<String>,
+    #[serde(default)]
+    pub name: String,
+    #[serde(default)]
+    pub version: String,
+    #[serde(default)]
+    pub license: Option<String>,
     pub source: String,
+    #[serde(default)]
+    pub modrinth_project_id: Option<String>,
     pub file_name: String,
     #[serde(default)]
+    pub url: Option<String>,
+    #[serde(default)]
+    pub size: u64,
+    #[serde(default)]
+    pub sha512: Option<String>,
+    #[serde(default)]
+    pub optional: bool,
+    /// "resourcepack", else a mod.
+    #[serde(default, rename = "type")]
+    pub kind: Option<String>,
+    #[serde(default)]
     pub requires: Vec<String>,
+    /// Prefix of older, manually installed files of the same pack; their options.txt entries are replaced.
+    #[serde(default)]
+    pub replaces: Option<String>,
 }
 
 impl Artifact {
     pub fn key(&self) -> &str {
         self.key.as_deref().unwrap_or(&self.id)
+    }
+
+    /// A resource pack on Modrinth with a plain file name and a full checksum.
+    pub fn valid(&self) -> bool {
+        static NAME: LazyLock<regex::Regex> = LazyLock::new(|| regex::Regex::new(r"^[A-Za-z0-9][A-Za-z0-9_.+-]{0,127}\.zip$").expect("valid regex"));
+        self.source == "MODRINTH"
+            && self.kind.as_deref() == Some("resourcepack")
+            && NAME.is_match(&self.file_name)
+            && self.url.as_deref().is_some_and(|u| u.starts_with("https://cdn.modrinth.com/"))
+            && Expected::sha512(self.sha512.as_deref().unwrap_or("")).is_ok()
+            && self.size > 0
     }
 }
 
@@ -55,13 +94,31 @@ pub struct Catalog {
 }
 
 impl Catalog {
-    pub fn load() -> Self {
+    /// The shipped catalog with the updates the player accepted (`changes`, written by `components`); an entry that is
+    /// not valid is left out.
+    pub fn load(changes: Option<&Path>) -> Self {
         let doc: Document = serde_json::from_str(PROFILES_JSON).expect("profiles.json shipped with the launcher is valid");
-        Self {
-            default_profile: doc.default_profile,
-            profiles: doc.profiles,
-            artifacts: doc.artifacts.into_iter().map(|a| (a.id.clone(), a)).collect(),
+        let mut artifacts: HashMap<String, Artifact> = doc.artifacts.into_iter().map(|a| (a.id.clone(), a)).collect();
+        let text = changes.and_then(|f| std::fs::read_to_string(f).ok()).unwrap_or_default();
+        let list: serde_json::Value = serde_json::from_str(&text).unwrap_or_default();
+        for v in list["artifacts"].as_array().into_iter().flatten() {
+            let Ok(a) = serde_json::from_value::<Artifact>(v.clone()) else { continue };
+            let Some(base) = artifacts.get(&a.id).cloned() else { continue };
+            // grouping and what it needs always come from the shipped catalog
+            let a = Artifact { key: base.key, optional: base.optional, kind: base.kind, requires: base.requires, replaces: base.replaces, ..a };
+            if a.valid() {
+                artifacts.insert(a.id.clone(), a);
+            } else {
+                log::warn!("Ignoring the invalid update entry {}", a.id);
+            }
         }
+        Self { default_profile: doc.default_profile, profiles: doc.profiles, artifacts }
+    }
+
+    /// The profile's resource packs without the ones that are switched off (by key) or need a mod.
+    pub fn packs(&self, p: &Profile, disabled: &[String]) -> Vec<Artifact> {
+        let packs = p.resource_packs.iter().filter_map(|id| self.artifacts.get(id));
+        packs.filter(|a| a.requires.is_empty() && !disabled.iter().any(|d| d == a.key())).cloned().collect()
     }
 
     pub fn profile(&self, id: &str) -> Option<&Profile> {
@@ -97,7 +154,7 @@ mod tests {
 
     #[test]
     fn every_profile_has_its_bundled_client() {
-        let c = Catalog::load();
+        let c = Catalog::load(None);
         assert!(c.profile(&c.default_profile).is_some());
         assert!(c.profiles.len() >= 18);
         for p in &c.profiles {
@@ -106,6 +163,7 @@ mod tests {
             assert_eq!(mods[0].source, "BUNDLED");
             assert!(mods[0].file_name.starts_with("lumora-client-mc"));
         }
+        assert_eq!(c.packs(c.profile("26.1.2").unwrap(), &["icons".into()]).len(), 5);
         assert_eq!(c.profile("1.8.9").unwrap().java_component.as_deref(), Some("java-runtime-delta"));
     }
 }

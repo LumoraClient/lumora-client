@@ -27,6 +27,7 @@
   import SocialPage from "./pages/SocialPage.svelte";
   import { news } from "./lib/news.svelte";
   import { social } from "./lib/social.svelte";
+  import { launcherUpdate } from "./lib/launcherUpdate.svelte";
   import InstancesPage from "./pages/InstancesPage.svelte";
   import DiscoverPage from "./pages/DiscoverPage.svelte";
   import SettingsPage from "./pages/SettingsPage.svelte";
@@ -296,9 +297,13 @@
     unlistenQuit = await listen("quit-requested", () => (quitting = true));
     // Einstellungen › Darstellung › Startseite (pages not ported yet open the start page)
     try {
-      const { startPage: start, unreadBadge } = (await settingsApi.get()).values;
+      const { startPage: start, unreadBadge, checkForUpdates } = (await settingsApi.get()).values;
       social.unreadBadge = unreadBadge;
       if (READY.has(start)) show(start);
+      if (checkForUpdates) {
+        launcherUpdate.check(false);
+        launcherUpdate.checkComponents();
+      }
     } catch {
       // the start page stays
     }
@@ -450,6 +455,10 @@
       quitting = false;
       if (i === 0) settingsApi.quit();
     }} />
+{/if}
+{#if launcherUpdate.dialog}
+  {@const d = launcherUpdate.dialog}
+  <MessageDialog title={d.title} text={d.text} kind={d.kind} options={d.options} onchoose={d.onchoose} />
 {/if}
 {#if message}
   <MessageDialog title={message.title} text={message.text} kind={message.kind} options={message.options} onchoose={messageChosen} />

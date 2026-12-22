@@ -3,7 +3,6 @@
 //! keys of the settings page and checks every value as the Java launcher's `LauncherConfig` does.
 
 use std::path::PathBuf;
-use std::sync::Mutex;
 
 use serde::Serialize;
 use serde_json::{json, Map, Value};
@@ -135,7 +134,7 @@ fn settings_of(state: &AppState) -> Settings {
     let (config, paths) = state.game.config();
     Settings {
         values: values(&config),
-        version: env!("CARGO_PKG_VERSION"),
+        version: crate::VERSION,
         data_dir: paths.root().display().to_string(),
         install_dir: config.install_dir().unwrap_or_else(|| state.game.bootstrap().root().to_path_buf()).display().to_string(),
         standard_dir: config.standard_game_dir().unwrap_or_else(minecraft_dir).display().to_string(),
@@ -531,6 +530,7 @@ pub fn storage_open(state: State<'_, AppState>, kind: String) -> CmdResult<()> {
 /// Clean-up at start (Einstellungen › Speicher): download cache limit and old game logs, in the background.
 pub fn housekeeping(state: &AppState) {
     let (config, paths) = state.game.config();
+    let launcher_dir = state.paths.root().to_path_buf();
     let cache_gb = config.get::<u64>("downloadCacheGb").unwrap_or(8).min(256);
     let days = config.get::<u32>("logRetentionDays").filter(|d| LOG_DAYS.contains(&i64::from(*d))).unwrap_or(0);
     std::thread::Builder::new()
@@ -538,85 +538,9 @@ pub fn housekeeping(state: &AppState) {
         .spawn(move || {
             storage::prune_cache(&paths.root().join("cache").join("mods"), cache_gb * 1024 * 1024 * 1024);
             storage::delete_old_logs(&paths, days);
+            crate::updater::clean(&launcher_dir);
         })
         .ok();
-}
-
-// ---- launcher update check (the update itself comes with the new installer)
-
-const REPOSITORY: &str = "LumoraClient/lumora-launcher";
-
-#[derive(Serialize, Clone)]
-#[serde(rename_all = "camelCase")]
-pub struct LauncherRelease {
-    version: String,
-    notes: String,
-}
-
-static RELEASE_PAGE: Mutex<Option<String>> = Mutex::new(None);
-
-/// Compares "1.2.3" and "1.2.3-pre.1" like the Java launcher's `LauncherUpdate.compare` (a pre-release is older).
-fn compare(a: &str, b: &str) -> std::cmp::Ordering {
-    let split = |s: &str| {
-        let s = s.trim_start_matches('v');
-        let (main, pre) = s.split_once(['-', '+']).map_or((s, None), |(m, p)| (m, Some(p.to_string())));
-        (main.split('.').map(|x| x.parse::<u64>().unwrap_or(0)).collect::<Vec<_>>(), pre)
-    };
-    let (x, xp) = split(a);
-    let (y, yp) = split(b);
-    for i in 0..x.len().max(y.len()) {
-        let o = x.get(i).unwrap_or(&0).cmp(y.get(i).unwrap_or(&0));
-        if o.is_ne() {
-            return o;
-        }
-    }
-    match (xp, yp) {
-        (None, Some(_)) => std::cmp::Ordering::Greater,
-        (Some(_), None) => std::cmp::Ordering::Less,
-        (Some(p), Some(q)) => p.cmp(&q),
-        (None, None) => std::cmp::Ordering::Equal,
-    }
-}
-
-/// Looks for a newer launcher on GitHub Releases (pre-releases only on that channel); None when up to date.
-#[tauri::command]
-pub async fn launcher_update_check(state: State<'_, AppState>) -> CmdResult<Option<LauncherRelease>> {
-    let pre = state.game.config().0.bool_or("prereleases", false);
-    let url = format!("https://api.github.com/repos/{REPOSITORY}/releases?per_page=30");
-    let failed = |e: String| UiError::from(GameError::plain(e));
-    let resp = state.http.get(&url).header("Accept", "application/vnd.github+json").send().await.map_err(|e| failed(e.to_string()))?;
-    if !resp.status().is_success() {
-        return Err(failed(format!("HTTP {}", resp.status().as_u16())));
-    }
-    let list: Vec<Value> = resp.json().await.map_err(|e| failed(e.to_string()))?;
-    let current = env!("CARGO_PKG_VERSION");
-    let best = list
-        .iter()
-        .filter(|r| !r["draft"].as_bool().unwrap_or(false) && (pre || !r["prerelease"].as_bool().unwrap_or(false)))
-        .filter_map(|r| {
-            let tag = r["tag_name"].as_str()?.trim_start_matches('v').to_string();
-            let page = r["html_url"].as_str()?.to_string();
-            page.starts_with(&format!("https://github.com/{REPOSITORY}/releases/")).then(|| (tag, page, r["body"].as_str().unwrap_or("").to_string()))
-        })
-        .max_by(|a, b| compare(&a.0, &b.0));
-    match best {
-        Some((version, page, notes)) if compare(&version, current).is_gt() => {
-            *RELEASE_PAGE.lock().unwrap_or_else(|e| e.into_inner()) = Some(page);
-            let notes: String = notes.chars().take(4000).collect();
-            Ok(Some(LauncherRelease { version, notes }))
-        }
-        _ => Ok(None),
-    }
-}
-
-/// Opens the page of the release the last check found.
-#[tauri::command]
-pub fn launcher_update_open() -> CmdResult<()> {
-    let page = RELEASE_PAGE.lock().unwrap_or_else(|e| e.into_inner()).clone();
-    match page {
-        Some(p) => crate::open_external(&p).map_err(|e| UiError { key: "auth.browser_failed".into(), args: vec![e] }),
-        None => Ok(()),
-    }
 }
 
 #[cfg(test)]
@@ -664,12 +588,5 @@ mod tests {
         apply(&mut c, &p, "visibleProfiles", &json!(["a", "b"])).unwrap();
         assert!(c.list("visibleProfiles").is_empty());
         assert!(apply(&mut c, &p, "visibleProfiles", &json!([])).is_err());
-    }
-
-    #[test]
-    fn versions_compare() {
-        assert!(compare("0.4.0", "0.3.106").is_gt());
-        assert!(compare("0.4.0-pre.1", "0.4.0").is_lt());
-        assert!(compare("v1.0", "1.0.0").is_eq());
     }
 }

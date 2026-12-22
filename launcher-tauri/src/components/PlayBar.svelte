@@ -4,6 +4,7 @@
   // banner has its own play button).
   import { t } from "../lib/i18n";
   import { play } from "../lib/play.svelte";
+  import { launcherUpdate } from "../lib/launcherUpdate.svelte";
   import type { AccountList } from "../lib/api";
   import Avatar from "./Avatar.svelte";
   import Icon from "./Icon.svelte";
@@ -31,10 +32,11 @@
   let event = $derived(play.event);
   let statusText = $derived.by(() => {
     if (play.busy && event) return event.detail || event.stage;
+    if (launcherUpdate.loading) return launcherUpdate.loading.text;
     if (status) return status;
     return t("status.ready");
   });
-  let fraction = $derived(play.busy && event ? event.fraction : null);
+  let fraction = $derived(play.busy && event ? event.fraction : (launcherUpdate.loading?.fraction ?? null));
   let running = $derived(play.running.length > 0);
   let instanceName = $derived.by(() => {
     const n = play.selected?.name ?? " ";

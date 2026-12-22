@@ -55,7 +55,6 @@ struct Managed {
 /// Puts exactly the profile's (bundled) jars into `dir`: copies what is missing or differs, removes jars the launcher
 /// placed earlier that are no longer part of the profile and leaves the player's own files alone.
 pub fn install_mods(bundled: &Bundled, artifacts: &[Artifact], dir: &Path) -> GResult<Vec<PathBuf>> {
-    std::fs::create_dir_all(dir)?;
     let mut sources: Vec<(String, PathBuf)> = Vec::new();
     for a in artifacts {
         if a.source != "BUNDLED" {
@@ -63,6 +62,12 @@ pub fn install_mods(bundled: &Bundled, artifacts: &[Artifact], dir: &Path) -> GR
         }
         sources.push((a.file_name.clone(), bundled.verified(&a.file_name)?));
     }
+    place(sources, dir)
+}
+
+/// Puts exactly these verified files (name, source) into `dir` and removes what the launcher placed there earlier.
+pub fn place(sources: Vec<(String, PathBuf)>, dir: &Path) -> GResult<Vec<PathBuf>> {
+    std::fs::create_dir_all(dir)?;
     let managed_file = dir.join(MANAGED_LIST);
     let previous: Managed = std::fs::read_to_string(&managed_file).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default();
     for old in previous.files {
@@ -71,7 +76,7 @@ pub fn install_mods(bundled: &Bundled, artifacts: &[Artifact], dir: &Path) -> GR
         }
         if let Ok(p) = fsutil::resolve_inside(dir, &old) {
             if std::fs::remove_file(&p).is_ok() {
-                log::info!("Removed mod no longer part of the profile: {old}");
+                log::info!("Removed file no longer part of the profile: {old}");
             }
         }
     }
@@ -142,7 +147,7 @@ mod tests {
     }
 
     fn art(name: &str) -> Artifact {
-        Artifact { id: name.into(), key: None, source: "BUNDLED".into(), file_name: name.into(), requires: vec![] }
+        Artifact { id: name.into(), source: "BUNDLED".into(), file_name: name.into(), ..Default::default() }
     }
 
     #[test]

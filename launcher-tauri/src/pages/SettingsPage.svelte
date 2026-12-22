@@ -10,7 +10,7 @@
   import Icon from "../components/Icon.svelte";
   import TabBar from "../components/TabBar.svelte";
   import ToggleSwitch from "../components/ToggleSwitch.svelte";
-  import { checkLauncherUpdate } from "../lib/launcherUpdate";
+  import { launcherUpdate } from "../lib/launcherUpdate.svelte";
   import MessageDialog from "../components/MessageDialog.svelte";
   import InputDialog from "../components/InputDialog.svelte";
   import StoragePanel from "../components/StoragePanel.svelte";
@@ -52,7 +52,6 @@
   let input = $state<{ title: string; text: string; value: string; multiline: boolean; onclose: (v: string | null) => void } | null>(null);
   let cfKey = $state("");
   let cfState = $state<{ text: string; tone: "ok" | "fail" | "muted" } | null>(null);
-  let checking = $state(false);
   let storage = $state<{ refresh: () => Promise<void> }>();
 
   const v = $derived(s?.values as SettingsValues | undefined);
@@ -113,32 +112,6 @@
 
   function openFolder(which: "data" | "game" | "launcher" | "logs") {
     api.openFolder(which).catch((e) => error(t("settings.title"), te(e)));
-  }
-
-  async function checkUpdate() {
-    if (!s) return;
-    checking = true;
-    try {
-      const r = await checkLauncherUpdate(s.version);
-      if (!r.available) {
-        info(r.title, r.text);
-      } else {
-        message = {
-          title: r.title,
-          text: r.text,
-          kind: "info",
-          options: [t("update.launcher.open_release"), t("common.later")],
-          onchoose: (i) => {
-            message = null;
-            if (i === 0) api.updateOpen().catch((e) => error(t("update.check_failed"), te(e)));
-          },
-        };
-      }
-    } catch (e) {
-      error(t("update.check_failed"), te(e));
-    } finally {
-      checking = false;
-    }
   }
 
   async function setAutostart(on: boolean) {
@@ -294,7 +267,6 @@
       { id: "data_dir", cat: "general", icon: "folder", title: t("settings.general.data_dir.title"), desc: t("settings.general.data_dir.desc"), adv: false },
       { id: "game_dir", cat: "general", icon: "folder", title: t("settings.general.game_dir.title"), desc: t("settings.general.game_dir.desc"), adv: false },
       { id: "version", cat: "general", icon: "rocket", title: t("settings.general.version.title", st.version), desc: t("settings.general.version.desc", `github.com/${REPOSITORY}`), adv: false },
-      { id: "update_direct", cat: "general", icon: "bolt", title: t("settings.general.update_direct.title"), desc: t("settings.general.update_direct.desc"), adv: false, bool: b("portableSelfUpdate") },
       { id: "update_auto", cat: "general", icon: "refresh", title: t("settings.general.update_auto.title"), desc: t("settings.general.update_auto.desc"), adv: false, bool: b("checkForUpdates") },
       { id: "language", cat: "general", icon: "globe", title: t("settings.general.language.title"), desc: t("settings.general.language.desc"), adv: false },
       { id: "channel", cat: "general", icon: "bolt", title: t("settings.general.channel.title"), desc: t("settings.general.channel.desc"), adv: true },
@@ -496,7 +468,7 @@
         <button onclick={() => pickFolder("game")}>{t("common.change")}</button>
       </div>
     {:else if id === "version"}
-      <button disabled={checking} onclick={checkUpdate}>{checking ? t("common.loading") : t("settings.general.update.check")}</button>
+      <button disabled={launcherUpdate.checking || launcherUpdate.loading !== null} onclick={() => launcherUpdate.check(true)}>{launcherUpdate.checking ? t("common.loading") : t("settings.general.update.check")}</button>
     {:else if id === "language"}
       <div class="segmented">
         {#each ["de_de", "en_us"] as l (l)}

@@ -95,11 +95,6 @@ export interface StorageReport {
   unusedFiles: number;
 }
 
-export interface LauncherRelease {
-  version: string;
-  notes: string;
-}
-
 export const settings = {
   get: () => invoke<Settings>("settings_get"),
   set: (key: string, value: unknown) => invoke<Settings>("settings_set", { key, value }),
@@ -118,8 +113,6 @@ export const settings = {
   storageClear: (kind: StorageKind) => invoke<number>("storage_clear", { kind }),
   storageClearUnused: () => invoke<number>("storage_clear_unused"),
   storageOpen: (kind: StorageKind) => invoke<void>("storage_open", { kind }),
-  updateCheck: () => invoke<LauncherRelease | null>("launcher_update_check"),
-  updateOpen: () => invoke<void>("launcher_update_open"),
   quit: () => invoke<void>("app_quit"),
 };
 

@@ -316,7 +316,7 @@ impl Client {
         let (mut sink, mut stream) = ws.split();
         let (tx, mut rx) = mpsc::unbounded_channel::<String>();
         *self.out.lock().unwrap_or_else(|e| e.into_inner()) = Some(tx);
-        self.send(json!({"op": "hello", "v": rules::PROTOCOL, "profile": self.profile, "client": "launcher", "version": env!("CARGO_PKG_VERSION")}));
+        self.send(json!({"op": "hello", "v": rules::PROTOCOL, "profile": self.profile, "client": "launcher", "version": crate::VERSION}));
         let mut joins = FuturesUnordered::new();
         let mut seen = Instant::now();
         let mut tick = tokio::time::interval(Duration::from_secs(5));

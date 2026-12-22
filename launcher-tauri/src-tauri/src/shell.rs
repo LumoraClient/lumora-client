@@ -201,3 +201,31 @@ pub fn set_autostart(on: bool) -> bool {
     // switching off a value that is not there counts as done
     !on && autostart_enabled() == Some(false)
 }
+
+/// "Mit Windows starten" was switched on in the Java launcher: the entry starts this launcher from now on (else both
+/// would want the same folder). Only the installed launcher does this, and only for the player's normal folder.
+pub fn adopt_autostart() {
+    if autostart_exe().is_none_or(|e| !e.with_file_name("uninstall.exe").is_file()) || std::env::var_os("LUMORA_HOME").is_some() {
+        return;
+    }
+    std::thread::spawn(|| {
+        let old = reg(&["query", RUN_KEY, "/v", RUN_VALUE]).is_some_and(|(ok, out)| ok && is_java_launcher(&out));
+        if old && set_autostart(true) {
+            log::info!("Autostart taken over from the Java launcher");
+        }
+    });
+}
+
+/// Whether a Run entry starts the Java launcher's EXE.
+fn is_java_launcher(entry: &str) -> bool {
+    entry.to_ascii_lowercase().contains(r"\lumoralauncher.exe")
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn tells_the_java_launchers_autostart_apart() {
+        assert!(super::is_java_launcher(r#"LumoraLauncher REG_SZ "C:\Users\x\AppData\Local\LumoraClient\portable\0123456789abcdef\LumoraLauncher\LumoraLauncher.exe" --tray"#));
+        assert!(!super::is_java_launcher(r#"LumoraLauncher REG_SZ "C:\Users\x\AppData\Local\Lumora Launcher\lumora-launcher.exe" --tray"#));
+    }
+}

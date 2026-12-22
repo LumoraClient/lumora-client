@@ -35,6 +35,11 @@ impl Layout {
         }
     }
 
+    /// The game folder is this instance's own, not the standard folder shared with other versions.
+    pub fn own(&self) -> bool {
+        self.game_dir.starts_with(&self.version_dir)
+    }
+
     pub fn client_dir(&self) -> PathBuf {
         self.version_dir.join(".lumora").join("client")
     }
@@ -141,7 +146,7 @@ pub fn build(r: &Request, os: &Os) -> Vec<String> {
     vars.insert("version_type", r.version.kind.clone().unwrap_or_else(|| "release".into()));
     vars.insert("natives_directory", abs(r.natives));
     vars.insert("launcher_name", "lumora-launcher".into());
-    vars.insert("launcher_version", env!("CARGO_PKG_VERSION").into());
+    vars.insert("launcher_version", crate::VERSION.into());
     vars.insert("classpath_separator", sep().into());
     vars.insert("library_directory", abs(r.libraries));
     vars.insert("classpath", classpath(r));

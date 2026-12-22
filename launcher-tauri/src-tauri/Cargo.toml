@@ -34,7 +34,6 @@ tauri = { version = "2.13.1", features = ["tray-icon"] }
 tauri-plugin-dialog = "2"
 tauri-plugin-log = "2.10.2"
 tauri-plugin-opener = "2.7.3"
-tauri-plugin-single-instance = "2"
 tempfile = "3.27.0"
 tokio = { version = "1.54.2", features = ["net", "io-util", "time", "macros", "sync", "rt-multi-thread", "fs", "process", "rt"] }
 tokio-tungstenite = { version = "0.30.0", features = ["native-tls"] }
@@ -42,12 +41,13 @@ tokio-util = "0.7.20"
 url = "2.5.9"
 zeroize = "1.9.2"
 zip = { version = "9.10.0", default-features = false, features = ["deflate"] }
+ed25519-dalek = { version = "3.0.0", default-features = false, features = ["fast"] }
 
 [build-dependencies]
 tauri-build = { version = "2.8.1", features = [] }
 
 [target."cfg(windows)".dependencies]
-windows = { version = "0.101.0", features = ["Win32_Foundation", "Win32_Security_Cryptography", "Win32_Storage_FileSystem", "Win32_System_SystemInformation", "Win32_System_Time", "Win32_NetworkManagement_Dns", "Data_Xml_Dom", "Foundation", "UI_Notifications"] }
+windows = { version = "0.101.0", features = ["Win32_Foundation", "Win32_Security_Cryptography", "Win32_Storage_FileSystem", "Win32_System_SystemInformation", "Win32_System_Time", "Win32_NetworkManagement_Dns", "Data_Xml_Dom", "Foundation", "UI_Notifications", "Win32_UI_WindowsAndMessaging"] }
 
 [dev-dependencies]
 wiremock = "0.6.5"

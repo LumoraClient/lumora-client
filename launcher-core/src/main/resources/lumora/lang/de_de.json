@@ -985,6 +985,7 @@
   "logs.file": "Logdatei: {0}",
   "logs.subtitle": "Launcher- und Spielausgabe live. Zugriffstokens werden automatisch geschwärzt.",
   "lumora_mod.error.loader": "Den Lumora Client gibt es für den Loader „{0}“ nicht.",
+  "main.old_launcher": "Der bisherige Lumora Launcher läuft noch, vielleicht nur als Symbol neben der Uhr. Beende ihn dort über „Beenden“ und wähle dann „Wiederholen“.",
   "main.start_failed": "Der Launcher konnte nicht gestartet werden:\n{0}",
   "main.unresponsive": "Lumora läuft bereits, reagiert aber nicht.\nTrotzdem einen weiteren Launcher starten?",
   "merge.content": "Mods & Pakete kopieren",

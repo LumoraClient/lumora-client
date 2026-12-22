@@ -89,7 +89,7 @@ pub struct Item {
 /// Environment checks: launcher, OS, memory, GPU, disk space, data folder (SystemCheck).
 fn system_check(data_root: &Path) -> Vec<Item> {
     let item = |name: String, ok: bool, bad: &'static str, detail: String| Item { name, status: if ok { "ok" } else { bad }, detail };
-    let mut items = vec![item("Launcher".into(), true, "ok", format!("Lumora Launcher {} (Tauri {})", env!("CARGO_PKG_VERSION"), tauri::VERSION))];
+    let mut items = vec![item("Launcher".into(), true, "ok", format!("Lumora Launcher {} (Tauri {})", crate::VERSION, tauri::VERSION))];
     let (os_name, bits64) = os_description();
     items.push(item(
         t("diag.os", &[]),

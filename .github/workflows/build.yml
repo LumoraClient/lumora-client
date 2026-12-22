@@ -87,3 +87,51 @@ jobs:
             build/release/SHA256SUMS.txt
             build/release/README.txt
             build/release/licenses/**
+
+  tauri-launcher:
+    name: Tauri launcher (tests, setup)
+    needs: test
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 'lts/*'
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Rust
+        run: rustup toolchain install stable --profile minimal && rustup default stable
+        shell: bash
+      - name: Check the page
+        working-directory: launcher-tauri
+        shell: bash
+        run: |
+          npm ci
+          npm run build
+      - name: Unit tests
+        working-directory: launcher-tauri/src-tauri
+        run: cargo test --locked
+        shell: bash
+      - name: Build the setup
+        run: ./gradlew :launcher-app:tauriSetup --no-daemon
+        shell: bash
+      - name: Install silently, check the files and uninstall
+        shell: pwsh
+        run: |
+          $setup = (Get-ChildItem launcher-tauri\build\LumoraLauncher-*-setup.exe).FullName
+          $dir = "$env:RUNNER_TEMP\lumora-launcher"
+          $p = Start-Process $setup -ArgumentList "/S","/D=$dir" -Wait -PassThru
+          if ($p.ExitCode -ne 0) { exit 1 }
+          foreach ($f in "lumora-launcher.exe","uninstall.exe","bundled\lumora-loader.jar","bundled\bundled-mods.json","licenses\THIRD_PARTY_LAUNCHER.txt") {
+            if (-not (Test-Path "$dir\$f")) { Write-Error "missing: $f"; exit 1 }
+          }
+          # _?= keeps the uninstaller in its folder, so that -Wait really waits
+          $p = Start-Process "$dir\uninstall.exe" -ArgumentList "/S","_?=$dir" -Wait -PassThru
+          if ($p.ExitCode -ne 0 -or (Test-Path "$dir\lumora-launcher.exe") -or (Test-Path "$dir\bundled")) { exit 1 }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: lumora-launcher-setup
+          path: launcher-tauri/build/LumoraLauncher-*-setup.exe

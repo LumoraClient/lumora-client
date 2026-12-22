@@ -985,6 +985,7 @@
   "logs.file": "Log file: {0}",
   "logs.subtitle": "Launcher and game output live. Access tokens are redacted automatically.",
   "lumora_mod.error.loader": "The Lumora Client is not available for the loader “{0}”.",
+  "main.old_launcher": "The previous Lumora Launcher is still running, maybe only as an icon next to the clock. Quit it there and then choose “Retry”.",
   "main.start_failed": "The launcher could not be started:\n{0}",
   "main.unresponsive": "Lumora is already running but not responding.\nStart another launcher anyway?",
   "merge.content": "Copy mods & packs",

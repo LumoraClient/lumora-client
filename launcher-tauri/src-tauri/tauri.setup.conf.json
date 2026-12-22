@@ -1,0 +1,21 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "bundle": {
+    "publisher": "Lumora Client contributors",
+    "homepage": "https://github.com/LumoraClient/lumora-launcher",
+    "copyright": "Lumora Client contributors, GPL-3.0-or-later",
+    "shortDescription": "Lumora Launcher",
+    "resources": {
+      "../../launcher-app/build/bundled/": "bundled/",
+      "../build/licenses/": "licenses/"
+    },
+    "windows": {
+      "nsis": {
+        "installerIcon": "icons/icon.ico",
+        "headerImage": "nsis/header.bmp",
+        "sidebarImage": "nsis/sidebar.bmp",
+        "installerHooks": "nsis/hooks.nsh"
+      }
+    }
+  }
+}

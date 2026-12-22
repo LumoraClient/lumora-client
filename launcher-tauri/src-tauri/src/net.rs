@@ -4,7 +4,7 @@ use std::time::Duration;
 
 /// `LumoraLauncher/<version>`; distributors may append a contact via `LUMORA_UA_CONTACT` (as in the Java launcher).
 pub fn user_agent() -> String {
-    let base = format!("LumoraLauncher/{}", env!("CARGO_PKG_VERSION"));
+    let base = format!("LumoraLauncher/{}", crate::VERSION);
     match std::env::var("LUMORA_UA_CONTACT") {
         Ok(c) if !c.trim().is_empty() => format!("{base} ({})", c.trim()),
         _ => base,

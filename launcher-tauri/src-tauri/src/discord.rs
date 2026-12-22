@@ -96,7 +96,7 @@ fn current(app: &AppHandle, launcher_started: i64) -> Activity {
         Some(g) => game_activity(g, GameStatus::read(&g.status_file).as_ref(), show_server),
         None => Activity {
             details: t("discord.in_launcher", &[]),
-            state: format!("Lumora {}", env!("CARGO_PKG_VERSION")),
+            state: format!("Lumora {}", crate::VERSION),
             start: launcher_started,
             small: None,
         },

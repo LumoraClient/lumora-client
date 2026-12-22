@@ -154,6 +154,7 @@ val releaseDist = tasks.register("releaseDist") {
     inputs.files(rootProject.file("LICENSE"), rootProject.file("docs/THIRD_PARTY_NOTICES.md"),
         rootProject.file("packaging/windows/README.txt"), rootProject.fileTree("packaging/licenses"))
     inputs.files(layout.buildDirectory.dir("portable")).optional()
+    inputs.files(rootProject.fileTree("launcher-tauri/build") { include("*-setup.exe") }).optional()
     outputs.dir(releaseDir)
     doLast {
         val rel = releaseDir.get().asFile
@@ -187,7 +188,10 @@ val releaseDist = tasks.register("releaseDist") {
         if (builtPortable.exists()) {
             builtPortable.copyTo(portable, true)
         }
-        val sums = listOfNotNull(portable.takeIf { it.exists() }, appDir.resolve("$appName.exe"),
+        // the Tauri launcher updates itself from this file: its name with the version is part of the signed list
+        val setup = rel.resolve("LumoraLauncher-${project.version}-setup.exe")
+        rootProject.file("launcher-tauri/build/${setup.name}").takeIf { it.exists() }?.copyTo(setup, true)
+        val sums = listOfNotNull(portable.takeIf { it.exists() }, setup.takeIf { it.exists() }, appDir.resolve("$appName.exe"),
             appDir.resolve("LumoraLauncherCli.exe"), zip,
             social.resolve("lumora-social-server.jar"))
             .joinToString("") { f -> "${sha(f, "SHA-256")}  ${f.relativeTo(rel).invariantSeparatorsPath}\n" }
@@ -265,7 +269,21 @@ val portableExe = tasks.register("portableExe") {
     }
 }
 
-releaseDist.configure { mustRunAfter(portableExe) }
+/**
+ * Setup of the Tauri launcher (launcher-tauri): launcher-tauri/build/LumoraLauncher-<version>-setup.exe with the same
+ * bundled Lumora jars. Needs Node.js, Rust and `npm ci` in launcher-tauri; a separate task, so the other builds do not.
+ */
+val tauriDir = rootProject.layout.projectDirectory.dir("launcher-tauri")
+val tauriSetup = tasks.register<Exec>("tauriSetup") {
+    group = "distribution"
+    description = "Builds the setup of the Tauri launcher"
+    dependsOn(stageBundled)
+    onlyIf { org.gradle.internal.os.OperatingSystem.current().isWindows }
+    workingDir(tauriDir)
+    commandLine("node", "scripts/setup.mjs")
+}
+
+releaseDist.configure { mustRunAfter(portableExe, tauriSetup) }
 
 tasks.jar {
     from(rootProject.file("LICENSE")) { rename { "LICENSE_lumora" } }

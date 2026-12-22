@@ -3,6 +3,7 @@
 
 pub mod bundled;
 pub mod catalog;
+pub mod components;
 pub mod config;
 pub mod download;
 pub mod error;
@@ -16,6 +17,7 @@ pub mod mojang;
 pub mod natives;
 pub mod packs;
 pub mod process;
+pub mod resource_packs;
 pub mod stats;
 
 use std::future::Future;
@@ -164,9 +166,9 @@ pub fn instance_id(profile: &str, lumora: bool) -> String {
 impl Game {
     pub fn new(bootstrap: LauncherPaths, http: reqwest::Client, bundled_dir: PathBuf) -> Self {
         Self {
+            catalog: Catalog::load(Some(&bootstrap.catalog_changes())),
             bootstrap,
             http,
-            catalog: Catalog::load(),
             bundled_dir,
             os: Os::current(),
             preparing: Mutex::new(None),
@@ -577,6 +579,22 @@ impl Game {
         loader::Kind::of(loader).is_some_and(|k| bundled::Bundled::open(&self.bundled_dir).is_ok_and(|b| b.contains(&install::variant_jar_name(mc, k.lumora_variant()))))
     }
 
+    /// The profile whose resource packs the selected instance uses: Lumora in a game folder of its own.
+    pub(crate) fn pack_profile(&self) -> Option<&catalog::Profile> {
+        let (config, paths) = self.config();
+        let inst = self.instances(&paths);
+        let i = inst.selected(&config);
+        if i.kind() != instances::Kind::Lumora || !inst.layout(&config, &i).own() {
+            return None;
+        }
+        self.catalog.profiles.iter().find(|p| p.minecraft_version == i.minecraft_version)
+    }
+
+    /// A game is being installed or started.
+    pub fn is_preparing(&self) -> bool {
+        self.preparing.lock().unwrap_or_else(|e| e.into_inner()).is_some()
+    }
+
     pub fn running(&self) -> Vec<RunningGame> {
         self.running.lock().unwrap_or_else(|e| e.into_inner()).clone()
     }
@@ -696,7 +714,7 @@ impl Game {
         let diagnostics = paths.root().join("diagnostics");
         let abs = |p: &std::path::Path| std::path::absolute(p).unwrap_or_else(|_| p.to_path_buf()).display().to_string();
         let mut props = vec![
-            format!("-Dlumora.launcher.version={}", env!("CARGO_PKG_VERSION")),
+            format!("-Dlumora.launcher.version={}", crate::VERSION),
             format!("-Dlumora.profile={id}"),
             format!("-Dlumora.dir={}", abs(&layout.lumora_dir)),
             format!("-Dlumora.instanceDir={}", abs(&layout.version_dir)),

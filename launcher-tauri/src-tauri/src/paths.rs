@@ -42,6 +42,16 @@ impl LauncherPaths {
         self.root.join("config").join("launcher.json")
     }
 
+    /// Updates of the catalog's files the player accepted (`game::components`).
+    pub fn catalog_changes(&self) -> PathBuf {
+        self.root.join("config").join("profiles.override.json")
+    }
+
+    /// Verified downloads of the catalog's files, by id.
+    pub fn mod_cache(&self) -> PathBuf {
+        self.root.join("cache").join("mods")
+    }
+
     pub fn auth_dir(&self) -> PathBuf {
         self.root.join("auth")
     }

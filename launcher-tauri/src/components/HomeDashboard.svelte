@@ -3,7 +3,7 @@
   // The Swing launcher's check for newer Modrinth components is not here: no Lumora profile contains any since the
   // client comes without a mod loader, so it could never find something.
   import { onMount } from "svelte";
-  import { t, te, language } from "../lib/i18n";
+  import { t, te, tn, language } from "../lib/i18n";
   import { play } from "../lib/play.svelte";
   import { library } from "../lib/library";
   import { api, type InstanceInfo, type QuickPlay } from "../lib/api";
@@ -11,8 +11,7 @@
   import { playTime } from "../lib/instanceUi";
   import { family, versionArt } from "../lib/versionArt";
   import { longDate, news, sourceLabel } from "../lib/news.svelte";
-  import { checkLauncherUpdate } from "../lib/launcherUpdate";
-  import { settings } from "../lib/settings";
+  import { launcherUpdate } from "../lib/launcherUpdate.svelte";
   import type { IconKind } from "../lib/icons";
   import ContextMenu, { type MenuEntry } from "./ContextMenu.svelte";
   import GrassBlock from "./GrassBlock.svelte";
@@ -72,24 +71,6 @@
     message = { title, text: te(e), kind: "error", options: [t("common.close")], onchoose: () => (message = null) };
   }
 
-  async function checkUpdate() {
-    try {
-      const r = await checkLauncherUpdate((await settings.get()).version);
-      message = {
-        title: r.title,
-        text: r.text,
-        kind: "info",
-        options: r.available ? [t("update.launcher.open_release"), t("common.later")] : [t("common.ok")],
-        onchoose: (i) => {
-          message = null;
-          if (r.available && i === 0) settings.updateOpen().catch((e) => error(t("update.check_failed"), e));
-        },
-      };
-    } catch (e) {
-      error(t("update.check_failed"), e);
-    }
-  }
-
   /** "…": folders, file check, settings and the launcher's more menu. */
   function entries(i: InstanceInfo): MenuEntry[] {
     const page = (icon: IconKind, key: string, id: string): MenuEntry => ({ icon, text: t(key), action: () => onnavigate(id) });
@@ -104,7 +85,7 @@
       page("alert", "nav.crashes", "crashes"),
       page("chart", "nav.performance", "performance"),
       "separator",
-      { icon: "refresh", text: t("update.check_menu"), action: checkUpdate },
+      { icon: "refresh", text: t("update.check_menu"), action: () => launcherUpdate.check(true) },
     ];
   }
 
@@ -198,6 +179,9 @@
               <Icon kind={installed ? "check" : "download"} size={14} color={installed ? "var(--ok)" : "var(--muted)"} />
               {t(installed ? "home.downloads.installed" : "home.downloads.not_installed")}
             </div>
+          {/if}
+          {#if !loading && launcherUpdate.components.length > 0}
+            <button class="all updates" onclick={() => launcherUpdate.offerComponents()}>{tn("home.stat.updates", launcherUpdate.components.length)}&nbsp; →</button>
           {/if}
         </div>
       </div>
@@ -378,6 +362,11 @@
   .dl-detail {
     font-size: 13px;
     white-space: pre;
+  }
+
+  .updates {
+    align-self: flex-start;
+    margin-top: 6px;
   }
 
   .dl-detail :global(svg) {

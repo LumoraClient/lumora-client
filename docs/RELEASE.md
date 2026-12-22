@@ -13,6 +13,13 @@
    ```bat
    gradlew.bat :launcher-app:portableExe :launcher-app:releaseDist
    ```
+   Mit dem Setup des neuen Launchers (`launcher-tauri`, braucht Node.js, Rust und `npm ci` dort):
+   ```bat
+   gradlew.bat :launcher-app:portableExe :launcher-app:tauriSetup :launcher-app:releaseDist
+   ```
+   `tauriSetup` bei jedem Release neu bauen: `releaseDist` übernimmt das Setup mit der aktuellen Versionsnummer und
+   schreibt es in die signierte `SHA256SUMS.txt`. Beide EXEs gehören als Asset ins Release, `LumoraClient.exe` für die
+   Java-Launcher, `LumoraLauncher-<version>-setup.exe` für den neuen.
 5. Smoke-Test **auf einem Rechner mit GPU** für alle Versionen, aus dem entpackten ZIP:
    ```bat
    LumoraLauncher\LumoraLauncherCli.exe --smoke-test --profile 26.1.2
@@ -28,6 +35,7 @@
 ```
 build/release/
 ├── LumoraClient-<v>-windows-x64.zip     LumoraLauncher/ gepackt
+├── LumoraLauncher-<v>-setup.exe         Setup des neuen Launchers (nach tauriSetup)
 ├── LumoraLauncher/
 │   ├── LumoraLauncher.exe               GUI (Doppelklick)
 │   ├── LumoraLauncherCli.exe            Konsole: --smoke-test, --install-only, --system-check

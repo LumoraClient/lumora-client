@@ -16,6 +16,7 @@ use super::launch::{Layout, Loader};
 use super::loader;
 use super::mojang::{self, inside, Os, Resolved};
 use super::natives;
+use super::resource_packs;
 use crate::fsutil;
 use crate::i18n::t;
 use crate::paths::LauncherPaths;
@@ -124,7 +125,21 @@ impl Install<'_> {
         self.stage(t("install.stage.client", &[&profile.display_name]));
         let bundled = Bundled::open(self.bundled_dir)?;
         let mods = bundled::install_mods(&bundled, &self.catalog.resolve_mods(profile), &layout.client_dir())?;
-        // resource packs of own instances follow with the Modrinth downloads (stage 4)
+        // only in an own instance: the standard folder is shared, its resourcepacks/ and options.txt stay the player's own
+        if layout.own() {
+            let packs = self.catalog.packs(profile, &config.list("disabledResourcePacks"));
+            self.stage(t("install.stage.packs", &[&packs.len().to_string()]));
+            let mut tasks = Vec::new();
+            for a in &packs {
+                let expected = Expected::sha512(a.sha512.as_deref().unwrap_or("")).map_err(GameError::tech)?;
+                let target = inside(&self.paths.mod_cache(), &format!("{}/{}", a.id, a.file_name))?;
+                tasks.push(Task { url: a.url.clone().unwrap_or_default(), target, expected, size: a.size });
+            }
+            let sources = packs.iter().zip(&tasks).map(|(a, t)| (a.file_name.clone(), t.target.clone())).collect();
+            self.dl.download_all(tasks, Verify::Full, Some(self.progress(t("library.packs", &[])))).await?;
+            bundled::place(sources, &layout.game_dir.join("resourcepacks"))?;
+            resource_packs::apply(&layout.game_dir, &packs)?;
+        }
         let loader_jar = bundled.verified(bundled::LOADER_JAR)?;
         // obfuscated versions (1.16.5 - 1.21.11): Mojang's official client mappings
         let mut mappings = None;
