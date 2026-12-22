@@ -1,61 +1,135 @@
 <script lang="ts" module>
   import type { IconKind } from "../lib/icons";
 
-  export type MenuEntry = { icon: IconKind; text: string; action: () => void; danger?: boolean } | "separator";
+  export type MenuEntry =
+    | {
+        icon?: IconKind;
+        text: string;
+        action?: () => void;
+        danger?: boolean;
+        disabled?: boolean;
+        /** Radio or check entry: a tick when true, room for it when false. */
+        checked?: boolean;
+        /** Opens beside the entry instead of an action. */
+        children?: MenuEntry[];
+      }
+    | "separator";
 </script>
 
 <script lang="ts">
   // Popup menu as the Swing launcher's JPopupMenu (surface background, icon + text per item, accent-tinted hover):
   // opens at a point (right click) or below an element, kept inside the window; closes on choice, outside click,
-  // Escape or resize.
+  // Escape or resize. An entry with children opens a second menu beside it (JMenu).
   import { onMount } from "svelte";
   import Icon from "./Icon.svelte";
 
-  let { x, y, entries, onclose }: { x: number; y: number; entries: MenuEntry[]; onclose: () => void } = $props();
+  let {
+    x,
+    y,
+    flip = y,
+    entries,
+    onclose,
+  }: {
+    x: number;
+    y: number;
+    /** Bottom of the menu when there is no room below `y`: the upper edge of the button it belongs to. */
+    flip?: number;
+    entries: MenuEntry[];
+    onclose: () => void;
+  } = $props();
 
+  let root: HTMLDivElement;
   let menu = $state<HTMLDivElement>();
   let pos = $state({ left: 0, top: 0 });
+  let sub = $state.raw<{ index: number; item: DOMRect; entries: MenuEntry[] } | null>(null);
 
   onMount(() => {
     const r = menu!.getBoundingClientRect();
     pos = {
       left: Math.max(4, Math.min(x, window.innerWidth - r.width - 4)),
-      top: Math.max(4, y + r.height > window.innerHeight - 4 ? y - r.height : y),
+      top: Math.max(4, y + r.height > window.innerHeight - 4 ? flip - r.height : y),
     };
   });
 
+  /** Puts the second menu beside its entry: to the right, or to the left at the window's edge. */
+  function beside(el: HTMLElement, item: DOMRect) {
+    const place = (i: DOMRect) => {
+      const r = el.getBoundingClientRect();
+      const left = i.right + 2 + r.width > window.innerWidth - 4 ? i.left - 2 - r.width : i.right + 2;
+      el.style.left = `${Math.max(4, left)}px`;
+      el.style.top = `${Math.max(4, Math.min(i.top - 5, window.innerHeight - r.height - 4))}px`;
+    };
+    place(item);
+    return { update: place };
+  }
+
   function outside(e: MouseEvent) {
-    if (menu && !menu.contains(e.target as Node)) onclose();
+    if (!root.contains(e.target as Node)) onclose();
+  }
+
+  function open(e: Exclude<MenuEntry, "separator">, index: number, el: HTMLElement) {
+    if (sub?.index === index) return;
+    sub = e.children && !e.disabled ? { index, item: el.getBoundingClientRect(), entries: e.children } : null;
   }
 </script>
 
 <svelte:window onmousedown={outside} onkeydown={(e) => e.key === "Escape" && onclose()} onresize={onclose} onblur={onclose} />
 
-<div class="menu stepped" role="menu" bind:this={menu} style:left="{pos.left}px" style:top="{pos.top}px">
-  {#each entries as e, i (i)}
+{#snippet items(list: MenuEntry[], top: boolean)}
+  {#each list as e, i (i)}
     {#if e === "separator"}
       <div class="sep"></div>
     {:else}
       <button
         class="item"
         class:danger={e.danger}
-        role="menuitem"
-        onclick={() => {
+        class:open={top && sub?.index === i}
+        role={e.checked === undefined ? "menuitem" : "menuitemcheckbox"}
+        aria-checked={e.checked}
+        aria-haspopup={e.children ? "menu" : undefined}
+        disabled={e.disabled}
+        onmouseenter={(ev) => top && open(e, i, ev.currentTarget)}
+        onclick={(ev) => {
+          if (e.children) {
+            open(e, i, ev.currentTarget);
+            return;
+          }
           onclose();
-          e.action();
+          e.action?.();
         }}>
-        <Icon kind={e.icon} size={15} />
-        <span>{e.text}</span>
+        {#if e.checked !== undefined}
+          <span class="tick">{#if e.checked}<Icon kind="check" size={15} />{/if}</span>
+        {:else if e.icon}
+          <Icon kind={e.icon} size={15} />
+        {/if}
+        <span class="text">{e.text}</span>
+        {#if e.children}<span class="arrow"><Icon kind="chevron_down" size={13} /></span>{/if}
       </button>
     {/if}
   {/each}
+{/snippet}
+
+<div class="root" bind:this={root}>
+  <div class="menu stepped" role="menu" bind:this={menu} style:left="{pos.left}px" style:top="{pos.top}px">
+    {@render items(entries, true)}
+  </div>
+  {#if sub}
+    <div class="menu stepped" role="menu" use:beside={sub.item}>
+      {@render items(sub.entries, false)}
+    </div>
+  {/if}
 </div>
 
 <style>
+  .root {
+    display: contents;
+  }
   .menu {
     position: fixed;
     z-index: 60;
     min-width: 200px;
+    max-height: calc(100vh - 8px);
+    overflow-y: auto;
     padding: 4px;
     display: flex;
     flex-direction: column;
@@ -65,6 +139,7 @@
     box-shadow: 0 10px 30px rgba(0, 0, 0, 0.45);
   }
   .item {
+    flex: none;
     display: flex;
     align-items: center;
     gap: 9px;
@@ -76,13 +151,29 @@
     border: none;
     border-radius: calc(var(--arc) * 0.6);
   }
-  .item:hover:not(:disabled) {
+  .item:hover:not(:disabled),
+  .item.open {
     background: color-mix(in srgb, var(--accent) 35%, transparent);
   }
   .item.danger {
     color: var(--fail);
   }
+  .text {
+    flex: 1;
+  }
+  .tick {
+    width: 15px;
+    height: 15px;
+    display: grid;
+    place-items: center;
+  }
+  .arrow {
+    display: grid;
+    transform: rotate(-90deg);
+    color: var(--muted);
+  }
   .sep {
+    flex: none;
     height: 1px;
     margin: 4px 6px;
     background: var(--border);

@@ -61,6 +61,16 @@ pub type Emit = Arc<dyn Fn(PlayEvent) + Send + Sync>;
 pub struct RunningGame {
     pub instance_id: String,
     pub pid: u32,
+    /// Where the Lumora game reports menu, world or server (for Discord).
+    #[serde(skip)]
+    pub status_file: PathBuf,
+    /// Epoch milliseconds.
+    #[serde(skip)]
+    pub started: i64,
+    #[serde(skip)]
+    pub minecraft_version: String,
+    #[serde(skip)]
+    pub label: &'static str,
 }
 
 /// Game folder choice of a built-in instance for its settings page.
@@ -759,7 +769,14 @@ impl Game {
         drop(cmd);
         let pid = started.pid;
         log::info!("Minecraft started (PID {pid})");
-        self.running.lock().unwrap_or_else(|e| e.into_inner()).push(RunningGame { instance_id: id.to_string(), pid });
+        self.running.lock().unwrap_or_else(|e| e.into_inner()).push(RunningGame {
+            instance_id: id.to_string(),
+            pid,
+            status_file,
+            started: stats::now_millis() as i64,
+            minecraft_version: instance.minecraft_version.clone(),
+            label: instance.kind().label(),
+        });
         emit(PlayEvent {
             instance_id: id.to_string(),
             state: "running",

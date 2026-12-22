@@ -1,6 +1,7 @@
 // Konto page (stage 5): skins, capes, skin library, sessions and connection history. Tokens never reach the web view:
 // every change runs in Rust with the account's fresh session.
 import { invoke } from "@tauri-apps/api/core";
+import { forgetFaces } from "./faces";
 
 export interface PlayerSkin {
   uuid: string;
@@ -62,17 +63,22 @@ export interface HistoryView {
   servers: HistoryServer[];
 }
 
+/** The heads show the new skin the next time they appear. */
+function changed(p: Promise<SkinProfile>): Promise<SkinProfile> {
+  return p.finally(forgetFaces);
+}
+
 export const account = {
   skinOf: (uuid: string) => invoke<PlayerSkin>("skin_of", { uuid }),
   skinLookup: (name: string) => invoke<PlayerSkin>("skin_lookup", { name }),
   skinDefault: (slim: boolean) => invoke<string | null>("skin_default", { slim }),
   profile: () => invoke<SkinProfile>("skin_profile"),
   pickFile: () => invoke<{ name: string; png: string } | null>("skin_pick_file"),
-  upload: (png: string, slim: boolean, keep: string | null) => invoke<SkinProfile>("skin_upload", { png, slim, keep }),
-  reset: () => invoke<SkinProfile>("skin_reset"),
+  upload: (png: string, slim: boolean, keep: string | null) => changed(invoke<SkinProfile>("skin_upload", { png, slim, keep })),
+  reset: () => changed(invoke<SkinProfile>("skin_reset")),
   cape: (cape: string | null) => invoke<SkinProfile>("skin_cape", { cape }),
   library: () => invoke<SavedSkin[]>("skin_library"),
-  libraryApply: (id: string) => invoke<SkinProfile>("skin_library_apply", { id }),
+  libraryApply: (id: string) => changed(invoke<SkinProfile>("skin_library_apply", { id })),
   libraryDelete: (id: string) => invoke<SavedSkin[]>("skin_library_delete", { id }),
   sessions: () => invoke<SessionRow[]>("security_sessions"),
   history: () => invoke<HistoryView>("history_get"),

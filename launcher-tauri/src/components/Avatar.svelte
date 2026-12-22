@@ -1,43 +1,50 @@
 <script lang="ts">
   // Player head (Avatar.java): the face of the skin with its hat layer once loaded, otherwise the initial on an
   // accent tint (signed in) or a user symbol (signed out).
-  import { api } from "../lib/api";
+  import { face } from "../lib/faces";
   import Icon from "./Icon.svelte";
 
-  let { name = null, uuid = null, size = 42 }: { name?: string | null; uuid?: string | null; size?: number } = $props();
+  let {
+    name = null,
+    uuid = null,
+    size = 42,
+    tint = null,
+  }: {
+    name?: string | null;
+    uuid?: string | null;
+    size?: number;
+    /** Colour of the initial's background (chat: every player has an own one), the accent otherwise. */
+    tint?: string | null;
+  } = $props();
 
   let skin = $state<string | null>(null);
-  const cache = new Map<string, string | null>();
 
   $effect(() => {
     const id = uuid;
     skin = null;
     if (!id) return;
-    if (cache.has(id)) {
-      skin = cache.get(id) ?? null;
-      return;
-    }
     let live = true;
-    api
-      .playerSkin(id)
-      .then((s) => {
-        cache.set(id, s);
-        if (live) skin = s;
-      })
-      .catch(() => {});
+    face(id).then((s) => {
+      if (live) skin = s;
+    });
     return () => {
       live = false;
     };
   });
 </script>
 
-<div class="avatar" class:named={!!name} style:width="{size}px" style:height="{size}px">
+<div
+  class="avatar"
+  class:named={!!name}
+  style:background={tint && name && !skin ? `color-mix(in srgb, ${tint} 35%, transparent)` : null}
+  style:width="{size}px"
+  style:height="{size}px">
   {#if skin}
     <!-- face (8,8) and hat layer (40,8) of the 64×64 skin, scaled without smoothing -->
     <span class="layer" style:background-image="url({skin})" style:background-position="-{size}px -{size}px"></span>
     <span class="layer" style:background-image="url({skin})" style:background-position="-{size * 5}px -{size}px"></span>
   {:else if name}
-    <span class="initial" style:font-size="{size * 0.45}px">{name.slice(0, 1).toUpperCase()}</span>
+    <span class="initial" style:color={tint ? "var(--text)" : null} style:font-size="{size * 0.45}px">{name.slice(0, 1).toUpperCase()}</span>
   {:else}
     <Icon kind="user" size={Math.round((size * 2) / 3)} color="var(--muted)" />
   {/if}

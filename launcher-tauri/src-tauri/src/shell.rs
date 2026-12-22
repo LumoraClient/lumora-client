@@ -61,10 +61,19 @@ pub fn show(app: &AppHandle) {
     }
 }
 
+/// Whether closing the window only hides it.
+fn stays_in_tray(app: &AppHandle) -> bool {
+    app.state::<AppState>().game.config().0.bool_or("minimizeToTray", false) || started_in_tray()
+}
+
+/// The icon is also there while chat notifications are on, as in the Java launcher.
 fn wants_tray(app: &AppHandle) -> bool {
-    let state = app.state::<AppState>();
-    let (config, _) = state.game.config();
-    config.bool_or("minimizeToTray", false) || started_in_tray()
+    stays_in_tray(app) || app.state::<AppState>().game.config().0.bool_or("socialNotifications", true)
+}
+
+/// Whether the player looks at the launcher right now.
+pub fn in_front(app: &AppHandle) -> bool {
+    app.get_webview_window("main").is_some_and(|w| w.is_visible().unwrap_or(false) && w.is_focused().unwrap_or(false))
 }
 
 /// Shows or removes the tray icon to match the settings.
@@ -115,10 +124,14 @@ pub fn request_quit(app: &AppHandle) {
 /// Window close button: to the tray when that is switched on; else the launcher ends, after a question while a
 /// game runs (`quit-requested`).
 pub fn on_close_requested(app: &AppHandle, api: &tauri::CloseRequestApi) {
-    if wants_tray(app) && app.tray_by_id(TRAY_ID).is_some() {
+    static HINT: AtomicBool = AtomicBool::new(false);
+    if stays_in_tray(app) && app.tray_by_id(TRAY_ID).is_some() {
         api.prevent_close();
         if let Some(w) = app.get_webview_window("main") {
             let _ = w.hide();
+        }
+        if !HINT.swap(true, Ordering::Relaxed) {
+            crate::toast::show(app, &t("tray.still_running", &[]), &t("tray.still_running.text", &[]));
         }
     } else if !app.state::<AppState>().game.running().is_empty() {
         api.prevent_close();
@@ -153,7 +166,7 @@ fn autostart_exe() -> Option<std::path::PathBuf> {
     std::env::current_exe().ok().filter(|p| p.is_file())
 }
 
-fn reg(args: &[&str]) -> Option<(bool, String)> {
+pub(crate) fn reg(args: &[&str]) -> Option<(bool, String)> {
     let mut cmd = std::process::Command::new("reg");
     cmd.args(args);
     #[cfg(windows)]

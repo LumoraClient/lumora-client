@@ -626,6 +626,25 @@ pub async fn news_lumora() -> Feed {
     lumora_feed()
 }
 
+/// Whether there is Lumora news the player has not opened yet (dot on the bell of the navigation).
+#[tauri::command]
+pub async fn news_unseen(state: State<'_, AppState>) -> CmdResult<bool> {
+    let seen = state.game.config().0.list("seenNews");
+    Ok(lumora_feed().items.iter().any(|i| !seen.contains(&i.id)))
+}
+
+#[tauri::command]
+pub async fn news_mark_seen(state: State<'_, AppState>) -> CmdResult<()> {
+    let (mut config, _) = state.game.config();
+    let ids: Vec<String> = lumora_feed().items.into_iter().map(|i| i.id).collect();
+    let seen = config.list("seenNews");
+    if ids.iter().any(|i| !seen.contains(i)) {
+        config.set("seenNews", ids);
+        config.save().map_err(|e| UiError::io("error.plain", e))?;
+    }
+    Ok(())
+}
+
 /// Minecraft: Java Edition news and patch notes (cached copies when offline, empty if they were never loaded).
 #[tauri::command]
 pub async fn news_minecraft(state: State<'_, AppState>) -> CmdResult<Feed> {

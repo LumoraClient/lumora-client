@@ -85,6 +85,8 @@ class News {
   view = $state<"news" | "changelog">("news");
   filter = $state<"all" | Source>("all");
   article = $state.raw<Article | null>(null);
+  /** There is Lumora news the player has not opened yet. */
+  unseen = $state(false);
   #request = 0;
 
   /** Loads the feeds when the page is shown; a feed that stayed empty is tried again on the next visit. */
@@ -97,6 +99,15 @@ class News {
     } finally {
       this.loading = false;
     }
+  }
+
+  async checkUnseen() {
+    this.unseen = await invoke<boolean>("news_unseen").catch(() => false);
+  }
+
+  markSeen() {
+    this.unseen = false;
+    invoke("news_mark_seen").catch(() => {});
   }
 
   /** The newest `n` entries of Lumora and (once loaded) Minecraft for the start page. */

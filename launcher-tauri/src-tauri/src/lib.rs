@@ -9,6 +9,7 @@ mod content;
 mod content_commands;
 mod crash;
 mod diagnostics;
+mod discord;
 mod fsutil;
 mod game;
 mod history;
@@ -26,7 +27,9 @@ mod servers;
 mod settings;
 mod shell;
 mod skin;
+mod social;
 mod storage;
+mod toast;
 
 use std::sync::{Arc, Mutex};
 
@@ -46,6 +49,7 @@ pub struct AppState {
     content: content::Content,
     packs: pack_commands::PackState,
     http: reqwest::Client,
+    social: social::Social,
 }
 
 /// The sign-in in progress (at most one).
@@ -64,7 +68,7 @@ struct AppInfo {
 }
 
 /// Error for the UI: a language key plus its arguments (never a token).
-#[derive(Serialize, Debug)]
+#[derive(Clone, Debug, PartialEq, Serialize)]
 pub(crate) struct UiError {
     key: String,
     args: Vec<String>,
@@ -103,18 +107,20 @@ fn accounts_list(state: State<'_, AppState>) -> AccountList {
 }
 
 #[tauri::command]
-fn accounts_set_active(state: State<'_, AppState>, uuid: String) -> Result<AccountList, UiError> {
+fn accounts_set_active(app: AppHandle, state: State<'_, AppState>, uuid: String) -> Result<AccountList, UiError> {
     state.accounts.set_active(&uuid).map_err(|e| UiError::io("account.switch.failed", e))?;
+    account_changed(&app);
     Ok(state.accounts.list())
 }
 
 #[tauri::command]
-fn accounts_remove(state: State<'_, AppState>, uuid: String) -> Result<AccountList, UiError> {
+fn accounts_remove(app: AppHandle, state: State<'_, AppState>, uuid: String) -> Result<AccountList, UiError> {
     let name = state.accounts.list().accounts.into_iter().find(|a| a.uuid == uuid).map(|a| a.username);
     state.accounts.remove(&uuid).map_err(|e| UiError::io("account.sign_out.failed", e))?;
     if let (Some(h), Some(name)) = (account_commands::recording(&state), name) {
         h.record("REMOVED", &uuid, &name, "");
     }
+    account_changed(&app);
     Ok(state.accounts.list())
 }
 
@@ -122,6 +128,12 @@ fn accounts_remove(state: State<'_, AppState>, uuid: String) -> Result<AccountLi
 #[tauri::command]
 fn accounts_session_readable(state: State<'_, AppState>) -> bool {
     state.accounts.active_session().is_some()
+}
+
+/// Another account is active, or it signed in again: the chat connection and the head in Discord follow.
+fn account_changed(app: &AppHandle) {
+    social::apply(app);
+    app.state::<discord::Presence>().poke();
 }
 
 /// Starts a sign-in; cancels one that may still be running.
@@ -143,18 +155,19 @@ fn end_login(state: &AppState, id: u64) {
     }
 }
 
-fn finish(state: &AppState, result: Result<accounts::Session, AuthError>) -> Result<AccountList, UiError> {
+fn finish(app: &AppHandle, state: &AppState, result: Result<accounts::Session, AuthError>) -> Result<AccountList, UiError> {
     let session = result?;
     state.accounts.save(&session).map_err(|e| UiError::io("account.sign_in.failed", e))?;
     if let Some(h) = account_commands::recording(state) {
         h.record("SIGN_IN", &session.uuid, &session.username, "");
     }
+    account_changed(app);
     Ok(state.accounts.list())
 }
 
 /// Sign-in in the system browser; resolves with the new account list.
 #[tauri::command]
-async fn login_browser(state: State<'_, AppState>) -> Result<AccountList, UiError> {
+async fn login_browser(app: AppHandle, state: State<'_, AppState>) -> Result<AccountList, UiError> {
     let (id, cancel) = begin_login(&state);
     let result = state
         .auth
@@ -169,7 +182,7 @@ async fn login_browser(state: State<'_, AppState>) -> Result<AccountList, UiErro
         )
         .await;
     end_login(&state, id);
-    finish(&state, result)
+    finish(&app, &state, result)
 }
 
 /// Sign-in with a code; the code is sent to the UI as the `login-device` event.
@@ -189,7 +202,7 @@ async fn login_device(app: AppHandle, state: State<'_, AppState>) -> Result<Acco
         )
         .await;
     end_login(&state, id);
-    finish(&state, result)
+    finish(&app, &state, result)
 }
 
 #[tauri::command]
@@ -273,6 +286,9 @@ fn appearance(state: State<'_, AppState>) -> game::config::Appearance {
 /// Skin of a player (public profile UUID) for the account head; None offline or without skin.
 #[tauri::command]
 async fn player_skin(state: State<'_, AppState>, uuid: String) -> Result<Option<String>, ()> {
+    // a friends list asks for many heads at once: a few at a time, Mojang limits the rate
+    static LOADING: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(3);
+    let _turn = LOADING.acquire().await;
     Ok(skin::skin_data_url(&state.http, &uuid).await)
 }
 
@@ -433,6 +449,9 @@ async fn play_start(
     let launched = Arc::new(std::sync::atomic::AtomicBool::new(false));
     let emit: game::Emit = Arc::new(move |e: game::PlayEvent| {
         let running = e.state == "running";
+        if running || e.state == "exited" {
+            app.state::<discord::Presence>().poke();
+        }
         let _ = app.emit("play", e);
         if running && !launched.swap(true, std::sync::atomic::Ordering::Relaxed) {
             shell::after_launch(&app);
@@ -493,6 +512,7 @@ pub fn run() {
         packs: Default::default(),
         paths: paths.clone(),
         http: net::client(),
+        social: Default::default(),
     };
     settings::housekeeping(&state);
     tauri::Builder::default()
@@ -515,6 +535,8 @@ pub fn run() {
         .manage(state)
         .setup(move |app| {
             shell::create_window(app.handle(), &start_config, tray)?;
+            discord::start(app.handle());
+            social::apply(app.handle());
             Ok(())
         })
         .on_window_event(|window, event| {
@@ -678,6 +700,8 @@ pub fn run() {
             servers::servers_add,
             servers::servers_remove,
             news::news_lumora,
+            news::news_unseen,
+            news::news_mark_seen,
             news::news_minecraft,
             news::news_article,
             news::news_image,
@@ -686,6 +710,14 @@ pub fn run() {
             perf::perf_system,
             perf::perf_apply,
             perf::perf_restore,
+            social::social_state,
+            social::social_chat,
+            social::social_focus,
+            social::social_history,
+            social::social_send,
+            social::social_retry,
+            social::social_reconnect,
+            social::social_action,
             app_quit
         ])
         .run(tauri::generate_context!())

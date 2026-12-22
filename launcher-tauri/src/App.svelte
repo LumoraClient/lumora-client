@@ -24,7 +24,9 @@
   import NewsPage from "./pages/NewsPage.svelte";
   import ServersPage from "./pages/ServersPage.svelte";
   import ArticleView from "./components/ArticleView.svelte";
+  import SocialPage from "./pages/SocialPage.svelte";
   import { news } from "./lib/news.svelte";
+  import { social } from "./lib/social.svelte";
   import InstancesPage from "./pages/InstancesPage.svelte";
   import DiscoverPage from "./pages/DiscoverPage.svelte";
   import SettingsPage from "./pages/SettingsPage.svelte";
@@ -54,7 +56,7 @@
     { kind: "item", id: "crashes", label: t("nav.crashes"), icon: "alert" },
   ];
   // logs and diagnostics are not on the rail: the settings page opens them
-  const READY = new Set(["home", "library", "performance", "news", "servers", "instances", "browser", "account", "settings", "crashes", "logs", "diagnostics"]);
+  const READY = new Set(["home", "library", "performance", "news", "social", "servers", "instances", "browser", "account", "settings", "crashes", "logs", "diagnostics"]);
 
   /** Items of the ported pages; a separator only when both of its groups have an item. */
   function visible(): NavEntry[] {
@@ -67,7 +69,16 @@
       return true;
     });
   }
-  const entries = visible();
+  const shown = visible();
+  /** The entries with their marks: unread messages or friends online, unread Lumora news. */
+  const entries = $derived(
+    shown.map((e): NavEntry => {
+      if (e.kind !== "item") return e;
+      if (e.id === "social") return { ...e, badge: social.badge.count, online: social.badge.quiet };
+      if (e.id === "news") return { ...e, dot: news.unseen };
+      return e;
+    }),
+  );
 
   let page = $state("home");
   let fade = $state(0);
@@ -78,6 +89,7 @@
 
   function show(id: string) {
     news.close();
+    if (id === "news") news.markSeen();
     page = id;
     fade++;
   }
@@ -122,6 +134,21 @@
   /** Join from the server page. */
   function joinListed(address: string) {
     quickStart({ kind: "multiplayer", target: address }, { title: "play.already_running.title", text: "servers.join.game_running" });
+  }
+
+  /** Join a friend: with the Lumora version the friend plays, if it is on the list. A running game cannot be sent to
+   *  another server from outside: the address goes to the clipboard then. */
+  async function joinFriend(address: string, version: string) {
+    if (play.running.length > 0) {
+      await navigator.clipboard.writeText(address).catch(() => {});
+      message = { title: t("social.join.title"), text: t("social.join.copied", address), options: [t("common.close")], crash: false, kind: "info" };
+      return;
+    }
+    if (version && play.selected?.minecraftVersion !== version) {
+      const i = play.instances.find((x) => x.builtIn && x.kind === "lumora" && x.minecraftVersion === version);
+      if (i) await play.choose(i.key);
+    }
+    quickStart({ kind: "multiplayer", target: address });
   }
 
   /** Starts the selected instance straight into a world or onto a server (Minecraft Quick Play). */
@@ -180,7 +207,7 @@
   }
 
   /** Start failure (LauncherWindow.error) and crash (showCrashDialog) as modal dialogs, wherever the player is. */
-  let message = $state<{ title: string; text: string; options: string[]; crash: boolean } | null>(null);
+  let message = $state<{ title: string; text: string; options: string[]; crash: boolean; kind?: "error" | "info" } | null>(null);
   let seen: PlayEvent | null = null;
   $effect(() => {
     const e = play.last;
@@ -254,15 +281,23 @@
   /** A setting changed that other parts of the window show. */
   function settingChanged(key: string) {
     if (key === "quickPlay") refreshQuickPlay();
+    if (key === "unreadBadge") loadBadgeSetting();
     if (key === "multipleInstances" || key === "instances" || key === "visibleProfiles") play.refresh();
+  }
+
+  async function loadBadgeSetting() {
+    social.unreadBadge = (await settingsApi.get()).values.unreadBadge;
   }
 
   onMount(async () => {
     applyAppearance(await api.appearance());
+    social.init().catch(() => {});
+    news.checkUnseen();
     unlistenQuit = await listen("quit-requested", () => (quitting = true));
     // Einstellungen › Darstellung › Startseite (pages not ported yet open the start page)
     try {
-      const start = (await settingsApi.get()).values.startPage;
+      const { startPage: start, unreadBadge } = (await settingsApi.get()).values;
+      social.unreadBadge = unreadBadge;
       if (READY.has(start)) show(start);
     } catch {
       // the start page stays
@@ -321,6 +356,8 @@
             <PerformancePage />
           {:else if page === "news"}
             <NewsPage />
+          {:else if page === "social"}
+            <SocialPage onsignin={() => (signingIn = true)} onjoin={joinFriend} />
           {:else if page === "servers"}
             <ServersPage onjoin={joinListed} />
           {:else if page === "crashes"}
@@ -415,7 +452,7 @@
     }} />
 {/if}
 {#if message}
-  <MessageDialog title={message.title} text={message.text} options={message.options} onchoose={messageChosen} />
+  <MessageDialog title={message.title} text={message.text} kind={message.kind} options={message.options} onchoose={messageChosen} />
 {/if}
 
 <style>

@@ -7,7 +7,7 @@ use std::sync::Mutex;
 
 use serde::Serialize;
 use serde_json::{json, Map, Value};
-use tauri::{AppHandle, State};
+use tauri::{AppHandle, Manager, State};
 use tauri_plugin_dialog::DialogExt;
 
 use crate::content::model::{ProjectType, SearchQuery};
@@ -274,8 +274,10 @@ pub fn settings_set(app: AppHandle, state: State<'_, AppState>, key: String, val
     let profiles: Vec<String> = state.game.catalog().profiles.iter().map(|p| p.id.clone()).collect();
     apply(&mut config, &profiles, &key, &value)?;
     config.save().map_err(io_ui)?;
-    if key == "minimizeToTray" {
-        shell::sync_tray(&app);
+    match key.as_str() {
+        "minimizeToTray" | "notificationLevel" => shell::sync_tray(&app),
+        "discordShowServer" => app.state::<crate::discord::Presence>().poke(),
+        _ => {}
     }
     Ok(settings_of(&state))
 }
