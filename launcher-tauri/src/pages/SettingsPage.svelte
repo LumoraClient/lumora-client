@@ -10,6 +10,7 @@
   import Icon from "../components/Icon.svelte";
   import TabBar from "../components/TabBar.svelte";
   import ToggleSwitch from "../components/ToggleSwitch.svelte";
+  import { checkLauncherUpdate } from "../lib/launcherUpdate";
   import MessageDialog from "../components/MessageDialog.svelte";
   import InputDialog from "../components/InputDialog.svelte";
   import StoragePanel from "../components/StoragePanel.svelte";
@@ -118,20 +119,13 @@
     if (!s) return;
     checking = true;
     try {
-      const r = await api.updateCheck();
-      if (!r) {
-        info(t("update.launcher.title"), t("update.launcher.up_to_date", s.version));
+      const r = await checkLauncherUpdate(s.version);
+      if (!r.available) {
+        info(r.title, r.text);
       } else {
-        const notes = r.notes
-          .trim()
-          .replace(/^#{1,6}\s*/gm, "")
-          .replaceAll("**", "")
-          .replaceAll("`", "")
-          .replace(/^\|.*\|\s*$\n?/gm, "");
-        const text = t("update.launcher.available", r.version, s.version) + (notes ? "\n\n" + notes.slice(0, 2000) : "") + "\n\n" + t("update.launcher.manual");
         message = {
-          title: t("update.launcher.title"),
-          text,
+          title: r.title,
+          text: r.text,
           kind: "info",
           options: [t("update.launcher.open_release"), t("common.later")],
           onchoose: (i) => {

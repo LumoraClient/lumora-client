@@ -131,6 +131,13 @@
     play.start(false, q);
   }
 
+  /** "Weiterspielen" on the start page: the instance of the last session, into its world. */
+  async function playRecent(instance: string, q: QuickPlay | null, repair: boolean) {
+    if (instance !== play.instanceId) await play.choose(instance);
+    if (q) quickStart(q);
+    else startPlay(repair);
+  }
+
   function quickPlay(s: QuickPlayServer) {
     if (!accounts.active) {
       signingIn = true;
@@ -282,7 +289,13 @@
       {#key fade}
         <div class="fade">
           {#if page === "home"}
-            <HomePage {servers} onplay={() => startPlay()} onpicker={(a) => togglePicker(a, false)} onquickplay={quickPlay} />
+            <HomePage
+              {servers}
+              onplay={() => startPlay()}
+              onpicker={(a) => togglePicker(a, false)}
+              onquickplay={quickPlay}
+              onrecent={playRecent}
+              onnavigate={(p) => READY.has(p) && show(p)} />
           {:else if page === "instances"}
             <InstancesPage
               bind:open={openInstance}

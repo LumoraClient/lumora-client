@@ -99,6 +99,11 @@ class News {
     }
   }
 
+  /** The newest `n` entries of Lumora and (once loaded) Minecraft for the start page. */
+  latest(n: number): NewsItem[] {
+    return newest([...this.lumora.items, ...(this.minecraft?.items.slice(0, 10) ?? [])]).slice(0, n);
+  }
+
   async open(entry: NewsItem | Change) {
     const request = ++this.#request;
     const a = await invoke<Article | null>("news_article", { change: "items" in entry, id: entry.id });
@@ -117,6 +122,11 @@ class News {
 }
 
 export const news = new News();
+
+/** Newest first, entries without a date last (sorts the given list). */
+export function newest<T extends { date: string | null }>(list: T[]): T[] {
+  return list.sort((a, b) => (b.date ?? "").localeCompare(a.date ?? ""));
+}
 
 export const sourceLabel = (s: Source) => (s === "lumora" ? "Lumora" : "Minecraft");
 

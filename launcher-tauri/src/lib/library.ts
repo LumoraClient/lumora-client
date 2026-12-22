@@ -41,6 +41,8 @@ export interface ServerStatus {
 }
 
 export const library = {
+  recent: (instance: string) => invoke<{ image: string | null; world: { folder: string; name: string } | null }>("library_recent", { instance }),
+  installed: (instance: string) => invoke<boolean>("library_installed", { instance }),
   data: (instance: string) => invoke<LibraryData>("library_data", { instance }),
   ping: (address: string) => invoke<ServerStatus>("server_ping", { address }),
   thumbnail: (instance: string, file: string) => invoke<string | null>("library_thumbnail", { instance, file }),

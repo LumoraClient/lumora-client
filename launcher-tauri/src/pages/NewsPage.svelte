@@ -4,7 +4,7 @@
   import { onMount } from "svelte";
   import { t } from "../lib/i18n";
   import { settings } from "../lib/settings";
-  import { dayText, news, sourceLabel, type Change, type NewsItem } from "../lib/news.svelte";
+  import { dayText, newest, news, sourceLabel, type Change, type NewsItem } from "../lib/news.svelte";
   import Icon from "../components/Icon.svelte";
   import NewsPicture from "../components/NewsPicture.svelte";
   import TabBar from "../components/TabBar.svelte";
@@ -22,9 +22,6 @@
     snapshots = on;
     settings.set("showSnapshots", on).catch(() => {});
   }
-
-  /** Newest first, entries without a date last. */
-  const newest = <T extends { date: string | null }>(list: T[]) => list.sort((a, b) => (b.date ?? "").localeCompare(a.date ?? ""));
 
   const lumora = $derived(news.filter !== "minecraft" ? news.lumora : null);
   const minecraft = $derived(news.filter !== "lumora" ? news.minecraft : null);

@@ -665,6 +665,8 @@ pub fn run() {
             account_commands::history_clear,
             account_commands::history_remove_server,
             library::library_data,
+            library::library_recent,
+            library::library_installed,
             library::server_ping,
             library::library_thumbnail,
             library::library_open,

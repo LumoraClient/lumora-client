@@ -387,6 +387,47 @@ pub async fn library_data(state: State<'_, AppState>, instance: String) -> CmdRe
     .await
 }
 
+#[derive(Serialize)]
+pub struct Recent {
+    /// The newest screenshot as a small picture.
+    image: Option<String>,
+    world: Option<RecentWorld>,
+}
+
+#[derive(Serialize)]
+pub struct RecentWorld {
+    folder: String,
+    name: String,
+}
+
+/// The world played in the session that began at `started` (epoch ms): saved after its start.
+fn recent_world(worlds: Vec<crate::nbt::World>, started: u64) -> Option<RecentWorld> {
+    let from = started.saturating_sub(60_000) as i64;
+    let w = worlds.into_iter().filter(|w| w.last_played.is_some_and(|t| t >= from)).max_by_key(|w| w.last_played)?;
+    Some(RecentWorld { folder: w.folder, name: w.name })
+}
+
+/// Start page, "Zuletzt gespielt": a picture of the instance and the world of its last session.
+#[tauri::command]
+pub async fn library_recent(state: State<'_, AppState>, instance: String) -> CmdResult<Recent> {
+    let dir = game_dir(&state, &instance)?;
+    let started = stats::all(&state.game.config().1.play_stats()).get(&instance).map_or(0, |e| e.last_played);
+    blocking(move || {
+        let image = screenshots(&dir).iter().take(3).find_map(|s| thumbnail(&dir.join("screenshots").join(&s.file), 520, 292));
+        let world = if started > 0 { recent_world(crate::nbt::worlds(&dir), started) } else { None };
+        Ok(Recent { image, world })
+    })
+    .await
+}
+
+/// Whether the Minecraft version of the instance is already on disk (start page, "Downloads").
+#[tauri::command]
+pub fn library_installed(state: State<'_, AppState>, instance: String) -> bool {
+    let Some(i) = state.game.instance_list().into_iter().find(|i| i.key == instance) else { return false };
+    let mc = &i.minecraft_version;
+    state.game.config().1.versions().join(mc).join(format!("{mc}.jar")).is_file()
+}
+
 /// Live status of a server of the list (the address comes from the player's own servers.dat or server list).
 #[tauri::command]
 pub async fn server_ping(address: String) -> Result<Status, String> {
@@ -596,6 +637,14 @@ mod tests {
         });
         let st = ping(&format!("127.0.0.1:{port}")).await.unwrap();
         assert_eq!((st.motd.as_str(), st.online, st.version.as_str()), ("Hi", 1, "1.21"));
+    }
+
+    #[test]
+    fn recent_world_was_saved_in_the_last_session() {
+        let w = |folder: &str, last_played| crate::nbt::World { folder: folder.into(), name: folder.into(), last_played, mode: "survival", hardcore: false, dir: Default::default(), icon: None };
+        let worlds = || vec![w("old", Some(1_000_000)), w("none", None), w("a", Some(5_000_000)), w("b", Some(6_000_000))];
+        assert_eq!(recent_world(worlds(), 5_050_000).unwrap().folder, "b");
+        assert!(recent_world(worlds(), 7_000_000).is_none(), "no world saved since: multiplayer");
     }
 
     #[test]
