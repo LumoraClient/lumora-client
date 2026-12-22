@@ -22,6 +22,7 @@ mod paths;
 mod news;
 mod perf;
 mod secret;
+mod servers;
 mod settings;
 mod shell;
 mod skin;
@@ -671,6 +672,11 @@ pub fn run() {
             library::library_thumbnail,
             library::library_open,
             library::library_backup_world,
+            servers::servers_list,
+            servers::servers_ping,
+            servers::servers_rate,
+            servers::servers_add,
+            servers::servers_remove,
             news::news_lumora,
             news::news_minecraft,
             news::news_article,

@@ -22,6 +22,7 @@
   import LibraryPage from "./pages/LibraryPage.svelte";
   import PerformancePage from "./pages/PerformancePage.svelte";
   import NewsPage from "./pages/NewsPage.svelte";
+  import ServersPage from "./pages/ServersPage.svelte";
   import ArticleView from "./components/ArticleView.svelte";
   import { news } from "./lib/news.svelte";
   import InstancesPage from "./pages/InstancesPage.svelte";
@@ -53,7 +54,7 @@
     { kind: "item", id: "crashes", label: t("nav.crashes"), icon: "alert" },
   ];
   // logs and diagnostics are not on the rail: the settings page opens them
-  const READY = new Set(["home", "library", "performance", "news", "instances", "browser", "account", "settings", "crashes", "logs", "diagnostics"]);
+  const READY = new Set(["home", "library", "performance", "news", "servers", "instances", "browser", "account", "settings", "crashes", "logs", "diagnostics"]);
 
   /** Items of the ported pages; a separator only when both of its groups have an item. */
   function visible(): NavEntry[] {
@@ -118,10 +119,15 @@
     quickStart({ kind: "multiplayer", target: address });
   }
 
+  /** Join from the server page. */
+  function joinListed(address: string) {
+    quickStart({ kind: "multiplayer", target: address }, { title: "play.already_running.title", text: "servers.join.game_running" });
+  }
+
   /** Starts the selected instance straight into a world or onto a server (Minecraft Quick Play). */
-  function quickStart(q: QuickPlay) {
+  function quickStart(q: QuickPlay, running = { title: "social.join.title", text: "history.game_running" }) {
     if (play.running.length > 0 && !(play.selection?.multipleInstances ?? false)) {
-      message = { title: t("social.join.title"), text: t("history.game_running"), options: [t("common.close")], crash: false };
+      message = { title: t(running.title), text: t(running.text), options: [t("common.close")], crash: false };
       return;
     }
     if (!accounts.active) {
@@ -315,6 +321,8 @@
             <PerformancePage />
           {:else if page === "news"}
             <NewsPage />
+          {:else if page === "servers"}
+            <ServersPage onjoin={joinListed} />
           {:else if page === "crashes"}
             <CrashesPage
               onplay={playCrashed}

@@ -139,7 +139,7 @@ fn slice_var_int(data: &[u8], pos: &mut usize) -> Option<i32> {
 }
 
 /// Queries a server's status (handshake with protocol -1, status request); at most 3 s per step, 1 MB answer.
-pub async fn ping(address: &str) -> Result<Status, String> {
+pub(crate) async fn ping(address: &str) -> Result<Status, String> {
     let (host, port) = parse_address(address);
     if host.is_empty() {
         return Err("invalid address".into());
@@ -352,7 +352,7 @@ fn game_dir(state: &AppState, instance: &str) -> Result<PathBuf, UiError> {
     Ok(state.game.instance_game_dir(instance)?)
 }
 
-async fn blocking<T: Send + 'static>(f: impl FnOnce() -> Result<T, UiError> + Send + 'static) -> Result<T, UiError> {
+pub(crate) async fn blocking<T: Send + 'static>(f: impl FnOnce() -> Result<T, UiError> + Send + 'static) -> Result<T, UiError> {
     tokio::task::spawn_blocking(f).await.map_err(|e| UiError::from(GameError::plain(e.to_string())))?
 }
 

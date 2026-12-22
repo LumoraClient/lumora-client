@@ -166,6 +166,11 @@ impl Config {
         self.list("recentSearches").into_iter().filter(|s| !s.trim().is_empty() && s.chars().count() <= 100).take(10).collect()
     }
 
+    /// Own servers of the server page.
+    pub fn custom_servers(&self) -> Vec<String> {
+        self.list("customServers")
+    }
+
     pub fn multiple_instances(&self) -> bool {
         self.bool_or("multipleInstances", false)
     }
