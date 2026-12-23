@@ -1,5 +1,6 @@
 package dev.lumora.client.compat;
 
+import dev.lumora.core.hub.OsFiles;
 import net.minecraft.client.MinecraftClient;
 import org.lwjgl.input.Keyboard;
 import org.lwjgl.input.Mouse;
@@ -198,18 +199,24 @@ public abstract class Screen extends net.minecraft.client.gui.screen.Screen {
         if (keyPressed(Keys.toGlfw(lwjglKey), 0, modifiers())) {
             return;
         }
-        if (chr >= 32 && chr != 127) {
+        // unlike Ctrl, Cmd still delivers the letter of a shortcut
+        if (chr >= 32 && chr != 127 && !cmdDown()) {
             charTyped(chr, modifiers());
         }
     }
 
-    /** GLFW modifier bits (shift 1, control 2, alt 4) of the current keyboard state. */
+    /** Cmd on macOS; the Windows key does not count elsewhere. */
+    private static boolean cmdDown() {
+        return OsFiles.mac() && (Keyboard.isKeyDown(Keyboard.KEY_LMETA) || Keyboard.isKeyDown(Keyboard.KEY_RMETA));
+    }
+
+    /** GLFW modifier bits (shift 1, control 2, alt 4) of the current keyboard state; Cmd counts as control on macOS. */
     private static int modifiers() {
         int m = 0;
         if (Keyboard.isKeyDown(Keyboard.KEY_LSHIFT) || Keyboard.isKeyDown(Keyboard.KEY_RSHIFT)) {
             m |= 1;
         }
-        if (Keyboard.isKeyDown(Keyboard.KEY_LCONTROL) || Keyboard.isKeyDown(Keyboard.KEY_RCONTROL)) {
+        if (Keyboard.isKeyDown(Keyboard.KEY_LCONTROL) || Keyboard.isKeyDown(Keyboard.KEY_RCONTROL) || cmdDown()) {
             m |= 2;
         }
         if (Keyboard.isKeyDown(Keyboard.KEY_LMENU) || Keyboard.isKeyDown(Keyboard.KEY_RMENU)) {

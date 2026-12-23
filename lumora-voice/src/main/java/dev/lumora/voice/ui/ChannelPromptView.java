@@ -20,7 +20,7 @@ final class ChannelPromptView extends Dialog {
     private TextField name, password;
     private boolean proximity;
 
-    static ChannelPromptView create(VoiceClient voice, ViewHost host) { return new ChannelPromptView(voice, host, null, "Sprachkanal erstellen"); }
+    static ChannelPromptView create(VoiceClient voice, ViewHost host) { return new ChannelPromptView(voice, host, null, host.text("lumoravoice.channel.create.title")); }
 
     static ChannelPromptView join(VoiceClient voice, ViewHost host, UUID channel, String title) { return new ChannelPromptView(voice, host, channel, title); }
 
@@ -35,32 +35,32 @@ final class ChannelPromptView extends Dialog {
         if (channel == null) {
             name = new TextField(32, false, host::clipboard).bounds(x + 24, y + 61, w - 48);
             fields.add(name);
-            controls.add(new Control("Näherungsmodus", "Entfernung und Richtung innerhalb dieses Kanals berücksichtigen.", () -> proximity ? "An" : "Aus", () -> proximity = !proximity)
+            controls.add(new Control(t("lumoravoice.channel.proximity_mode"), t("lumoravoice.channel.proximity_mode.description"), () -> t(proximity ? "lumoravoice.dialog.on" : "lumoravoice.dialog.off"), () -> proximity = !proximity)
                     .toggle(() -> proximity).bounds(x + 18, y + 132, w - 36, 48));
         }
         fields.add(password);
-        controls.add(new Control(channel == null ? "Erstellen" : "Beitreten", "An den Sprachdienst senden", () -> "", this::submit).primary().bounds(x + w - 136, y + 194, 118, 24));
-        controls.add(new Control("Abbrechen", "Zurück zu den Kanälen", () -> "", host::back).compact().bounds(x + 18, y + 194, 106, 24));
+        controls.add(new Control(t(channel == null ? "lumoravoice.dialog.create" : "lumoravoice.channel.join"), t("lumoravoice.channel.send.description"), () -> "", this::submit).primary().bounds(x + w - 136, y + 194, 118, 24));
+        controls.add(new Control(t("lumoravoice.dialog.cancel"), t("lumoravoice.channel.cancel.description"), () -> "", host::back).compact().bounds(x + 18, y + 194, 106, 24));
     }
 
     @Override
     protected void submit() {
         try {
-            if (channel == null && name.value().isBlank()) { error = "Bitte einen Kanalnamen eingeben."; return; }
+            if (channel == null && name.value().isBlank()) { error = t("lumoravoice.channel.name_missing"); return; }
             String secret = password.value();
             String hashed = secret.isEmpty() ? "" : HexFormat.of().formatHex(MessageDigest.getInstance("SHA-1").digest(secret.getBytes(StandardCharsets.UTF_8)));
             UUID self = voice.platform().profile().map(p -> p.id()).orElse(null);
-            if (self == null) { error = "Keine gültige Minecraft-Sitzung."; return; }
+            if (self == null) { error = t("lumoravoice.channel.no_session"); return; }
             if (channel == null) {
                 var server = voice.platform().server().map(s -> s.address().trim()).orElse("");
-                if (server.isEmpty()) { error = "Kanäle gibt es nur auf einem Multiplayer-Server."; return; }
+                if (server.isEmpty()) { error = t("lumoravoice.channel.no_server"); return; }
                 voice.control(VoicePackets.CREATE_CHANNEL, out -> VoiceChannels.properties(out, createProperties(name.value().trim(), self, server, hashed, proximity)));
             } else {
                 voice.control(VoicePackets.MOVE_USER, out -> { VoiceProtocol.uuid(out, self); VoiceProtocol.uuid(out, channel); VoiceProtocol.string(out, secret); });
             }
             password.setValue("");
             host.back();
-        } catch (Exception failure) { error = "Kanalaktion konnte nicht vorbereitet werden."; }
+        } catch (Exception failure) { error = t("lumoravoice.channel.failed"); }
     }
 
     /**
@@ -81,9 +81,9 @@ final class ChannelPromptView extends Dialog {
 
     @Override
     protected void drawContent(HudGraphics g) {
-        Ui.label(g, channel == null ? "Kanalname" : "Passwortgeschützter Kanal", x + 18, y + 40, Ui.muted());
-        if (channel == null) drawField(g, name, x + 18, y + 55, w - 36, "z. B. Bauteam");
-        Ui.label(g, "Passwort" + (channel == null ? " (optional)" : ""), x + 18, y + 84, Ui.muted());
+        Ui.label(g, t(channel == null ? "lumoravoice.channel.name" : "lumoravoice.channel.protected"), x + 18, y + 40, Ui.muted());
+        if (channel == null) drawField(g, name, x + 18, y + 55, w - 36, t("lumoravoice.channel.name.example"));
+        Ui.label(g, t(channel == null ? "lumoravoice.dialog.password_optional" : "lumoravoice.channel.password"), x + 18, y + 84, Ui.muted());
         drawField(g, password, x + 18, y + 99, w - 36, "");
         drawMessage(g, y + 181);
     }

@@ -1,5 +1,6 @@
 package dev.lumora.voice.plasmo;
 
+import dev.lumora.voice.platform.VoiceText;
 import org.junit.jupiter.api.Test;
 import javax.crypto.Cipher;
 import javax.crypto.spec.SecretKeySpec;
@@ -30,7 +31,7 @@ class PlasmoVoiceConnectionTest {
             var keys = PlasmoVoiceProtocol.rsaKeyPair();
             byte[] aes = new byte[16]; new Random(3).nextBytes(aes);
             var key = new SecretKeySpec(aes, "AES");
-            List<String> statuses = new CopyOnWriteArrayList<>();
+            List<VoiceText> statuses = new CopyOnWriteArrayList<>();
             List<Object[]> heard = new CopyOnWriteArrayList<>();
             var connection = new PlasmoVoiceConnection("127.0.0.1", server.getLocalPort(), SECRET, SELF, keys, statuses::add,
                     (id, sequence, data) -> heard.add(new Object[] {id, sequence, data}));
@@ -52,7 +53,7 @@ class PlasmoVoiceConnectionTest {
                 connection.players(List.of(new PlasmoVoiceProtocol.PlayerInfo(SELF, "Me", false, false, false), new PlasmoVoiceProtocol.PlayerInfo(FRIEND, "Friend", false, false, false)));
                 waitFor(connection::connected, "connected");
                 assertTrue(connection.participant(FRIEND)); assertFalse(connection.serverMuted());
-                assertTrue(statuses.contains("Mit Plasmo Voice verbunden"), statuses.toString());
+                assertTrue(statuses.stream().anyMatch(s -> s.toString().equals("lumoravoice.status.connected[Plasmo Voice]")), statuses.toString());
 
                 // microphone → server: encrypted Opus with the proximity activation and its distance
                 byte[] opus = {1, 2, 3, 4, 5};
@@ -91,10 +92,10 @@ class PlasmoVoiceConnectionTest {
 
     @Test void unsupportedServersExplainWhy() throws Exception {
         var keys = PlasmoVoiceProtocol.rsaKeyPair();
-        List<String> statuses = new CopyOnWriteArrayList<>();
+        List<VoiceText> statuses = new CopyOnWriteArrayList<>();
         var connection = new PlasmoVoiceConnection("127.0.0.1", 9, SECRET, SELF, keys, statuses::add, (id, sequence, data) -> { });
         connection.config(new PlasmoVoiceProtocol.Config(new UUID(9, 9), 48_000, 1024, "pcm", "", new byte[0], List.of()));
-        assertTrue(statuses.stream().anyMatch(s -> s.contains("Opus")), statuses.toString());
+        assertTrue(statuses.stream().anyMatch(s -> s.toString().equals("lumoravoice.status.plasmo.no_opus[pcm]")), statuses.toString());
         assertFalse(connection.connected());
         connection.close();
     }

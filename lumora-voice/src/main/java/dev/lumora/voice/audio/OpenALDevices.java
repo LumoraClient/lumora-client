@@ -14,7 +14,7 @@ final class OpenALDevices {
     private OpenALDevices() {}
     static List<AudioDevices.Device> list(boolean input) {
         var devices = new ArrayList<AudioDevices.Device>();
-        devices.add(new AudioDevices.Device("", "Systemstandard"));
+        devices.add(AudioDevices.Device.SYSTEM_DEFAULT);
         int specifier = input ? ALC_CAPTURE_DEVICE_SPECIFIER
                 : alcIsExtensionPresent(0, "ALC_ENUMERATE_ALL_EXT") ? ALC_ALL_DEVICES_SPECIFIER : ALC_DEVICE_SPECIFIER;
         List<String> names = ALUtil.getStringList(0, specifier);
@@ -23,13 +23,13 @@ final class OpenALDevices {
     }
     private static void checkDevice(long device) {
         int error = alcGetError(device);
-        if (error != ALC_NO_ERROR) throw new IllegalStateException("OpenAL-Gerätefehler " + error);
+        if (error != ALC_NO_ERROR) throw new IllegalStateException("OpenAL device error " + error);
         if (alcIsExtensionPresent(device, "ALC_EXT_disconnect") && alcGetInteger(device, EXTDisconnect.ALC_CONNECTED) == ALC_FALSE)
-            throw new IllegalStateException("OpenAL-Audiogerät wurde getrennt");
+            throw new IllegalStateException("OpenAL device was disconnected");
     }
     private static void checkAudio() {
         int error = alGetError();
-        if (error != AL_NO_ERROR) throw new IllegalStateException("OpenAL-Wiedergabefehler " + error);
+        if (error != AL_NO_ERROR) throw new IllegalStateException("OpenAL playback error " + error);
     }
     private abstract static class Owned implements AudioDevices.Stream {
         final Thread owner = Thread.currentThread();
@@ -49,7 +49,7 @@ final class OpenALDevices {
         Capture(String id) {
             try {
                 device = alcCaptureOpenDevice(id.isEmpty() ? (String) null : id, 48000, AL_FORMAT_MONO16, 960 * 8);
-                if (device == 0) throw new IllegalStateException("OpenAL-Mikrofon konnte nicht geöffnet werden");
+                if (device == 0) throw new IllegalStateException("Could not open the OpenAL microphone");
                 alcCaptureStart(device); checkDevice(device);
             } catch (RuntimeException | LinkageError failure) { close(); throw failure; }
         }
@@ -79,11 +79,11 @@ final class OpenALDevices {
         Playback(String id) {
             try {
                 device = alcOpenDevice(id.isEmpty() ? (String) null : id);
-                if (device == 0) throw new IllegalStateException("OpenAL-Ausgabe konnte nicht geöffnet werden");
+                if (device == 0) throw new IllegalStateException("Could not open the OpenAL output");
                 var capabilities = ALC.createCapabilities(device);
-                if (!capabilities.ALC_EXT_thread_local_context) throw new IllegalStateException("OpenAL benötigt ALC_EXT_thread_local_context");
+                if (!capabilities.ALC_EXT_thread_local_context) throw new IllegalStateException("OpenAL needs ALC_EXT_thread_local_context");
                 context = alcCreateContext(device, (IntBuffer) null);
-                if (context == 0 || !alcSetThreadContext(context)) throw new IllegalStateException("OpenAL-Kontext konnte nicht gestartet werden");
+                if (context == 0 || !alcSetThreadContext(context)) throw new IllegalStateException("Could not start the OpenAL context");
                 bound = true; AL.createCapabilities(capabilities);
                 source = alGenSources(); alSourcei(source, AL_SOURCE_RELATIVE, AL_TRUE); alSourcef(source, AL_ROLLOFF_FACTOR, 0);
                 for (int i = 0; i < buffers.length; i++) { buffers[i] = alGenBuffers(); free.add(buffers[i]); }

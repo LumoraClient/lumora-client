@@ -19,7 +19,7 @@ abstract class ListDialog extends Dialog {
     private boolean laidOut;
     private final String closeLabel;
 
-    ListDialog(ViewHost host, String title) { this(host, title, "Fertig"); }
+    ListDialog(ViewHost host, String title) { this(host, title, host.text("lumoravoice.dialog.done")); }
 
     ListDialog(ViewHost host, String title, String closeLabel) {
         super(host, title, FRAME + PAGE * ROW);
@@ -31,6 +31,9 @@ abstract class ListDialog extends Dialog {
 
     /** Shown instead of the list when there are no entries. */
     protected abstract String emptyText();
+
+    /** A lasting problem (e.g. no microphone), shown above the buttons while there is no other message; empty = none. */
+    protected String problem() { return ""; }
 
     /** Buttons of the bottom row, right of the close button (the first one is drawn rightmost). */
     protected abstract List<Control> buttons();
@@ -76,11 +79,11 @@ abstract class ListDialog extends Dialog {
             top += ROW;
         }
         if (pages > 1) {
-            controls.add(new Control("›", "Nächste Seite", () -> "", () -> turn(1)).compact().bounds(x + w - 40, y + 12, 22, 18));
-            controls.add(new Control("‹", "Vorherige Seite", () -> "", () -> turn(-1)).compact().bounds(x + w - 66, y + 12, 22, 18));
+            controls.add(new Control("›", t("lumoravoice.dialog.next_page"), () -> "", () -> turn(1)).compact().bounds(x + w - 40, y + 12, 22, 18));
+            controls.add(new Control("‹", t("lumoravoice.dialog.previous_page"), () -> "", () -> turn(-1)).compact().bounds(x + w - 66, y + 12, 22, 18));
         }
         int bottom = y + dialogHeight() - 34, inner = w - 36;
-        controls.add(new Control(closeLabel, "Fenster schließen", () -> "", host::back).compact().bounds(x + 18, bottom, 84, 24));
+        controls.add(new Control(closeLabel, t("lumoravoice.dialog.done.description"), () -> "", host::back).compact().bounds(x + 18, bottom, 84, 24));
         List<Control> own = buttons();
         if (own.isEmpty()) return;
         int buttonWidth = Math.min(118, (inner - 84 - 8 * own.size()) / own.size());
@@ -108,9 +111,15 @@ abstract class ListDialog extends Dialog {
 
     @Override
     protected void drawContent(HudGraphics g) {
-        if (entries().isEmpty()) Ui.label(g, Ui.fit(g, emptyText(), w - 36), x + 18, y + 50, Ui.muted());
+        if (entries().isEmpty()) {
+            int lineY = y + 50;
+            for (String line : Ui.wrap(g, emptyText(), w - 36, 4)) { Ui.label(g, line, x + 18, lineY, Ui.muted()); lineY += 11; }
+        }
         int pages = pages();
         if (pages > 1) Ui.right(g, (page + 1) + " / " + pages, x + w - 72, y + 17, Ui.muted());
-        drawMessage(g, y + dialogHeight() - 52);
+        String problem = error.isEmpty() && info.isEmpty() ? problem() : "";
+        if (problem.isEmpty()) { drawMessage(g, y + dialogHeight() - 52); return; }
+        int lineY = y + dialogHeight() - 64;
+        for (String line : Ui.wrap(g, problem, w - 36, 2)) { Ui.label(g, line, x + 18, lineY, Theme.color("error")); lineY += 11; }
     }
 }

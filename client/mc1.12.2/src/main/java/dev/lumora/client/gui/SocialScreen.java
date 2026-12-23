@@ -5,6 +5,7 @@ import dev.lumora.core.social.SocialView;
 import dev.lumora.client.compat.Component;
 import dev.lumora.client.compat.GuiGraphics;
 import dev.lumora.client.compat.Screen;
+import dev.lumora.core.input.Shortcuts;
 
 /**
  * Lumora Social (friends, groups, chat) in the game. The screen only adapts Minecraft 1.12.2's rendering and
@@ -65,8 +66,7 @@ public final class SocialScreen extends Screen {
 
     @Override
     public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
-        // GLFW modifier bit 2 = control
-        return view.keyPressed(keyCode, (modifiers & 2) != 0) || super.keyPressed(keyCode, scanCode, modifiers);
+        return view.keyPressed(keyCode, Shortcuts.active(modifiers)) || super.keyPressed(keyCode, scanCode, modifiers);
     }
 
     @Override

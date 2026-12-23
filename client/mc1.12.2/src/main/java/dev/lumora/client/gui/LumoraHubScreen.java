@@ -221,6 +221,11 @@ public final class LumoraHubScreen {
 
         @Override
         public void openFolder(Path dir) throws java.io.IOException {
+            if (dev.lumora.core.hub.OsFiles.mac()) {
+                // LWJGL 2 opens addresses there with old Apple classes current Java versions no longer have
+                new ProcessBuilder("open", dir.toAbsolutePath().toString()).start();
+                return;
+            }
             org.lwjgl.Sys.openURL(dir.toUri().toString());
         }
 

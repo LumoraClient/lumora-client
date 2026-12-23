@@ -11,7 +11,7 @@ final class PlasmoGroupPromptView extends Dialog {
     private final PlasmoGroups.Group group;
     private TextField name, password;
 
-    static PlasmoGroupPromptView create(VoiceClient voice, ViewHost host) { return new PlasmoGroupPromptView(voice, host, null, "Gruppe erstellen"); }
+    static PlasmoGroupPromptView create(VoiceClient voice, ViewHost host) { return new PlasmoGroupPromptView(voice, host, null, host.text("lumoravoice.group.create.title")); }
 
     static PlasmoGroupPromptView join(VoiceClient voice, ViewHost host, PlasmoGroups.Group group) { return new PlasmoGroupPromptView(voice, host, group, group.name()); }
 
@@ -30,24 +30,24 @@ final class PlasmoGroupPromptView extends Dialog {
             fields.add(name);
         }
         fields.add(password);
-        controls.add(new Control(group == null ? "Erstellen" : "Beitreten", "An den Server senden", () -> "", this::submit).primary().bounds(x + w - 136, y + 152, 118, 24));
-        controls.add(new Control("Abbrechen", "Zurück zu den Gruppen", () -> "", host::back).compact().bounds(x + 18, y + 152, 106, 24));
+        controls.add(new Control(t(group == null ? "lumoravoice.dialog.create" : "lumoravoice.channel.join"), t("lumoravoice.group.send.description"), () -> "", this::submit).primary().bounds(x + w - 136, y + 152, 118, 24));
+        controls.add(new Control(t("lumoravoice.dialog.cancel"), t("lumoravoice.group.cancel.description"), () -> "", host::back).compact().bounds(x + 18, y + 152, 106, 24));
     }
 
     @Override
     protected void submit() {
         var groups = voice.plasmoGroups();
-        if (groups == null) { error = "Keine Verbindung zu den Gruppen des Servers."; return; }
+        if (groups == null) { error = t("lumoravoice.group.not_connected"); return; }
         String secret = password.value();
         if (group == null) {
             String title = name.value().trim();
             var caps = groups.capabilities();
             if (!title.isEmpty() && (title.length() < caps.minName() || title.length() > caps.maxName())) {
-                error = "Name: " + caps.minName() + " bis " + caps.maxName() + " Zeichen."; return;
+                error = t("lumoravoice.group.name_length", caps.minName(), caps.maxName()); return;
             }
             groups.create(title, secret);
         } else {
-            if (secret.isEmpty()) { error = "Bitte das Passwort eingeben."; return; }
+            if (secret.isEmpty()) { error = t("lumoravoice.group.password_missing"); return; }
             groups.join(group.id(), secret);
         }
         password.setValue("");
@@ -56,9 +56,9 @@ final class PlasmoGroupPromptView extends Dialog {
 
     @Override
     protected void drawContent(HudGraphics g) {
-        Ui.label(g, group == null ? "Gruppenname (leer = Standardname des Servers)" : "Passwortgeschützte Gruppe", x + 18, y + 40, Ui.muted());
-        if (group == null) drawField(g, name, x + 18, y + 55, w - 36, "z. B. Bauteam");
-        Ui.label(g, "Passwort" + (group == null ? " (optional)" : ""), x + 18, y + 84, Ui.muted());
+        Ui.label(g, t(group == null ? "lumoravoice.group.name_or_default" : "lumoravoice.group.protected"), x + 18, y + 40, Ui.muted());
+        if (group == null) drawField(g, name, x + 18, y + 55, w - 36, t("lumoravoice.channel.name.example"));
+        Ui.label(g, t(group == null ? "lumoravoice.dialog.password_optional" : "lumoravoice.channel.password"), x + 18, y + 84, Ui.muted());
         drawField(g, password, x + 18, y + 99, w - 36, "");
         drawMessage(g, y + 136);
     }

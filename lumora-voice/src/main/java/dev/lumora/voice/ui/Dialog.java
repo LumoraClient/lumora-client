@@ -20,6 +20,9 @@ abstract class Dialog implements View {
         this.host = host; this.title = title; this.dialogHeight = dialogHeight;
     }
 
+    /** Text of the language files. */
+    protected final String t(String key, Object... args) { return host.text(key, args); }
+
     /** Height of the dialog card; {@link #height} (GUI height) is already set when it is asked. */
     protected int dialogHeight() { return dialogHeight; }
 

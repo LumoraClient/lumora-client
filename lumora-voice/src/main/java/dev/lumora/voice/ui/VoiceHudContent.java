@@ -4,6 +4,7 @@ import dev.lumora.api.render.HudGraphics;
 import dev.lumora.api.render.TextureRef;
 import dev.lumora.voice.VoiceClient;
 import dev.lumora.voice.VoiceConfig;
+import dev.lumora.voice.platform.VoicePlatform;
 import dev.lumora.voice.render.SkinFaces;
 import java.util.List;
 import java.util.OptionalInt;
@@ -50,9 +51,11 @@ public final class VoiceHudContent {
         boolean speaking = voice.audio().talking();
         if (c.hudOnlySpeaking && !speaking) return null;
         String paused = c.blockHint ? voice.pausedFor() : null;
-        String state = c.deafened ? "Audio stumm" : c.muted ? "Mikrofon stumm" : paused != null ? "Pausiert · " + paused + " (blockiert) in Hörweite"
-                : c.outputMuted ? "Lautsprecher stumm" : voice.serverMuted() ? "Vom Dienst stummgeschaltet" : speaking ? "Du sprichst"
-                : voice.connected() ? voice.serviceName() + " · " + pushToTalkKey.get() : "Voice nicht verbunden";
+        VoicePlatform texts = voice.platform();
+        String state = c.deafened ? texts.text("lumoravoice.hud.deafened") : c.muted ? texts.text("lumoravoice.hud.muted")
+                : paused != null ? texts.text("lumoravoice.hud.paused", paused) : c.outputMuted ? texts.text("lumoravoice.hud.output_muted")
+                : voice.serverMuted() ? texts.text("lumoravoice.hud.server_muted") : speaking ? texts.text("lumoravoice.hud.speaking")
+                : voice.connected() ? voice.serviceName() + " · " + pushToTalkKey.get() : texts.text("lumoravoice.hud.not_connected");
         var channels = voice.channels(); boolean channelMode = channels != null && !channels.current().proximity();
         var people = c.showSpeakers ? voice.nearby().stream().filter(p -> !c.hideInactive || channelMode || p.talking()).limit(c.maxSpeakers).toList() : List.<VoiceClient.Nearby>of();
         boolean disconnected = !voice.connected();

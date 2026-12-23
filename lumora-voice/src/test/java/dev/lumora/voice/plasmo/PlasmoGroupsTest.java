@@ -85,7 +85,7 @@ class PlasmoGroupsTest {
         var payload = MsgPack.map(join.payload().getFirst());
         assertEquals(GROUP, MsgPack.uuid(payload.get("groupId"))); assertEquals("falsch", payload.get("password"));
         answer(join, "join_result", new MsgPack.Writer().string("wrong_password").map(0));
-        assertEquals("Falsches Passwort.", groups.alert());
+        assertEquals("lumoravoice.group.wrong_password", groups.alert().toString());
 
         // the server pushes the new state after a successful join
         groups.receive(new MsgPack.Writer().map(3).string("type").string("state_changed").string("requestId").nil().string("payload").bin(stateBytes(true, true)).bytes());
@@ -110,7 +110,7 @@ class PlasmoGroupsTest {
         assertEquals(GROUP, MsgPack.uuid(settings.get("groupId"))); assertEquals("Bauteam", settings.get("name")); assertEquals("geheim", settings.get("password"));
         assertTrue(settings.containsKey("persistent") && settings.get("persistent") == null);
         answer(update, "update_settings_result", new MsgPack.Writer().string("name_length_invalid").map(2).string("min").integer(3).string("max").integer(16));
-        assertEquals("Name: 3 bis 16 Zeichen.", groups.alert());
+        assertEquals("lumoravoice.group.name_length[3, 16]", groups.alert().toString());
     }
 
     @Test void brokenMessagesAreIgnored() {

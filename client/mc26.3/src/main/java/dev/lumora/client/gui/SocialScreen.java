@@ -72,7 +72,7 @@ public final class SocialScreen extends Screen {
 
     @Override
     public boolean keyPressed(KeyEvent e) {
-        return view.keyPressed(dev.lumora.client.api.SdlKeys.toGlfw(e.key()), e.hasControlDown()) || super.keyPressed(e);
+        return view.keyPressed(dev.lumora.client.api.SdlKeys.toGlfw(e.key()), e.hasControlDown() || e.hasControlDownWithQuirk()) || super.keyPressed(e);
     }
 
     @Override

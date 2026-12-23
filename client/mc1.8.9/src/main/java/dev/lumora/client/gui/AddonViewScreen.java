@@ -5,6 +5,7 @@ import dev.lumora.client.api.LumoraRuntime;
 import dev.lumora.client.compat.Component;
 import dev.lumora.client.compat.GuiGraphics;
 import dev.lumora.client.compat.Screen;
+import dev.lumora.core.input.Shortcuts;
 import net.minecraft.client.MinecraftClient;
 
 /**
@@ -110,8 +111,8 @@ public final class AddonViewScreen extends Screen {
             }
             return true;
         }
-        // GLFW modifier bits: 1 = shift, 2 = control
-        return view.keyPressed(keyCode, (modifiers & 2) != 0, (modifiers & 1) != 0);
+        // GLFW modifier bit 1 = shift
+        return view.keyPressed(keyCode, Shortcuts.active(modifiers), (modifiers & 1) != 0);
     }
 
     @Override

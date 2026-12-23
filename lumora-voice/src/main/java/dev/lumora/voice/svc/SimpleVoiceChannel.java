@@ -113,7 +113,7 @@ public final class SimpleVoiceChannel {
     static List<SimpleVoiceConnection.State> readStates(byte[] bytes) throws IOException {
         DataInputStream in = in(bytes);
         int count = in.readInt();
-        if (count < 0 || count > MAX_STATES) throw new IOException("Zu viele Voice-Spieler: " + count);
+        if (count < 0 || count > MAX_STATES) throw new IOException("Too many voice players: " + count);
         var states = new ArrayList<SimpleVoiceConnection.State>(count);
         for (int i = 0; i < count; i++) states.add(readState(in));
         return states;
@@ -140,7 +140,7 @@ public final class SimpleVoiceChannel {
     static SvcGroups.Group readGroup(byte[] bytes) throws IOException {
         DataInputStream in = in(bytes);
         UUID id = readUuid(in); String name = readUtf(in);
-        if (name.length() > MAX_GROUP_NAME) throw new IOException("Gruppenname zu lang");
+        if (name.length() > MAX_GROUP_NAME) throw new IOException("Group name too long");
         boolean password = in.readBoolean(), persistent = in.readBoolean(), hidden = in.readBoolean();
         return new SvcGroups.Group(id, name, password, persistent, hidden, SvcGroups.Type.of(in.readShort()));
     }
@@ -195,7 +195,7 @@ public final class SimpleVoiceChannel {
             value |= (b & 0x7F) << shift;
             if ((b & 0x80) == 0) return value;
         }
-        throw new IOException("VarInt zu lang");
+        throw new IOException("VarInt too long");
     }
 
     static void writeVarInt(DataOutputStream out, int value) throws IOException {
@@ -205,10 +205,10 @@ public final class SimpleVoiceChannel {
 
     static String readUtf(DataInputStream in) throws IOException {
         int length = readVarInt(in);
-        if (length < 0 || length > MAX_STRING * 3) throw new IOException("Text zu lang: " + length);
+        if (length < 0 || length > MAX_STRING * 3) throw new IOException("Text too long: " + length);
         byte[] bytes = new byte[length]; in.readFully(bytes);
         String text = new String(bytes, StandardCharsets.UTF_8);
-        if (text.length() > MAX_STRING) throw new IOException("Text zu lang: " + text.length());
+        if (text.length() > MAX_STRING) throw new IOException("Text too long: " + text.length());
         return text;
     }
 

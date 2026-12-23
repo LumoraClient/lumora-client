@@ -7,7 +7,8 @@ import java.util.*;
 public final class VoiceChannels {
     public static final UUID PROXIMITY = new UUID(0, 0);
     public record Channel(UUID id, Map<String, String> properties) {
-        public String name() { return properties.getOrDefault("name", id.equals(PROXIMITY) ? "Umgebung" : "Sprachkanal"); }
+        /** The name the service sent; empty without one (the UI then shows a translated default, see VoiceClient.channelName). */
+        public String name() { return properties.getOrDefault("name", ""); }
         public boolean proximity() { return id.equals(PROXIMITY) || Boolean.parseBoolean(properties.getOrDefault("proximity", "false")); }
         public boolean password() { return Boolean.parseBoolean(properties.getOrDefault("password", "false")); }
     }
@@ -17,14 +18,15 @@ public final class VoiceChannels {
     private final Map<UUID, User> users = new LinkedHashMap<>();
     private String alert = "";
     public VoiceChannels(UUID self) { this.self = self; reset(); }
-    private void reset() { channels.clear(); users.clear(); channels.put(PROXIMITY, new Channel(PROXIMITY, Map.of("name", "Umgebung", "proximity", "true"))); }
+    private void reset() { channels.clear(); users.clear(); channels.put(PROXIMITY, new Channel(PROXIMITY, Map.of("proximity", "true"))); }
     public synchronized List<Channel> channels() { return List.copyOf(channels.values()); }
     public synchronized List<User> users() { return List.copyOf(users.values()); }
     public synchronized User user(UUID id) { return users.get(id); }
     public synchronized UUID currentId() { var user = users.get(self); return user == null ? PROXIMITY : user.channelId(); }
     public synchronized Channel current() { return channels.getOrDefault(currentId(), channels.get(PROXIMITY)); }
     public synchronized boolean remoteAllowed(UUID id) { var user = users.get(id); return user != null && !current().proximity() && user.channelId().equals(currentId()); }
-    public synchronized String channelName(UUID id) { var user = users.get(id); if (user == null) return ""; var channel = channels.get(user.channelId()); return channel == null ? "" : channel.name(); }
+    /** The channel {@code id} is in, or {@code null}. */
+    public synchronized Channel channelOf(UUID id) { var user = users.get(id); return user == null ? null : channels.get(user.channelId()); }
     /** {@code id} is in a channel without proximity that you are not in (you never hear them). */
     public synchronized boolean otherGroup(UUID id) { var user = users.get(id); if (user == null || id.equals(self) || user.channelId().equals(currentId())) return false; var channel = channels.get(user.channelId()); return channel == null ? !user.channelId().equals(PROXIMITY) : !channel.proximity(); }
     public synchronized String alert() { return alert; }

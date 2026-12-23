@@ -1,6 +1,7 @@
 package dev.lumora.voice;
 
 import dev.lumora.voice.audio.SilentAudio;
+import dev.lumora.voice.audio.VoiceAudio;
 import dev.lumora.voice.platform.VoicePlatform;
 import dev.lumora.voice.render.NameTagState;
 import org.junit.jupiter.api.*;
@@ -50,6 +51,52 @@ class VoiceClientTest {
         assertFalse(c.blocked(steve, "Steve"));
     }
 
+    @Test void noticesOfTheAudioThreadsAreShownOnTheClientThread() {
+        var c = client();
+        c.audioProblem(new VoiceAudio.Problem("lumoravoice.audio.no_access", true));
+        assertTrue(platform.notices.isEmpty(), "shown on the client thread");
+        ticks(3);
+        assertEquals(1, platform.notices.size());
+        assertTrue(platform.notices.getFirst().startsWith("Mikrofon: Zugriff erlauben | Systemeinstellungen"), platform.notices.toString());
+        assertEquals("", c.problemLine(), "a notice is no lasting problem");
+    }
+
+    @Test void lastingAudioProblemsAreShownOnceHoweverOftenTheyAreReported() {
+        var c = client();
+        for (int second = 0; second < 5; second++) { c.audioProblem(new VoiceAudio.Problem(VoiceAudio.NO_OUTPUT, false, "OpenAL")); ticks(20); }
+        assertEquals(List.of("Lautsprecher nicht verfügbar | Anderes Gerät wählen oder Audiogeräte neu öffnen (OpenAL)."), platform.notices);
+        c.audioProblem(new VoiceAudio.Problem(VoiceAudio.NO_MICROPHONE, false, "OpenAL"));
+        c.audioProblem(new VoiceAudio.Problem(VoiceAudio.NO_OUTPUT, false, "OpenAL"));
+        c.tick();
+        assertEquals(2, platform.notices.size(), "another device is another problem");
+        assertTrue(c.problemLine().contains("Lautsprecher nicht verfügbar") && c.problemLine().contains("Mikrofon nicht verfügbar"), c.problemLine());
+        assertTrue(c.deviceProblem(true).startsWith("Mikrofon nicht verfügbar"));
+        c.devicesChanged();
+        assertEquals("", c.audioStatus());
+        c.audioProblem(new VoiceAudio.Problem(VoiceAudio.NO_OUTPUT, false, "OpenAL"));
+        c.tick();
+        assertEquals(3, platform.notices.size(), "told again after the devices were opened again by hand");
+    }
+
+    @Test void audioProblemsEndWhenTheDeviceWorksAndAreNotRepeatedWhenItFlickers() throws Exception {
+        boolean[] works = {false};
+        client = new VoiceClient(platform, config, "test", SilentAudio.create(config, p -> client.audioProblem(p), () -> works[0]));
+        client.testMicrophone(true);
+        tickUntil(() -> !client.deviceProblem(true).isEmpty(), "no microphone");
+        works[0] = true;
+        client.audio().testing(true);
+        tickUntil(() -> client.deviceProblem(true).isEmpty(), "the microphone works");
+        works[0] = false;
+        client.audio().retryDevices();
+        tickUntil(() -> !client.deviceProblem(true).isEmpty(), "gone again");
+        assertEquals(1, platform.notices.stream().filter(n -> n.startsWith("Mikrofon nicht verfügbar")).count(), platform.notices.toString());
+    }
+
+    private void tickUntil(java.util.function.BooleanSupplier done, String what) throws InterruptedException {
+        long end = System.nanoTime() + 10_000_000_000L;
+        while (!done.getAsBoolean()) { assertTrue(System.nanoTime() < end, what); client.tick(); Thread.sleep(5); }
+    }
+
     @Test void parsesServerAddresses() {
         assertArrayEquals(new String[]{"play.example.net", "25565"}, VoiceClient.hostAndPort("play.example.net"));
         assertArrayEquals(new String[]{"play.example.net", "25570"}, VoiceClient.hostAndPort(" play.example.net:25570 "));
@@ -62,7 +109,7 @@ class VoiceClientTest {
     @Test void statusFollowsEnabledAndMultiplayer() {
         client();
         client.tick();
-        assertEquals(VoiceClient.STATUS_OFF, client.status());
+        assertEquals("VoiceChat ist ausgeschaltet.", client.status());
         config.enabled = true;
         client.tick();
         assertTrue(client.status().startsWith("Für VoiceChat einen Multiplayer-Server"));

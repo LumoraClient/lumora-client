@@ -1,6 +1,8 @@
 //! Windows notifications (chat messages, requests, "Lumora läuft weiter"), as the tray balloons of the Java launcher;
 //! a click brings the window back. Unpackaged programs need a registered application id for them: name and icon under
 //! `HKCU\Software\Classes\AppUserModelId` (this user only), written before the first notification.
+//!
+//! macOS: through the system's `osascript`, so they appear under its name and a click does not open the launcher.
 
 use tauri::AppHandle;
 
@@ -11,7 +13,20 @@ pub fn show(app: &AppHandle, title: &str, text: &str) {
     }
 }
 
-#[cfg(not(windows))]
+#[cfg(target_os = "macos")]
+const SCRIPT: &str = "on run argv\ndisplay notification (item -1 of argv) with title (item -2 of argv)\nend run";
+
+#[cfg(target_os = "macos")]
+pub fn show(_app: &AppHandle, title: &str, text: &str) {
+    let (title, text) = (title.to_string(), text.to_string());
+    std::thread::spawn(move || match crate::shell::osascript(SCRIPT, &[&title, &text]) {
+        Ok(o) if o.status.success() => {}
+        Ok(o) => log::warn!("Notification not shown: {}", String::from_utf8_lossy(&o.stderr).trim()),
+        Err(e) => log::warn!("Notification not shown: {e}"),
+    });
+}
+
+#[cfg(not(any(windows, target_os = "macos")))]
 pub fn show(_app: &AppHandle, _title: &str, _text: &str) {}
 
 /// The notification's XML; the texts come from other players, so they are escaped.
@@ -77,5 +92,13 @@ mod tests {
     fn texts_cannot_change_the_notification() {
         let x = super::xml("Alex", "</text><image src=\"https://x\"/>");
         assert!(x.contains("&lt;image") && !x.contains("<image"));
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn the_script_compiles() {
+        let d = tempfile::tempdir().unwrap();
+        let out = std::process::Command::new("/usr/bin/osacompile").arg("-o").arg(d.path().join("x.scpt")).args(["-e", super::SCRIPT]).output().unwrap();
+        assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
     }
 }

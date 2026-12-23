@@ -18,6 +18,9 @@ public interface ViewHost {
     /** A short Lumora notification, e.g. after blocking someone or before a reset. */
     void notify(String message);
 
+    /** Text of the language files in the language of the game. */
+    String text(String key, Object... args);
+
     /** Name of the key currently bound to push-to-talk (for the HUD and hints). */
     String pushToTalkKey();
 }

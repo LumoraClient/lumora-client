@@ -32,17 +32,17 @@ public final class BlockLookup {
         var root = new JsonParser().parse(json).getAsJsonObject();
         UUID id = parseUuid(root.get("id").getAsString());
         String name = root.get("name").getAsString();
-        if (id == null || !validName(name)) throw new IllegalArgumentException("Unerwartete Mojang-Antwort");
+        if (id == null || !validName(name)) throw new IllegalArgumentException("Unexpected answer from Mojang");
         return new Profile(id, name);
     }
     /** Fragt Mojang nach der UUID eines Namens; leeres Ergebnis, wenn es den Namen nicht gibt. */
     public static CompletableFuture<Optional<Profile>> mojang(String name) {
-        if (!validName(name)) return CompletableFuture.failedFuture(new IllegalArgumentException("Ungültiger Name"));
+        if (!validName(name)) return CompletableFuture.failedFuture(new IllegalArgumentException("Invalid name"));
         var http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(8)).followRedirects(HttpClient.Redirect.NEVER).build();
         var request = HttpRequest.newBuilder(URI.create("https://api.mojang.com/users/profiles/minecraft/" + name)).timeout(Duration.ofSeconds(8)).GET().build();
         return http.sendAsync(request, HttpResponse.BodyHandlers.ofString()).thenApply(response -> {
             if (response.statusCode() == 204 || response.statusCode() == 404) return Optional.<Profile>empty();
-            if (response.statusCode() != 200 || response.body().length() > 4096) throw new IllegalStateException("Mojang antwortet mit " + response.statusCode());
+            if (response.statusCode() != 200 || response.body().length() > 4096) throw new IllegalStateException("Mojang answered with " + response.statusCode());
             return Optional.of(parseProfile(response.body()));
         }).whenComplete((result, failure) -> http.close());
     }

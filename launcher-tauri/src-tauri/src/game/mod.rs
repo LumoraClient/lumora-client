@@ -647,6 +647,15 @@ impl Game {
         }
     }
 
+    /// The system Minecraft `mc` runs as (on Apple Silicon possibly an Intel one); an error if it cannot run here.
+    async fn os_for(&self, dl: &Downloader, paths: &LauncherPaths, mc: &str, java_path: Option<&str>, config: &Config) -> GResult<Os> {
+        if !self.os.apple_silicon() {
+            return Ok(self.os.clone());
+        }
+        let own_java = java_path.map(str::trim).filter(|j| !j.is_empty()).map(PathBuf::from).or_else(|| config.java_path().map(PathBuf::from));
+        java::os_for(&self.os, &mojang::vanilla(dl, &paths.versions(), mc).await?, own_java.as_deref()).await
+    }
+
     /// Downloads and checks everything of a built-in Lumora instance without starting it; the Java it would use.
     pub async fn install_only(&self, profile: &str, repair: bool, emit: Emit) -> GResult<PathBuf> {
         let (config, paths) = self.config();
@@ -660,7 +669,8 @@ impl Game {
             }
         });
         let used = self.builds().for_start(&config, Some((p.minecraft_version.clone(), None)), &report, dl.cancel_token()).await?;
-        let installer = install::Install { paths: &paths, dl: &dl, catalog: &self.catalog, lumora: &used.source, os: &self.os, report };
+        let os = self.os_for(&dl, &paths, &p.minecraft_version, None, &config).await?;
+        let installer = install::Install { paths: &paths, dl: &dl, catalog: &self.catalog, lumora: &used.source, os: &os, report };
         Ok(installer.prepare(p, true, inst.layout(&config, &instance), None, &config, repair).await?.java)
     }
 
@@ -718,10 +728,12 @@ impl Game {
         let mut layout = inst.layout(&config, &instance);
         let used = self.builds().for_start(&config, lumora_need(&instance), &report, dl.cancel_token()).await?;
         layout.lumora_dir = self.builds().data_dir(&config, &used, &layout.lumora_dir)?;
-        let installer = install::Install { paths: &paths, dl: &dl, catalog: &self.catalog, lumora: &used.source, os: &self.os, report };
         let mc = instance.minecraft_version.as_str();
+        // built-in instances have no Java of their own
+        let java_path = instance.java_path.as_deref().filter(|_| !instance.built_in);
+        let os = self.os_for(&dl, &paths, mc, java_path, &config).await?;
+        let installer = install::Install { paths: &paths, dl: &dl, catalog: &self.catalog, lumora: &used.source, os: &os, report };
         let lumora_profile = || self.catalog.profiles.iter().find(|p| p.minecraft_version == mc);
-        let java_path = instance.java_path.as_deref();
         let mut extra_props = Vec::new();
         let (prepared, lumora) = match instance.kind() {
             _ if instance.built_in => {
@@ -817,7 +829,7 @@ impl Game {
                 loader: prepared.loader.as_ref(),
                 quick_play: quick_play.as_ref(),
             },
-            &self.os,
+            &os,
         );
         if config.force_fullscreen() {
             cmd.push("--fullscreen".into());

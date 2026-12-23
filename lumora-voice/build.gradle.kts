@@ -1,6 +1,6 @@
 // LumoraVoice, built into the Lumora Client: voice chat for Laby Voice, Simple Voice Chat and Plasmo Voice with spatial
 // sound and speaker display, for every Minecraft version (1.8.9 to 26.3). The code only uses the Lumora API.
-// The audio libraries (Opus, RNNoise with its natives, Kotlin) make the jar about 29 MB, so it is not copied into every
+// The audio libraries (Opus, RNNoise with its natives, Kotlin) make the jar about 18 MB, so it is not copied into every
 // client jar: the launcher ships it once (bundled/lumora-voice.jar) and hands it to the game as a built-in addon
 // (-Dlumora.builtinAddons, see dev.lumora.core.addon.BuiltInAddons). Formerly the separate addon LumoraVoice 0.9.8.
 plugins {
@@ -20,9 +20,9 @@ val bundled: Configuration = configurations.create("bundled") {
 }
 
 val lwjgl = "3.3.3"
-// the launcher and the game run on Windows only: one RNNoise native (5 MB) instead of five (26 MB), which keeps the
-// portable EXE below the update limit of older launchers (200 MiB)
-val rnnoisePlatforms = listOf("windows-x86_64")
+// the launcher runs on Windows and macOS (Apple silicon and Intel): these three RNNoise natives (5 MB each) and not the two
+// for Linux; all in the one jar, the library picks the right one by os.name and os.arch
+val rnnoisePlatforms = listOf("windows-x86_64", "darwin-aarch64", "darwin-x86_64")
 val libraries = listOf(
     "io.github.jaredmdobson:concentus:1.0.2",
     "cn.enaium.rnnoise:rnnoise-kmp-jvm:1.0.2",

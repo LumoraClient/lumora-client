@@ -66,7 +66,7 @@ lumora-client/
 ├── examples/             Beispiel-Addon session-timer-addon
 ├── packaging/            Icons + Generatoren, Server-Vorlagen, Windows-README, Lizenztexte
 ├── docs/                 Dokumentation, Screenshots, Testnachweise
-├── .github/workflows/    CI (Linux + Windows, Release-Artefakte)
+├── .github/workflows/    CI (Linux + Windows, Release-Artefakte; macOS getrennt)
 └── gradle/               Wrapper (SHA-256-gepinnt) + Versionskatalog
 ```
 
@@ -96,6 +96,7 @@ lumora-client/
   Klartext, wer den Server betreibt, kann sie lesen.
 - Lumora-Keybinds von Addons stehen in den Lumora-Einstellungen (Hub → Klick auf die Karte des Addons), nicht unter Optionen → Steuerung. Addons sind keine Sandbox.
 - EXE nicht code-signiert.
+- macOS wird noch nicht unterstützt: App und CI-Prüfung sind vorbereitet, aber noch nicht auf einem Mac gelaufen ([BUILD.md](docs/BUILD.md#macos-in-arbeit)).
 - Keine belegten FPS-Vergleiche. Das Messwerkzeug ist eingebaut, eine In-World-Messreihe steht aus.
 
 ## Lizenz

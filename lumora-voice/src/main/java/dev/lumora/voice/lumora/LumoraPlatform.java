@@ -3,6 +3,9 @@ package dev.lumora.voice.lumora;
 import dev.lumora.api.addon.AddonContext;
 import dev.lumora.api.game.ConnectionInfo;
 import dev.lumora.api.game.WorldAccess;
+import dev.lumora.api.notify.Notification;
+import dev.lumora.api.notify.NotificationType;
+import dev.lumora.voice.VoiceLog;
 import dev.lumora.voice.platform.VoicePlatform;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -76,6 +79,15 @@ final class LumoraPlatform implements VoicePlatform {
     }
 
     @Override public void actionBar(String message) { world.actionBar(message); }
+
+    @Override public String text(String key, Object... args) { return context.translations().translate(key, args); }
+
+    @Override
+    public void notice(String title, String message) {
+        try {
+            context.notifications().show(Notification.builder(title).message(message).type(NotificationType.WARNING).duration(12_000).build());
+        } catch (RuntimeException switchedOff) { VoiceLog.info(title + ": " + message); }
+    }
 
     @Override public void uiSound() { world.playClickSound(); }
 

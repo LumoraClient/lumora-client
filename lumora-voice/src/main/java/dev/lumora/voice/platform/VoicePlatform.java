@@ -51,6 +51,12 @@ public interface VoicePlatform {
     /** Short message above the hotbar. */
     void actionBar(String message);
 
+    /** Text of the language files in the language of the game. */
+    String text(String key, Object... args);
+
+    /** Warning in a corner of the screen, also in menus (at most three short lines are shown). */
+    void notice(String title, String message);
+
     /** Short UI click sound (notification sound setting). */
     void uiSound();
 

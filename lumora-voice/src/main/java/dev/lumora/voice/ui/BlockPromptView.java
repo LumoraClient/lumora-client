@@ -17,7 +17,7 @@ final class BlockPromptView extends Dialog {
     private volatile Runnable pending;
 
     BlockPromptView(VoiceClient voice, ViewHost host, java.util.function.Consumer<String> onBlocked) {
-        super(host, "Spieler blockieren", HEIGHT);
+        super(host, host.text("lumoravoice.block.title"), HEIGHT);
         this.voice = voice; this.onBlocked = onBlocked;
     }
 
@@ -25,8 +25,8 @@ final class BlockPromptView extends Dialog {
     protected void layout() {
         input = new TextField(36, false, host::clipboard).bounds(x + 24, y + 61, w - 48);
         fields.add(input);
-        controls.add(new Control("Blockieren", "Zur Blockliste hinzufügen", () -> "", this::submit).primary().bounds(x + w - 136, y + 138, 118, 24));
-        controls.add(new Control("Abbrechen", "Zurück zur Blockliste", () -> "", host::back).compact().bounds(x + 18, y + 138, 106, 24));
+        controls.add(new Control(t("lumoravoice.block.confirm"), t("lumoravoice.block.confirm.description"), () -> "", this::submit).primary().bounds(x + w - 136, y + 138, 118, 24));
+        controls.add(new Control(t("lumoravoice.dialog.cancel"), t("lumoravoice.block.cancel.description"), () -> "", host::back).compact().bounds(x + 18, y + 138, 106, 24));
     }
 
     String value() { return input == null ? "" : input.value(); }
@@ -37,19 +37,19 @@ final class BlockPromptView extends Dialog {
         String value = input.value().trim(); error = ""; info = "";
         UUID id = BlockLookup.parseUuid(value);
         if (id != null) { done(id, onlineName(id)); return; }
-        if (!BlockLookup.validName(value)) { error = "Bitte einen Minecraft-Namen oder eine UUID eingeben."; return; }
+        if (!BlockLookup.validName(value)) { error = t("lumoravoice.block.invalid"); return; }
         for (var online : voice.platform().tabList()) if (online.name().equalsIgnoreCase(value)) { done(online.id(), online.name()); return; }
-        busy = true; info = "„" + value + "“ wird bei Mojang nachgeschlagen …";
+        busy = true; info = t("lumoravoice.block.lookup", value);
         BlockLookup.mojang(value).whenComplete((result, failure) -> pending = () -> lookedUp(value, result, failure));
     }
 
     private void lookedUp(String value, Optional<BlockLookup.Profile> result, Throwable failure) {
         busy = false;
         if (closed) return;
-        if (failure != null) { error = "Mojang nicht erreichbar – UUID eingeben oder später erneut."; info = ""; return; }
+        if (failure != null) { error = t("lumoravoice.block.mojang_unreachable"); info = ""; return; }
         if (result.isPresent()) { done(result.get().id(), result.get().name()); return; }
         if (voice.config().blockMatchNames) done(BlockLookup.offlineUuid(value), value);
-        else { error = "Name unbekannt. „Auch am Namen erkennen“ einschalten."; info = ""; }
+        else { error = t("lumoravoice.block.unknown_name"); info = ""; }
     }
 
     private String onlineName(UUID id) {
@@ -58,9 +58,9 @@ final class BlockPromptView extends Dialog {
     }
 
     private void done(UUID id, String name) {
-        if (voice.platform().profile().map(p -> p.id().equals(id)).orElse(false)) { error = "Du kannst dich nicht selbst blockieren."; return; }
+        if (voice.platform().profile().map(p -> p.id().equals(id)).orElse(false)) { error = t("lumoravoice.block.self"); return; }
         voice.config().block(id, name); voice.save();
-        onBlocked.accept((name.isBlank() ? id.toString().substring(0, 8) : name) + " ist blockiert.");
+        onBlocked.accept(t("lumoravoice.block.blocked", name.isBlank() ? id.toString().substring(0, 8) : name));
         host.back();
     }
 
@@ -73,9 +73,9 @@ final class BlockPromptView extends Dialog {
 
     @Override
     protected void drawContent(HudGraphics g) {
-        Ui.label(g, "Name oder UUID", x + 18, y + 40, Ui.muted());
-        drawField(g, input, x + 18, y + 55, w - 36, "z. B. Notch");
-        Ui.label(g, Ui.fit(g, "Ihr hört euch gegenseitig nicht mehr.", w - 36), x + 18, y + 86, Ui.muted());
+        Ui.label(g, t("lumoravoice.block.input"), x + 18, y + 40, Ui.muted());
+        drawField(g, input, x + 18, y + 55, w - 36, t("lumoravoice.block.input.example"));
+        Ui.label(g, Ui.fit(g, t("lumoravoice.block.effect"), w - 36), x + 18, y + 86, Ui.muted());
         drawMessage(g, y + 108);
     }
 

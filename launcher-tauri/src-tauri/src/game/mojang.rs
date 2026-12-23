@@ -41,6 +41,13 @@ pub struct VersionJson {
     pub logging: Option<Logging>,
 }
 
+impl VersionJson {
+    /// Mojang lists arm64 libraries for macOS since 1.19. Older versions only have Intel ones.
+    pub fn runs_on_apple_silicon(&self) -> bool {
+        self.libraries.iter().any(|l| l.name.starts_with("org.lwjgl:") && l.name.ends_with(":natives-macos-arm64"))
+    }
+}
+
 #[derive(Deserialize, Debug, Clone, Default)]
 pub struct Arguments {
     #[serde(default)]
@@ -179,6 +186,15 @@ impl Os {
         // Windows 10 and 11 both report 10.0 (as Java's os.version does).
         let version = if cfg!(windows) { "10.0".to_string() } else { String::new() };
         Self { name, arch, version, arm64, bits64 }
+    }
+
+    pub fn apple_silicon(&self) -> bool {
+        self.name == "osx" && self.arm64
+    }
+
+    /// The same Mac as an Intel program sees it (Rosetta 2).
+    pub fn as_intel(&self) -> Self {
+        Self { arch: "x86_64", arm64: false, ..self.clone() }
     }
 
     /// Key in Mojang's java-runtime manifest (all.json).

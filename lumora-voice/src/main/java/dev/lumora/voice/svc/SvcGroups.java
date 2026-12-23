@@ -1,5 +1,6 @@
 package dev.lumora.voice.svc;
 
+import dev.lumora.voice.platform.VoiceText;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
@@ -14,17 +15,18 @@ import java.util.regex.Pattern;
 public final class SvcGroups {
     /** Group type: who hears the members besides the group itself. */
     public enum Type {
-        NORMAL("Normal", "Mitglieder hören sich gegenseitig, andere in der Nähe hören sie nicht"),
-        OPEN("Offen", "Mitglieder hören sich gegenseitig und Spieler in der Nähe hören mit"),
-        ISOLATED("Isoliert", "Mitglieder hören nur die Gruppe, niemanden in der Nähe");
+        NORMAL("lumoravoice.group.type.normal"),
+        OPEN("lumoravoice.group.type.open"),
+        ISOLATED("lumoravoice.group.type.isolated");
 
-        private final String label, description;
+        private final String key;
 
-        Type(String label, String description) { this.label = label; this.description = description; }
+        Type(String key) { this.key = key; }
 
-        public String label() { return label; }
+        /** Key of the name in the language files. */
+        public String labelKey() { return key; }
 
-        public String description() { return description; }
+        public String descriptionKey() { return key + ".description"; }
 
         /** Id on the wire (a short). */
         public short id() { return (short) ordinal(); }
@@ -41,7 +43,7 @@ public final class SvcGroups {
     public static final int MAX_NAME = 24, MAX_PASSWORD = 24;
 
     private final Map<UUID, Group> groups = new ConcurrentHashMap<>();
-    private volatile String alert = "";
+    private volatile VoiceText alert = VoiceText.NONE;
 
     public static boolean validName(String name) { return name != null && NAME.matcher(name).matches(); }
 
@@ -53,9 +55,9 @@ public final class SvcGroups {
     public void remove(UUID id) { groups.remove(id); }
 
     /** Answer to joining: {@code wrongPassword} leaves a message for the list, a successful join clears it. */
-    public void joined(UUID group, boolean wrongPassword) { alert = wrongPassword ? "Falsches Passwort." : ""; }
+    public void joined(UUID group, boolean wrongPassword) { alert = wrongPassword ? new VoiceText("lumoravoice.group.wrong_password") : VoiceText.NONE; }
 
-    public void clear() { groups.clear(); alert = ""; }
+    public void clear() { groups.clear(); alert = VoiceText.NONE; }
 
     /** Visible groups by name. */
     public List<Group> list() {
@@ -64,7 +66,8 @@ public final class SvcGroups {
 
     public Group get(UUID id) { return id == null ? null : groups.get(id); }
 
-    public String alert() { return alert; }
+    /** Problem of the last action, or {@link VoiceText#NONE}. */
+    public VoiceText alert() { return alert; }
 
-    public void alert(String message) { alert = message; }
+    public void alert(VoiceText message) { alert = message; }
 }

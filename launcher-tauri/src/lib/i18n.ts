@@ -15,10 +15,18 @@ function pick(): Table {
 
 const table = pick();
 
+/** The launcher runs on a Mac (set by Rust like the language). */
+export const isMac = (window as { __LUMORA_OS?: string }).__LUMORA_OS === "macos";
+
+/** The unfilled text; on a Mac `key.macos` comes first where it exists. English, then the key itself as fallback. */
+function text(key: string): string {
+  const own = isMac ? `${key}.macos` : key;
+  return table[own] ?? table[key] ?? tables.en_us[key] ?? key;
+}
+
 /** Text for `key` with `{0}`, `{1}` … replaced; falls back to English, then to the key itself. */
 export function t(key: string, ...args: (string | number)[]): string {
-  const raw = table[key] ?? tables.en_us[key] ?? key;
-  return raw.replace(/\{(\d+)\}/g, (m, i) => (args[Number(i)] !== undefined ? String(args[Number(i)]) : m));
+  return text(key).replace(/\{(\d+)\}/g, (m, i) => (args[Number(i)] !== undefined ? String(args[Number(i)]) : m));
 }
 
 /** Plural form `key.one` / `key.other`, as used by the Java launcher. */
@@ -49,10 +57,9 @@ export function te(e: unknown, fallback = "common.failed"): string {
 
 /** Texts with Java format patterns (`%s`, `%.1f`, `%+.0f`, `%%`), as String.format(Lang.locale(), …) fills them. */
 export function tf(key: string, ...args: (string | number)[]): string {
-  const raw = table[key] ?? tables.en_us[key] ?? key;
   const locale = language.replace("_", "-");
   let next = 0;
-  return raw.replace(/%(\+)?(?:\.(\d+))?([sf%])/g, (_m, plus: string | undefined, digits: string | undefined, kind: string) => {
+  return text(key).replace(/%(\+)?(?:\.(\d+))?([sf%])/g, (_m, plus: string | undefined, digits: string | undefined, kind: string) => {
     if (kind === "%") return "%";
     const a = args[next++];
     if (kind === "s") return a === undefined ? "" : String(a);

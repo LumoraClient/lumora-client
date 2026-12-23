@@ -1,6 +1,8 @@
 package dev.lumora.voice.plasmo;
 
+import dev.lumora.voice.platform.VoiceText;
 import dev.lumora.voice.protocol.LabyVoiceConnection;
+import dev.lumora.voice.protocol.VoiceException;
 import dev.lumora.voice.protocol.VoiceSendQueue;
 import dev.lumora.voice.protocol.VoiceService;
 import javax.crypto.spec.SecretKeySpec;
@@ -26,7 +28,7 @@ public final class PlasmoVoiceConnection implements VoiceService {
     private final int port;
     private final UUID secret, self;
     private final KeyPair keys;
-    private final Consumer<String> status;
+    private final Consumer<VoiceText> status;
     private final LabyVoiceConnection.AudioReceiver audio;
     private final VoiceSendQueue queue = new VoiceSendQueue();
     /** The group copy of each frame: its own 20 ms clock, so it never delays the proximity frames. */
@@ -48,7 +50,7 @@ public final class PlasmoVoiceConnection implements VoiceService {
     private long sequence, groupSequence;
     private boolean talking, talkingGroup;
 
-    public PlasmoVoiceConnection(String host, int port, UUID secret, UUID self, KeyPair keys, Consumer<String> status, LabyVoiceConnection.AudioReceiver audio) {
+    public PlasmoVoiceConnection(String host, int port, UUID secret, UUID self, KeyPair keys, Consumer<VoiceText> status, LabyVoiceConnection.AudioReceiver audio) {
         this.host = host; this.port = port; this.secret = secret; this.self = self; this.keys = keys; this.status = status; this.audio = audio;
         var thread = new Thread(this::run, "LumoraVoice Plasmo Voice"); thread.setDaemon(true); thread.start();
     }
@@ -75,15 +77,15 @@ public final class PlasmoVoiceConnection implements VoiceService {
 
     /** Config: decrypts the AES key with our RSA key and picks the proximity activation. */
     public void config(PlasmoVoiceProtocol.Config config) {
-        if (!config.codec().equalsIgnoreCase("opus")) { fail("Plasmo Voice: Der Server nutzt keinen Opus-Codec (" + config.codec() + ")."); return; }
-        if (config.sampleRate() != PlasmoVoiceProtocol.SAMPLE_RATE) { fail("Plasmo Voice: Abtastrate " + config.sampleRate() + " Hz wird nicht unterstützt (nur 48000)."); return; }
-        if (config.encryptedKey().length == 0) { fail("Plasmo Voice: Der Server schickt keinen Schlüssel."); return; }
+        if (!config.codec().equalsIgnoreCase("opus")) { fail("lumoravoice.status.plasmo.no_opus", config.codec()); return; }
+        if (config.sampleRate() != PlasmoVoiceProtocol.SAMPLE_RATE) { fail("lumoravoice.status.plasmo.sample_rate", config.sampleRate()); return; }
+        if (config.encryptedKey().length == 0) { fail("lumoravoice.status.plasmo.no_key"); return; }
         try { key = PlasmoVoiceProtocol.aesKey(keys.getPrivate(), config.encryptedKey()); }
-        catch (Exception wrongKey) { fail("Plasmo Voice: Schlüssel konnte nicht entschlüsselt werden."); return; }
+        catch (Exception wrongKey) { fail("lumoravoice.status.plasmo.wrong_key"); return; }
         activation = config.proximity();
-        if (activation == null) { fail("Plasmo Voice: Der Server bietet keine Sprechart an."); return; }
+        if (activation == null) { fail("lumoravoice.status.plasmo.no_activation"); return; }
         groupActivation = config.groups();
-        if (udpConnected) status.accept("Mit Plasmo Voice verbunden");
+        if (udpConnected) status.accept(new VoiceText("lumoravoice.status.connected", name()));
     }
 
     public void players(List<PlasmoVoiceProtocol.PlayerInfo> list) { players.clear(); list.forEach(this::player); }
@@ -153,7 +155,7 @@ public final class PlasmoVoiceConnection implements VoiceService {
 
     private void run() {
         try (var socket = new DatagramSocket()) {
-            status.accept("Plasmo Voice wird verbunden …");
+            status.accept(new VoiceText("lumoravoice.status.connecting", name()));
             socket.connect(new InetSocketAddress(host, port)); socket.setSoTimeout(5);
             long started = System.currentTimeMillis(), lastPing = 0, keepAlive = started;
             byte[] buffer = new byte[PlasmoVoiceProtocol.MAX_DATA + 256];
@@ -161,8 +163,8 @@ public final class PlasmoVoiceConnection implements VoiceService {
                 long now = System.currentTimeMillis();
                 if (!udpConnected && now - lastPing >= 1000) { send(socket, PlasmoVoiceProtocol.ping(secret, host, port)); lastPing = now; }
                 if (!udpConnected && now - started > CONNECT_MILLIS)
-                    throw new IOException("Plasmo-Voice-Server antwortet nicht. UDP-Port " + port + " muss beim Server offen sein.");
-                if (udpConnected && now - keepAlive > TIMEOUT_MILLIS) throw new IOException("Verbindung zum Plasmo-Voice-Server unterbrochen.");
+                    throw new VoiceException("lumoravoice.status.unreachable", name(), port);
+                if (udpConnected && now - keepAlive > TIMEOUT_MILLIS) throw new VoiceException("lumoravoice.status.lost", name());
                 byte[] voice = queue.audio(System.nanoTime()); if (voice != null) send(socket, voice);
                 byte[] groupFrame = groupQueue.audio(System.nanoTime()); if (groupFrame != null) send(socket, groupFrame);
                 var packet = new DatagramPacket(buffer, buffer.length);
@@ -172,7 +174,7 @@ public final class PlasmoVoiceConnection implements VoiceService {
                 switch (datagram.type()) {
                     case PlasmoVoiceProtocol.PING -> {
                         keepAlive = now;
-                        if (!udpConnected) { udpConnected = true; status.accept(key != null ? "Mit Plasmo Voice verbunden" : "Plasmo Voice: warte auf Konfiguration …"); }
+                        if (!udpConnected) { udpConnected = true; status.accept(key != null ? new VoiceText("lumoravoice.status.connected", name()) : new VoiceText("lumoravoice.status.plasmo.waiting_config")); }
                         send(socket, PlasmoVoiceProtocol.ping(secret, null, 0));
                     }
                     case PlasmoVoiceProtocol.SOURCE_AUDIO -> receive(datagram);
@@ -180,7 +182,7 @@ public final class PlasmoVoiceConnection implements VoiceService {
                 }
             }
         } catch (Exception failure) {
-            if (running) status.accept("Fehler: " + friendly(failure));
+            if (running) status.accept(VoiceException.status(failure instanceof UnknownHostException ? new VoiceException("lumoravoice.status.unknown_host", name()) : failure, "lumoravoice.status.plasmo.failed"));
         } finally { udpConnected = false; running = false; queue.clear(); groupQueue.clear(); }
     }
 
@@ -208,16 +210,9 @@ public final class PlasmoVoiceConnection implements VoiceService {
         audio.receive(player, sound.sequence(), opus);
     }
 
-    private void fail(String message) { status.accept(message); running = false; }
+    private void fail(String key, Object... args) { status.accept(new VoiceText(key, args)); running = false; }
 
     private static void send(DatagramSocket socket, byte[] bytes) throws IOException { socket.send(new DatagramPacket(bytes, bytes.length)); }
-
-    private static String friendly(Exception e) {
-        String message = e.getMessage();
-        if (e instanceof UnknownHostException) return "Adresse des Plasmo-Voice-Servers ist unbekannt.";
-        if (message == null || message.length() > 220) return "Plasmo-Voice-Verbindung fehlgeschlagen. Bitte erneut versuchen.";
-        return message.replaceAll("[\\p{Cntrl}]", " ");
-    }
 
     @Override public void close() { running = false; queue.clear(); groupQueue.clear(); }
 }

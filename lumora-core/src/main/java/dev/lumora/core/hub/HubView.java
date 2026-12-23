@@ -16,6 +16,7 @@ import dev.lumora.core.LumoraCore;
 import dev.lumora.core.addon.AddonRecord;
 import dev.lumora.core.extras.ButtonStyleModule;
 import dev.lumora.core.hud.HudLayout;
+import dev.lumora.core.input.Shortcuts;
 import dev.lumora.core.theme.LumoraFonts;
 import dev.lumora.core.theme.LumoraTheme;
 import dev.lumora.core.zoom.ZoomMotion;
@@ -894,7 +895,7 @@ public final class HubView implements AddonView {
         HubGlyphs.draw(g, "search", x + 6, y + (h - HubGlyphs.SIZE) / 2, searchFocused ? LumoraTheme.accentHover() : DIM);
         int tx = x + 19;
         int max = w - 19 - 8;
-        String hint = t("Strg + F", "Ctrl + F");
+        String hint = Shortcuts.hint(t("Strg + F", "Ctrl + F"));
         boolean showHint = !searchFocused && search.isEmpty() && w >= 140;
         if (showHint) {
             max -= g.textWidth(hint) + 6;

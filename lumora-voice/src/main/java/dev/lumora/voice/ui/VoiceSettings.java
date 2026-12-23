@@ -67,8 +67,8 @@ public final class VoiceSettings {
         bind(s.toggle("deafened", false), () -> c().deafened, v -> c().deafened = v, VoiceClient::changed);
 
         // --- devices (microphone and speaker)
-        s.button("microphone", withVoice(v -> pickDevice(true))).section("lumoravoice.section.devices");
-        s.button("speaker", withVoice(v -> pickDevice(false)));
+        s.button("microphone", withVoice(v -> pickDevice(v, true))).section("lumoravoice.section.devices");
+        s.button("speaker", withVoice(v -> pickDevice(v, false)));
         BooleanSupplier engines = AudioBackend.OPENAL::available;
         bind(s.toggle("alternative_audio", false), () -> c().alternativeAudioInterfaces, v -> c().alternativeAudioInterfaces = v, VoiceClient::devicesChanged)
                 .visibleWhen(engines);
@@ -77,7 +77,7 @@ public final class VoiceSettings {
         bind(s.dropdown("output_backend", AudioBackend.JAVAX), () -> c().outputBackend, v -> { c().outputBackend = v; c().outputDevice = ""; }, VoiceClient::devicesChanged)
                 .visibleWhen(() -> engines.getAsBoolean() && c().alternativeAudioInterfaces);
         s.button("microphone_test", withVoice(this::toggleTest));
-        s.button("reopen_devices", withVoice(v -> { v.devicesChanged(); host.notify("Mikrofon und Lautsprecher werden neu geöffnet."); }));
+        s.button("reopen_devices", withVoice(v -> { v.devicesChanged(); host.notify(host.text("lumoravoice.notify.reopening")); }));
 
         // --- microphone
         bind(s.selection("activation", VoiceConfig.Activation.PUSH_TO_TALK), () -> c().activation, v -> c().activation = v, VoiceClient::changed)
@@ -103,7 +103,7 @@ public final class VoiceSettings {
 
         // --- playback
         percent("output_volume", 100, 200, () -> c().outputVolume, v -> c().outputVolume = v).section("lumoravoice.section.playback");
-        bind(s.slider("range", 18, 5, 64).unit(" Blöcke"), () -> Math.round(c().surroundRange), v -> c().surroundRange = v, VoiceClient::apply);
+        bind(s.slider("range", 18, 5, 64).unit(" m"), () -> Math.round(c().surroundRange), v -> c().surroundRange = v, VoiceClient::apply);
         bind(s.selection("spatial", VoiceConfig.SpatialMode.NORMAL), () -> c().spatial(),
                 v -> { c().spatialMode = v; c().spatialAudio = v != VoiceConfig.SpatialMode.OFF; }, VoiceClient::apply);
         bind(s.toggle("compressor", true), () -> c().volumeCompressor, v -> c().volumeCompressor = v, VoiceClient::apply);
@@ -131,16 +131,16 @@ public final class VoiceSettings {
         // --- players (volume, mute and focus of one player: player menu)
         percent("focused_volume", 150, 200, () -> c().focusedVolume, v -> c().focusedVolume = v).section("lumoravoice.section.players");
         percent("unfocused_volume", 50, 200, () -> c().unfocusedVolume, v -> c().unfocusedVolume = v);
-        s.button("reset_players", confirmed("Spielerlautstärken zurücksetzen", () -> {
+        s.button("reset_players", confirmed("lumoravoice.setting.reset_players", () -> {
             int count = c().players.size();
             c().players.clear(); dirty.run(); live(VoiceClient::apply);
-            host.notify(count + " Spielereinstellungen zurückgesetzt.");
+            host.notify(host.text("lumoravoice.notify.players_reset", count));
         }));
 
         // --- blocking
         s.button("block_list", withVoice(v -> host.open(new BlockListView(v, host)))).section("lumoravoice.section.blocking");
         BooleanSetting pause = bind(s.toggle("block_pause_mic", true), () -> c().blockPauseMic, v -> c().blockPauseMic = v, null);
-        bind(s.slider("block_pause_range", 48, 8, 128).step(4).unit(" Blöcke"), () -> Math.round(c().blockPauseRange), v -> c().blockPauseRange = v, null).requires(pause);
+        bind(s.slider("block_pause_range", 48, 8, 128).step(4).unit(" m"), () -> Math.round(c().blockPauseRange), v -> c().blockPauseRange = v, null).requires(pause);
         bind(s.toggle("block_match_names", true), () -> c().blockMatchNames, v -> c().blockMatchNames = v, null);
 
         // --- channels (Laby Voice)
@@ -149,12 +149,12 @@ public final class VoiceSettings {
         bind(s.selection("channel_activation", VoiceConfig.Activation.VOICE), () -> c().channelActivation, v -> c().channelActivation = v, VoiceClient::changed).requires(own);
 
         // --- connection
-        s.button("reconnect", withVoice(v -> { v.reconnect(); host.notify("Verbindung wird neu aufgebaut …"); })).section("lumoravoice.section.connection");
+        s.button("reconnect", withVoice(v -> { v.reconnect(); host.notify(host.text("lumoravoice.status.reconnecting")); })).section("lumoravoice.section.connection");
         bind(s.toggle("backup_server", false), () -> c().backupServer, v -> c().backupServer = v, null);
         bind(s.toggle("test_server", false), () -> c().testServer, v -> c().testServer = v, null);
-        s.button("reset", confirmed("Einstellungen zurücksetzen", () -> {
+        s.button("reset", confirmed("lumoravoice.setting.reset", () -> {
             c().reset(); live(v -> { v.disconnect(); v.audio().testing(false); v.changed(); });
-            host.notify("LumoraVoice ist auf die Standardwerte zurückgesetzt. Die Blockliste bleibt.");
+            host.notify(host.text("lumoravoice.notify.reset"));
         }));
     }
 
@@ -173,14 +173,14 @@ public final class VoiceSettings {
         return bind(s.slider(key, defaultPercent, 0, maxPercent).step(5).unit(" %"), () -> Math.round(get.get() * 100), v -> set.accept(v / 100f), VoiceClient::apply);
     }
 
-    /** The first click asks for confirmation (notification), a second one within five seconds runs {@code action}. */
-    Runnable confirmed(String what, Runnable action) {
+    /** {@code nameKey}: name of the action in the language files. The first click asks for confirmation (notification), a second one within five seconds runs {@code action}. */
+    Runnable confirmed(String nameKey, Runnable action) {
         long[] armed = {0};
         return () -> {
             long now = System.currentTimeMillis();
             if (armed[0] == 0 || now - armed[0] > CONFIRM_MILLIS) {
                 armed[0] = now;
-                host.notify(what + ": zum Bestätigen innerhalb von 5 Sekunden noch einmal klicken.");
+                host.notify(host.text("lumoravoice.notify.confirm", host.text(nameKey), CONFIRM_MILLIS / 1000));
                 return;
             }
             armed[0] = 0;
@@ -190,19 +190,19 @@ public final class VoiceSettings {
 
     private void toggleTest(VoiceClient client) {
         boolean on = !client.audio().testing();
-        client.audio().testing(on);
-        host.notify(on ? "Mikrofontest läuft: Du hörst dich selbst. Noch einmal klicken beendet ihn." : "Mikrofontest beendet.");
+        client.testMicrophone(on);
+        host.notify(host.text(on ? "lumoravoice.notify.test_on" : "lumoravoice.notify.test_off"));
     }
 
-    private void pickDevice(boolean input) {
+    private void pickDevice(VoiceClient client, boolean input) {
         List<AudioDevices.Device> devices;
         try { devices = AudioDevices.list(input ? c().inputBackend : c().outputBackend, input); }
         catch (RuntimeException | LinkageError unavailable) {
-            host.notify("Audiogeräte nicht verfügbar. Andere Engine wählen oder Geräte neu öffnen.");
-            devices = List.of(new AudioDevices.Device("", "Systemstandard"));
+            host.notify(host.text("lumoravoice.notify.no_devices"));
+            devices = List.of(AudioDevices.Device.SYSTEM_DEFAULT);
         }
         String current = input ? c().inputDevice : c().outputDevice;
-        host.open(new DevicePickerView(host, input ? "Mikrofon auswählen" : "Lautsprecher auswählen", devices, current, id -> {
+        host.open(new DevicePickerView(host, host.text(input ? "lumoravoice.device.choose_input" : "lumoravoice.device.choose_output"), devices, current, client.deviceProblem(input), id -> {
             if (input) c().inputDevice = id; else c().outputDevice = id;
             dirty.run(); live(VoiceClient::devicesChanged);
         }));

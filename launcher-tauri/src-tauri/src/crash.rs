@@ -241,7 +241,7 @@ fn civil(secs: i64) -> (i64, i64, i64, i64, i64, i64) {
     (yoe + era * 400 + i64::from(m <= 2), m, d, rem / 3600, rem % 3600 / 60, rem % 60)
 }
 
-/// Epoch milliseconds of a local date and time (Windows: with the time zone rules of that date, incl. DST).
+/// Epoch milliseconds of a local date and time (with the time zone rules of that date, incl. DST).
 fn local_to_epoch(y: i64, mo: i64, d: i64, h: i64, mi: i64, s: i64) -> Option<i64> {
     if !(1..=12).contains(&mo) || !(1..=31).contains(&d) || h > 23 || mi > 59 || s > 60 {
         return None;
@@ -268,26 +268,45 @@ fn local_to_epoch(y: i64, mo: i64, d: i64, h: i64, mi: i64, s: i64) -> Option<i6
         }
         None
     }
-    #[cfg(not(windows))]
+    #[cfg(unix)]
     {
-        Some(epoch_utc(y, mo, d, h, mi, s) * 1000)
+        // SAFETY: all zeros is a valid tm; mktime reads and corrects it during the call
+        let mut tm: libc::tm = unsafe { std::mem::zeroed() };
+        tm.tm_year = i32::try_from(y - 1900).ok()?;
+        (tm.tm_mon, tm.tm_mday, tm.tm_hour, tm.tm_min, tm.tm_sec) = (mo as i32 - 1, d as i32, h as i32, mi as i32, s as i32);
+        tm.tm_isdst = -1; // the rules of that date decide
+        let secs = unsafe { libc::mktime(&mut tm) };
+        (secs != -1).then_some(secs * 1000)
     }
 }
 
-/// yyyy-MM-dd_HH.mm.ss in local time (file names of launcher records).
-pub(crate) fn local_file_stamp() -> String {
+/// Year, month, day, hour, minute and second of now in local time.
+pub(crate) fn local_now() -> (i64, i64, i64, i64, i64, i64) {
     #[cfg(windows)]
     {
         use windows::Win32::System::SystemInformation::GetLocalTime;
         // SAFETY: plain call without arguments
         let t = unsafe { GetLocalTime() };
-        format!("{:04}-{:02}-{:02}_{:02}.{:02}.{:02}", t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, t.wSecond)
+        let n = |v: u16| i64::from(v);
+        (n(t.wYear), n(t.wMonth), n(t.wDay), n(t.wHour), n(t.wMinute), n(t.wSecond))
     }
-    #[cfg(not(windows))]
+    #[cfg(unix)]
     {
-        let (y, m, d, h, mi, s) = civil(millis(SystemTime::now()) / 1000);
-        format!("{y:04}-{m:02}-{d:02}_{h:02}.{mi:02}.{s:02}")
+        let now = millis(SystemTime::now()) / 1000;
+        // SAFETY: all zeros is a valid tm; both pointers are valid for the call
+        let mut tm: libc::tm = unsafe { std::mem::zeroed() };
+        if unsafe { libc::localtime_r(&now, &mut tm) }.is_null() {
+            return civil(now);
+        }
+        let n = |v: i32| i64::from(v);
+        (n(tm.tm_year) + 1900, n(tm.tm_mon) + 1, n(tm.tm_mday), n(tm.tm_hour), n(tm.tm_min), n(tm.tm_sec))
     }
+}
+
+/// yyyy-MM-dd_HH.mm.ss in local time (file names of launcher records).
+pub(crate) fn local_file_stamp() -> String {
+    let (y, m, d, h, mi, s) = local_now();
+    format!("{y:04}-{m:02}-{d:02}_{h:02}.{mi:02}.{s:02}")
 }
 
 fn iso_now() -> String {
@@ -885,6 +904,27 @@ mod tests {
         write_diagnostics_zip(&all[0], d.path(), &d.path().join("none.log"), "ok", &zip).unwrap();
         let z = zip::ZipArchive::new(std::fs::File::open(&zip).unwrap()).unwrap();
         assert!(z.file_names().flatten().any(|n| n == "summary.txt"));
+    }
+
+    #[test]
+    fn local_time_there_and_back() {
+        let now = millis(SystemTime::now()) / 1000;
+        let (y, m, d, h, mi, s) = local_now();
+        let back = local_to_epoch(y, m, d, h, mi, s).unwrap() / 1000;
+        // the hour that a clock change repeats is ambiguous
+        assert!([0, 3600].iter().any(|o| ((back - now).abs() - o).abs() <= 2), "{back} {now}");
+        assert_eq!(local_to_epoch(2025, 13, 1, 0, 0, 0), None);
+    }
+
+    /// The rules of the date count, not those of today: compared with the system's own `date`.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn local_time_matches_the_system() {
+        for (text, mo) in [("2025-01-15 12:00:00", 1), ("2025-07-15 12:00:00", 7)] {
+            let out = std::process::Command::new("/bin/date").args(["-j", "-f", "%Y-%m-%d %H:%M:%S", text, "+%s"]).output().unwrap();
+            let secs: i64 = String::from_utf8(out.stdout).unwrap().trim().parse().unwrap();
+            assert_eq!(local_to_epoch(2025, mo, 15, 12, 0, 0), Some(secs * 1000));
+        }
     }
 
     #[test]

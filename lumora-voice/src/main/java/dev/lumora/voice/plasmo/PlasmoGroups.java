@@ -1,6 +1,7 @@
 package dev.lumora.voice.plasmo;
 
 import dev.lumora.voice.VoiceLog;
+import dev.lumora.voice.platform.VoiceText;
 import java.io.IOException;
 import java.util.*;
 import java.util.function.Consumer;
@@ -30,7 +31,7 @@ public final class PlasmoGroups {
     private List<Member> members = List.of();
     private List<Group> groups = List.of();
     private Capabilities capabilities = new Capabilities(true, true, true, 1, 16);
-    private String alert = "";
+    private VoiceText alert = VoiceText.NONE;
     private long nextRequest;
 
     public PlasmoGroups(Consumer<byte[]> send) { this.send = send; }
@@ -41,13 +42,13 @@ public final class PlasmoGroups {
         started = true;
         request("handshake", w -> w.map(2).string("protocolVersion").integer(PROTOCOL_VERSION).string("minProtocolVersion").integer(PROTOCOL_VERSION), values -> {
             var response = MsgPack.map(values.isEmpty() ? null : values.getFirst());
-            if (MsgPack.number(response.get("minProtocolVersion")) > PROTOCOL_VERSION) { alert = "Die Gruppen-Erweiterung des Servers ist zu neu."; return; }
+            if (MsgPack.number(response.get("minProtocolVersion")) > PROTOCOL_VERSION) { alert = new VoiceText("lumoravoice.group.addon_too_new"); return; }
             ready = true;
             refresh();
         });
     }
 
-    public void reset() { started = ready = false; current = null; members = List.of(); groups = List.of(); alert = ""; pending.clear(); }
+    public void reset() { started = ready = false; current = null; members = List.of(); groups = List.of(); alert = VoiceText.NONE; pending.clear(); }
 
     /** The server answered the handshake: groups can be shown and managed. */
     public boolean ready() { return ready; }
@@ -60,9 +61,8 @@ public final class PlasmoGroups {
 
     public Capabilities capabilities() { return capabilities; }
 
-    public String alert() { return alert; }
-
-    public void alert(String message) { alert = message; }
+    /** Problem of the last action, or {@link VoiceText#NONE}. */
+    public VoiceText alert() { return alert; }
 
     public void refresh() {
         if (!ready) return;
@@ -135,20 +135,20 @@ public final class PlasmoGroups {
     /** A sealed result: {@code "success"} or an error name (then a message for the list). */
     private boolean result(List<Object> values, String action) {
         String type = values.isEmpty() ? "" : values.getFirst() instanceof String s ? s : MsgPack.text(MsgPack.map(values.getFirst()).get("type"));
-        if (type.equals("success")) { alert = ""; return true; }
+        if (type.equals("success")) { alert = VoiceText.NONE; return true; }
         alert = switch (type) {
-            case "no_permission" -> "Keine Berechtigung dafür.";
-            case "group_not_found" -> "Die Gruppe gibt es nicht mehr.";
-            case "already_in_group" -> "Du bist schon in dieser Gruppe.";
-            case "banned" -> "Du bist aus dieser Gruppe gebannt.";
-            case "password_required" -> "Diese Gruppe braucht ein Passwort.";
-            case "wrong_password" -> "Falsches Passwort.";
-            case "not_in_group" -> "Du bist in keiner Gruppe.";
+            case "no_permission" -> new VoiceText("lumoravoice.group.no_permission");
+            case "group_not_found" -> new VoiceText("lumoravoice.group.not_found");
+            case "already_in_group" -> new VoiceText("lumoravoice.group.already_in");
+            case "banned" -> new VoiceText("lumoravoice.group.banned");
+            case "password_required" -> new VoiceText("lumoravoice.group.password_required");
+            case "wrong_password" -> new VoiceText("lumoravoice.group.wrong_password");
+            case "not_in_group" -> new VoiceText("lumoravoice.group.not_in");
             case "name_length_invalid" -> {
                 var limits = values.size() > 1 ? MsgPack.map(values.get(1)) : Map.<String, Object>of();
-                yield "Name: " + MsgPack.number(limits.get("min")) + " bis " + MsgPack.number(limits.get("max")) + " Zeichen.";
+                yield new VoiceText("lumoravoice.group.name_length", MsgPack.number(limits.get("min")), MsgPack.number(limits.get("max")));
             }
-            default -> "Gruppe: Aktion fehlgeschlagen (" + action + (type.isEmpty() ? "" : ", " + type) + ").";
+            default -> new VoiceText("lumoravoice.group.failed", action + (type.isEmpty() ? "" : ", " + type));
         };
         return false;
     }

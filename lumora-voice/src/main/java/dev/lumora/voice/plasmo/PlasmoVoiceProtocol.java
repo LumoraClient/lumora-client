@@ -250,7 +250,7 @@ public final class PlasmoVoiceProtocol {
     }
 
     public static byte[] decrypt(SecretKeySpec key, byte[] data) throws GeneralSecurityException {
-        if (data.length < 32) throw new GeneralSecurityException("Verschlüsselte Daten zu kurz");
+        if (data.length < 32) throw new GeneralSecurityException("Encrypted data too short");
         var cipher = Cipher.getInstance(AES); cipher.init(Cipher.DECRYPT_MODE, key, new IvParameterSpec(data, 0, 16));
         return cipher.doFinal(data, 16, data.length - 16);
     }
@@ -265,20 +265,20 @@ public final class PlasmoVoiceProtocol {
 
     static byte[] bytes(DataInputStream in, int max) throws IOException {
         int length = in.readInt();
-        if (length < 0 || length > max) throw new IOException("Ungültige Länge " + length);
+        if (length < 0 || length > max) throw new IOException("Invalid length " + length);
         byte[] bytes = new byte[length]; in.readFully(bytes);
         return bytes;
     }
 
     private static int count(DataInputStream in, int max) throws IOException {
         int count = in.readInt();
-        if (count < 0 || count > max) throw new IOException("Ungültige Anzahl " + count);
+        if (count < 0 || count > max) throw new IOException("Invalid count " + count);
         return count;
     }
 
     private static String utf(DataInputStream in, int max) throws IOException {
         String value = in.readUTF();
-        if (value.length() > max) throw new IOException("Text zu lang");
+        if (value.length() > max) throw new IOException("Text too long");
         return value;
     }
 }

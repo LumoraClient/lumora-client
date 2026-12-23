@@ -2,6 +2,8 @@ package dev.lumora.voice.ui;
 
 import dev.lumora.api.render.HudGraphics;
 import dev.lumora.api.render.TextureRef;
+import java.util.ArrayList;
+import java.util.List;
 
 /** Drawing helpers in the Lumora style on {@link HudGraphics}: rounded cards with a 1px border, soft accent glow. */
 public final class Ui {
@@ -62,6 +64,21 @@ public final class Ui {
             if (g.textWidth(value.substring(0, mid) + "…") <= width) start = mid; else end = mid - 1;
         }
         return value.substring(0, start) + "…";
+    }
+
+    /** Word wrap to at most {@code maxLines} lines; the last one is shortened with an ellipsis. */
+    public static List<String> wrap(HudGraphics g, String value, int width, int maxLines) {
+        List<String> lines = new ArrayList<>();
+        String rest = value.strip();
+        while (!rest.isEmpty()) {
+            if (lines.size() == maxLines - 1 || g.textWidth(rest) <= width) { lines.add(fit(g, rest, width)); break; }
+            int end = -1;
+            for (int space = rest.indexOf(' '); space > 0 && g.textWidth(rest.substring(0, space)) <= width; space = rest.indexOf(' ', space + 1)) end = space;
+            if (end < 0) end = rest.indexOf(' ') > 0 ? rest.indexOf(' ') : rest.length(); // a single word wider than the line
+            lines.add(fit(g, rest.substring(0, end), width));
+            rest = rest.substring(end).strip();
+        }
+        return lines;
     }
 
     public static void label(HudGraphics g, String value, int x, int y, int color) { g.text(value, x, y, color, false); }

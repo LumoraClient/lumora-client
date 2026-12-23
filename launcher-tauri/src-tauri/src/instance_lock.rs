@@ -190,7 +190,23 @@ fn ask(text: &str, retry: bool) -> bool {
     r == IDRETRY || r == IDYES
 }
 
-#[cfg(not(windows))]
+#[cfg(target_os = "macos")]
+const DIALOG: &str = "on run argv
+try
+activate
+end try
+display dialog (item -3 of argv) with title \"Lumora Client\" buttons {item -2 of argv, item -1 of argv} default button 2 cancel button 1 with icon caution
+end run";
+
+/// As on Windows; the cancel button ends the script with an error, so does a dialog that cannot be shown.
+#[cfg(target_os = "macos")]
+fn ask(text: &str, retry: bool) -> bool {
+    let (no, yes) = if retry { ("common.cancel", "common.retry") } else { ("common.no", "common.yes") };
+    let (no, yes) = (crate::i18n::t(no, &[]), crate::i18n::t(yes, &[]));
+    crate::shell::osascript(DIALOG, &[text, &no, &yes]).is_ok_and(|o| o.status.success())
+}
+
+#[cfg(not(any(windows, target_os = "macos")))]
 fn ask(_text: &str, _retry: bool) -> bool {
     false
 }
@@ -231,6 +247,14 @@ mod tests {
             }
         });
         assert_eq!(signal(d.path(), true, Duration::ZERO), Some(Other::Java));
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn the_dialog_script_compiles() {
+        let d = tempfile::tempdir().unwrap();
+        let out = std::process::Command::new("/usr/bin/osacompile").arg("-o").arg(d.path().join("x.scpt")).args(["-e", DIALOG]).output().unwrap();
+        assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
     }
 
     #[test]

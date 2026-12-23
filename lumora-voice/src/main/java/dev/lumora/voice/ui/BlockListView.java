@@ -17,7 +17,7 @@ public final class BlockListView extends ListDialog {
     private final VoiceClient voice;
 
     public BlockListView(VoiceClient voice, ViewHost host) {
-        super(host, "Blockliste");
+        super(host, host.text("lumoravoice.setting.block_list"));
         this.voice = voice;
         // keep names current (name changes) for everyone who is online
         boolean renamed = false;
@@ -35,8 +35,8 @@ public final class BlockListView extends ListDialog {
             UUID id = UUID.fromString(entry.getKey());
             var value = entry.getValue();
             String name = value.name.isBlank() ? id.toString().substring(0, 8) : value.name;
-            String since = value.since > 0 ? " · seit " + DATES.format(Instant.ofEpochMilli(value.since).atZone(ZoneId.systemDefault())) : "";
-            out.add(new Control(name + since, id.toString(), () -> "Entfernen  ›", () -> unblock(id, name)));
+            String since = value.since > 0 ? " · " + t("lumoravoice.block.since", DATES.format(Instant.ofEpochMilli(value.since).atZone(ZoneId.systemDefault()))) : "";
+            out.add(new Control(name + since, id.toString(), () -> t("lumoravoice.block.remove") + "  ›", () -> unblock(id, name)));
         }
         return out;
     }
@@ -44,16 +44,16 @@ public final class BlockListView extends ListDialog {
     private void unblock(UUID id, String name) {
         voice.config().unblock(id);
         voice.save();
-        info = name + " ist nicht mehr blockiert."; error = "";
+        info = t("lumoravoice.block.unblocked", name); error = "";
         refresh();
     }
 
     @Override
-    protected String emptyText() { return "Niemand blockiert. Im Spiel: Mausrad auf den Spieler › VoiceChat."; }
+    protected String emptyText() { return t("lumoravoice.block.empty"); }
 
     @Override
     protected List<Control> buttons() {
-        return List.of(new Control("Hinzufügen …", "Spieler per Name oder UUID blockieren", () -> "",
+        return List.of(new Control(t("lumoravoice.block.add"), t("lumoravoice.block.add.description"), () -> "",
                 () -> host.open(new BlockPromptView(voice, host, message -> { info = message; error = ""; refresh(); }))).primary());
     }
 }

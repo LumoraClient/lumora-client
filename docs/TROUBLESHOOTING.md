@@ -55,8 +55,8 @@ Tipp) und sammelt alle Berichte auf der Seite **Abstürze**:
 | „Die gespeicherte Anmeldung ist abgelaufen“ | Refresh-Token ungültig (z. B. Passwortänderung) | erneut anmelden. Der Launcher fragt automatisch |
 
 Die Sitzung wird unter Windows per DPAPI an den Windows-Benutzer gebunden. Nach einem Benutzerwechsel oder
-dem Kopieren des Ordners auf einen anderen PC ist eine neue Anmeldung nötig. Unter Linux/macOS ist die
-Datei nur durch Dateirechte (0600) geschützt, nicht durch den System-Schlüsselbund.
+dem Kopieren des Ordners auf einen anderen PC ist eine neue Anmeldung nötig. Unter macOS ist
+sie mit einem Schlüssel aus dem Schlüsselbund verschlüsselt. Unter Linux ist die Datei nur durch Dateirechte (0600) geschützt.
 
 ## Downloads
 
@@ -73,6 +73,18 @@ Datei nur durch Dateirechte (0600) geschützt, nicht durch den System-Schlüssel
   Prüfsumme mit `SHA256SUMS.txt` vergleichen, dann *Weitere Informationen → Trotzdem ausführen*.
   Für eine öffentliche Verteilung siehe [RELEASE.md](RELEASE.md#code-signierung).
 - Einstellungsdatei beschädigt: Der Launcher sichert sie als `launcher.json.broken` und startet mit Standardwerten.
+
+## macOS-spezifisch
+
+macOS wird noch nicht offiziell unterstützt, Stand und erstes Öffnen: [BUILD.md](BUILD.md#macos-in-arbeit).
+
+- **Pfade:** Statt `%APPDATA%\LumoraClient` liegt alles in `~/Library/Application Support/LumoraClient`.
+- **Fenster geschlossen, Launcher läuft weiter:** So ist es auf dem Mac üblich. Ein Klick auf das Dock-Symbol holt das
+  Fenster zurück, Cmd+Q beendet den Launcher (mit Rückfrage, solange ein Spiel läuft).
+- **Mit dem Mac starten:** *Systemeinstellungen → Allgemein → Anmeldeobjekte*, eine eigene Einstellung gibt es nicht.
+- **Sprachchat ohne Ton:** *Systemeinstellungen → Datenschutz & Sicherheit → Mikrofon*, dort „Lumora Launcher“ erlauben und
+  das Spiel neu starten.
+- **Mitteilungen** kommen über das Systemprogramm `osascript` und stehen unter dessen Namen. Ein Klick darauf öffnet den Launcher nicht.
 
 ## Oberfläche im Spiel (Lumora-Design)
 

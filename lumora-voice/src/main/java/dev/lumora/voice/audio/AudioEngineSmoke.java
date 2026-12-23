@@ -33,7 +33,7 @@ public final class AudioEngineSmoke {
     }
     private static void verifyVoiceWorkers(AudioBackend backend) throws Exception {
         var config = new VoiceConfig(); config.outputBackend = backend;
-        var errors = new CopyOnWriteArrayList<String>(); var written = new CountDownLatch(45); var closed = new CountDownLatch(1);
+        var errors = new CopyOnWriteArrayList<VoiceAudio.Problem>(); var written = new CountDownLatch(45); var closed = new CountDownLatch(1);
         var first = new AtomicLong(); var last = new AtomicLong();
         var devices = new VoiceAudio.Devices() {
             public AudioDevices.Input input(AudioBackend ignored, String id) { throw new AssertionError("Smoke must never open a microphone"); }

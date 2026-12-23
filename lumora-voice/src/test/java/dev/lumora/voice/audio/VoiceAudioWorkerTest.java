@@ -28,7 +28,7 @@ class VoiceAudioWorkerTest {
 
     private void attempt() throws Exception {
         var config = new VoiceConfig(); config.noiseSuppression = false; config.highPassFilter = false; config.screamerProtection = false;
-        var errors = new CopyOnWriteArrayList<String>(); var writes = new CopyOnWriteArrayList<byte[]>();
+        var errors = new CopyOnWriteArrayList<VoiceAudio.Problem>(); var writes = new CopyOnWriteArrayList<byte[]>();
         var times = new CopyOnWriteArrayList<Long>(); var enough = new CountDownLatch(45); var uploaded = new AtomicInteger();
         VoiceAudio.Devices devices = new VoiceAudio.Devices() {
             public AudioDevices.Input input(AudioBackend backend, String id) {

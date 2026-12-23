@@ -13,6 +13,7 @@ import dev.lumora.core.hud.Bounds;
 import dev.lumora.core.hud.HudEditorModel;
 import dev.lumora.core.hud.HudLayout;
 import dev.lumora.core.hud.WidgetEntry;
+import dev.lumora.core.input.Shortcuts;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.input.KeyEvent;
@@ -406,7 +407,7 @@ public final class HudEditorScreen extends Screen {
             g.drawString(font, layer, x + w - 7 - font.width(layer), y + 7, LumoraUi.MUTED, false);
             sel.failure().ifPresent(f -> g.drawString(font, fit(f, w), x + 1, y - 11, 0xFFF2555A, true));
         }
-        g.drawString(font, fit(tr("lumora.hud.editor.hint").getString(), freeWidth()), 8, height - 14, LumoraUi.MUTED, true);
+        g.drawString(font, fit(Shortcuts.hint(tr("lumora.hud.editor.hint").getString()), freeWidth()), 8, height - 14, LumoraUi.MUTED, true);
     }
 
     private String fit(String text, int max) {
@@ -503,7 +504,7 @@ public final class HudEditorScreen extends Screen {
             int step = shift ? 10 : 1;
             model.nudge(key == Keys.LEFT ? -step : key == Keys.RIGHT ? step : 0, key == Keys.UP ? -step : key == Keys.DOWN ? step : 0);
             return true;
-        } else if (model.selected() != null && key == Keys.DELETE) {
+        } else if (model.selected() != null && Shortcuts.isDelete(key)) {
             model.remove(model.selected());
         } else {
             return false;
@@ -539,7 +540,7 @@ public final class HudEditorScreen extends Screen {
 
     @Override
     public boolean keyPressed(KeyEvent e) {
-        return key(e.key(), e.hasControlDown(), e.hasShiftDown()) || super.keyPressed(e);
+        return key(e.key(), e.hasControlDown() || e.hasControlDownWithQuirk(), e.hasShiftDown()) || super.keyPressed(e);
     }
 
     @Override

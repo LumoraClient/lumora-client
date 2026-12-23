@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- Added to the Info.plist of the macOS app (Tauri does that by the file's name). The game is a child process of the
+     launcher, so macOS asks for the launcher when the voice chat wants the microphone or the game looks for LAN worlds.
+     German texts: infoplist/de.lproj. -->
+<plist version="1.0">
+<dict>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Minecraft, started by the launcher, uses the microphone for the voice chat.</string>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>Minecraft, started by the launcher, looks for worlds and servers in your network.</string>
+</dict>
+</plist>

@@ -40,7 +40,41 @@ Baut das Release nach `build\release\`: Setup, `LumoraClient.exe`, Social-Server
 `LumoraClient.exe` ist dasselbe Setup unter dem Namen, den der frühere Java-Launcher (bis 0.3.107) bei seinem
 Selbst-Update herunterlädt und startet. So kommen bestehende Spieler ohne eigenes Zutun auf den neuen Launcher.
 
-Linux/macOS: dieselben Befehle mit `./gradlew`. Das Setup entsteht nur unter Windows.
+Linux/macOS: dieselben Befehle mit `./gradlew`. Das Setup entsteht nur unter Windows, das Disk-Image nur unter macOS.
+
+## macOS (in Arbeit)
+
+> **Stand:** Der Launcher wird für macOS typgeprüft. App und Disk-Image sind eingerichtet, aber noch nie gebaut oder auf
+> einem Mac gestartet worden. Gebaut und geprüft wird das künftig in der CI (`.github/workflows/macos.yml`). Bis dieser
+> Lauf bestanden ist, gilt macOS als nicht unterstützt, und in den Releases gibt es kein Disk-Image.
+
+```sh
+rustup target add aarch64-apple-darwin x86_64-apple-darwin
+cd launcher-tauri && npm ci && cd ..
+./gradlew :launcher:setup
+```
+baut `launcher-tauri/build/LumoraLauncher-<version>.dmg` (nötig sind auch die Xcode Command Line Tools).
+
+- **Eine App für Apple Silicon und Intel** (Universal Binary), ab macOS 13.1. Eine Intel-App würde auf Apple Silicon unbemerkt
+  über Rosetta laufen und auch Java und Minecraft als Intel-Version laden. Mit nur einer Datei kann das nicht passieren.
+- **Einstellungen:** `src-tauri/tauri.macos.conf.json`, `Info.plist`, `Entitlements.plist` und `infoplist/` (Texte der
+  Nachfragen für Mikrofon und lokales Netzwerk auf Deutsch und Englisch). macOS fragt im Namen des Launchers, weil er
+  das Spiel startet.
+- **Mitgelieferte Dateien** liegen in `Lumora Launcher.app/Contents/Resources`. In die App wird nie geschrieben, alle Daten
+  liegen in `~/Library/Application Support/LumoraClient`.
+- **Signatur:** nur ad hoc. Es gibt kein Apple-Entwicklerzertifikat und keine Notarisierung. Deshalb blockiert macOS die
+  App beim ersten Öffnen, und nach jeder neuen Version kann es erneut nach Mikrofon und Schlüsselbund fragen.
+- **Kein Selbst-Update:** Der Launcher öffnet nur die Release-Seite, und das erst, wenn ein Release
+  `LumoraLauncher-<version>.dmg` neben der signierten `SHA256SUMS.txt` enthält.
+
+### Die App zum ersten Mal öffnen
+
+1. Disk-Image öffnen und „Lumora Launcher“ in den Ordner **Programme** ziehen. Nicht direkt aus dem Image starten.
+2. Den Launcher einmal öffnen. macOS meldet, dass es den Entwickler nicht prüfen kann. Den Hinweis schließen.
+3. **Systemeinstellungen → Datenschutz & Sicherheit**, unter „Sicherheit“ beim Lumora Launcher **Dennoch öffnen** wählen und
+   bestätigen. Der Knopf erscheint nur etwa eine Stunde lang nach dem Versuch aus Schritt 2.
+
+Das erlaubt nur diese eine App. Gatekeeper sollte niemand dafür abschalten. Wer der Datei nicht traut, baut die App selbst.
 
 ## Smoke-Test des fertigen Clients
 

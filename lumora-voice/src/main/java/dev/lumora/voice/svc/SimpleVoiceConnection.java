@@ -1,6 +1,8 @@
 package dev.lumora.voice.svc;
 
+import dev.lumora.voice.platform.VoiceText;
 import dev.lumora.voice.protocol.LabyVoiceConnection;
+import dev.lumora.voice.protocol.VoiceException;
 import dev.lumora.voice.protocol.VoiceSendQueue;
 import dev.lumora.voice.protocol.VoiceService;
 import java.io.IOException;
@@ -20,7 +22,7 @@ public final class SimpleVoiceConnection implements VoiceService {
     private final Init init;
     private final SimpleVoiceProtocol protocol;
     private final VoiceSendQueue queue = new VoiceSendQueue();
-    private final Consumer<String> status;
+    private final Consumer<VoiceText> status;
     private final LabyVoiceConnection.AudioReceiver audio;
     /** Vom Plugin-Kanal gepflegt (voicechat:states/state/remove_state); trifft oft vor dem Schlüssel ein. */
     private final Map<UUID, State> states;
@@ -29,7 +31,7 @@ public final class SimpleVoiceConnection implements VoiceService {
     private volatile boolean running = true, authenticated, connected, whispering;
     private long sequence;
 
-    public SimpleVoiceConnection(Init init, Map<UUID, State> states, Consumer<String> status, LabyVoiceConnection.AudioReceiver audio) {
+    public SimpleVoiceConnection(Init init, Map<UUID, State> states, Consumer<VoiceText> status, LabyVoiceConnection.AudioReceiver audio) {
         this.init = init; this.states = states; this.status = status; this.audio = audio;
         protocol = new SimpleVoiceProtocol(init.player(), init.secret());
         var thread = new Thread(this::run, "LumoraVoice Simple Voice Chat"); thread.setDaemon(true); thread.start();
@@ -61,7 +63,7 @@ public final class SimpleVoiceConnection implements VoiceService {
 
     private void run() {
         try (var socket = new DatagramSocket()) {
-            status.accept("Simple Voice Chat wird verbunden …");
+            status.accept(new VoiceText("lumoravoice.status.connecting", name()));
             socket.connect(new InetSocketAddress(init.host(), init.port())); socket.setSoTimeout(5);
             long started = System.currentTimeMillis(), lastHandshake = 0, lastKeepAlive = started;
             long timeout = Math.max(5000, init.keepAliveMillis() * 10L);
@@ -72,8 +74,8 @@ public final class SimpleVoiceConnection implements VoiceService {
                     send(socket, authenticated ? protocol.connectionCheck() : protocol.authenticate()); lastHandshake = now;
                 }
                 if (!connected && now - started > 15000)
-                    throw new IOException("Simple-Voice-Chat-Server antwortet nicht. UDP-Port " + init.port() + " muss beim Server offen sein.");
-                if (connected && now - lastKeepAlive > timeout) throw new IOException("Verbindung zum Simple-Voice-Chat-Server unterbrochen.");
+                    throw new VoiceException("lumoravoice.status.unreachable", name(), init.port());
+                if (connected && now - lastKeepAlive > timeout) throw new VoiceException("lumoravoice.status.lost", name());
                 byte[] voice = queue.audio(System.nanoTime()); if (voice != null) send(socket, voice);
                 DatagramPacket packet = new DatagramPacket(buffer, buffer.length);
                 try { socket.receive(packet); } catch (SocketTimeoutException idle) { continue; }
@@ -83,7 +85,7 @@ public final class SimpleVoiceConnection implements VoiceService {
                 switch (message.type()) {
                     case SimpleVoiceProtocol.AUTHENTICATE_ACK -> { if (!authenticated) { authenticated = true; lastHandshake = 0; } }
                     case SimpleVoiceProtocol.CONNECTION_CHECK_ACK -> {
-                        if (authenticated && !connected) { connected = true; lastKeepAlive = now; status.accept("Mit Simple Voice Chat verbunden"); }
+                        if (authenticated && !connected) { connected = true; lastKeepAlive = now; status.accept(new VoiceText("lumoravoice.status.connected", name())); }
                     }
                     case SimpleVoiceProtocol.KEEP_ALIVE -> { lastKeepAlive = now; send(socket, protocol.keepAlive()); }
                     case SimpleVoiceProtocol.PING -> send(socket, protocol.pong(message.body()));
@@ -100,15 +102,9 @@ public final class SimpleVoiceConnection implements VoiceService {
                 }
             }
         } catch (Exception failure) {
-            if (running) status.accept("Fehler: " + friendly(failure));
+            if (running) status.accept(VoiceException.status(failure instanceof UnknownHostException ? new VoiceException("lumoravoice.status.unknown_host", name()) : failure, "lumoravoice.status.simple.failed"));
         } finally { connected = false; running = false; queue.clear(); }
     }
     private static void send(DatagramSocket socket, byte[] bytes) throws IOException { socket.send(new DatagramPacket(bytes, bytes.length)); }
-    private static String friendly(Exception e) {
-        String message = e.getMessage();
-        if (e instanceof UnknownHostException) return "Adresse des Simple-Voice-Chat-Servers ist unbekannt.";
-        if (message == null || message.length() > 220) return "Simple-Voice-Chat-Verbindung fehlgeschlagen. Bitte erneut versuchen.";
-        return message.replaceAll("[\\p{Cntrl}]", " ");
-    }
     @Override public void close() { running = false; queue.clear(); }
 }

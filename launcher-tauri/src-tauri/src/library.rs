@@ -96,9 +96,94 @@ fn srv(host: &str) -> Option<(String, u16)> {
     out
 }
 
-#[cfg(not(windows))]
+/// The same with the system resolver of macOS (dns_sd.h, part of libSystem).
+#[cfg(target_os = "macos")]
+fn srv(host: &str) -> Option<(String, u16)> {
+    use std::ffi::{c_char, c_int, c_void};
+    use std::time::Instant;
+    type Reply = extern "C" fn(*mut c_void, u32, u32, i32, *const c_char, u16, u16, u16, *const c_void, u32, *mut c_void);
+    extern "C" {
+        fn DNSServiceQueryRecord(service: *mut *mut c_void, flags: u32, interface: u32, name: *const c_char, rrtype: u16, class: u16, reply: Reply, context: *mut c_void) -> i32;
+        fn DNSServiceRefSockFD(service: *mut c_void) -> c_int;
+        fn DNSServiceProcessResult(service: *mut c_void) -> i32;
+        fn DNSServiceRefDeallocate(service: *mut c_void);
+    }
+    /// Also report that there is no such record, instead of waiting for one.
+    const RETURN_INTERMEDIATES: u32 = 0x1000;
+    const TYPE_SRV: u16 = 33;
+    const CLASS_IN: u16 = 1;
+    #[derive(Default)]
+    struct Answer {
+        done: bool,
+        found: Option<(String, u16)>,
+    }
+    extern "C" fn reply(_: *mut c_void, _: u32, _: u32, error: i32, _: *const c_char, rrtype: u16, _: u16, len: u16, data: *const c_void, _: u32, context: *mut c_void) {
+        // SAFETY: context is the Answer below; it is only used inside DNSServiceProcessResult, on the same thread
+        let answer = unsafe { &mut *context.cast::<Answer>() };
+        if error != 0 {
+            answer.done = true;
+        } else if rrtype == TYPE_SRV && !data.is_null() && answer.found.is_none() {
+            // SAFETY: data has len bytes for the duration of the callback
+            answer.found = srv_record(unsafe { std::slice::from_raw_parts(data.cast::<u8>(), len.into()) });
+            answer.done = true;
+        }
+    }
+
+    if !host.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'.' || b == b'-') {
+        return None;
+    }
+    let name = std::ffi::CString::new(format!("_minecraft._tcp.{}.", host.trim_end_matches('.'))).ok()?;
+    let mut answer = Answer::default();
+    let context = (&raw mut answer).cast::<c_void>();
+    let mut service = std::ptr::null_mut();
+    // SAFETY: name and answer outlive the query, which DNSServiceRefDeallocate ends below
+    if unsafe { DNSServiceQueryRecord(&mut service, RETURN_INTERMEDIATES, 0, name.as_ptr(), TYPE_SRV, CLASS_IN, reply, context) } != 0 {
+        return None;
+    }
+    // a little less than ping() waits for this
+    let end = Instant::now() + Duration::from_millis(1900);
+    loop {
+        // SAFETY: context points to answer, and no callback runs outside DNSServiceProcessResult
+        if unsafe { (*context.cast::<Answer>()).done } {
+            break;
+        }
+        let left = end.saturating_duration_since(Instant::now()).as_millis() as c_int;
+        // SAFETY: service is valid until it is deallocated below; poll gets one valid entry
+        let mut fd = libc::pollfd { fd: unsafe { DNSServiceRefSockFD(service) }, events: libc::POLLIN, revents: 0 };
+        if left == 0 || unsafe { libc::poll(&mut fd, 1, left) } <= 0 || unsafe { DNSServiceProcessResult(service) } != 0 {
+            break;
+        }
+    }
+    // SAFETY: made by DNSServiceQueryRecord and freed once
+    unsafe { DNSServiceRefDeallocate(service) };
+    answer.found
+}
+
+#[cfg(not(any(windows, target_os = "macos")))]
 fn srv(_host: &str) -> Option<(String, u16)> {
     None
+}
+
+/// Target and port of an SRV record: priority, weight, port (16 bits each), then the name as length-prefixed labels.
+#[cfg(any(target_os = "macos", test))]
+fn srv_record(data: &[u8]) -> Option<(String, u16)> {
+    let port = u16::from_be_bytes([*data.get(4)?, *data.get(5)?]);
+    let (mut labels, mut rest) = (Vec::new(), data.get(6..)?);
+    loop {
+        let (&len, tail) = rest.split_first()?;
+        if len == 0 {
+            break;
+        }
+        // 64 and up would be a compressed name, which the system has already resolved
+        let label = tail.get(..len.into()).filter(|_| len < 64)?;
+        if !label.iter().all(|b| b.is_ascii_alphanumeric() || b"-_".contains(b)) {
+            return None;
+        }
+        labels.push(std::str::from_utf8(label).ok()?);
+        rest = &tail[len.into()..];
+    }
+    // the root as target means "no such service"
+    (!labels.is_empty() && port > 0).then(|| (labels.join("."), port))
 }
 
 fn var_int(out: &mut Vec<u8>, value: i32) {
@@ -615,6 +700,28 @@ mod tests {
         v.clear();
         var_int(&mut v, -1);
         assert_eq!(v.len(), 5);
+    }
+
+    #[test]
+    fn srv_records() {
+        let data = b"\x00\x00\x00\x05\x63\xdd\x02mc\x07example\x03org\x00";
+        assert_eq!(srv_record(data), Some(("mc.example.org".into(), 25565)));
+        assert_eq!(srv_record(b"\x00\x00\x00\x00\x00\x01\x00"), None, "no such service");
+        for len in 0..data.len() {
+            assert_eq!(srv_record(&data[..len]), None, "cut after {len} bytes");
+        }
+        assert_eq!(srv_record(b"\x00\x00\x00\x05\x63\xdd\xc0\x0c\x00"), None, "compressed");
+        assert_eq!(srv_record(b"\x00\x00\x00\x05\x63\xdd\x03a.b\x00"), None);
+    }
+
+    /// Links and runs the system resolver; needs no network, because .invalid never exists.
+    #[cfg(any(windows, target_os = "macos"))]
+    #[test]
+    fn srv_without_a_record_ends_in_time() {
+        let start = std::time::Instant::now();
+        assert_eq!(srv("lumora.invalid"), None);
+        assert_eq!(srv("bad host/name"), None);
+        assert!(cfg!(windows) || start.elapsed() < Duration::from_secs(4), "{:?}", start.elapsed());
     }
 
     #[tokio::test]

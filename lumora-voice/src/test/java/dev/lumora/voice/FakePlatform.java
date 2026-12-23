@@ -22,6 +22,7 @@ final class FakePlatform implements VoicePlatform {
     final Map<String, byte[]> lastPayload = new HashMap<>();
     final List<String> actionBar = new ArrayList<>();
     final List<String> joins = new ArrayList<>();
+    final List<String> notices = new ArrayList<>();
     int sounds;
     Path configDir = Path.of("build", "tmp", "fake-config");
 
@@ -39,6 +40,8 @@ final class FakePlatform implements VoicePlatform {
     @Override public List<Named> tabList() { return tabList; }
     @Override public Optional<Named> targetPlayer() { return target; }
     @Override public void actionBar(String message) { actionBar.add(message); }
+    @Override public String text(String key, Object... args) { return Texts.german(key, args); }
+    @Override public void notice(String title, String message) { notices.add(title + " | " + message); }
     @Override public void uiSound() { sounds++; }
     @Override public Channel channel(String id, Consumer<byte[]> receiver) {
         receivers.put(id, receiver);

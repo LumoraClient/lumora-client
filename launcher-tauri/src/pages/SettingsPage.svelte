@@ -3,7 +3,7 @@
   // settings marked "Erweitert". Settings with their own control are sections (icon, title, description, control
   // below), on/off switches compact boxes in two columns. Every change is saved by Rust right away (no save button).
   import { onMount } from "svelte";
-  import { t, te, tn, language } from "../lib/i18n";
+  import { t, te, tn, isMac, language } from "../lib/i18n";
   import { applyAppearance } from "../lib/theme";
   import { ACCENT_PRESETS, settings as api, type Settings, type SettingsValues } from "../lib/settings";
   import type { IconKind } from "../lib/icons";
@@ -286,10 +286,13 @@
     },
   });
 
+  /** Settings without effect on a Mac: login items and the Dock belong to the system, the web view has no such switch. */
+  const NOT_ON_MAC = new Set(["autostart", "tray", "hw"]);
+
   const list = $derived.by((): Setting[] => {
     if (!s) return [];
     const st = s;
-    return [
+    const all: Setting[] = [
       // Allgemein
       { id: "data_dir", cat: "general", icon: "folder", title: t("settings.general.data_dir.title"), desc: t("settings.general.data_dir.desc"), adv: false },
       { id: "game_dir", cat: "general", icon: "folder", title: t("settings.general.game_dir.title"), desc: t("settings.general.game_dir.desc"), adv: false },
@@ -366,6 +369,7 @@
       { id: "restore", cat: "debug", icon: "archive", title: t("settings.debug.restore.title"), desc: t("settings.debug.restore.desc"), adv: true },
       { id: "reset", cat: "debug", icon: "refresh", title: t("settings.debug.reset.title"), desc: t("settings.debug.reset.desc"), adv: true },
     ];
+    return isMac ? all.filter((x) => !NOT_ON_MAC.has(x.id)) : all;
   });
 
   const totalRam = $derived(Math.max(4096, s?.totalRamMb ?? 8192));

@@ -171,13 +171,13 @@ hoch und meldet den Build an.
 | 4 | Launcher: Seite „Builds“, Spielstart mit gewähltem Build, getrennte Snapshot-Einstellungen | fertig |
 | 5 | Veröffentlichungsskript und Abnahmetest gegen einen lokalen Server | fertig |
 | 6 | Aufräumen, Wiederherstellung, Fehlstarts, Datenformat und Sicherungen | fertig |
-| 7 | GitHub Actions (Job `snapshot`), Einrichtung auf dem Server | Backend und nginx eingerichtet; Snapshot-Schlüssel, Tokens, Rollen und GitHub fehlen noch |
+| 7 | GitHub Actions (Job `snapshot`), Einrichtung auf dem Server | eingerichtet und eingeschaltet am 23.12.2026 |
 
 Abnahme am 23.12.2026 gegen ein lokales Backend mit echtem PostgreSQL: 0.3.107 → 0.3.108 beim Start des Launchers, geladen
 wurde nur die eine geänderte Datei (8 von 151 MB), 0.3.107 blieb wählbar. Sperren von 0.3.108 führte zurück auf 0.3.107. Snapshot
 nur mit Rolle sichtbar, Übernahme nach Production ohne Upload, Smoke-Test 26.1.2 mit dem Snapshot-Build bestanden.
 
-## Einrichtung auf dem Server (einmalig; Schritte 1 bis 3 am 23.12.2026 erledigt, noch ohne Snapshot-Schlüssel)
+## Einrichtung auf dem Server (einmalig, erledigt am 23.12.2026)
 
 1. Datenbank sichern (`docs/SOCIAL.md`, Abschnitt 4), dann das neue `lumora-social-server.jar` einspielen. Die Migration `V2` läuft
    beim Start. Sie macht aus `moderator` die Rolle `team` und aus `admin` die Rolle `founder`.
@@ -189,6 +189,9 @@ nur mit Rolle sichtbar, Übernahme nach Production ohne Upload, Smoke-Test 26.1.
 5. Snapshot-Schlüssel erzeugen (`java packaging/SignRelease.java keygen …`), den öffentlichen Teil in
    `launcher-tauri/resources/snapshot-keys.pub` eintragen. Er gilt für Launcher, die danach gebaut werden.
 6. In GitHub die Secrets `LUMORA_RELEASE_TOKEN` und `LUMORA_SNAPSHOT_KEY` anlegen, dann die Variable `LUMORA_SNAPSHOTS` auf `true`.
+
+Die Tokens gelten ein Jahr (bis 23.12.2027); danach neue erzeugen (Schritt 4) und das GitHub-Secret ersetzen. Der Verwaltungs-Token
+liegt neben den Signaturschlüsseln in `~/.lumora-signing/release-admin.token`.
 
 ## Einen Build veröffentlichen
 

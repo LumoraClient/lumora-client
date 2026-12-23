@@ -36,10 +36,12 @@ pub fn lang() -> &'static str {
     tables().lang
 }
 
-/// Text for `key` with `{0}`, `{1}` … replaced; English, then the key itself as fallback.
+/// Text for `key` with `{0}`, `{1}` … replaced; on macOS `key.macos` comes first where it exists. English, then the key
+/// itself as fallback.
 pub fn t(key: &str, args: &[&str]) -> String {
     let t = tables();
-    let raw = t.main.get(key).or_else(|| t.english.get(key)).map(String::as_str).unwrap_or(key);
+    let own = if cfg!(target_os = "macos") { t.main.get(&format!("{key}.macos")) } else { None };
+    let raw = own.or_else(|| t.main.get(key)).or_else(|| t.english.get(key)).map(String::as_str).unwrap_or(key);
     format_args_into(raw, args)
 }
 

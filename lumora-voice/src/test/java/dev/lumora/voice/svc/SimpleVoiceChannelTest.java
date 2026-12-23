@@ -86,9 +86,9 @@ class SimpleVoiceChannelTest {
         groups.add(new SvcGroups.Group(new UUID(0, 3), "versteckt", false, false, true, SvcGroups.Type.NORMAL));
         assertEquals(List.of("Alpha", "zeta"), groups.list().stream().map(SvcGroups.Group::name).toList());
         groups.joined(null, true);
-        assertEquals("Falsches Passwort.", groups.alert());
+        assertEquals("lumoravoice.group.wrong_password", groups.alert().toString());
         groups.joined(new UUID(0, 2), false);
-        assertEquals("", groups.alert());
+        assertTrue(groups.alert().isEmpty());
         assertTrue(SvcGroups.validName("Bauteam"));
         assertFalse(SvcGroups.validName(" Bauteam"), "leading space");
         assertFalse(SvcGroups.validName("x".repeat(25)), "too long");

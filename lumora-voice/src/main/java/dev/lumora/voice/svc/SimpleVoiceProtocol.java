@@ -32,7 +32,7 @@ public final class SimpleVoiceProtocol {
     private final byte[] secret;
     private final SecretKeySpec key;
     public SimpleVoiceProtocol(UUID player, byte[] secret) {
-        if (secret.length != SECRET_BYTES) throw new IllegalArgumentException("Simple-Voice-Chat-Schlüssel muss 16 Bytes haben");
+        if (secret.length != SECRET_BYTES) throw new IllegalArgumentException("The Simple Voice Chat key must have 16 bytes");
         this.player = player; this.secret = secret.clone(); key = new SecretKeySpec(this.secret, "AES");
     }
 
@@ -42,7 +42,7 @@ public final class SimpleVoiceProtocol {
     /** Ping-Antwort: der Server erwartet den Inhalt unverändert zurück. */
     public byte[] pong(byte[] body) throws IOException, GeneralSecurityException { return client(PING, out -> out.write(body)); }
     public byte[] mic(byte[] opus, long sequence, boolean whispering) throws IOException, GeneralSecurityException {
-        if (opus.length > MAX_OPUS) throw new IOException("Opus-Frame zu groß");
+        if (opus.length > MAX_OPUS) throw new IOException("Opus frame too large");
         return client(MIC, out -> { bytes(out, opus); out.writeLong(sequence); out.writeBoolean(whispering); });
     }
 
@@ -56,7 +56,7 @@ public final class SimpleVoiceProtocol {
     /** Liest ein Datagramm vom Server. */
     public Message server(byte[] datagram) throws IOException, GeneralSecurityException {
         var in = new DataInputStream(new ByteArrayInputStream(datagram));
-        if (in.readUnsignedByte() != MAGIC) throw new IOException("Kein Simple-Voice-Chat-Paket");
+        if (in.readUnsignedByte() != MAGIC) throw new IOException("Not a Simple Voice Chat packet");
         return open(key, bytes(in, MAX_PACKET));
     }
 
@@ -84,11 +84,11 @@ public final class SimpleVoiceProtocol {
         return sealed;
     }
     static Message open(SecretKeySpec key, byte[] sealed) throws IOException, GeneralSecurityException {
-        if (sealed.length < IV_BYTES + TAG_BITS / 8 + 1) throw new IOException("Simple-Voice-Chat-Paket zu kurz");
+        if (sealed.length < IV_BYTES + TAG_BITS / 8 + 1) throw new IOException("Simple Voice Chat packet too short");
         var cipher = Cipher.getInstance("AES/GCM/NoPadding");
         cipher.init(Cipher.DECRYPT_MODE, key, new GCMParameterSpec(TAG_BITS, sealed, 0, IV_BYTES));
         byte[] plain = cipher.doFinal(sealed, IV_BYTES, sealed.length - IV_BYTES);
-        if (plain.length < 1) throw new IOException("Leeres Simple-Voice-Chat-Paket");
+        if (plain.length < 1) throw new IOException("Empty Simple Voice Chat packet");
         return new Message(plain[0] & 0xFF, Arrays.copyOfRange(plain, 1, plain.length));
     }
 
@@ -101,14 +101,14 @@ public final class SimpleVoiceProtocol {
     public static int varInt(DataInputStream in) throws IOException {
         int value = 0;
         for (int shift = 0; shift < 35; shift += 7) { int b = in.readUnsignedByte(); value |= (b & 0x7F) << shift; if ((b & 0x80) == 0) return value; }
-        throw new IOException("VarInt zu lang");
+        throw new IOException("VarInt too long");
     }
     public static void bytes(DataOutputStream out, byte[] data) throws IOException { varInt(out, data.length); out.write(data); }
     public static byte[] bytes(DataInputStream in, int max) throws IOException {
         int length = varInt(in);
-        if (length < 0 || length > max) throw new IOException("Simple-Voice-Chat-Feld zu groß (" + length + ")");
+        if (length < 0 || length > max) throw new IOException("Simple Voice Chat field too large (" + length + ")");
         byte[] data = in.readNBytes(length);
-        if (data.length != length) throw new EOFException("Simple-Voice-Chat-Paket unvollständig");
+        if (data.length != length) throw new EOFException("Incomplete Simple Voice Chat packet");
         return data;
     }
     public static String utf(DataInputStream in, int maxChars) throws IOException { return new String(bytes(in, maxChars * 3), StandardCharsets.UTF_8); }

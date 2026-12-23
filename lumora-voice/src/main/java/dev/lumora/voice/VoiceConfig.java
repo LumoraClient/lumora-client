@@ -13,17 +13,14 @@ public final class VoiceConfig {
     public enum Corner { BOTTOM_LEFT, BOTTOM_RIGHT, TOP_LEFT, TOP_RIGHT }
     /** Sprachdienst: AUTO nimmt Simple Voice Chat oder Plasmo Voice, wenn der Server den Kanal anbietet, sonst Laby Voice. */
     public enum Service {
-        AUTO("Automatisch"), LABY("Laby Voice"), SIMPLE_VOICE_CHAT("Simple Voice Chat"), PLASMO_VOICE("Plasmo Voice");
+        AUTO("Auto"), LABY("Laby Voice"), SIMPLE_VOICE_CHAT("Simple Voice Chat"), PLASMO_VOICE("Plasmo Voice");
         private final String label;
         Service(String label) { this.label = label; }
         public String label() { return label; }
     }
     /** 3D-Audio: Aus (beide Ohren gleich), Normal (links/rechts nach Blickrichtung), Stark (deutlichere Seiten, hinten leiser). */
     public enum SpatialMode {
-        OFF("Aus"), NORMAL("Normal"), STRONG("Stark");
-        private final String label;
-        SpatialMode(String label) { this.label = label; }
-        public String label() { return label; }
+        OFF, NORMAL, STRONG;
         /** Stereo-Position aus dem seitlichen Anteil der Richtung (-1 links … 1 rechts). */
         public float pan(float side) {
             float s = Math.clamp(side, -1, 1);
@@ -118,7 +115,7 @@ public final class VoiceConfig {
                 config = parsed;
             } catch (Exception error) {
                 try { Files.copy(file, file.resolveSibling(file.getFileName() + ".invalid-" + System.currentTimeMillis())); }
-                catch (IOException backupError) { throw new IllegalStateException("Ungültige Voice-Konfiguration konnte nicht gesichert werden", backupError); }
+                catch (IOException backupError) { throw new IllegalStateException("Could not back up the invalid voice configuration", backupError); }
             }
         }
         config.file = file;
@@ -173,7 +170,7 @@ public final class VoiceConfig {
             Files.writeString(temporary, JSON.toJson(this));
             try { Files.move(temporary, file, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE); }
             catch (AtomicMoveNotSupportedException ignored) { Files.move(temporary, file, StandardCopyOption.REPLACE_EXISTING); }
-        } catch (IOException error) { throw new IllegalStateException("Voice-Einstellungen konnten nicht gespeichert werden", error); }
+        } catch (IOException error) { throw new IllegalStateException("Could not save the voice settings", error); }
     }
     /**
      * Wie {@link #save()}, aber nur das Serialisieren passiert auf dem aufrufenden (Client-)Thread; das Schreiben
@@ -190,7 +187,7 @@ public final class VoiceConfig {
                 Files.writeString(temporary, json);
                 try { Files.move(temporary, target, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE); }
                 catch (AtomicMoveNotSupportedException ignored) { Files.move(temporary, target, StandardCopyOption.REPLACE_EXISTING); }
-            } catch (IOException error) { VoiceLog.warn("Voice-Einstellungen konnten nicht gespeichert werden", error); }
+            } catch (IOException error) { VoiceLog.warn("Could not save the voice settings", error); }
         });
     }
     public void reset() {

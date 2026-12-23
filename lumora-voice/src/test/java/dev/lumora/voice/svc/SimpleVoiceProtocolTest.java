@@ -81,7 +81,7 @@ class SimpleVoiceProtocolTest {
     @Test void connectsToFakeServerAndReceivesVoice() throws Exception {
         try (var server = new DatagramSocket(0, InetAddress.getLoopbackAddress())) {
             server.setSoTimeout(5000);
-            var received = new LinkedBlockingQueue<long[]>(); var statuses = new CopyOnWriteArrayList<String>();
+            var received = new LinkedBlockingQueue<long[]>(); var statuses = new CopyOnWriteArrayList<dev.lumora.voice.platform.VoiceText>();
             Map<UUID, SimpleVoiceConnection.State> states = new ConcurrentHashMap<>();
             states.put(OTHER, new SimpleVoiceConnection.State(OTHER, "Steve", false, false, null));
             var init = new SimpleVoiceConnection.Init("127.0.0.1", server.getLocalPort(), PLAYER, secret(), 48, 1000, true);
@@ -113,7 +113,7 @@ class SimpleVoiceProtocolTest {
                 SimpleVoiceProtocol.Message mic; do { var packet = new DatagramPacket(buffer, buffer.length); server.receive(packet); mic = asServer(Arrays.copyOf(packet.getData(), packet.getLength()), secret(), PLAYER); } while (mic.type() != SimpleVoiceProtocol.MIC);
                 var in = new DataInputStream(new ByteArrayInputStream(mic.body()));
                 assertArrayEquals(new byte[]{9, 9}, SimpleVoiceProtocol.bytes(in, 1275)); assertEquals(0, in.readLong()); assertTrue(in.readBoolean());
-                assertTrue(statuses.contains("Mit Simple Voice Chat verbunden"));
+                assertTrue(statuses.stream().anyMatch(s -> s.toString().equals("lumoravoice.status.connected[Simple Voice Chat]")));
             } finally { connection.close(); }
         }
     }

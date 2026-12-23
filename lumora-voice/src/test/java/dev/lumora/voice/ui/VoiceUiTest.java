@@ -48,6 +48,7 @@ class VoiceUiTest {
         @Override public void openHudEditor() { hudEditor++; }
         @Override public void notify(String message) { notices.add(message); }
         @Override public String pushToTalkKey() { return "V"; }
+        @Override public String text(String key, Object... args) { return dev.lumora.voice.Texts.german(key, args); }
     }
 
     static final class Platform implements VoicePlatform {
@@ -64,6 +65,8 @@ class VoiceUiTest {
         @Override public List<Named> tabList() { return tabList; }
         @Override public Optional<Named> targetPlayer() { return Optional.empty(); }
         @Override public void actionBar(String message) {}
+        @Override public String text(String key, Object... args) { return dev.lumora.voice.Texts.german(key, args); }
+        @Override public void notice(String title, String message) {}
         @Override public void uiSound() {}
         @Override public Channel channel(String id, java.util.function.Consumer<byte[]> receiver) {
             return new Channel() { public boolean serverSupports() { return false; } public void send(byte[] payload) {} };
@@ -378,12 +381,37 @@ class VoiceUiTest {
         assertTrue(host.stack.isEmpty(), "Fertig closes the dialog");
     }
 
+    @Test void dialogsShowALastingAudioProblem() throws Exception {
+        config.enabled = true;
+        var report = VoiceClient.class.getDeclaredMethod("audioProblem", dev.lumora.voice.audio.VoiceAudio.Problem.class);
+        report.setAccessible(true);
+        report.invoke(voice, new dev.lumora.voice.audio.VoiceAudio.Problem(dev.lumora.voice.audio.VoiceAudio.NO_MICROPHONE, false, "OpenAL"));
+        voice.tick();
+        new ChannelListView(voice, host).render(g, 640, 400, -1, -1);
+        assertTrue(g.drew("Mikrofon nicht verfügbar"));
+        assertTrue(g.drew("Multiplayer-Server mit gültigem Java-Konto betreten."), "and why there is no connection: " + g.texts);
+        press("microphone");
+        g = new FakeGraphics(); host.stack.peek().render(g, 640, 400, -1, -1);
+        assertTrue(g.drew("Mikrofon nicht verfügbar"));
+        assertTrue(g.drew("(OpenAL)."), "wrapped, not cut: " + g.texts);
+        press("speaker");
+        g = new FakeGraphics(); host.stack.peek().render(g, 640, 400, -1, -1);
+        assertFalse(g.drew("nicht verfügbar"), "the speakers have no problem");
+    }
+
+    @Test void longTextsAreWrapped() {
+        assertEquals(List.of("one two", "three"), Ui.wrap(g, "one two three", 48, 3));
+        assertEquals(List.of("one two", "three f…"), Ui.wrap(g, "one two three four", 48, 2), "the last line is shortened");
+        assertEquals(List.of("extraor…", "x"), Ui.wrap(g, "extraordinary x", 48, 3), "a word wider than the line");
+        assertEquals(List.of(), Ui.wrap(g, " ", 48, 3));
+    }
+
     @Test void dialogsRenderAtEverySize() {
         for (int i = 0; i < 9; i++) config.block(UUID.randomUUID(), "Spieler mit sehr langem Namen " + i);
         for (int[] size : SIZES) {
-            var devices = List.of(new dev.lumora.voice.audio.AudioDevices.Device("", "Systemstandard"), new dev.lumora.voice.audio.AudioDevices.Device("a", "Headset"));
+            var devices = List.of(dev.lumora.voice.audio.AudioDevices.Device.SYSTEM_DEFAULT, new dev.lumora.voice.audio.AudioDevices.Device("a", "Headset"));
             for (Dialog view : List.of(new BlockListView(voice, host), new ChannelListView(voice, host), new BlockPromptView(voice, host, m -> { }),
-                    new DevicePickerView(host, "Mikrofon auswählen", devices, "a", id -> { }), new PlayerVoiceView(voice, host, UUID.randomUUID(), "Steve"))) {
+                    new DevicePickerView(host, "Mikrofon auswählen", devices, "a", "", id -> { }), new PlayerVoiceView(voice, host, UUID.randomUUID(), "Steve"))) {
                 g = new FakeGraphics();
                 view.render(g, size[0], size[1], -1, -1);
                 assertEquals(0, g.depth, "push/pop balanced");

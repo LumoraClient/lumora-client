@@ -120,7 +120,7 @@ public final class AddonViewScreen extends Screen {
             }
             return true;
         }
-        return view.keyPressed(dev.lumora.client.api.SdlKeys.toGlfw(e.key()), e.hasControlDown(), e.hasShiftDown());
+        return view.keyPressed(dev.lumora.client.api.SdlKeys.toGlfw(e.key()), e.hasControlDown() || e.hasControlDownWithQuirk(), e.hasShiftDown());
     }
 
     @Override

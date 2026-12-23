@@ -315,7 +315,23 @@ pub(crate) fn disk_space(dir: &Path) -> (i64, i64) {
     }
 }
 
-#[cfg(not(windows))]
+/// Free (for this user) and total bytes of the volume `dir` is on.
+#[cfg(target_os = "macos")]
+pub(crate) fn disk_space(dir: &Path) -> (i64, i64) {
+    use std::os::unix::ffi::OsStrExt;
+    let Ok(path) = std::ffi::CString::new(dir.as_os_str().as_bytes()) else { return (-1, -1) };
+    // statfs, because the block counts of statvfs only have 32 bits on macOS
+    // SAFETY: all zeros is a valid statfs; path is NUL-terminated and both live for the call
+    let mut s: libc::statfs = unsafe { std::mem::zeroed() };
+    if unsafe { libc::statfs(path.as_ptr(), &mut s) } != 0 {
+        log::warn!("Disk space unknown: {}", io::Error::last_os_error());
+        return (-1, -1);
+    }
+    let bytes = |blocks: u64| i64::try_from(blocks.saturating_mul(u64::from(s.f_bsize))).unwrap_or(i64::MAX);
+    (bytes(s.f_bavail), bytes(s.f_blocks))
+}
+
+#[cfg(not(any(windows, target_os = "macos")))]
 pub(crate) fn disk_space(_dir: &Path) -> (i64, i64) {
     (-1, -1)
 }
@@ -413,6 +429,15 @@ mod tests {
         assert_eq!(s.clear(Kind::Libraries).unwrap(), 100);
         assert!(d.path().join("libraries").is_dir());
         assert!(d.path().join("instances/x/saves/w/level.dat").is_file());
+    }
+
+    #[cfg(any(windows, target_os = "macos"))]
+    #[test]
+    fn disk_space_is_known() {
+        let d = tempfile::tempdir().unwrap();
+        let (free, total) = disk_space(d.path());
+        assert!(free > 0 && total >= free && total > 1 << 30, "{free} of {total}");
+        assert_eq!(disk_space(&d.path().join("missing")), (-1, -1));
     }
 
     #[test]

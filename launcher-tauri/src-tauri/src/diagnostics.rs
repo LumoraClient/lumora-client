@@ -154,7 +154,12 @@ fn os_description() -> (String, bool) {
     }
     #[cfg(not(windows))]
     {
-        (format!("{} {}", std::env::consts::OS, std::env::consts::ARCH), cfg!(target_pointer_width = "64"))
+        let mut name = std::env::consts::OS.to_string();
+        if cfg!(target_os = "macos") {
+            let version = std::process::Command::new("/usr/bin/sw_vers").arg("-productVersion").output().map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string());
+            name = format!("macOS {}", version.unwrap_or_default());
+        }
+        (format!("{} {}", name.trim(), std::env::consts::ARCH), cfg!(target_pointer_width = "64"))
     }
 }
 

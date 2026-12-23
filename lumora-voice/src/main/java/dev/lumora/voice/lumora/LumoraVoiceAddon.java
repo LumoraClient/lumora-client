@@ -87,7 +87,7 @@ public final class LumoraVoiceAddon implements LumoraAddon {
         // chat menu of a message (right click or "⋯", Lumora API 1.5): the same window for the sender
         context.chat().addMenuEntry(ChatMenuEntry.builder("voicechat", "VoiceChat")
                 .visibleWhen(line -> PlayerActions.chatTarget(voice, line.sender()).isPresent())
-                .label(line -> "VoiceChat · " + PlayerActions.chatTarget(voice, line.sender()).map(p -> p.name()).orElse(""))
+                .label(line -> host.text("lumoravoice.player.title") + " · " + PlayerActions.chatTarget(voice, line.sender()).map(p -> p.name()).orElse(""))
                 .onSelect(line -> PlayerActions.chatTarget(voice, line.sender())
                         .ifPresent(p -> host.open(PlayerActions.window(voice, host, p.id(), p.name()))))
                 .build());
@@ -110,7 +110,7 @@ public final class LumoraVoiceAddon implements LumoraAddon {
         // channel under the name only when it differs from the own channel
         String channel = place == NameTags.Place.WORLD && c.showChannelNames ? voice.channelOf(id) : "";
         var channels = voice.channels();
-        if (!channel.isEmpty() && channels != null && channel.equals(channels.current().name())) channel = "";
+        if (!channel.isEmpty() && channels != null && channel.equals(voice.channelName(channels.current()))) channel = "";
         return Optional.of(new NameTags.Icon(NameTagState.FONT, state.glyph(), state.color(), state.fallback(), channel.isEmpty() ? "" : "[" + channel + "]"));
     }
 
@@ -184,6 +184,8 @@ public final class LumoraVoiceAddon implements LumoraAddon {
         @Override public String clipboard() { return context.screens().clipboard(); }
         @Override public void openHudEditor() { context.lumora().hudEditor().open(); }
         @Override public String pushToTalkKey() { return pttKey.get(); }
+
+        @Override public String text(String key, Object... args) { return context.translations().translate(key, args); }
 
         @Override public void notify(String message) {
             try { context.notifications().info("LumoraVoice", message); }

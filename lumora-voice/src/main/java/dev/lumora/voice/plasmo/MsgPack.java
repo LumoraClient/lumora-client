@@ -72,7 +72,7 @@ final class MsgPack {
     }
 
     private static Object read(DataInputStream in, int depth) throws IOException {
-        if (depth > 32) throw new IOException("MessagePack zu tief verschachtelt");
+        if (depth > 32) throw new IOException("MessagePack nested too deeply");
         int b = in.readUnsignedByte();
         if (b <= 0x7F) return (long) b;
         if (b >= 0xE0) return (long) (byte) b;
@@ -103,12 +103,12 @@ final class MsgPack {
             case 0xDD -> array(in, in.readInt(), depth);
             case 0xDE -> map(in, in.readUnsignedShort(), depth);
             case 0xDF -> map(in, in.readInt(), depth);
-            default -> throw new IOException("Unbekannter MessagePack-Typ " + Integer.toHexString(b));
+            default -> throw new IOException("Unknown MessagePack type " + Integer.toHexString(b));
         };
     }
 
     private static byte[] raw(DataInputStream in, int length) throws IOException {
-        if (length < 0 || length > 1 << 20) throw new IOException("Ungültige Länge");
+        if (length < 0 || length > 1 << 20) throw new IOException("Invalid length");
         byte[] bytes = new byte[length]; in.readFully(bytes);
         return bytes;
     }
@@ -116,14 +116,14 @@ final class MsgPack {
     private static String string(DataInputStream in, int length) throws IOException { return new String(raw(in, length), StandardCharsets.UTF_8); }
 
     private static List<Object> array(DataInputStream in, int size, int depth) throws IOException {
-        if (size < 0 || size > 65536) throw new IOException("Liste zu groß");
+        if (size < 0 || size > 65536) throw new IOException("List too large");
         List<Object> list = new ArrayList<>(Math.min(size, 256));
         for (int i = 0; i < size; i++) list.add(read(in, depth + 1));
         return list;
     }
 
     private static Map<String, Object> map(DataInputStream in, int size, int depth) throws IOException {
-        if (size < 0 || size > 65536) throw new IOException("Map zu groß");
+        if (size < 0 || size > 65536) throw new IOException("Map too large");
         Map<String, Object> map = new LinkedHashMap<>();
         for (int i = 0; i < size; i++) { Object key = read(in, depth + 1); map.put(String.valueOf(key), read(in, depth + 1)); }
         return map;

@@ -119,7 +119,7 @@ public final class AddonViewScreen extends Screen {
             }
             return true;
         }
-        return view.keyPressed(e.key(), e.hasControlDown(), e.hasShiftDown());
+        return view.keyPressed(e.key(), e.hasControlDown() || e.hasControlDownWithQuirk(), e.hasShiftDown());
     }
 
     @Override

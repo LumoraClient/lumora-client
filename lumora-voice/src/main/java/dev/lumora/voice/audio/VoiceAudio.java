@@ -12,7 +12,16 @@ public final class VoiceAudio implements AutoCloseable {
     interface Devices {
         AudioDevices.Input input(AudioBackend backend, String id) throws Exception;
         AudioDevices.Output output(AudioBackend backend, String id) throws Exception;
+        default NoiseSuppression denoiser() { return new NoiseSuppression(); }
+        default boolean mac() { return System.getProperty("os.name", "").toLowerCase(Locale.ROOT).contains("mac"); }
     }
+    /**
+     * Something the player should know: a key of the language files with its arguments and a title ({@code key + ".title"}).
+     * A {@code notice} does not stop the audio and is reported once per opening of the devices; other problems last until
+     * the device works again (the playback tries once per second and reports every failure).
+     */
+    public record Problem(String key, boolean notice, Object... args) {}
+    public static final String NO_MICROPHONE = "lumoravoice.audio.no_microphone", NO_OUTPUT = "lumoravoice.audio.no_output";
     public record Spatial(float gain, float pan, boolean muffle, boolean echo) { public Spatial(float gain, float pan) { this(gain, pan, false, false); } }
     private record Received(UUID id, long sequence, byte[] opus, long arrival) {}
     private static final class Speaker {
@@ -25,29 +34,29 @@ public final class VoiceAudio implements AutoCloseable {
     private final ConcurrentMap<UUID, Long> speaking = new ConcurrentHashMap<>();
     private final ConcurrentMap<UUID, float[]> waves = new ConcurrentHashMap<>();
     private final Consumer<byte[]> transmit;
-    private final Consumer<String> error;
+    private final Consumer<Problem> error;
     private final Devices devices;
     private final AtomicLong captureGeneration = new AtomicLong();
     private volatile VoiceConfig.AudioSettings settings;
-    private volatile boolean running = true, requested, test, deafened, talking, captureFailed;
+    private volatile boolean running = true, requested, test, deafened, talking, captureFailed, reopened;
     private volatile float levelDb = -100, autoThresholdDb = -40;
     private volatile AudioDevices.Input microphone;
     private volatile AudioDevices.Output output;
     private volatile Map<UUID, Spatial> positions = Map.of();
-    public VoiceAudio(VoiceConfig.AudioSettings settings, Consumer<byte[]> transmit, Consumer<String> error) {
+    public VoiceAudio(VoiceConfig.AudioSettings settings, Consumer<byte[]> transmit, Consumer<Problem> error) {
         this(settings, transmit, error, new Devices() {
             public AudioDevices.Input input(AudioBackend backend, String id) throws Exception { return AudioDevices.input(backend, id); }
             public AudioDevices.Output output(AudioBackend backend, String id) throws Exception { return AudioDevices.output(backend, id); }
         });
     }
-    VoiceAudio(VoiceConfig.AudioSettings settings, Consumer<byte[]> transmit, Consumer<String> error, Devices devices) {
+    VoiceAudio(VoiceConfig.AudioSettings settings, Consumer<byte[]> transmit, Consumer<Problem> error, Devices devices) {
         this.settings = settings; this.transmit = transmit; this.error = error; this.devices = devices;
         daemon("LumoraVoice Capture", this::capture); daemon("LumoraVoice Playback", this::playback);
     }
     private static void daemon(String name, Runnable task) { var thread = new Thread(task, name); thread.setDaemon(true); thread.start(); }
     public void configure(VoiceConfig.AudioSettings value) {
         VoiceConfig.AudioSettings previous = settings; settings = value;
-        if (!previous.inputDevice().equals(value.inputDevice()) || previous.inputBackend() != value.inputBackend()) { captureFailed = false; closeMic(); }
+        if (!previous.inputDevice().equals(value.inputDevice()) || previous.inputBackend() != value.inputBackend()) { captureFailed = false; reopened = true; closeMic(); }
         if (!previous.outputDevice().equals(value.outputDevice()) || previous.outputBackend() != value.outputBackend()) { var line = output; if (line != null) line.cancel(); }
     }
     public void positions(Map<UUID, Spatial> value) { positions = Map.copyOf(value); }
@@ -57,13 +66,14 @@ public final class VoiceAudio implements AutoCloseable {
         if (deafened) incoming.clear();
     }
     public void testing(boolean value) {
-        test = value; talking = false; captureFailed = false; monitor.clear();
+        test = value; talking = false; captureFailed = false; if (value) reopened = true; monitor.clear();
         if (!value && !requested) closeMic();
     }
-    public void retryDevices() { captureFailed = false; closeMic(); var line = output; if (line != null) line.cancel(); }
+    public void retryDevices() { captureFailed = false; reopened = true; closeMic(); var line = output; if (line != null) line.cancel(); }
     public boolean testing() { return test; }
     public boolean talking() { return talking; }
     public boolean microphoneOpen() { var line = microphone; return line != null && line.isOpen(); }
+    public boolean outputOpen() { var line = output; return line != null && line.isOpen(); }
     public float levelDb() { return levelDb; }
     /** Current automatic voice threshold (follows the background noise while the microphone is open). */
     public float autoThresholdDb() { return autoThresholdDb; }
@@ -74,7 +84,7 @@ public final class VoiceAudio implements AutoCloseable {
     public void receive(UUID id, long sequence, byte[] opus) { if (running && !deafened && positions.containsKey(id)) incoming.offer(new Received(id, sequence, opus, System.nanoTime())); }
     private void closeMic() { captureGeneration.incrementAndGet(); var line = microphone; if (line != null) line.cancel(); }
     private void capture() {
-        NoiseSuppression denoiser = null;
+        NoiseSuppression denoiser = null; boolean noDenoiser = false; var silence = new SilentMicrophone(devices.mac());
         try {
             var encoder = VoiceCodec.encoder(); var monitorEncoder = VoiceCodec.encoder();
             var monitorDecoder = new OpusDecoder(48000, 1); var processing = new AudioProcessing();
@@ -86,6 +96,7 @@ public final class VoiceAudio implements AutoCloseable {
                 AudioBackend backend = selection.inputBackend();
                 try (var line = devices.input(backend, device)) {
                     microphone = line;
+                    if (reopened) { reopened = false; noDenoiser = false; silence.reset(); }
                     if (!running || (!requested && !test) || generation != captureGeneration.get()) continue;
                     encoder.resetState(); monitorEncoder.resetState(); monitorDecoder.resetState(); processing.reset();
                     byte[] bytes = new byte[VoiceCodec.SAMPLES * 2];
@@ -97,11 +108,16 @@ public final class VoiceAudio implements AutoCloseable {
                         if (read != bytes.length || !running || (!requested && !test) || generation != captureGeneration.get()) break;
                         short[] raw = new short[VoiceCodec.SAMPLES];
                         for (int i = 0; i < raw.length; i++) raw[i] = (short) ((bytes[2 * i] & 255) | (bytes[2 * i + 1] << 8));
+                        if (silence.check(raw)) error.accept(new Problem("lumoravoice.audio.no_access", true));
                         var config = settings;
-                        if (config.noiseSuppression() && denoiser == null) {
-                            try { denoiser = new NoiseSuppression(); }
-                            catch (LinkageError | RuntimeException unavailable) { error.accept("RNNoise konnte nicht geladen werden. Rauschunterdrückung deaktivieren und Geräte neu öffnen."); captureFailed = true; break; }
-                        } else if (!config.noiseSuppression() && denoiser != null) { denoiser.close(); denoiser = null; }
+                        if (!config.noiseSuppression()) {
+                            noDenoiser = false;
+                            if (denoiser != null) { denoiser.close(); denoiser = null; }
+                        } else if (denoiser == null && !noDenoiser) {
+                            // no native for this system (the macOS one needs macOS 14): go on without noise suppression
+                            try { denoiser = devices.denoiser(); }
+                            catch (LinkageError | RuntimeException unavailable) { noDenoiser = true; error.accept(new Problem("lumoravoice.audio.no_noise_suppression", true)); }
+                        }
                         short[] pcm = processing.process(denoiser == null ? raw : denoiser.process(raw), config); levelDb = AudioProcessing.db(pcm);
                         autoThresholdDb = processing.autoThreshold(levelDb);
                         float threshold = config.autoThreshold() ? autoThresholdDb : config.thresholdDb();
@@ -112,11 +128,11 @@ public final class VoiceAudio implements AutoCloseable {
                     }
                 } catch (Exception | LinkageError failure) {
                     if (running && (requested || test) && generation == captureGeneration.get()) {
-                        captureFailed = true; error.accept(backend.label() + ": Mikrofon nicht verfügbar. Geräteauswahl und Mikrofonzugriff prüfen, dann Geräte neu öffnen.");
+                        captureFailed = true; error.accept(new Problem(NO_MICROPHONE, false, backend.label()));
                     }
                 } finally { microphone = null; talking = false; levelDb = -100; }
             }
-        } catch (Exception failure) { error.accept("Der Opus-Encoder konnte nicht gestartet werden."); }
+        } catch (Exception failure) { error.accept(new Problem("lumoravoice.audio.no_encoder", false)); }
         finally { if (denoiser != null) denoiser.close(); }
     }
     private void playback() {
@@ -168,7 +184,7 @@ public final class VoiceAudio implements AutoCloseable {
                 }
             } catch (Exception | LinkageError failure) {
                 var line = output; output = null; if (line != null) line.close();
-                if (running) { error.accept(settings.outputBackend().label() + ": Wiedergabegerät nicht verfügbar. Ausgabe auswählen oder Geräte neu öffnen."); sleep(1000); }
+                if (running) { error.accept(new Problem(NO_OUTPUT, false, settings.outputBackend().label())); sleep(1000); }
             }
         }
         var line = output; if (line != null) line.close(); output = null;

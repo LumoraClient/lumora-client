@@ -2,6 +2,7 @@ package dev.lumora.voice;
 
 import dev.lumora.voice.audio.VoiceAudio;
 import dev.lumora.voice.platform.VoicePlatform;
+import dev.lumora.voice.platform.VoiceText;
 import dev.lumora.voice.protocol.*;
 import dev.lumora.voice.render.NameTagState;
 import dev.lumora.voice.plasmo.*;
@@ -20,7 +21,9 @@ public final class VoiceClient implements AutoCloseable {
     /** A speaker for HUD and settings; {@code distance} is -1 for speakers without position (channels, groups). */
     public record Nearby(UUID id, String name, float distance, boolean talking, OptionalInt teamColor) {}
 
-    static final String STATUS_OFF = "VoiceChat ist ausgeschaltet";
+    static final VoiceText STATUS_OFF = new VoiceText("lumoravoice.status.off");
+    /** A device that fails, works for a moment and fails again is not reported again within this time. */
+    static final long PROBLEM_REPEAT_NANOS = 60_000_000_000L;
     static final int CONNECT_DELAY_TICKS = 30, SVC_TIMEOUT_TICKS = 200, MAX_PLAYERS = 128;
 
     private final VoicePlatform platform;
@@ -39,7 +42,12 @@ public final class VoiceClient implements AutoCloseable {
     private final VoicePlatform.Channel plasmoGroupsChannel;
     private final PlasmoGroups plasmoGroups;
     private volatile VoiceService connection;
-    private volatile String status = STATUS_OFF, audioStatus = "";
+    private volatile VoiceText status = STATUS_OFF;
+    /** Reports of the audio threads, handled by the next tick. */
+    private final Queue<VoiceAudio.Problem> reports = new java.util.concurrent.ConcurrentLinkedQueue<>();
+    /** Problems that last (no notices) by key, and when each key was reported last ({@link System#nanoTime}); client thread. */
+    private final Map<String, VoiceAudio.Problem> problems = new LinkedHashMap<>();
+    private final Map<String, Long> lastReports = new HashMap<>();
     private volatile long generation;
     private String server = "";
     private int connectTicks, svcRequested;
@@ -58,7 +66,7 @@ public final class VoiceClient implements AutoCloseable {
         this.platform = platform;
         this.config = config;
         this.version = version;
-        this.audio = audio != null ? audio : new VoiceAudio(config.audioSettings(), bytes -> { var net = connection; if (net != null) net.audio(bytes); }, message -> audioStatus = message);
+        this.audio = audio != null ? audio : new VoiceAudio(config.audioSettings(), bytes -> { var net = connection; if (net != null) net.audio(bytes); }, this::audioProblem);
         svcChannel = SimpleVoiceChannel.register(platform, new SimpleVoiceChannel.Handler() {
             @Override public void secret(SimpleVoiceChannel.Secret packet) { simpleVoiceSecret(packet); }
             @Override public void states(List<SimpleVoiceConnection.State> states) { svcStates.clear(); states.forEach(s -> svcStates.put(s.id(), s)); }
@@ -115,7 +123,7 @@ public final class VoiceClient implements AutoCloseable {
     /** Key "block the player you look at": blocks or unblocks the player under the crosshair. */
     public void toggleBlockTarget() {
         var target = platform.targetPlayer();
-        if (target.isEmpty()) { platform.actionBar("Schau einen Spieler an, um ihn zu blockieren."); return; }
+        if (target.isEmpty()) { platform.actionBar(platform.text("lumoravoice.block.no_target")); return; }
         toggleBlock(target.get().id(), target.get().name());
     }
 
@@ -125,13 +133,47 @@ public final class VoiceClient implements AutoCloseable {
         if (nowBlocked) config.block(id, name);
         else { config.unblock(id); config.blocked.entrySet().removeIf(e -> e.getValue().name.equalsIgnoreCase(name)); }
         save(); notifySound();
-        platform.actionBar(nowBlocked ? name + " ist blockiert – ihr hört euch nicht mehr." : name + " ist nicht mehr blockiert.");
+        platform.actionBar(platform.text(nowBlocked ? "lumoravoice.block.blocked_both" : "lumoravoice.block.unblocked", name));
         return nowBlocked;
+    }
+
+    /** From the audio threads; the next tick shows it. */
+    void audioProblem(VoiceAudio.Problem problem) { reports.add(problem); }
+
+    /**
+     * Shows reports of the audio threads as notifications. A problem that lasts is shown once, however often the audio
+     * threads report it, and stays in {@link #audioStatus()} until the device works again or is opened again by hand.
+     */
+    private void showAudioProblems() {
+        for (VoiceAudio.Problem problem; (problem = reports.poll()) != null; ) {
+            if (!problem.notice()) {
+                long now = System.nanoTime();
+                Long last = lastReports.put(problem.key(), now);
+                boolean known = problems.put(problem.key(), problem) != null;
+                if (known || last != null && now - last < PROBLEM_REPEAT_NANOS) continue;
+            }
+            platform.notice(platform.text(problem.key() + ".title"), platform.text(problem.key(), problem.args()));
+        }
+        if (audio.microphoneOpen()) problems.remove(VoiceAudio.NO_MICROPHONE);
+        if (audio.outputOpen()) problems.remove(VoiceAudio.NO_OUTPUT);
+    }
+
+    /** The devices are opened again on request: if one still fails, the player is told again. */
+    private void forgetDeviceProblems() {
+        reports.removeIf(problem -> !problem.notice());
+        for (String key : List.of(VoiceAudio.NO_MICROPHONE, VoiceAudio.NO_OUTPUT)) { problems.remove(key); lastReports.remove(key); }
+    }
+
+    /** Starts or stops the local microphone test. */
+    public void testMicrophone(boolean on) {
+        if (on) forgetDeviceProblems();
+        audio.testing(on);
     }
 
     // --- tick ---
 
     public void tick() {
+        showAudioProblems();
         var current = platform.server();
         String address = current.map(VoicePlatform.Server::address).orElse("");
         if (!address.equals(server)) { disconnect(); server = address; connectTicks = 0; svcStates.clear(); svcGroups.clear(); if (address.isEmpty()) plasmoRequested = false; audio.testing(false); }
@@ -140,12 +182,12 @@ public final class VoiceClient implements AutoCloseable {
         if (config.enabled != lastEnabled) { lastEnabled = config.enabled; disconnect(); connectTicks = 0; }
         boolean multiplayer = current.isPresent();
         if (!config.enabled) { status = STATUS_OFF; if (connection != null) disconnect(); }
-        else if (!multiplayer) { status = "Für VoiceChat einen Multiplayer-Server mit gültigem Java-Konto betreten"; if (connection != null) disconnect(); }
+        else if (!multiplayer) { status = new VoiceText("lumoravoice.status.no_server"); if (connection != null) disconnect(); }
         else if (connection == null) {
             // wait 1.5 s: by then the server has announced its plugin channels (for the automatic service choice)
             if (++connectTicks == CONNECT_DELAY_TICKS) start(current.get());
             else if (svcRequested > 0 && connectTicks - svcRequested == SVC_TIMEOUT_TICKS)
-                status = "Der Server hat nicht auf Simple Voice Chat geantwortet. Benötigt wird Simple Voice Chat 2.6.";
+                status = new VoiceText("lumoravoice.status.simple.no_answer");
         }
         var net = connection;
         if (net instanceof PlasmoVoiceConnection plasmo && plasmoChannel != null) {
@@ -291,8 +333,8 @@ public final class VoiceClient implements AutoCloseable {
             if (plasmoKeys == null) plasmoKeys = PlasmoVoiceProtocol.rsaKeyPair();
             plasmoChannel.send(PlasmoVoiceProtocol.playerInfo(platform.minecraftVersion(), PlasmoVoiceProtocol.VERSION, plasmoKeys.getPublic().getEncoded(),
                     config.outputMuted || config.deafened, config.muted || config.deafened));
-            status = "Plasmo Voice: Anmeldung beim Server …";
-        } catch (Exception failure) { status = "Plasmo Voice: Schlüssel konnte nicht erzeugt werden."; }
+            status = new VoiceText("lumoravoice.status.plasmo.hello");
+        } catch (Exception failure) { status = new VoiceText("lumoravoice.status.plasmo.key_failed"); }
     }
 
     /** The server sent the UDP address and secret (client thread). */
@@ -315,17 +357,17 @@ public final class VoiceClient implements AutoCloseable {
     private void start(VoicePlatform.Server current) {
         if (chosenService() == VoiceConfig.Service.PLASMO_VOICE) { startPlasmo(); return; }
         if (chosenService() != VoiceConfig.Service.SIMPLE_VOICE_CHAT) { connect(current); return; }
-        if (svcChannel == null) { status = "Die Simple-Voice-Chat-Mod ist selbst installiert. Bitte deren Menü nutzen oder sie entfernen."; return; }
-        if (!svcChannel.available()) { status = "Dieser Server bietet kein Simple Voice Chat an. Unter Übersicht → Sprachdienst wechseln."; return; }
-        svcRequested = connectTicks; status = "Simple Voice Chat wird beim Server angefragt …";
+        if (svcChannel == null) { status = new VoiceText("lumoravoice.status.mod_installed", VoiceConfig.Service.SIMPLE_VOICE_CHAT.label()); return; }
+        if (!svcChannel.available()) { status = new VoiceText("lumoravoice.status.not_offered", VoiceConfig.Service.SIMPLE_VOICE_CHAT.label()); return; }
+        svcRequested = connectTicks; status = new VoiceText("lumoravoice.status.simple.requesting");
         svcChannel.requestSecret();
     }
 
     private void startPlasmo() {
-        if (plasmoChannel == null) { status = "Die Plasmo-Voice-Mod ist selbst installiert. Bitte deren Menü nutzen oder sie entfernen."; return; }
-        if (!plasmoChannel.available()) { status = "Dieser Server bietet kein Plasmo Voice an. Unter Allgemein → Sprachdienst wechseln."; return; }
+        if (plasmoChannel == null) { status = new VoiceText("lumoravoice.status.mod_installed", VoiceConfig.Service.PLASMO_VOICE.label()); return; }
+        if (!plasmoChannel.available()) { status = new VoiceText("lumoravoice.status.not_offered", VoiceConfig.Service.PLASMO_VOICE.label()); return; }
         if (plasmoRequested) plasmoHello();
-        else status = "Plasmo Voice: warte auf den Server …";
+        else status = new VoiceText("lumoravoice.status.plasmo.waiting");
     }
 
     /** The server sent the UDP key (answer to voicechat:request_secret; client thread). */
@@ -346,7 +388,7 @@ public final class VoiceClient implements AutoCloseable {
 
     private void connect(VoicePlatform.Server current) {
         var profile = platform.profile();
-        if (profile.isEmpty()) { status = "Keine gültige Minecraft-Sitzung. Im Launcher mit Microsoft anmelden."; return; }
+        if (profile.isEmpty()) { status = new VoiceText("lumoravoice.status.no_session"); return; }
         long session = ++generation;
         String[] address = hostAndPort(current.address());
         connection = new LabyVoiceConnection(profile.get().id(), profile.get().name(), address[0], Integer.parseInt(address[1]), config.backupServer, config.testServer,
@@ -377,8 +419,25 @@ public final class VoiceClient implements AutoCloseable {
 
     public boolean connected() { var net = connection; return net != null && net.connected(); }
     public boolean serverMuted() { var net = connection; return net != null && net.serverMuted(); }
-    public String status() { return status; }
-    public String audioStatus() { return audioStatus; }
+    /** Connection state in the language of the game. */
+    public String status() { return status.in(platform); }
+
+    /** The audio problems that last, or empty (client thread). */
+    public String audioStatus() { return String.join(" ", problems.values().stream().map(this::describe).toList()); }
+
+    /** Why the microphone ({@code input}) or the playback device does not work, or empty (client thread). */
+    public String deviceProblem(boolean input) {
+        var problem = problems.get(input ? VoiceAudio.NO_MICROPHONE : VoiceAudio.NO_OUTPUT);
+        return problem == null ? "" : describe(problem);
+    }
+
+    private String describe(VoiceAudio.Problem p) { return platform.text(p.key() + ".title") + ": " + platform.text(p.key(), p.args()); }
+
+    /** Name of a Laby channel; the proximity channel and channels without a name get a translated one. */
+    public String channelName(VoiceChannels.Channel channel) {
+        if (!channel.name().isEmpty()) return channel.name();
+        return platform.text(channel.id().equals(VoiceChannels.PROXIMITY) ? "lumoravoice.channel.proximity" : "lumoravoice.channel.unnamed");
+    }
     public List<Nearby> nearby() { return nearby; }
     public VoiceChannels channels() { var net = connection; return net == null ? null : net.channels(); }
 
@@ -389,7 +448,7 @@ public final class VoiceClient implements AutoCloseable {
 
     public String channelOf(UUID id) {
         var state = channels();
-        if (state != null) return blocked(id) ? "" : state.channelName(id);
+        if (state != null) { var channel = state.channelOf(id); return channel == null || blocked(id) ? "" : channelName(channel); }
         var plasmo = plasmoGroups();
         if (plasmo != null) {
             var current = plasmo.current();
@@ -445,8 +504,8 @@ public final class VoiceClient implements AutoCloseable {
     public void leaveGroup() { svcAction(svcChannel::leaveGroup); }
 
     private void svcAction(BooleanSupplier send) {
-        if (groups() == null || svcChannel == null) { svcGroups.alert("Gruppen gibt es nur mit Simple Voice Chat auf einem Server, der sie erlaubt."); return; }
-        svcGroups.alert(send.getAsBoolean() ? "" : "Der Server nimmt keine Gruppenbefehle an.");
+        if (groups() == null || svcChannel == null) { svcGroups.alert(new VoiceText("lumoravoice.group.not_available")); return; }
+        svcGroups.alert(send.getAsBoolean() ? VoiceText.NONE : new VoiceText("lumoravoice.group.not_accepted"));
     }
 
     /** Tests: use this service as the current connection. */
@@ -483,9 +542,9 @@ public final class VoiceClient implements AutoCloseable {
 
     /** Sends a Laby control packet (channels); explains in the status line why not otherwise. */
     public void control(int id, VoiceProtocol.Writer writer) {
-        var net = connection; if (net == null || !net.connected()) { status = "Zuerst VoiceChat auf einem Multiplayer-Server verbinden"; return; }
-        if (net.channels() == null) { status = "Sprachkanäle gibt es nur bei Laby Voice."; return; }
-        try { net.control(VoiceProtocol.packet(id, writer)); } catch (Exception error) { status = "Kanalaktion fehlgeschlagen: " + error.getMessage(); }
+        var net = connection; if (net == null || !net.connected()) { status = new VoiceText("lumoravoice.status.connect_first"); return; }
+        if (net.channels() == null) { status = new VoiceText("lumoravoice.status.channels_laby_only"); return; }
+        try { net.control(VoiceProtocol.packet(id, writer)); } catch (Exception error) { status = new VoiceText("lumoravoice.status.channel_failed", String.valueOf(error.getMessage())); }
     }
 
     // --- changes ---
@@ -511,8 +570,8 @@ public final class VoiceClient implements AutoCloseable {
         if (connected()) control(VoicePackets.USER_PROPERTIES, out -> VoiceChannels.properties(out, Map.of("inputMuted", Boolean.toString(config.muted || config.deafened), "outputMuted", Boolean.toString(config.outputMuted || config.deafened))));
     }
 
-    public void devicesChanged() { audioStatus = ""; audio.configure(config.audioSettings()); audio.retryDevices(); }
-    public void reconnect() { disconnect(); connectTicks = CONNECT_DELAY_TICKS - 1; devicesChanged(); status = "Verbindung wird neu aufgebaut …"; }
+    public void devicesChanged() { forgetDeviceProblems(); audio.configure(config.audioSettings()); audio.retryDevices(); }
+    public void reconnect() { disconnect(); connectTicks = CONNECT_DELAY_TICKS - 1; devicesChanged(); status = new VoiceText("lumoravoice.status.reconnecting"); }
 
     public void disconnect() {
         generation++; svcRequested = 0; if (plasmoGroups != null) plasmoGroups.reset(); var net = connection; connection = null; if (net != null) net.close(); latched = false;
@@ -521,11 +580,10 @@ public final class VoiceClient implements AutoCloseable {
 
     public void notifySound() { if (config.notificationSounds) platform.uiSound(); }
 
-    /** Status line for the settings screen and HUD (notice, pause reason, audio problem or connection state). */
-    public String statusLine() {
+    /** What keeps you from talking or hearing although voice chat is on: pause reason or audio problem; else empty. */
+    public String problemLine() {
         var paused = pausedFor;
-        if (paused != null) return "Mikrofon pausiert: " + paused + " ist blockiert und könnte dich hören.";
-        return !audioStatus.isEmpty() ? audioStatus : status;
+        return paused != null ? platform.text("lumoravoice.status.paused", paused) : audioStatus();
     }
 
     @Override public void close() { disconnect(); audio.close(); }

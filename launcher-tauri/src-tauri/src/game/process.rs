@@ -106,6 +106,9 @@ pub fn start(
     let output_log = game_dir.join("logs").join(format!("lumora-game-output{}.log", slot.suffix()));
     let mut cmd = tokio::process::Command::new(&command[0]);
     cmd.args(&command[1..]).current_dir(game_dir).envs(env).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
+    // a process group of its own, so stop() reaches everything the game started and nothing else
+    #[cfg(unix)]
+    cmd.process_group(0);
     let started_at = SystemTime::now();
     let mut child = cmd.spawn().map_err(|e| GameError::new("play.error.java_start", &[&e]))?;
     let log = Arc::new(Mutex::new(File::create(&output_log)?));
@@ -151,7 +154,7 @@ fn pump<R: AsyncRead + Unpin + Send + 'static>(
 /// the slot and looks for a crash report written since the start.
 pub async fn wait(mut s: Started, slot: Slot, game_dir: PathBuf) -> Exit {
     let code = match s.child.wait().await {
-        Ok(st) => st.code().unwrap_or(-1),
+        Ok(st) => exit_code(st),
         Err(_) => -1,
     };
     for p in s.pumps.drain(..) {
@@ -161,6 +164,15 @@ pub async fn wait(mut s: Started, slot: Slot, game_dir: PathBuf) -> Exit {
     let crash_report = if code != 0 { newest_crash_report(&game_dir, s.started_at) } else { None };
     log::info!("Minecraft exited with code {code}{}", crash_report.as_ref().map(|c| format!(", crash report: {}", c.display())).unwrap_or_default());
     Exit { code, crash_report, output_log: s.output_log }
+}
+
+/// The exit code; a process ended by a signal has 128 + its number, as shells and Java show it.
+fn exit_code(st: std::process::ExitStatus) -> i32 {
+    #[cfg(unix)]
+    if let Some(signal) = std::os::unix::process::ExitStatusExt::signal(&st) {
+        return 128 + signal;
+    }
+    st.code().unwrap_or(-1)
 }
 
 fn newest_crash_report(game_dir: &Path, since: SystemTime) -> Option<PathBuf> {
@@ -185,10 +197,40 @@ pub fn stop(pid: u32) {
         cmd.creation_flags(0x0800_0000);
         let _ = cmd.status();
     }
-    #[cfg(not(windows))]
-    {
-        let _ = std::process::Command::new("kill").args(["-TERM", &pid.to_string()]).status();
+    #[cfg(unix)]
+    stop_group(pid, STOP_GRACE);
+}
+
+/// How long a game may take to save and end before it is ended by force.
+#[cfg(unix)]
+const STOP_GRACE: std::time::Duration = std::time::Duration::from_secs(10);
+
+/// Asks the process group that [`start`] made for the game to end, and ends by force (in the background) what is still
+/// there after `grace`: a hanging game, or helpers that outlive it. The number of a group is not given to another process
+/// while the group has members, and the wait ends as soon as it has none, so no other program can be hit.
+#[cfg(unix)]
+fn stop_group(pid: u32, grace: std::time::Duration) {
+    let Ok(group) = libc::pid_t::try_from(pid) else { return };
+    // 0 and 1 would mean "my own group" and "everything"
+    if group <= 1 {
+        return;
     }
+    // SAFETY: kill has no memory effects; an error means that the group is gone
+    let signal = move |sig| unsafe { libc::kill(-group, sig) } == 0;
+    if !signal(libc::SIGTERM) {
+        return;
+    }
+    std::thread::spawn(move || {
+        let end = std::time::Instant::now() + grace;
+        while std::time::Instant::now() < end {
+            std::thread::sleep(std::time::Duration::from_millis(100));
+            if !signal(0) {
+                return;
+            }
+        }
+        log::warn!("The game (PID {group}) did not end in time, ending it by force");
+        signal(libc::SIGKILL);
+    });
 }
 
 #[cfg(test)]
@@ -205,6 +247,46 @@ mod tests {
         assert_eq!(b.suffix(), "-2");
         drop(a);
         assert_eq!(lock(d.path(), "x", false).unwrap().number, 1);
+    }
+
+    /// A game that ignores the request to end, with a helper that does the same: both are gone after the grace time,
+    /// and a process next to them is not touched.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn stop_ends_a_hanging_game_with_its_helpers() {
+        let d = tempfile::tempdir().unwrap();
+        let mut other = std::process::Command::new("/bin/sleep").arg("60").spawn().unwrap();
+        let run = |script: &str| {
+            let slot = lock(d.path(), "x", true).unwrap();
+            let (tx, rx) = std::sync::mpsc::channel();
+            let command = ["/bin/sh", "-c", script].map(String::from);
+            let started = start(&command, d.path(), &slot, &Default::default(), Arc::new(Redactor::new(vec![])), Arc::new(move |l| drop(tx.send(l)))).unwrap();
+            (started, slot, rx)
+        };
+        let line = |rx: std::sync::mpsc::Receiver<String>| tokio::task::spawn_blocking(move || rx.recv_timeout(std::time::Duration::from_secs(10)).unwrap());
+
+        let (hanging, slot, rx) = run("trap '' TERM; sleep 60 & echo $!; while true; do sleep 1; done");
+        let helper: libc::pid_t = line(rx).await.unwrap().parse().unwrap();
+        stop_group(hanging.pid, std::time::Duration::from_millis(500));
+        assert_eq!(wait(hanging, slot, d.path().into()).await.code, 128 + libc::SIGKILL);
+        let gone = || unsafe { libc::kill(helper, 0) } != 0;
+        for _ in 0..50 {
+            if !gone() {
+                tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+            }
+        }
+        assert!(gone(), "the helper still runs");
+
+        // one that listens may save and end itself
+        let (polite, slot, rx) = run("trap 'echo saved; exit 7' TERM; echo ready; while true; do sleep 0.1; done");
+        line(rx).await.unwrap();
+        stop(polite.pid);
+        assert_eq!(wait(polite, slot, d.path().into()).await.code, 7);
+        assert!(std::fs::read_to_string(d.path().join("logs/lumora-game-output.log")).unwrap().contains("saved"));
+
+        assert!(other.try_wait().unwrap().is_none(), "a process that is not part of the game was ended");
+        other.kill().unwrap();
+        other.wait().unwrap();
     }
 
     #[test]

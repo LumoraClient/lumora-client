@@ -6,6 +6,7 @@ import dev.lumora.api.render.HudGraphics;
 import dev.lumora.api.render.TextureRef;
 import dev.lumora.api.screen.AddonView;
 import dev.lumora.core.LumoraCore;
+import dev.lumora.core.input.Shortcuts;
 import dev.lumora.core.theme.LumoraTheme;
 
 import javax.imageio.ImageIO;
@@ -943,7 +944,7 @@ public final class ScreenshotView implements AddonView {
                 HubGlyphs.draw(g, "star", cx + cw - 14, cy + thumbH + 4, LumoraTheme.accentHover());
             }
             int index = i;
-            hit(cx, cy, cw, ch, () -> clickCard(index, down(Keys.LEFT_CONTROL) || down(Keys.RIGHT_CONTROL),
+            hit(cx, cy, cw, ch, () -> clickCard(index, Shortcuts.isDown(this::down),
                     down(Keys.LEFT_SHIFT) || down(Keys.RIGHT_SHIFT)));
         }
         clipHits = false;
@@ -1195,7 +1196,7 @@ public final class ScreenshotView implements AddonView {
         }
         String hint = preview != null ? t("← → blättern  ·  Esc zurück", "← → browse  ·  Esc back")
                 : any ? sel.size() + t(" ausgewählt", " selected")
-                : t("Klick: auswählen  ·  Strg/Umschalt: mehrere  ·  Doppelklick: ansehen", "Click: select  ·  Ctrl/Shift: several  ·  Double-click: view");
+                : Shortcuts.hint(t("Klick: auswählen  ·  Strg/Umschalt: mehrere  ·  Doppelklick: ansehen", "Click: select  ·  Ctrl/Shift: several  ·  Double-click: view"));
         int room = x - left - (preview == null ? 70 : 8);
         if (room > 40) {
             g.text(HubView.trim(g, hint, room), left, by + 4, DIM, false);
@@ -1338,7 +1339,7 @@ public final class ScreenshotView implements AddonView {
 
     @Override
     public boolean keyPressed(int key, boolean ctrl, boolean shift) {
-        if (key == Keys.LEFT_CONTROL || key == Keys.RIGHT_CONTROL || key == Keys.LEFT_SHIFT || key == Keys.RIGHT_SHIFT) {
+        if (Shortcuts.isKey(key) || key == Keys.LEFT_SHIFT || key == Keys.RIGHT_SHIFT) {
             return false;
         }
         if (focus != null) {
@@ -1383,7 +1384,7 @@ public final class ScreenshotView implements AddonView {
             delete();
             return true;
         }
-        if (key == Keys.DELETE) {
+        if (Shortcuts.isDelete(key)) {
             askDelete();
             return true;
         }

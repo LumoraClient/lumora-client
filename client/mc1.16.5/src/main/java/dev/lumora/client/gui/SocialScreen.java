@@ -4,6 +4,7 @@ import dev.lumora.client.api.LumoraRuntime;
 import dev.lumora.core.social.SocialView;
 import com.mojang.blaze3d.vertex.PoseStack;
 import dev.lumora.client.compat.GuiGraphics;
+import dev.lumora.core.input.Shortcuts;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
 
@@ -67,8 +68,7 @@ public final class SocialScreen extends Screen {
 
     @Override
     public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
-        // GLFW modifier bit 2 = control
-        return view.keyPressed(keyCode, (modifiers & 2) != 0) || super.keyPressed(keyCode, scanCode, modifiers);
+        return view.keyPressed(keyCode, Shortcuts.active(modifiers)) || super.keyPressed(keyCode, scanCode, modifiers);
     }
 
     @Override

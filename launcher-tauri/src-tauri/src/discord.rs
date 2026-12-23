@@ -1,5 +1,6 @@
 //! Discord Rich Presence, as the Java launcher's `DiscordPresence`, `GameStatus` and `PresenceImages`: over the local
-//! Discord app's named pipe (`\\.\pipe\discord-ipc-N`), frames of `[opcode i32 LE][length i32 LE][JSON]`, with
+//! Discord app's named pipe (`\\.\pipe\discord-ipc-N`, a socket on macOS and Linux), frames of
+//! `[opcode i32 LE][length i32 LE][JSON]`, with
 //! Lumora's own application id. The launcher talks only to the local app; Discord loads the pictures (public links)
 //! itself. Shown is "Im Launcher" or what the running game reports in its status file; Discord not running is no error.
 
@@ -165,11 +166,30 @@ impl<T: Read + Write> Connection<T> {
     }
 }
 
+#[cfg(windows)]
+type Pipe = std::fs::File;
+#[cfg(unix)]
+type Pipe = std::os::unix::net::UnixStream;
+
 /// The first reachable `discord-ipc-0..9` of the local Discord app.
-fn pipe() -> io::Result<std::fs::File> {
+#[cfg(windows)]
+fn pipe() -> io::Result<Pipe> {
     (0..10)
         .find_map(|i| std::fs::OpenOptions::new().read(true).write(true).open(format!(r"\\.\pipe\discord-ipc-{i}")).ok())
         .ok_or_else(|| io::Error::other("Discord is not running"))
+}
+
+/// On macOS and Linux a socket in the folder for temporary files, named the same.
+#[cfg(unix)]
+fn pipe() -> io::Result<Pipe> {
+    let dir = ["XDG_RUNTIME_DIR", "TMPDIR"].iter().find_map(|v| std::env::var_os(v).filter(|d| !d.is_empty())).unwrap_or_else(|| "/tmp".into());
+    let s = (0..10)
+        .find_map(|i| Pipe::connect(Path::new(&dir).join(format!("discord-ipc-{i}"))).ok())
+        .ok_or_else(|| io::Error::other("Discord is not running"))?;
+    // a Discord that hangs must not hold this thread for good
+    s.set_read_timeout(Some(Duration::from_secs(10)))?;
+    s.set_write_timeout(Some(Duration::from_secs(10)))?;
+    Ok(s)
 }
 
 /// Tells the presence thread to look now instead of at its next poll (game started or ended, other account).

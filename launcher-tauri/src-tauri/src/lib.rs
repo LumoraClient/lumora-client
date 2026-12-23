@@ -256,15 +256,24 @@ impl From<game::error::GameError> for UiError {
 }
 
 /// The launcher's `bundled` folder (Lumora Client, Loader, LumoraVoice): `LUMORA_BUNDLED_DIR` for development,
-/// else next to the executable, where the installer puts it.
+/// else where the installer puts it. Only read: in the macOS app every written file would break the signature.
 fn bundled_dir() -> std::path::PathBuf {
     if let Some(v) = std::env::var_os("LUMORA_BUNDLED_DIR").filter(|v| !v.is_empty()) {
         return v.into();
     }
     std::env::current_exe()
         .ok()
-        .and_then(|e| e.parent().map(|p| p.join("bundled")))
+        .and_then(|e| Some(shipped_dir(e.parent()?).join("bundled")))
         .unwrap_or_else(|| "bundled".into())
+}
+
+/// Where the launcher's files are: next to the executable, in a macOS app in `Contents/Resources`.
+fn shipped_dir(exe_dir: &std::path::Path) -> std::path::PathBuf {
+    if exe_dir.ends_with("Contents/MacOS") {
+        exe_dir.with_file_name("Resources")
+    } else {
+        exe_dir.to_path_buf()
+    }
 }
 
 /// The active account's session with a token valid for at least five more minutes (renewed if needed).
@@ -380,8 +389,13 @@ async fn instances_choose_icon(app: tauri::AppHandle, state: State<'_, AppState>
 #[tauri::command]
 async fn pick_java(app: tauri::AppHandle) -> Option<String> {
     use tauri_plugin_dialog::DialogExt;
-    let picked = app.dialog().file().add_filter("Java", &["exe"]).blocking_pick_file();
-    picked.and_then(|p| p.into_path().ok()).map(|p| p.display().to_string())
+    let mut dialog = app.dialog().file();
+    // elsewhere the program has no extension: with the filter it could not be chosen
+    if cfg!(windows) {
+        dialog = dialog.add_filter("Java", &["exe"]);
+    }
+    let picked = dialog.blocking_pick_file();
+    picked.and_then(|p| p.into_path().ok()).map(|p| game::java::executable_in(p).display().to_string())
 }
 
 #[tauri::command]
@@ -759,9 +773,22 @@ pub fn run() {
         ])
         .build(tauri::generate_context!())
         .expect("error while starting the Lumora launcher")
-        .run(|_, event| {
-            if let tauri::RunEvent::Exit = event {
-                instance_lock::release();
-            }
+        .run(|_app, event| match event {
+            tauri::RunEvent::Exit => instance_lock::release(),
+            // a click on the Dock icon, or the app was started again
+            #[cfg(target_os = "macos")]
+            tauri::RunEvent::Reopen { .. } => shell::show(_app),
+            _ => {}
         });
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::Path;
+
+    #[test]
+    fn finds_the_shipped_files() {
+        assert_eq!(super::shipped_dir(Path::new("/Applications/Lumora Launcher.app/Contents/MacOS")), Path::new("/Applications/Lumora Launcher.app/Contents/Resources"));
+        assert_eq!(super::shipped_dir(Path::new("/x/Lumora Launcher")), Path::new("/x/Lumora Launcher"));
+    }
 }

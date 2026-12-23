@@ -1,0 +1,214 @@
+name: macos
+
+# The launcher on macOS. Separate from build.yml: a failure here never holds back the Windows setup or a snapshot build,
+# and it can be started alone. Nothing is published, the disk image is only an artifact (docs/BUILD.md).
+on:
+  push:
+    paths:
+      - 'launcher-tauri/**'
+      - 'gradle.properties'
+      - '.github/workflows/macos.yml'
+  pull_request:
+    paths:
+      - 'launcher-tauri/**'
+      - 'gradle.properties'
+      - '.github/workflows/macos.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: macos-${{ github.ref }}
+  cancel-in-progress: true
+
+# with pipefail
+defaults:
+  run:
+    shell: bash
+
+# only the compiled dependencies are worth caching: small target folders (the repository has 10 GB for all caches)
+env:
+  CARGO_INCREMENTAL: 0
+  CARGO_PROFILE_DEV_DEBUG: 0
+
+jobs:
+  # the jars are the same on every system; Linux builds them faster
+  jars:
+    name: Lumora jars
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          validate-wrappers: true
+          # uses what build.yml cached on Linux and adds nothing
+          cache-read-only: true
+          gradle-home-cache-excludes: caches/build-cache-1
+      - uses: actions/cache/restore@v4
+        with:
+          path: ${{ env.GRADLE_USER_HOME }}/caches/build-cache-1
+          key: gradle-compiled-${{ runner.os }}-
+          restore-keys: gradle-compiled-${{ runner.os }}-
+      - run: ./gradlew :launcher:stageBundled --no-daemon --stacktrace
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macos-bundled
+          path: launcher-tauri/build/bundled
+          if-no-files-found: error
+          retention-days: 1
+
+  test:
+    name: Unit tests (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        # Apple Silicon and Intel
+        os: [macos-latest, macos-15-intel]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 'lts/*'
+          cache: npm
+          cache-dependency-path: launcher-tauri/package-lock.json
+      - name: Rust
+        run: rustup toolchain install stable --profile minimal && rustup default stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: launcher-tauri/src-tauri
+          cache-bin: false
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - name: Build the page
+        working-directory: launcher-tauri
+        run: npm ci && npm run build
+      - name: Unit tests
+        working-directory: launcher-tauri/src-tauri
+        run: cargo test --locked --workspace
+
+  package:
+    name: App and disk image
+    needs: jars
+    runs-on: macos-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 'lts/*'
+          cache: npm
+          cache-dependency-path: launcher-tauri/package-lock.json
+      - name: Rust
+        run: |
+          rustup toolchain install stable --profile minimal && rustup default stable
+          rustup target add aarch64-apple-darwin x86_64-apple-darwin
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: launcher-tauri/src-tauri
+          cache-bin: false
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: macos-bundled
+          path: launcher-tauri/build/bundled
+      - name: Build
+        working-directory: launcher-tauri
+        run: npm ci && npm run setup
+      - uses: actions/upload-artifact@v4
+        with:
+          name: lumora-launcher-macos
+          path: launcher-tauri/build/LumoraLauncher-*.dmg
+          if-no-files-found: error
+          retention-days: 5
+
+  check:
+    name: Try the app (${{ matrix.os }})
+    needs: package
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, macos-15-intel]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    env:
+      LUMORA_HOME: ${{ github.workspace }}/lumora-home
+      APP: /Applications/Lumora Launcher.app
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: lumora-launcher-macos
+      - name: Open the disk image
+        run: |
+          mkdir -p "$RUNNER_TEMP/dmg"
+          hdiutil attach LumoraLauncher-*.dmg -nobrowse -readonly -mountpoint "$RUNNER_TEMP/dmg"
+          test -L "$RUNNER_TEMP/dmg/Applications"
+          ditto "$RUNNER_TEMP/dmg/Lumora Launcher.app" "$APP"
+      - name: Signature and contents
+        run: |
+          codesign --verify --deep --strict --verbose=2 "$APP"
+          codesign --display --verbose=2 "$APP"
+          codesign --display --entitlements - "$APP" | grep com.apple.security.device.audio-input
+          lipo "$APP/Contents/MacOS/lumora-launcher" -verify_arch arm64 x86_64
+          plutil -p "$APP/Contents/Info.plist"
+          plutil -extract NSMicrophoneUsageDescription raw "$APP/Contents/Info.plist"
+          cd "$APP/Contents/Resources"
+          plutil -lint de.lproj/InfoPlist.strings en.lproj/InfoPlist.strings
+          test -f licenses/THIRD_PARTY_LAUNCHER.txt
+          test -f licenses/LICENSE-GPL-3.0.txt
+          # every jar with the hash of the index
+          cd bundled
+          node -e '
+            const { createHash } = require("crypto"), { readFileSync } = require("fs");
+            const index = Object.entries(JSON.parse(readFileSync("bundled-mods.json", "utf8")));
+            for (const [jar, hash] of index) if (createHash("sha512").update(readFileSync(jar)).digest("hex") !== hash) throw new Error(jar);
+            if (!index.some(([jar]) => jar === "lumora-loader.jar")) throw new Error("no loader");
+            console.log(index.length + " jars");'
+      - name: Prepare a version from the read-only disk image (no game start, no account)
+        run: |
+          "$RUNNER_TEMP/dmg/Lumora Launcher.app/Contents/MacOS/lumora-launcher" --install-only --profile 26.3 | tee install.txt
+          java=$(sed -n 's/^OK: .* installed, java=//p' install.txt)
+          file "$java"
+          "$java" -version
+          hdiutil detach "$RUNNER_TEMP/dmg" || true
+      - name: Start the app
+        run: |
+          # through LaunchServices, as a double click does
+          open -n --env LUMORA_HOME="$LUMORA_HOME" --stdout "$PWD/app.txt" --stderr "$PWD/app.txt" "$APP"
+          sleep 20
+          screencapture -x app.png || echo "::warning::No screenshot"
+          cat app.txt
+          pgrep -x lumora-launcher
+          test -f "$LUMORA_HOME/logs/launcher-tauri.log"
+          # a second start only shows the window of the first one and ends
+          perl -e 'alarm 30; exec @ARGV' "$APP/Contents/MacOS/lumora-launcher"
+          test "$(pgrep -x lumora-launcher | wc -l)" -eq 1
+      - name: Crash reports
+        if: always()
+        run: |
+          pkill -x lumora-launcher || true
+          mkdir -p reports
+          cp "$LUMORA_HOME"/logs/*.log app.png app.txt reports/ || true
+          cp ~/Library/Logs/DiagnosticReports/lumora-launcher* reports/ && exit 1 || true
+          # nothing was written into the app
+          codesign --verify --deep --strict "$APP"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: macos-start-${{ matrix.os }}
+          path: reports
+          retention-days: 5
+      # before 1.19 there are no arm64 libraries: on Apple Silicon this version needs Rosetta
+      - name: Prepare an old version
+        run: |
+          if [ "$(uname -m)" = arm64 ]; then arch -x86_64 /usr/bin/true || softwareupdate --install-rosetta --agree-to-license; fi
+          "$APP/Contents/MacOS/lumora-launcher" --install-only --profile 1.8.9 | tee install.txt
+          java=$(sed -n 's/^OK: .* installed, java=//p' install.txt)
+          file "$java"
+          "$java" -version

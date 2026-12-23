@@ -17,7 +17,7 @@ public final class PlayerActions {
     private PlayerActions() { }
 
     public static List<PlayerMenuEntry> entries(VoiceClient voice, ViewHost host) {
-        return List.of(PlayerMenuEntry.builder("voicechat", "VoiceChat").icon("♪").order(70)
+        return List.of(PlayerMenuEntry.builder("voicechat", "VoiceChat").label(t -> host.text("lumoravoice.player.title")).icon("♪").order(70)
                 .onSelect(t -> host.open(window(voice, host, t.id(), t.name()))).build());
     }
 

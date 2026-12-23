@@ -64,6 +64,11 @@ fn builds_lumora_loader_command() {
         loader: Some(&loader),
         quick_play: None,
     };
+    // LWJGL 3 on macOS: only with the option Mojang lists for it, on both architectures
+    let mac = Os { name: "osx", arch: "arm64", version: String::new(), arm64: true, bits64: true };
+    for os in [mac.as_intel(), mac] {
+        assert_eq!(build(&r, &os).iter().filter(|a| *a == "-XstartOnFirstThread").count(), 1);
+    }
     let cmd = build(&r, &win());
     let pos = |s: &str| cmd.iter().position(|a| a == s).unwrap_or_else(|| panic!("{s} missing in {cmd:?}"));
     assert_eq!(cmd[1], "-Xms1024M");

@@ -1,0 +1,2 @@
+"NSMicrophoneUsageDescription" = "Minecraft, started by the launcher, uses the microphone for the voice chat.";
+"NSLocalNetworkUsageDescription" = "Minecraft, started by the launcher, looks for worlds and servers in your network.";

@@ -12,7 +12,7 @@ import java.util.Locale;
  * uses AWT's Desktop only on Windows and Linux; on macOS AWT inside the game can block the window, there the file is
  * deleted after the question in the view says so.
  */
-final class OsFiles {
+public final class OsFiles {
     private static final String OS = System.getProperty("os.name", "").toLowerCase(Locale.ROOT);
     private static Boolean trash;
 
@@ -23,7 +23,7 @@ final class OsFiles {
         return OS.contains("win");
     }
 
-    static boolean mac() {
+    public static boolean mac() {
         return OS.contains("mac");
     }
 

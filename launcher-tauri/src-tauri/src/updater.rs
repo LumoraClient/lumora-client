@@ -6,6 +6,8 @@
 //!
 //! The update itself is the new setup in passive mode: it waits for this launcher to end, replaces the files and
 //! starts the launcher again.
+//!
+//! macOS has no self-update yet: a release counts when it carries the disk image, and only its page is opened.
 
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -44,6 +46,15 @@ fn plain(detail: impl Into<String>) -> UiError {
 /// File name of a version's setup.
 pub fn setup_name(version: &str) -> String {
     format!("LumoraLauncher-{version}-setup.exe")
+}
+
+/// What a release has to carry to be an update for this system.
+fn package_name(version: &str) -> String {
+    if cfg!(target_os = "macos") {
+        format!("LumoraLauncher-{version}.dmg")
+    } else {
+        setup_name(version)
+    }
 }
 
 /// A release that carries a setup with signed checksums.
@@ -121,7 +132,7 @@ fn parse(r: &Value, prereleases: bool, base: &str) -> Option<Release> {
         Some((url.to_string(), a["size"].as_u64().unwrap_or(0)))
     };
     // releases of the Java launcher have no setup of this launcher: not an update for it
-    let (setup, setup_size) = asset(&setup_name(&version))?;
+    let (setup, setup_size) = asset(&package_name(&version))?;
     Some(Release {
         notes: r["body"].as_str().unwrap_or("").chars().take(4000).collect(),
         setup,
@@ -227,11 +238,15 @@ async fn download(http: &reqwest::Client, r: &Release, dir: &Path, key: &str, pr
 /// The folder of the installed launcher (the setup puts `uninstall.exe` next to it); None for development builds and
 /// copies of the EXE, which can only open the release page.
 fn install_dir() -> Option<PathBuf> {
+    // the setup is a Windows program
+    if !cfg!(windows) {
+        return None;
+    }
     #[cfg(debug_assertions)]
     if let Some(d) = std::env::var_os("LUMORA_UPDATE_DEV_DIR") {
         return Some(d.into());
     }
-    if cfg!(debug_assertions) || !cfg!(windows) {
+    if cfg!(debug_assertions) {
         return None;
     }
     let dir = std::env::current_exe().ok()?.parent()?.to_path_buf();
@@ -413,16 +428,19 @@ mod tests {
     #[test]
     fn only_newer_releases_with_a_signed_setup_count() {
         let base = "https://github.com/x/";
-        let full = |v: &str| release(&format!("v{v}"), base, &[&setup_name(v), SUMS, SIG]);
+        let full = |v: &str| release(&format!("v{v}"), base, &[&package_name(v), SUMS, SIG]);
         assert_eq!(newest(&[full("0.4.1"), full("0.4.10"), full("0.4.2")], false, "0.4.1", base).unwrap().version, "0.4.10");
         assert!(newest(&[full("0.4.1")], false, "0.4.1", base).is_none());
         // the Java launcher's release, one without a signature, and a setup named after another version
         assert!(newest(&[release("v9.0.0", base, &["LumoraClient.exe", SUMS, SIG])], false, "0.4.1", base).is_none());
-        assert!(newest(&[release("v9.0.0", base, &[&setup_name("9.0.0"), SUMS])], false, "0.4.1", base).is_none());
-        assert!(newest(&[release("v9.0.0", base, &[&setup_name("0.4.0"), SUMS, SIG])], false, "0.4.1", base).is_none());
+        assert!(newest(&[release("v9.0.0", base, &[&package_name("9.0.0"), SUMS])], false, "0.4.1", base).is_none());
+        assert!(newest(&[release("v9.0.0", base, &[&package_name("0.4.0"), SUMS, SIG])], false, "0.4.1", base).is_none());
         // links elsewhere, and versions that are no file name
         assert!(newest(&[full("9.0.0")], false, "0.4.1", "https://github.com/y/").is_none());
-        assert!(newest(&[release("v9/../x", base, &[&setup_name("9/../x"), SUMS, SIG])], false, "0.4.1", base).is_none());
+        assert!(newest(&[release("v9/../x", base, &[&package_name("9/../x"), SUMS, SIG])], false, "0.4.1", base).is_none());
+        // the file of another system is no update here
+        let other = if cfg!(target_os = "macos") { "LumoraLauncher-9.0.0-setup.exe" } else { "LumoraLauncher-9.0.0.dmg" };
+        assert!(newest(&[release("v9.0.0", base, &[other, SUMS, SIG])], false, "0.4.1", base).is_none());
         let mut pre = full("0.5.0");
         pre["prerelease"] = json!(true);
         assert!(newest(&[pre.clone()], false, "0.4.1", base).is_none() && newest(&[pre], true, "0.4.1", base).is_some());

@@ -66,6 +66,39 @@ fn resolves_legacy_version_with_natives() {
 }
 
 #[test]
+fn mac_versions_bring_the_natives_of_the_architecture_they_run_as() {
+    let arm = Os { name: "osx", arch: "arm64", version: String::new(), arm64: true, bits64: true };
+    let osx = json!([{"action": "allow", "os": {"name": "osx"}}]);
+    let version = |id: &str, libraries: Value| -> VersionJson {
+        let hash = "a9993e364706816aba3e25717850c26c9cd0d89d";
+        serde_json::from_value(json!({
+            "id": id, "mainClass": "m", "minecraftArguments": "--username x", "libraries": libraries,
+            "assetIndex": {"id": "1", "sha1": hash, "url": "https://piston-meta.mojang.com/1.json"},
+            "downloads": {"client": {"sha1": hash, "url": "https://piston-data.mojang.com/client.jar"}}
+        }))
+        .unwrap()
+    };
+    // 1.19 and newer: both architectures are on the class path, LWJGL picks the one of the running Java
+    let jar = |c: &str| json!({"name": format!("org.lwjgl:lwjgl:3.3.3:{c}"), "rules": osx, "downloads": {"artifact": dl(&format!("{c}.jar"))}});
+    let new = version("1.21.1", json!([jar("natives-macos"), jar("natives-macos-arm64")]));
+    assert!(new.runs_on_apple_silicon());
+    for os in [arm.clone(), arm.as_intel()] {
+        assert_eq!(Resolved::new(&new, &os).unwrap().libraries.len(), 2);
+    }
+    // 1.13 to 1.18 and LWJGL 2: Intel only
+    let natives = |name: &str, c: &str| json!([{"name": name, "natives": {"osx": c}, "rules": osx, "downloads": {"classifiers": {c: dl(&format!("{c}.jar"))}}}]);
+    for (id, name, classifier) in [("1.18.2", "org.lwjgl:lwjgl:3.2.1", "natives-macos"), ("1.8.9", "org.lwjgl.lwjgl:lwjgl-platform:2.9.2", "natives-osx")] {
+        let old = version(id, natives(name, classifier));
+        assert!(!old.runs_on_apple_silicon());
+        let r = Resolved::new(&old, &arm.as_intel()).unwrap();
+        assert_eq!((r.natives.len(), r.natives[0].path.as_str()), (1, format!("{classifier}.jar").as_str()));
+        assert!(!r.jvm_args.iter().any(|a| a == "-XstartOnFirstThread"), "LWJGL 2 must not get it, newer versions list it themselves");
+    }
+    assert_eq!((arm.java_runtime_platform(), arm.as_intel().java_runtime_platform()), ("mac-os-arm64", "mac-os"));
+    assert!(arm.apple_silicon() && !arm.as_intel().apple_silicon() && !win().apple_silicon());
+}
+
+#[test]
 fn rejects_unsafe_metadata_paths() {
     let b = Path::new("base");
     assert!(inside(b, "a/b.jar").is_ok());

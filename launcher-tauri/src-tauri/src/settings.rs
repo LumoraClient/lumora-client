@@ -127,6 +127,15 @@ pub(crate) fn total_ram_mb() -> u64 {
             return s.ullTotalPhys / (1024 * 1024);
         }
     }
+    #[cfg(target_os = "macos")]
+    {
+        let (mut bytes, mut len) = (0u64, std::mem::size_of::<u64>());
+        // SAFETY: hw.memsize is a 64-bit number; name and out pointers are valid for the call
+        let r = unsafe { libc::sysctlbyname(c"hw.memsize".as_ptr(), (&raw mut bytes).cast(), &mut len, std::ptr::null_mut(), 0) };
+        if r == 0 && len == std::mem::size_of::<u64>() && bytes > 0 {
+            return bytes / (1024 * 1024);
+        }
+    }
     8192
 }
 
@@ -306,8 +315,13 @@ pub async fn settings_pick_folder(app: AppHandle, state: State<'_, AppState>, wh
 /// Chooses Java for all games (Einstellungen › Spiel › Java); None when cancelled.
 #[tauri::command]
 pub async fn settings_pick_java(app: AppHandle, state: State<'_, AppState>) -> CmdResult<Option<Settings>> {
-    let picked = app.dialog().file().set_title(crate::i18n::t("settings.game.java.choose", &[])).add_filter("Java", &["exe"]).blocking_pick_file();
-    let Some(path) = picked.and_then(|p| p.into_path().ok()) else { return Ok(None) };
+    let mut dialog = app.dialog().file().set_title(crate::i18n::t("settings.game.java.choose", &[]));
+    // elsewhere the program has no extension: with the filter it could not be chosen
+    if cfg!(windows) {
+        dialog = dialog.add_filter("Java", &["exe"]);
+    }
+    let Some(path) = dialog.blocking_pick_file().and_then(|p| p.into_path().ok()) else { return Ok(None) };
+    let path = crate::game::java::executable_in(path);
     let (mut config, _) = state.game.config();
     config.set("javaPath", path.display().to_string());
     config.save().map_err(io_ui)?;
@@ -408,20 +422,10 @@ pub fn settings_reset_client(state: State<'_, AppState>) -> CmdResult<usize> {
     Ok(renamed)
 }
 
-/// yyyyMMdd-HHmmss in local time (Windows: the system clock's local time).
+/// yyyyMMdd-HHmmss in local time.
 fn local_stamp() -> String {
-    #[cfg(windows)]
-    {
-        use windows::Win32::System::SystemInformation::GetLocalTime;
-        // SAFETY: plain call without arguments
-        let t = unsafe { GetLocalTime() };
-        format!("{:04}{:02}{:02}-{:02}{:02}{:02}", t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, t.wSecond)
-    }
-    #[cfg(not(windows))]
-    {
-        let s = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
-        format!("{s}")
-    }
+    let (y, m, d, h, mi, s) = crate::crash::local_now();
+    format!("{y:04}{m:02}{d:02}-{h:02}{mi:02}{s:02}")
 }
 
 /// "Instanzen von Festplatte wiederherstellen": folders in `instances/` without a choice become own instances with
@@ -571,6 +575,19 @@ mod tests {
         assert!(apply(&mut c, &p, "environmentVariables", &json!("OK=1\nbad name=2")).is_err());
         assert!(apply(&mut c, &p, "environmentVariables", &json!("OK=1, B=2")).is_ok());
         assert_eq!(c.list("environmentVariables"), vec!["OK=1", "B=2"]);
+    }
+
+    #[test]
+    fn system_values() {
+        assert!(total_ram_mb() >= 1024);
+        #[cfg(target_os = "macos")]
+        {
+            let out = std::process::Command::new("/usr/sbin/sysctl").args(["-n", "hw.memsize"]).output().unwrap();
+            let bytes: u64 = String::from_utf8(out.stdout).unwrap().trim().parse().unwrap();
+            assert_eq!(total_ram_mb(), bytes / 1024 / 1024);
+        }
+        let stamp = local_stamp();
+        assert!(stamp.len() == 15 && stamp.as_bytes()[8] == b'-' && stamp.starts_with("20"), "{stamp}");
     }
 
     #[test]
