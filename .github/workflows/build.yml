@@ -8,6 +8,17 @@ on:
 permissions:
   contents: read
 
+# A new push cancels the older run of its branch or pull request. A run on main may publish a snapshot: it has a group
+# of its own and is never cancelled.
+concurrency:
+  group: build-${{ github.ref == 'refs/heads/main' && github.run_id || github.ref }}
+  cancel-in-progress: true
+
+# Caches (10 GB in all, the least recently used go first), written only on main:
+# - Gradle home without the build cache (Minecraft jars, dependencies): by `test`, when the build files change
+# - Gradle build cache (compiled classes): by `test`, when the sources change
+# - Rust: crates from crates.io only, our own are always compiled
+# The setup, the staged jars and build/release are never cached.
 jobs:
   test:
     name: Build & test (${{ matrix.os }})
@@ -22,22 +33,65 @@ jobs:
         with:
           distribution: temurin
           java-version: '25'
+      # setup-gradle writes one cache per commit; with this key only when the build files change
+      - name: Key of the Gradle home cache
+        run: echo "GRADLE_BUILD_ACTION_CACHE_KEY_JOB_EXECUTION=${{ hashFiles('gradle/**', '**/*.gradle.kts', '!launcher-tauri/**') }}" >> "$GITHUB_ENV"
+        shell: bash
       - uses: gradle/actions/setup-gradle@v4
         with:
           # the wrapper checks distributionSha256Sum itself; also validate the wrapper jar
           validate-wrappers: true
+          gradle-home-cache-excludes: caches/build-cache-1
+      - uses: actions/cache/restore@v4
+        id: compiled
+        with:
+          path: ${{ env.GRADLE_USER_HOME }}/caches/build-cache-1
+          key: gradle-compiled-${{ runner.os }}-${{ hashFiles('gradle.properties', 'gradle/**', '**/*.gradle.kts', 'client/**', 'lumora-*/**', 'examples/**') }}
+          restore-keys: gradle-compiled-${{ runner.os }}-
       - name: Build and unit tests
         run: ./gradlew build --no-daemon --stacktrace
         shell: bash
+      - uses: actions/cache/save@v4
+        if: github.ref == 'refs/heads/main' && steps.compiled.outputs.cache-hit != 'true'
+        with:
+          path: ${{ env.GRADLE_USER_HOME }}/caches/build-cache-1
+          key: ${{ steps.compiled.outputs.cache-primary-key }}
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: test-reports-${{ matrix.os }}
           path: '**/build/reports/tests/**'
 
-  launcher:
-    name: Launcher (tests, setup, release files)
-    needs: test
+  launcher-test:
+    name: Launcher tests
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 'lts/*'
+      - name: Rust
+        run: rustup toolchain install stable --profile minimal && rustup default stable
+        shell: bash
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: launcher-tauri/src-tauri
+          cache-bin: false
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - name: Check the page
+        working-directory: launcher-tauri
+        shell: bash
+        run: |
+          npm ci
+          npm run build
+      - name: Unit tests
+        working-directory: launcher-tauri/src-tauri
+        run: cargo test --locked --workspace
+        shell: bash
+
+  # runs next to the tests; only `snapshot` waits for all of them
+  setup:
+    name: Launcher (setup, release files)
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -49,18 +103,25 @@ jobs:
         with:
           node-version: 'lts/*'
       - uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: true
+          gradle-home-cache-excludes: caches/build-cache-1
+      - uses: actions/cache/restore@v4
+        with:
+          path: ${{ env.GRADLE_USER_HOME }}/caches/build-cache-1
+          key: gradle-compiled-${{ runner.os }}-
+          restore-keys: gradle-compiled-${{ runner.os }}-
       - name: Rust
         run: rustup toolchain install stable --profile minimal && rustup default stable
         shell: bash
-      - name: Check the page
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: launcher-tauri/src-tauri
+          cache-bin: false
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - name: Page packages
         working-directory: launcher-tauri
-        shell: bash
-        run: |
-          npm ci
-          npm run build
-      - name: Unit tests
-        working-directory: launcher-tauri/src-tauri
-        run: cargo test --locked --workspace
+        run: npm ci
         shell: bash
       - name: Build the setup and the release folder
         run: ./gradlew :launcher:releaseDist --no-daemon
@@ -105,7 +166,7 @@ jobs:
   # LUMORA_SNAPSHOTS is "true" and both secrets exist. Production builds are never published from here.
   snapshot:
     name: Publish the snapshot build
-    needs: launcher
+    needs: [test, launcher-test, setup]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.LUMORA_SNAPSHOTS == 'true'
     runs-on: ubuntu-latest
     concurrency: snapshot
