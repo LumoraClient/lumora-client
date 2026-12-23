@@ -39,6 +39,10 @@ impl Expected {
         Self::new(Algo::Sha1, hex)
     }
 
+    pub fn sha256(hex: &str) -> Result<Self, String> {
+        Self::new(Algo::Sha256, hex)
+    }
+
     pub fn sha512(hex: &str) -> Result<Self, String> {
         Self::new(Algo::Sha512, hex)
     }

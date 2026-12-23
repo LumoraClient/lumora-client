@@ -4,11 +4,12 @@
   import { onMount } from "svelte";
   import { t } from "../lib/i18n";
   import { play } from "../lib/play.svelte";
+  import { builds } from "../lib/builds.svelte";
   import { theme } from "../lib/theme";
   import { renderScene, renderTwinkle, renderVeil } from "../lib/heroScene";
   import type { QuickPlayServer } from "../lib/api";
-  import logo from "../../../launcher-app/src/main/resources/lumora/icon-256.png";
-  import dragonUrl from "../../../launcher-app/src/main/resources/lumora/hero-dragon.png";
+  import logo from "../../resources/icon-256.png";
+  import dragonUrl from "../../resources/hero-dragon.png";
   import PlayButton from "./PlayButton.svelte";
   import Icon from "./Icon.svelte";
 
@@ -123,7 +124,7 @@
           onclick={() => onpicker(arrow)} />
       </span>
     </div>
-    <div class="overline">{play.overline}</div>
+    <div class="overline">{play.overline}{builds.label && play.overline ? `  ·  LUMORA ${builds.label.toUpperCase()}` : ""}</div>
     {#if servers.length > 0}
       <div class="quick">
         <span class="quick-title">{t("home.quick_play")}</span>

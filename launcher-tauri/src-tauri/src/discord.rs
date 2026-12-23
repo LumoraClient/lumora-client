@@ -17,7 +17,7 @@ use crate::AppState;
 
 /// Lumora's Discord application (a public identifier, no secret).
 const APP_ID: &str = "1568277782901948486";
-const LOGO: &str = "https://raw.githubusercontent.com/LumoraClient/lumora-launcher/main/launcher-app/src/main/resources/lumora/icon-256.png";
+const LOGO: &str = "https://raw.githubusercontent.com/LumoraClient/lumora-launcher/main/launcher-tauri/resources/icon-256.png";
 const POLL: Duration = Duration::from_secs(5);
 /// How soon a Discord that was not running is looked for again.
 const RETRY: Duration = Duration::from_secs(30);
@@ -263,7 +263,7 @@ mod tests {
     }
 
     fn game() -> RunningGame {
-        RunningGame { instance_id: "26.3".into(), pid: 1, status_file: Default::default(), started: 5_000, minecraft_version: "26.3".into(), label: "Vanilla" }
+        RunningGame { instance_id: "26.3".into(), pid: 1, status_file: Default::default(), started: 5_000, minecraft_version: "26.3".into(), label: "Vanilla", build: None }
     }
 
     #[test]

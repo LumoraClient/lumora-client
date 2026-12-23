@@ -1,0 +1,192 @@
+// Lumora builds on the release server (docs/BUILD_UPDATES.md): publish and manage.
+//
+//   node scripts/builds.mjs publish --channel snapshot|production [--description text] [--notes file.md]
+//        [--min-launcher version]                                             older launchers do not install it
+//   node scripts/builds.mjs promote <snapshot build id> [--notes file.md]     the tested files as a production draft
+//   node scripts/builds.mjs status <channel>/<id> active|deprecated|withdrawn|blocked|archived
+//   node scripts/builds.mjs recommend <channel>/<id>                          an older one: central rollback
+//   node scripts/builds.mjs texts <channel>/<id> [--description text] [--notes file.md] [--bug text]...
+//   node scripts/builds.mjs list [--channel ...]
+//
+// The jars come from `gradlew :launcher:stageBundled`. Secrets are only read, never printed:
+//   token  LUMORA_RELEASE_TOKEN or --token-file <file>
+//   key    LUMORA_BUILD_KEY (base64) or --key <file>; production defaults to ~/.lumora-signing/release-ed25519.key
+import { execFileSync } from "node:child_process";
+import { createHash, createPrivateKey, createPublicKey, randomInt, sign, verify } from "node:crypto";
+import { existsSync, readFileSync, statSync } from "node:fs";
+import { homedir } from "node:os";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const app = dirname(dirname(fileURLToPath(import.meta.url)));
+const root = dirname(app);
+const [command, ...rest] = process.argv.slice(2);
+const words = [];
+const options = {};
+for (let i = 0; i < rest.length; i++) {
+  if (rest[i] === "--allow-dirty") options["allow-dirty"] = true;
+  else if (rest[i].startsWith("--")) (options[rest[i].slice(2)] ??= []).push(rest[++i]);
+  else words.push(rest[i]);
+}
+const option = (name) => options[name]?.at(-1);
+const server = (option("server") ?? process.env.LUMORA_RELEASE_SERVER ?? "https://lumora.jardateien.de/api/v1").replace(/\/$/, "");
+const local = /^http:\/\/(127\.0\.0\.1|localhost)(:|\/)/.test(server);
+if (!server.startsWith("https://") && !local) fail("The release server needs https");
+
+function fail(text) {
+  console.error(text);
+  process.exit(1);
+}
+
+function token() {
+  const t = process.env.LUMORA_RELEASE_TOKEN ?? (option("token-file") && readFileSync(option("token-file"), "utf8"));
+  return t?.trim() || fail("No token: LUMORA_RELEASE_TOKEN or --token-file");
+}
+
+async function call(method, path, body, raw) {
+  const headers = { Authorization: `Bearer ${token()}` };
+  const r = await fetch(`${server}/${path}`, { method, headers, body: raw ?? (body && JSON.stringify(body)), redirect: "error" });
+  if (r.ok) return r.status === 204 ? null : r.json();
+  const text = await r.text();
+  let code = "";
+  try {
+    code = JSON.parse(text).error;
+  } catch {
+    // no JSON: the status says enough
+  }
+  fail(`${method} ${path}: HTTP ${r.status} ${code}`);
+}
+
+function property(name) {
+  const line = readFileSync(join(root, "gradle.properties"), "utf8").split(/\r?\n/).find((l) => l.startsWith(`${name}=`));
+  return line?.slice(name.length + 1).trim() ?? fail(`${name} is missing in gradle.properties`);
+}
+
+const git = (...args) => execFileSync("git", args, { cwd: root, encoding: "utf8" }).trim();
+const b64 = (text) => Buffer.from(text.trim(), "base64");
+
+function texts() {
+  const o = {};
+  if (option("description") !== undefined) o.description = option("description");
+  if (option("notes")) o.notes = readFileSync(option("notes"), "utf8").trim();
+  if (options.bug) o.knownBugs = options.bug.filter(Boolean);
+  return o;
+}
+
+/** Signs a manifest with the key of its channel and checks it against the public key the launchers have. */
+function signed(manifest) {
+  const production = manifest.channel === "production";
+  const file = option("key") ?? (production && !process.env.LUMORA_BUILD_KEY ? join(homedir(), ".lumora-signing", "release-ed25519.key") : null);
+  const text = file ? (existsSync(file) ? readFileSync(file, "utf8") : fail(`Signing key not found: ${file}`)) : process.env.LUMORA_BUILD_KEY;
+  if (!text) fail("No signing key: LUMORA_BUILD_KEY or --key");
+  const key = createPrivateKey({ key: b64(text), format: "der", type: "pkcs8" });
+  const bytes = Buffer.from(JSON.stringify(manifest));
+  const signature = sign(null, bytes, key);
+  if (!local && !trusted(manifest.channel).some((k) => verify(null, bytes, k, signature))) fail(`This key is not one the launcher accepts for ${manifest.channel}`);
+  return { manifest: bytes.toString("base64"), signature: signature.toString("base64") };
+}
+
+function trusted(channel) {
+  const lines = readFileSync(join(app, "resources", channel === "production" ? "update-key.pub" : "snapshot-keys.pub"), "utf8").split(/\r?\n/);
+  return lines.filter((l) => l.trim() && !l.startsWith("#")).map((l) => createPublicKey({ key: b64(l), format: "der", type: "spki" }));
+}
+
+/** The staged jars with what needs them: Minecraft versions (one jar may serve several) and mod loader variant. */
+function files() {
+  const dir = join(app, "build", "bundled");
+  const index = join(dir, "bundled-mods.json");
+  if (!existsSync(index)) fail("The Lumora jars are missing: run gradlew :launcher:stageBundled first");
+  const catalog = JSON.parse(readFileSync(join(app, "resources", "profiles.json"), "utf8"));
+  const usedBy = {};
+  for (const p of catalog.profiles) {
+    for (const id of p.mods) {
+      const name = catalog.artifacts.find((a) => a.id === id)?.fileName ?? fail(`Unknown artifact ${id}`);
+      (usedBy[name] ??= []).push(p.minecraftVersion);
+    }
+  }
+  return Object.entries(JSON.parse(readFileSync(index, "utf8"))).map(([name, sha512]) => {
+    const file = join(dir, name);
+    const data = readFileSync(file);
+    if (createHash("sha512").update(data).digest("hex") !== sha512) fail(`${name} does not match bundled-mods.json`);
+    const entry = { path: name, sha256: createHash("sha256").update(data).digest("hex"), size: statSync(file).size, type: "client" };
+    const variant = /^lumora-client-mc(.+)-(fabric|forge)\.jar$/.exec(name);
+    if (variant) return { file, entry: { ...entry, minecraft: [variant[1]], loader: variant[2] } };
+    if (name.startsWith("lumora-client-")) return { file, entry: { ...entry, minecraft: usedBy[name] ?? fail(`No profile uses ${name}`) } };
+    return { file, entry: { ...entry, type: name === "lumora-loader.jar" ? "loader" : "addon" } };
+  });
+}
+
+function manifest(channel, buildId, buildNumber, list) {
+  return {
+    manifestVersion: 1,
+    channel,
+    buildId,
+    buildNumber,
+    version: property("lumora.version"),
+    commit: git("rev-parse", "HEAD"),
+    created: new Date().toISOString(),
+    ...(option("min-launcher") && { minLauncherVersion: option("min-launcher") }),
+    dataSchemaVersion: Number(property("lumora.dataSchemaVersion")),
+    minecraftVersions: [...new Set(list.filter((f) => !f.loader).flatMap((f) => f.minecraft ?? []))],
+    files: list,
+  };
+}
+
+const randomId = () => Array.from({ length: 6 }, () => "abcdefghijklmnopqrstuvwxyz0123456789"[randomInt(36)]).join("");
+
+async function register(m) {
+  const b = await call("POST", "admin/builds", { ...signed(m), ...texts() });
+  console.log(`${m.channel}/${m.buildId} (#${m.buildNumber}, ${m.files.length} files): ${b.status}`);
+  if (b.status === "draft") console.log(`Release it with: node scripts/builds.mjs status ${m.channel}/${m.buildId} active`);
+}
+
+async function publish() {
+  const channel = option("channel");
+  if (channel !== "snapshot" && channel !== "production") fail("--channel snapshot or production");
+  if (git("status", "--porcelain", "--untracked-files=no") && !options["allow-dirty"]) fail("There are uncommitted changes: a build has to match its commit");
+  if (git("rev-parse", "--is-shallow-repository") === "true") fail("The whole history is needed for the build number");
+  const list = files();
+  const number = Number(git("rev-list", "--count", "HEAD"));
+  const m = manifest(channel, channel === "production" ? property("lumora.version") : randomId(), number, list.map((f) => f.entry));
+  signed(m); // a missing key ends this before anything is uploaded
+  const { missing } = await call("POST", "admin/files/missing", { sha256: m.files.map((f) => f.sha256) });
+  const upload = list.filter((f) => missing.includes(f.entry.sha256));
+  console.log(`Uploading ${upload.length} of ${list.length} files (${(upload.reduce((s, f) => s + f.entry.size, 0) / 1048576).toFixed(1)} MB)`);
+  for (const f of upload) await call("PUT", `admin/files/${f.entry.sha256}`, null, readFileSync(f.file));
+  await register(m);
+}
+
+/** The same files as a tested snapshot, signed again as production; nothing is uploaded. */
+async function promote(id) {
+  const s = await call("GET", `builds/snapshot/${encodeURIComponent(id)}/manifest`);
+  const bytes = Buffer.from(s.manifest, "base64");
+  if (!local && !trusted("snapshot").some((k) => verify(null, bytes, k, Buffer.from(s.signature, "base64")))) fail("The signature of the snapshot is not valid");
+  const m = JSON.parse(bytes.toString());
+  await register({ ...m, channel: "production", buildId: m.version, created: new Date().toISOString() });
+}
+
+const target = () => (/^(production|snapshot)\/[A-Za-z0-9._-]+$/.test(words[0] ?? "") ? words[0] : fail("Expected <channel>/<build id>"));
+const show = (b) => console.log(`${b.buildId}  #${b.buildNumber}  ${b.version}  ${b.status}${b.recommended ? "  recommended" : ""}`);
+
+switch (command) {
+  case "publish":
+    await publish();
+    break;
+  case "promote":
+    await promote(words[0] ?? fail("Expected the snapshot's build id"));
+    break;
+  case "status":
+    show(await call("POST", `admin/builds/${target()}/status`, { status: words[1] }));
+    break;
+  case "recommend":
+    show(await call("POST", `admin/builds/${target()}/recommend`, {}));
+    break;
+  case "texts":
+    show(await call("POST", `admin/builds/${target()}/texts`, texts()));
+    break;
+  case "list":
+    (await call("GET", `builds?channel=${option("channel") === "snapshot" ? "snapshot" : "production"}`)).builds.forEach(show);
+    break;
+  default:
+    fail("publish | promote | status | recommend | texts | list (see the top of this file)");
+}

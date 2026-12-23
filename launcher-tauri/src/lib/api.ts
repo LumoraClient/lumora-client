@@ -146,6 +146,8 @@ export interface PlayEvent {
   crashReport: string | null;
   outputLog: string | null;
   error: [string, string[]] | null;
+  /** Several failed starts in a row: a Lumora build to go back to. */
+  fallback: string | null;
 }
 
 export const api = {

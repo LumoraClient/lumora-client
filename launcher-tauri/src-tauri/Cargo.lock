@@ -2132,6 +2132,26 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "5d15f86d12da44cd8d4ec3c73984537eb7f4cadcb9776a575a0a8a05ca11005c"
 
 [[package]]
+name = "lumora-builds"
+version = "0.1.0"
+dependencies = [
+ "base64 0.23.1",
+ "ed25519-dalek",
+ "futures-util",
+ "hex",
+ "log",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "sha2",
+ "tempfile",
+ "tokio",
+ "tokio-util",
+ "url",
+ "wiremock",
+]
+
+[[package]]
 name = "lumora-launcher"
 version = "0.1.0"
 dependencies = [
@@ -2141,6 +2161,7 @@ dependencies = [
  "futures-util",
  "hex",
  "log",
+ "lumora-builds",
  "png",
  "rand",
  "regex",

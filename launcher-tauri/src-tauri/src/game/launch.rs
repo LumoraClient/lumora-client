@@ -59,6 +59,8 @@ pub struct Identity {
     pub uuid: String,
     pub access_token: String,
     pub xuid: Option<String>,
+    /// Minecraft's official demo mode (smoke test).
+    pub demo: bool,
 }
 
 impl Drop for Identity {
@@ -154,7 +156,7 @@ pub fn build(r: &Request, os: &Os) -> Vec<String> {
         vars.insert("resolution_width", w.to_string());
         vars.insert("resolution_height", h.to_string());
     }
-    let mut features: HashMap<&str, bool> = HashMap::from([("is_demo_user", false), ("has_custom_resolution", r.window.is_some())]);
+    let mut features: HashMap<&str, bool> = HashMap::from([("is_demo_user", r.identity.demo), ("has_custom_resolution", r.window.is_some())]);
     match r.quick_play {
         Some(QuickPlay::Singleplayer(t)) => {
             features.insert("is_quick_play_singleplayer", true);
@@ -191,6 +193,10 @@ pub fn build(r: &Request, os: &Os) -> Vec<String> {
             let (host, port) = split_host_port(target);
             game.extend(["--server".into(), host, "--port".into(), port]);
         }
+    }
+    if r.identity.demo && !game.iter().any(|a| a == "--demo") {
+        // the old argument format has no feature rules
+        game.push("--demo".into());
     }
     cmd.extend(game);
     cmd

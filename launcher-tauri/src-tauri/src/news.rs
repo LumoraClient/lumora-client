@@ -24,7 +24,7 @@ use crate::{AppState, UiError};
 
 type CmdResult<T> = Result<T, UiError>;
 
-const NEWS_JSON: &str = include_str!("../../../launcher-core/src/main/resources/lumora/news.json");
+const NEWS_JSON: &str = include_str!("../../resources/news.json");
 const CHANGELOG_MD: &str = include_str!("../../../docs/CHANGELOG.md");
 
 const BASE: &str = "https://launchercontent.mojang.com";
@@ -751,7 +751,7 @@ mod tests {
         let f = lumora_feed();
         assert!(!f.items.is_empty() && f.items.iter().all(|i| !i.id.is_empty() && i.date.is_some()));
         assert!(!f.changes.is_empty() && !f.changes[0].items.is_empty());
-        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../launcher-core/src/main/resources/lumora/news");
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../resources/news");
         for n in array(&BUNDLED, "news") {
             let a = lumora_article(n);
             let pictures = a.blocks.iter().filter_map(|b| if let Block::Image { image, .. } = b { Some(image) } else { None }).chain(&a.hero);

@@ -96,6 +96,9 @@ java -jar lumora-social-server.jar [--port 25600] [--bind 0.0.0.0] [--data ./lum
 | `--data` | Datenordner, nur ohne Datenbank (Dateispeicher für Tests und Entwicklung) |
 | `--import` | kopiert einen alten Datenordner einmalig in eine leere Datenbank |
 | `--tls-keystore` | PKCS12-Keystore für `wss://` direkt im Server; Passwort in `LUMORA_SOCIAL_TLS_PASSWORD` |
+| `--releases-port` | zusätzlich der Dienst für Lumora-Builds, nur auf `127.0.0.1` ([BUILD_UPDATES.md](BUILD_UPDATES.md)); braucht die Datenbank |
+| `--set-role <uuid> <rolle>` | setzt die Rolle eines Kontos (`user`, `lac_plus`, `gremium`, `team`, `founder`) und beendet sich |
+| `--release-token <name> <upload\|manage> <datei>` | schreibt einen Zugriffstoken für Builds in eine neue Datei und beendet sich |
 | `--dev-auth` | **Nur zum Testen**: keine Mojang-Prüfung. Startet nur zusammen mit `--bind 127.0.0.1` |
 
 Das Datenbankschema entsteht beim Start aus `db/V*.sql` (Tabelle `schema_version`), spätere Änderungen kommen als neue

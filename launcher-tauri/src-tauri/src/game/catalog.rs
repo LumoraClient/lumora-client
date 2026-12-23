@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 
 use super::hashing::Expected;
 
-const PROFILES_JSON: &str = include_str!("../../../../launcher-core/src/main/resources/lumora/profiles.json");
+const PROFILES_JSON: &str = include_str!("../../../resources/profiles.json");
 
 #[derive(Deserialize, Serialize, Clone, Debug)]
 #[serde(rename_all = "camelCase")]
@@ -85,6 +85,12 @@ struct Document {
     default_profile: String,
     profiles: Vec<Profile>,
     artifacts: Vec<Artifact>,
+}
+
+/// Ids of the shipped profiles.
+pub fn profile_ids() -> Vec<String> {
+    let doc: Document = serde_json::from_str(PROFILES_JSON).expect("profiles.json shipped with the launcher is valid");
+    doc.profiles.into_iter().map(|p| p.id).collect()
 }
 
 pub struct Catalog {

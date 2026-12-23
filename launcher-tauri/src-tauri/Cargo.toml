@@ -5,6 +5,9 @@ description = "Lumora Launcher"
 edition = "2021"
 publish = false
 
+[workspace]
+members = ["crates/lumora-builds"]
+
 [lib]
 name = "lumora_launcher_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
@@ -22,6 +25,7 @@ flate2 = "1.1.11"
 futures-util = "0.3.34"
 hex = "0.4.3"
 log = "0.4.35"
+lumora-builds = { path = "crates/lumora-builds" }
 rand = "0.10.5"
 png = "0.18.1"
 regex = "1.13.2"

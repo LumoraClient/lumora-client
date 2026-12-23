@@ -11,6 +11,7 @@
   import { playTime } from "../lib/instanceUi";
   import { family, versionArt } from "../lib/versionArt";
   import { longDate, news, sourceLabel } from "../lib/news.svelte";
+  import { builds } from "../lib/builds.svelte";
   import { launcherUpdate } from "../lib/launcherUpdate.svelte";
   import type { IconKind } from "../lib/icons";
   import ContextMenu, { type MenuEntry } from "./ContextMenu.svelte";
@@ -182,6 +183,9 @@
           {/if}
           {#if !loading && launcherUpdate.components.length > 0}
             <button class="all updates" onclick={() => launcherUpdate.offerComponents()}>{tn("home.stat.updates", launcherUpdate.components.length)}&nbsp; →</button>
+          {/if}
+          {#if builds.update}
+            <button class="all updates" onclick={() => onnavigate("builds")}>{t("home.lumora_update", builds.update)}&nbsp; →</button>
           {/if}
         </div>
       </div>

@@ -13,7 +13,7 @@ import java.util.Base64;
  *   java packaging/SignRelease.java keygen <private key file> <public key file>   (once; keep the private key secret)
  *   java packaging/SignRelease.java sign <private key file> build/release/SHA256SUMS.txt   (writes SHA256SUMS.txt.sig)
  * The private key never belongs in the repository. The public key goes to
- * launcher-core/src/main/resources/lumora/update-key.pub.
+ * launcher-tauri/resources/update-key.pub.
  */
 public final class SignRelease {
     public static void main(String[] a) throws Exception {

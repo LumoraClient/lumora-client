@@ -11,7 +11,7 @@ import java.io.IOException;
 
 /**
  * Pictures of the launcher setup (NSIS, src-tauri/nsis) from the Lumora icon, in twice the size the setup shows:
- *   java packaging/InstallerArt.java packaging/icons/icon-256.png launcher-app/src/main/resources/lumora/fonts/silkscreen-regular.ttf launcher-tauri/src-tauri/nsis
+ *   java packaging/InstallerArt.java packaging/icons/icon-256.png launcher-tauri/resources/fonts/silkscreen-regular.ttf launcher-tauri/src-tauri/nsis
  */
 public final class InstallerArt {
     public static void main(String[] a) throws Exception {

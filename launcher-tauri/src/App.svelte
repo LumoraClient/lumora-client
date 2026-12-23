@@ -30,6 +30,8 @@
   import { launcherUpdate } from "./lib/launcherUpdate.svelte";
   import InstancesPage from "./pages/InstancesPage.svelte";
   import DiscoverPage from "./pages/DiscoverPage.svelte";
+  import BuildsPage from "./pages/BuildsPage.svelte";
+  import { builds } from "./lib/builds.svelte";
   import SettingsPage from "./pages/SettingsPage.svelte";
   import CrashesPage from "./pages/CrashesPage.svelte";
   import DiagnosticsPage from "./pages/DiagnosticsPage.svelte";
@@ -47,6 +49,7 @@
     { kind: "item", id: "browser", label: t("nav.browser"), icon: "compass" },
     { kind: "item", id: "performance", label: t("nav.performance"), icon: "chart" },
     { kind: "item", id: "library", label: t("nav.library"), icon: "puzzle" },
+    { kind: "item", id: "builds", label: t("nav.builds"), icon: "archive" },
     { kind: "item", id: "account", label: t("nav.account"), icon: "user" },
     { kind: "item", id: "settings", label: t("nav.settings"), icon: "gear" },
     { kind: "separator" },
@@ -57,7 +60,7 @@
     { kind: "item", id: "crashes", label: t("nav.crashes"), icon: "alert" },
   ];
   // logs and diagnostics are not on the rail: the settings page opens them
-  const READY = new Set(["home", "library", "performance", "news", "social", "servers", "instances", "browser", "account", "settings", "crashes", "logs", "diagnostics"]);
+  const READY = new Set(["home", "library", "performance", "builds", "news", "social", "servers", "instances", "browser", "account", "settings", "crashes", "logs", "diagnostics"]);
 
   /** Items of the ported pages; a separator only when both of its groups have an item. */
   function visible(): NavEntry[] {
@@ -208,21 +211,48 @@
   }
 
   /** Start failure (LauncherWindow.error) and crash (showCrashDialog) as modal dialogs, wherever the player is. */
-  let message = $state<{ title: string; text: string; options: string[]; crash: boolean; kind?: "error" | "info" } | null>(null);
+  let message = $state<{ title: string; text: string; options: string[]; crash: boolean; kind?: "error" | "info"; then?: (index: number) => void } | null>(null);
   let seen: PlayEvent | null = null;
   $effect(() => {
     const e = play.last;
     if (!e || e === seen) return;
     seen = e;
     if (e.state === "failed" && e.error) {
-      message = { title: t("play.failed"), text: t(e.error[0], ...e.error[1]), options: [t("common.close")], crash: false };
+      startFailed(...e.error);
     } else if (e.state === "exited" && e.exitCode !== null && e.exitCode !== 0) {
-      showCrash(e.instanceId, e.exitCode, e.crashReport);
+      showCrash(e.instanceId, e.exitCode, e.crashReport, e.fallback);
     }
   });
 
+  /** A start that failed because of the Lumora build offers the way out. */
+  function startFailed(key: string, args: string[]) {
+    const title = t("play.failed");
+    const text = t(key, ...args);
+    if (key === "builds.error.data_newer" || key === "builds.error.no_backup") {
+      const backup = key === "builds.error.data_newer";
+      const options = [...(backup ? [t("builds.data.backup")] : []), t("builds.data.separate"), t("common.cancel")];
+      const again = async (useBackup: boolean) => {
+        await builds.dataChoice(useBackup);
+        startPlay();
+      };
+      message = { title, text, options, crash: false, kind: "info", then: (i) => i >= 0 && i < options.length - 1 && again(backup && i === 0) };
+    } else if (key === "builds.error.blocked" && args[2]) {
+      const [, , instead] = args;
+      const again = async () => {
+        await builds.use(builds.state?.channel ?? "production", instead, false);
+        startPlay();
+      };
+      const failed = (e: unknown) => (message = { title, text: te(e), options: [t("common.close")], crash: false });
+      message = { title, text, options: [t("builds.fallback.use", instead), t("builds.open"), t("common.close")], crash: false, then: (i) => (i === 0 ? again().catch(failed) : i === 1 && show("builds")) };
+    } else if (key.startsWith("builds.error.")) {
+      message = { title, text, options: [t("builds.open"), t("common.close")], crash: false, then: (i) => i === 0 && show("builds") };
+    } else {
+      message = { title, text, options: [t("common.close")], crash: false };
+    }
+  }
+
   /** showCrashDialog: headline, exception, likely cause and tips of the report, then view / start again / close. */
-  async function showCrash(instance: string, code: number, file: string | null) {
+  async function showCrash(instance: string, code: number, file: string | null, fallback: string | null) {
     let text = `${t("crash.dialog.exited")} (Code ${code})`;
     if (file) {
       try {
@@ -236,12 +266,32 @@
         // the short text stays
       }
     }
+    if (fallback) {
+      const channel = builds.state?.channel ?? "production";
+      message = {
+        title: t("crash.dialog.title"),
+        text: `${text}\n\n${t("builds.fallback", fallback)}`,
+        options: [t("builds.fallback.use", fallback), t("crash.dialog.view"), t("common.close")],
+        crash: false,
+        then: async (i) => {
+          if (i === 1) show("crashes");
+          if (i !== 0) return;
+          try {
+            await builds.use(channel, fallback);
+          } catch (e) {
+            message = { title: t("nav.builds"), text: te(e), options: [t("common.close")], crash: false };
+          }
+        },
+      };
+      return;
+    }
     message = { title: t("crash.dialog.title"), text, options: [t("crash.dialog.view"), t("crash.dialog.restart"), t("common.close")], crash: true };
   }
 
   function messageChosen(i: number) {
-    const crash = message?.crash;
+    const { crash, then } = message ?? {};
     message = null;
+    then?.(i);
     if (crash && i === 0) show("crashes");
     else if (crash && i === 1) startPlay();
   }
@@ -294,6 +344,7 @@
     applyAppearance(await api.appearance());
     social.init().catch(() => {});
     news.checkUnseen();
+    builds.init().catch(() => {});
     unlistenQuit = await listen("quit-requested", () => (quitting = true));
     // Einstellungen › Darstellung › Startseite (pages not ported yet open the start page)
     try {
@@ -302,6 +353,7 @@
       if (READY.has(start)) show(start);
       if (checkForUpdates) {
         launcherUpdate.check(false);
+        builds.auto();
         launcherUpdate.checkComponents();
       }
     } catch {
@@ -359,6 +411,8 @@
             <LibraryPage onquickplay={quickStart} />
           {:else if page === "performance"}
             <PerformancePage />
+          {:else if page === "builds"}
+            <BuildsPage onplay={() => startPlay()} />
           {:else if page === "news"}
             <NewsPage />
           {:else if page === "social"}

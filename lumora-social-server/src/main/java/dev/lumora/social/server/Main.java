@@ -10,7 +10,12 @@ import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.attribute.PosixFilePermissions;
 import java.security.KeyStore;
+import java.security.PublicKey;
+import java.util.HashMap;
+import java.util.Locale;
+import java.util.Map;
 import java.util.concurrent.CountDownLatch;
 
 /**
@@ -81,6 +86,9 @@ public final class Main {
         Path importDir = null;
         boolean behindProxy = false;
         boolean dev = false;
+        int releasesPort = 0;
+        String[] role = null;
+        String[] token = null;
         for (int i = 0; i < args.length; i++) {
             switch (args[i]) {
                 case "--port" -> port = Integer.parseInt(args[++i]);
@@ -90,6 +98,9 @@ public final class Main {
                 case "--dev-auth" -> dev = true;
                 case "--import" -> importDir = Path.of(args[++i]);
                 case "--behind-proxy" -> behindProxy = true;
+                case "--releases-port" -> releasesPort = Integer.parseInt(args[++i]);
+                case "--set-role" -> role = new String[]{args[++i], args[++i]};
+                case "--release-token" -> token = new String[]{args[++i], args[++i], args[++i]};
                 case "--quiet" -> Log.quiet = true;
                 case "--help", "-h" -> {
                     System.out.println("Lumora Social server (protocol " + Rules.PROTOCOL + ")\n"
@@ -99,6 +110,12 @@ public final class Main {
                             + "  --tls-keystore <p12>   TLS (wss://); password in env LUMORA_SOCIAL_TLS_PASSWORD\n"
                             + "  --dev-auth             no Mojang check, only with --bind 127.0.0.1 (testing)\n"
                             + "  --import <dir>         copy a file data directory into an empty database once\n"
+                            + "  --releases-port <n>    also the release service (builds for the launcher) on 127.0.0.1, needs a database;\n"
+                            + "                         files in <data>/releases, public keys (base64) in env\n"
+                            + "                         LUMORA_RELEASE_KEY_PRODUCTION and LUMORA_RELEASE_KEY_SNAPSHOT\n"
+                            + "  --set-role <uuid> <role>   user, lac_plus, gremium, team or founder; then exits\n"
+                            + "  --release-token <name> <upload|manage> <file>   new token for the build pipeline (valid one year),\n"
+                            + "                         written to a new file only its owner can read; then exits\n"
                             + "Database: env LUMORA_DB_URL (jdbc:postgresql://...), LUMORA_DB_USER, LUMORA_DB_PASSWORD;\n"
                             + "without LUMORA_DB_URL the server keeps its data in files (--data).");
                     return;
@@ -108,6 +125,10 @@ public final class Main {
                     System.exit(2);
                 }
             }
+        }
+        if (role != null || token != null) {
+            administrate(role, token);
+            return;
         }
         SSLContext tls = keystore == null ? null : tls(keystore);
         if (dev) {
@@ -132,13 +153,74 @@ public final class Main {
         Running r = start(new InetSocketAddress(InetAddress.getByName(bind), port), store, tls, dev, behindProxy);
         Log.info("Lumora Social server listening on " + bind + ":" + r.port() + (tls != null ? " (TLS)" : " (no TLS)")
                 + ", data: " + where);
+        ReleaseService releases = releasesPort == 0 ? null : releases(releasesPort, data, dev);
         CountDownLatch stop = new CountDownLatch(1);
         Runtime.getRuntime().addShutdownHook(new Thread(() -> {
             Log.info("Stopping");
             r.close();
+            if (releases != null) {
+                releases.close();
+            }
             stop.countDown();
         }));
         stop.await();
+    }
+
+    private static ReleaseStore releaseStore() throws IOException {
+        // also creates or updates the tables
+        PgStore pg = PgStore.fromEnvironment();
+        if (pg == null) {
+            throw new IllegalArgumentException("This needs a database (LUMORA_DB_URL)");
+        }
+        pg.close();
+        return new ReleaseStore(System.getenv("LUMORA_DB_URL").strip(), System.getenv("LUMORA_DB_USER"), System.getenv("LUMORA_DB_PASSWORD"));
+    }
+
+    private static ReleaseService releases(int port, Path data, boolean dev) throws Exception {
+        Map<String, PublicKey> keys = new HashMap<>();
+        for (String channel : new String[]{"production", "snapshot"}) {
+            String key = System.getenv("LUMORA_RELEASE_KEY_" + channel.toUpperCase(Locale.ROOT));
+            if (key != null && !key.isBlank()) {
+                keys.put(channel, ReleaseManifest.key(key));
+            }
+        }
+        ReleaseService s = new ReleaseService(new InetSocketAddress(InetAddress.getLoopbackAddress(), port), releaseStore(),
+                data.resolve("releases"), keys, new MojangVerifier(), dev);
+        Log.info("Release service listening on 127.0.0.1:" + s.port() + ", accepts builds for " + keys.keySet());
+        return s;
+    }
+
+    /** Commands for the administrator of the server; there is no way to do this over the network. */
+    private static void administrate(String[] role, String[] token) throws Exception {
+        try (ReleaseStore store = releaseStore()) {
+            if (role != null) {
+                String uuid = Rules.uuid(role[0]);
+                if (uuid == null || !ReleaseStore.ROLES.contains(role[1])) {
+                    throw new IllegalArgumentException("--set-role <uuid> <user|lac_plus|gremium|team|founder>");
+                }
+                if (!store.setRole(uuid, role[1])) {
+                    throw new IllegalArgumentException("This account has never signed in to Lumora");
+                }
+                Log.info("Role of " + uuid + " is now " + role[1]);
+            }
+            if (token != null) {
+                String permission = switch (token[1]) {
+                    case "upload" -> ReleaseStore.UPLOAD;
+                    case "manage" -> ReleaseStore.MANAGE;
+                    default -> throw new IllegalArgumentException("--release-token <name> <upload|manage> <file>");
+                };
+                Path file = Path.of(token[2]);
+                Files.createFile(file); // never overwrites
+                if (Files.getFileStore(file).supportsFileAttributeView("posix")) {
+                    Files.setPosixFilePermissions(file, PosixFilePermissions.fromString("rw-------"));
+                }
+                String secret = ReleaseService.random(32);
+                Files.writeString(file, secret);
+                long now = System.currentTimeMillis();
+                store.saveToken(ReleaseService.sha256(secret), token[0], permission, now, now + 365L * 24 * 3600 * 1000);
+                Log.info("Token " + token[0] + " (" + permission + ") written to " + file.toAbsolutePath());
+            }
+        }
     }
 
     /** Copies a file data directory (state.json, messages/) into an empty database; refuses a database with data. */

@@ -1,49 +1,38 @@
 Lumora Client - Kurzanleitung (Windows 10/11, 64 Bit)
 =====================================================
 
-1. Entpacken (ZIP) oder Setup ausführen.
-2. LumoraLauncher.exe per Doppelklick starten.
-   Windows SmartScreen: Die EXE ist NICHT code-signiert. Beim ersten Start
+1. LumoraLauncher-<version>-setup.exe ausführen. Adminrechte sind nicht nötig.
+   Windows SmartScreen: Das Setup ist NICHT code-signiert. Beim ersten Start
    ggf. "Weitere Informationen" -> "Trotzdem ausführen" wählen. Prüfe vorher
    die SHA-256-Prüfsumme mit SHA256SUMS.txt:
-       certutil -hashfile LumoraLauncher\LumoraLauncher.exe SHA256
-3. Version wählen (1.8.9 bis 26.3, Standard 26.1.2). Jede Version hat einen
-   eigenen Spielordner und die Lumora-Oberfläche.
-4. Auf "Spielen" klicken.
-   - Beim ersten Mal lädt der Launcher Minecraft, Fabric Loader, die
-     Java-Laufzeit von Mojang und die Mods (je nach Version einige hundert MB).
-     Jede Datei wird per Prüfsumme kontrolliert.
-   - Danach öffnet sich die Microsoft-Anmeldeseite im Browser. Mit dem
-     Microsoft-Konto anmelden, dem Minecraft: Java Edition gehört - der
-     Launcher übernimmt die Anmeldung danach automatisch. Das Passwort wird
-     nur bei Microsoft eingegeben. (Alternative im Anmeldefenster:
-     "Mit Code anmelden".)
-5. Ab dann startet "Spielen" das Spiel direkt.
+       certutil -hashfile LumoraLauncher-<version>-setup.exe SHA256
+   LumoraClient.exe ist dasselbe Setup für Spieler, deren alter Launcher
+   (bis 0.3.107) sich selbst aktualisiert.
+2. Im Launcher mit dem Microsoft-Konto anmelden, dem Minecraft: Java Edition
+   gehört. Das Passwort wird nur bei Microsoft eingegeben.
+3. Version wählen (1.8.9 bis 26.3) und auf "Spielen" klicken. Beim ersten Mal
+   lädt der Launcher Minecraft und die Java-Laufzeit von Mojang (je nach
+   Version einige hundert MB). Jede Datei wird per Prüfsumme kontrolliert.
+
+Umstieg vom alten Launcher
+- Konten, Instanzen, Welten, Spielzeit und Einstellungen werden beim ersten
+  Start übernommen. Die alten Programmdateien entfernt der neue Launcher selbst.
 
 Voraussetzungen
-- Eine gekaufte Minecraft: Java Edition.
-- Internet beim ersten Start.
-- Für die Microsoft-Anmeldung muss in "Einstellungen" eine Azure-Client-ID
-  hinterlegt sein, die von Mojang für die Minecraft-API freigeschaltet ist
-  (Verteiler tragen sie per LUMORA_MS_CLIENT_ID oder in den Einstellungen ein).
-  Ohne diese ID ist keine Anmeldung möglich - siehe docs/BUILD.md.
+- Eine gekaufte Minecraft: Java Edition und Internet beim ersten Start.
 
 Freunde, Gruppen und Chat (Lumora Social)
 - Im Launcher unter "Freunde", im Spiel mit der Taste U oder "Freunde" im
-  Haupt- und ESC-Menü.
-- Braucht einen Lumora-Social-Server, den du oder jemand aus deiner Runde
-  betreibt: Ordner "LumoraSocialServer", start-server.bat ausführen (nutzt die
-  Java-Laufzeit des Launchers). Im lokalen Netz reicht die IP-Adresse dieses
-  PCs, im Internet ist wss:// (TLS) nötig - siehe LumoraSocialServer\SOCIAL.md.
-- Anmeldung über das Minecraft-Konto (offizieller Mojang-Sitzungsdienst), kein
-  Passwort. Nachrichten liegen im Klartext auf dem Server.
+  Haupt- und ESC-Menü. Anmeldung über das Minecraft-Konto, kein Passwort.
+- Wer einen eigenen Server betreiben will: LumoraSocialServer-<version>.zip
+  entpacken, start-server.bat ausführen (braucht Java 21 oder neuer), siehe
+  SOCIAL.md. Nachrichten liegen im Klartext auf dem Server.
 
 Daten & Logs
-- Einstellungen, Logs, Spieldaten: %APPDATA%\LumoraClient
-- Launcher-Log:  %APPDATA%\LumoraClient\logs\launcher.log
-- Spiel-Ausgabe: %APPDATA%\LumoraClient\instances\<profil>\logs\
+- Einstellungen, Logs, Konten: %APPDATA%\LumoraClient
 - Zugangstoken werden nie in Logs geschrieben und unter Windows mit DPAPI
   verschlüsselt gespeichert.
+- Eine Deinstallation über die Windows-Einstellungen lässt die Daten liegen.
 
 Lizenzen: siehe Ordner "licenses". Dieses Projekt ist nicht von Mojang,
-Microsoft, CaffeineMC, xCollateral, ViaVersion oder LabyMedia autorisiert.
+Microsoft oder LabyMedia autorisiert.

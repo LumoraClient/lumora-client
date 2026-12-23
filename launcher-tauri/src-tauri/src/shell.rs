@@ -202,18 +202,17 @@ pub fn set_autostart(on: bool) -> bool {
     !on && autostart_enabled() == Some(false)
 }
 
-/// "Mit Windows starten" was switched on in the Java launcher: the entry starts this launcher from now on (else both
-/// would want the same folder). Only the installed launcher does this, and only for the player's normal folder.
-pub fn adopt_autostart() {
-    if autostart_exe().is_none_or(|e| !e.with_file_name("uninstall.exe").is_file()) || std::env::var_os("LUMORA_HOME").is_some() {
-        return;
+/// The installed launcher in the player's normal folder (no development build, no test folder).
+pub(crate) fn installed_for_player() -> bool {
+    autostart_exe().is_some_and(|e| e.with_file_name("uninstall.exe").is_file()) && std::env::var_os("LUMORA_HOME").is_none()
+}
+
+/// "Mit Windows starten" was switched on in the Java launcher: the entry starts this launcher from now on.
+pub(crate) fn adopt_autostart() {
+    let old = reg(&["query", RUN_KEY, "/v", RUN_VALUE]).is_some_and(|(ok, out)| ok && is_java_launcher(&out));
+    if old && set_autostart(true) {
+        log::info!("Autostart taken over from the Java launcher");
     }
-    std::thread::spawn(|| {
-        let old = reg(&["query", RUN_KEY, "/v", RUN_VALUE]).is_some_and(|(ok, out)| ok && is_java_launcher(&out));
-        if old && set_autostart(true) {
-            log::info!("Autostart taken over from the Java launcher");
-        }
-    });
 }
 
 /// Whether a Run entry starts the Java launcher's EXE.

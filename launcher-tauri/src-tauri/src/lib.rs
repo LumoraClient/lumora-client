@@ -5,6 +5,8 @@
 mod account_commands;
 mod accounts;
 mod auth;
+mod builds;
+mod cli;
 mod content;
 mod content_commands;
 mod crash;
@@ -15,6 +17,7 @@ mod game;
 mod history;
 mod i18n;
 mod instance_lock;
+mod legacy;
 mod library;
 mod nbt;
 mod pack;
@@ -473,6 +476,7 @@ async fn play_start(
             uuid: s.uuid.replace('-', ""),
             access_token: s.access_token.clone().unwrap_or_default(),
             xuid: s.xuid.clone(),
+            demo: false,
         })
     };
     let key = instance.unwrap_or_else(|| state.game.selection().selected.key);
@@ -505,11 +509,17 @@ fn app_quit(app: AppHandle) {
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let paths = LauncherPaths::new(LauncherPaths::default_root());
-    let start_config = game::config::Config::load(&paths.config_file());
-    i18n::init(shell::language(&start_config));
-    let tray = std::env::args().any(|a| a == "--tray");
+    i18n::init(shell::language(&game::config::Config::load(&paths.config_file())));
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    if let Some(code) = cli::run(&args, &paths, &bundled_dir()) {
+        std::process::exit(code);
+    }
+    let tray = args.iter().any(|a| a == "--tray");
     // one launcher per Lumora folder, the Java launcher included
     let Ok(lock) = instance_lock::start(paths.root(), tray) else { return };
+    let taken_over = if lock.is_some() { legacy::take_over(&paths, &game::catalog::profile_ids()) } else { Vec::new() };
+    let start_config = game::config::Config::load(&paths.config_file());
+    let launcher_dir = paths.root().to_path_buf();
     let state = AppState {
         accounts: AccountStore::new(&paths.auth_dir()),
         auth: Authenticator::new(net::client()),
@@ -544,7 +554,8 @@ pub fn run() {
                 let handle = app.handle().clone();
                 lock.serve(move || shell::show(&handle));
             }
-            shell::adopt_autostart();
+            taken_over.iter().for_each(|n| log::info!("From the old launcher: {n}"));
+            legacy::remove_program(&launcher_dir);
             discord::start(app.handle());
             social::apply(app.handle());
             Ok(())
@@ -590,6 +601,19 @@ pub fn run() {
             loader_versions,
             lumora_versions,
             lumora_on_loader,
+            builds::builds_state,
+            builds::builds_refresh,
+            builds::builds_auto,
+            builds::builds_install,
+            builds::builds_cancel,
+            builds::builds_use,
+            builds::builds_use_shipped,
+            builds::builds_automatic,
+            builds::builds_protect,
+            builds::builds_remove,
+            builds::builds_set_channel,
+            builds::builds_set_keep,
+            builds::builds_data_choice,
             play_running,
             play_start,
             play_cancel,

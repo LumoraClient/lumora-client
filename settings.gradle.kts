@@ -14,9 +14,9 @@ dependencyResolutionManagement {
 
 rootProject.name = "lumora-client"
 
-// Version-independent launcher (no Minecraft classes on its classpath).
-include(":launcher-core")
-include(":launcher-app")
+// The launcher (Rust/Tauri): collects the Lumora jars it ships, builds its setup and the release folder.
+include(":launcher")
+project(":launcher").projectDir = file("launcher-tauri")
 
 // Client extension framework: public addon/widget API and its Minecraft-independent implementation.
 // Both are plain Java 21 (the oldest supported runtime) and are bundled into every companion mod jar.

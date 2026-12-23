@@ -118,6 +118,7 @@ class PlayState {
           crashReport: null,
           outputLog: null,
           error: [e.key, e.args],
+          fallback: null,
         };
       }
     }

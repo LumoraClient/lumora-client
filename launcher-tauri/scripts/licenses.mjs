@@ -25,7 +25,7 @@ function crates() {
     seen.add(id);
     for (const d of nodes.get(id).deps) if (d.dep_kinds.some((k) => k.kind === null)) todo.push(d.pkg);
   }
-  seen.delete(m.resolve.root);
+  for (const own of m.workspace_members) seen.delete(own);
   return [...seen].map((id) => {
     const p = packages.get(id);
     return { name: p.name, version: p.version, license: p.license ?? "", from: p.repository ?? "", dir: dirname(p.manifest_path) };
@@ -56,7 +56,7 @@ mkdirSync(out, { recursive: true });
 cpSync(join(root, "LICENSE"), join(out, "LICENSE-GPL-3.0.txt"));
 cpSync(join(root, "docs", "THIRD_PARTY_NOTICES.md"), join(out, "THIRD_PARTY_NOTICES.txt"));
 for (const f of readdirSync(join(root, "packaging", "licenses"))) cpSync(join(root, "packaging", "licenses", f), join(out, f));
-cpSync(join(root, "launcher-app", "src", "main", "resources", "lumora", "fonts", "OFL-Silkscreen.txt"), join(out, "OFL-Silkscreen.txt"));
+cpSync(join(app, "resources", "fonts", "OFL-Silkscreen.txt"), join(out, "OFL-Silkscreen.txt"));
 
 const line = "=".repeat(78);
 const list = all.map((p) => `${p.name} ${p.version}  -  ${p.license || "see text"}${p.from ? `  -  ${p.from}` : ""}`).join("\n");

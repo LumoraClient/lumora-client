@@ -1,4 +1,5 @@
-//! Files shipped with the launcher (`bundled/`): the Lumora Client per version, the Lumora Loader and LumoraVoice.
+//! The Lumora files a game starts with: those of an installed build (`crate::builds`) or the ones shipped with the
+//! launcher (`bundled/`): the Lumora Client per version, the Lumora Loader and LumoraVoice.
 //! `bundled-mods.json` maps each file name to its SHA-512 (written by the Gradle build), so a tampered or truncated
 //! file is refused. Same format and checks as the Java launcher's `BundledMods`, `ModInstaller` and `BuiltInAddons`.
 
@@ -17,16 +18,35 @@ pub const LOADER_JAR: &str = "lumora-loader.jar";
 pub const VOICE: &str = "lumora-voice.jar";
 pub const MANAGED_LIST: &str = ".lumora-managed.json";
 
+/// Where the Lumora files come from.
+#[derive(Clone, Debug)]
+pub enum Source {
+    /// The launcher's `bundled` folder with its SHA-512 index.
+    Shipped(PathBuf),
+    /// The files of an installed build; hashes from its signed manifest.
+    Build { dir: PathBuf, hashes: HashMap<String, Expected> },
+}
+
+impl Source {
+    pub fn open(&self) -> GResult<Bundled> {
+        match self {
+            Source::Shipped(dir) => Bundled::open(dir),
+            Source::Build { dir, hashes } => Ok(Bundled { dir: dir.clone(), hashes: hashes.clone() }),
+        }
+    }
+}
+
 pub struct Bundled {
     dir: PathBuf,
-    hashes: HashMap<String, String>,
+    hashes: HashMap<String, Expected>,
 }
 
 impl Bundled {
     pub fn open(dir: &Path) -> GResult<Self> {
         let index = dir.join(INDEX);
         let text = std::fs::read_to_string(&index).map_err(|_| GameError::new("play.error.bundled_missing", &[]))?;
-        let hashes: HashMap<String, String> = serde_json::from_str(&text)?;
+        let index: HashMap<String, String> = serde_json::from_str(&text)?;
+        let hashes = index.into_iter().map(|(n, h)| Ok((n, Expected::sha512(&h).map_err(GameError::tech)?))).collect::<GResult<_>>()?;
         Ok(Self { dir: dir.to_path_buf(), hashes })
     }
 
@@ -34,12 +54,11 @@ impl Bundled {
         self.hashes.contains_key(name)
     }
 
-    /// The file, after its SHA-512 matched the index.
+    /// The file, after its hash matched.
     pub fn verified(&self, name: &str) -> GResult<PathBuf> {
-        let Some(hex) = self.hashes.get(name) else { bail!("Bundled component {name} is not listed in {INDEX}") };
-        let expected = Expected::sha512(hex).map_err(GameError::tech)?;
+        let Some(expected) = self.hashes.get(name) else { bail!("Lumora component {name} is not part of this build") };
         let file = fsutil::resolve_inside(&self.dir, name)?;
-        if !hashing::matches(&file, &expected) {
+        if !hashing::matches(&file, expected) {
             return Err(GameError::new("play.error.bundled_corrupt", &[&name]));
         }
         Ok(file)

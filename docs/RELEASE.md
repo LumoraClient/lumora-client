@@ -3,49 +3,37 @@
 ## Ablauf
 
 1. Version in `gradle.properties` (`lumora.version`) erhöhen.
-2. Falls Komponenten aktualisiert werden: `launcher-core/src/main/resources/lumora/profiles.json` anpassen.
+2. Falls Komponenten aktualisiert werden: `launcher-tauri/resources/profiles.json` anpassen.
    Version, URL, Größe und SHA-512 **aus der Modrinth-API** übernehmen, nie von Hand berechnen oder raten.
 3. Prüfen:
    ```bat
-   gradlew.bat clean build :launcher-core:integrationTest
+   gradlew.bat clean build
+   cd launcher-tauri && npm ci && npm run check && cd src-tauri && cargo test
    ```
-4. Distribution bauen (Windows, mit Installations-Assistent):
+4. Release bauen (Windows; braucht Node.js, Rust und `npm ci` in `launcher-tauri`):
    ```bat
-   gradlew.bat :launcher-app:portableExe :launcher-app:releaseDist
+   gradlew.bat :launcher:releaseDist
    ```
-   Mit dem Setup des neuen Launchers (`launcher-tauri`, braucht Node.js, Rust und `npm ci` dort):
+   Baut auch das Setup neu und signiert `SHA256SUMS.txt`, wenn der Release-Schlüssel auf dem Rechner liegt.
+5. Smoke-Test **auf einem Rechner mit GPU** für alle Versionen:
    ```bat
-   gradlew.bat :launcher-app:portableExe :launcher-app:tauriSetup :launcher-app:releaseDist
-   ```
-   `tauriSetup` bei jedem Release neu bauen: `releaseDist` übernimmt das Setup mit der aktuellen Versionsnummer und
-   schreibt es in die signierte `SHA256SUMS.txt`. Beide EXEs gehören als Asset ins Release, `LumoraClient.exe` für die
-   Java-Launcher, `LumoraLauncher-<version>-setup.exe` für den neuen.
-5. Smoke-Test **auf einem Rechner mit GPU** für alle Versionen, aus dem entpackten ZIP:
-   ```bat
-   LumoraLauncher\LumoraLauncherCli.exe --smoke-test --profile 26.1.2
-   LumoraLauncher\LumoraLauncherCli.exe --smoke-test --profile 1.21.11
-   LumoraLauncher\LumoraLauncherCli.exe --smoke-test --profile 1.21.8
+   launcher-tauri\src-tauri\target\release\lumora-launcher.exe --smoke-test --profile 26.1.2
    ```
 6. Manuelle Prüfungen (nicht automatisierbar), siehe Checkliste unten.
-7. `build/release/` veröffentlichen: ZIP, ggf. Setup-EXE, `SHA256SUMS.txt`, `README.txt`, `licenses/`.
+7. Aus `build/release/` veröffentlichen: Setup, `LumoraClient.exe`, `SHA256SUMS.txt`, `SHA256SUMS.txt.sig`, Social-Server-ZIP.
+   `LumoraClient.exe` darf nicht fehlen, solange es noch Spieler mit dem Java-Launcher (bis 0.3.107) gibt.
    Den Quellcode zum selben Commit bereitstellen (GPL-3.0).
 
 ## Inhalt von `build/release/`
 
 ```
 build/release/
-├── LumoraClient-<v>-windows-x64.zip     LumoraLauncher/ gepackt
-├── LumoraLauncher-<v>-setup.exe         Setup des neuen Launchers (nach tauriSetup)
-├── LumoraLauncher/
-│   ├── LumoraLauncher.exe               GUI (Doppelklick)
-│   ├── LumoraLauncherCli.exe            Konsole: --smoke-test, --install-only, --system-check
-│   ├── app/                             Launcher-JARs (+ LumoraLauncher.cfg)
-│   ├── runtime/                         jlink-Java-25-Runtime (inkl. legal/)
-│   ├── bundled/                         Lumora-Begleit-Mod + bundled-mods.json (SHA-512)
-│   ├── licenses/                        GPL-3.0, Apache-2.0, THIRD_PARTY_NOTICES
-│   └── README.txt
+├── LumoraLauncher-<v>-setup.exe         Setup; auch das Selbst-Update lädt diese Datei
+├── LumoraClient.exe                     dasselbe Setup für das Selbst-Update des Java-Launchers
+├── LumoraSocialServer-<v>.zip           LumoraSocialServer/ und licenses/ gepackt
+├── LumoraSocialServer/                  lumora-social-server.jar, start-server.bat, SOCIAL.md
 ├── README.txt
-├── SHA256SUMS.txt
+├── SHA256SUMS.txt, SHA256SUMS.txt.sig   Prüfsummen und Ed25519-Signatur
 └── licenses/
 ```
 
@@ -54,12 +42,13 @@ build/release/
 Die erzeugten EXEs sind **nicht signiert**. Windows SmartScreen warnt deshalb beim ersten Start. Für eine
 öffentliche Verteilung empfohlen:
 - ein Authenticode-Zertifikat (OV/EV) und `signtool sign /fd SHA256 /tr <timestamp-url> /td SHA256` für
-  `LumoraLauncher.exe`, `LumoraLauncherCli.exe` und die Setup-EXE, **vor** dem Erzeugen der `SHA256SUMS.txt`,
+  `lumora-launcher.exe` und das Setup, **vor** dem Erzeugen der `SHA256SUMS.txt`,
 - oder das Signieren über einen CI-Dienst mit Hardware-Schlüssel.
 
 ## Manuelle Abnahme-Checkliste
 
-- [ ] Frisches Windows-Benutzerkonto ohne Java: ZIP entpacken → `LumoraLauncher.exe` startet
+- [ ] Frisches Windows-Benutzerkonto ohne Java: Setup ausführen → Launcher startet
+- [ ] Rechner mit Java-Launcher: Selbst-Update auf den neuen, Konten, Instanzen, Welten und Einstellungen sind da
 - [ ] Erststart: Fortschrittsanzeige während der Downloads, danach Device-Code-Dialog
 - [ ] Anmeldung mit einem Konto, das Minecraft besitzt → Spiel startet, Button zeigt „Läuft“
 - [ ] Zweiter Klick auf „Spielen“ während das Spiel läuft → Hinweis statt Zweitstart

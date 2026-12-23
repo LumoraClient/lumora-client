@@ -2,7 +2,7 @@
 
 Erste Anlaufstellen:
 - Launcher-Reiter **Diagnose** → *Systemprüfung*, *Log-Ordner öffnen*, *Spiel-Diagnose öffnen*
-- `%APPDATA%\LumoraClient\logs\launcher.log` (Launcher)
+- `%APPDATA%\LumoraClient\logs\launcher-tauri.log` (Launcher)
 - `%APPDATA%\LumoraClient\instances\<profil>\logs\lumora-game-output.log` und `latest.log` (Spiel)
 - `%APPDATA%\LumoraClient\instances\<profil>\crash-reports\` (Absturzberichte)
 - `%APPDATA%\LumoraClient\diagnostics\game-<profil>-latest.json` (Renderer, GPU, Mods, Protokoll)
@@ -72,11 +72,7 @@ Datei nur durch Dateirechte (0600) geschützt, nicht durch den System-Schlüssel
 - **SmartScreen** („Der Computer wurde durch Windows geschützt“): Die EXE ist **nicht code-signiert**.
   Prüfsumme mit `SHA256SUMS.txt` vergleichen, dann *Weitere Informationen → Trotzdem ausführen*.
   Für eine öffentliche Verteilung siehe [RELEASE.md](RELEASE.md#code-signierung).
-- **„Current working directory has a path longer than allowed for a Win32 working directory“**: Der
-  jpackage-Starter läuft nicht aus Ordnern mit Pfaden über 260 Zeichen. Den Launcher in einen kürzeren
-  Pfad entpacken bzw. installieren (Standard des Installers: `%LOCALAPPDATA%\Programs\LumoraClient`).
-- Einstellungsdatei beschädigt: Der Launcher sichert sie als `launcher.json.corrupt-<Zeit>`, startet mit
-  Standardwerten und meldet das.
+- Einstellungsdatei beschädigt: Der Launcher sichert sie als `launcher.json.broken` und startet mit Standardwerten.
 
 ## Oberfläche im Spiel (Lumora-Design)
 

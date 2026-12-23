@@ -35,6 +35,7 @@ use error::{GResult, GameError};
 use launch::Identity;
 use mojang::Os;
 
+use crate::builds::{BuildRef, Builds};
 use crate::i18n::t;
 use crate::paths::LauncherPaths;
 
@@ -54,6 +55,8 @@ pub struct PlayEvent {
     pub crash_report: Option<String>,
     pub output_log: Option<String>,
     pub error: Option<(String, Vec<String>)>,
+    /// The Lumora build did not reach its menu several times in a row: a build to go back to.
+    pub fallback: Option<String>,
 }
 
 pub type Emit = Arc<dyn Fn(PlayEvent) + Send + Sync>;
@@ -73,6 +76,9 @@ pub struct RunningGame {
     pub minecraft_version: String,
     #[serde(skip)]
     pub label: &'static str,
+    /// The installed Lumora build it uses; none: the shipped files.
+    #[serde(skip)]
+    pub build: Option<BuildRef>,
 }
 
 /// Game folder choice of a built-in instance for its settings page.
@@ -135,6 +141,7 @@ pub struct Game {
     http: reqwest::Client,
     catalog: Catalog,
     bundled_dir: PathBuf,
+    builds: std::sync::OnceLock<Arc<Builds>>,
     os: Os,
     preparing: Mutex<Option<CancellationToken>>,
     running: Arc<Mutex<Vec<RunningGame>>>,
@@ -142,6 +149,8 @@ pub struct Game {
     stopped: Arc<Mutex<std::collections::HashSet<u32>>>,
     /// The data folder chosen at the first use; a new `installDir` takes effect after a restart, as in the Java launcher.
     data_root: std::sync::OnceLock<PathBuf>,
+    /// Where the client writes its report in the smoke test (`cli`); such a run leaves no play time and history.
+    pub(crate) smoke_report: Option<PathBuf>,
 }
 
 /// A stored favicon (base64 PNG) as a data URL, only if it really is a small PNG.
@@ -153,6 +162,15 @@ fn png_data_url(b64: &str) -> Option<String> {
     }
     let bytes = base64::engine::general_purpose::STANDARD.decode(b64).ok()?;
     bytes.starts_with(b"\x89PNG\r\n\x1a\n").then(|| format!("data:image/png;base64,{}", base64::engine::general_purpose::STANDARD.encode(&bytes)))
+}
+
+/// The Minecraft version and loader variant of the Lumora Client an instance uses; none without Lumora.
+fn lumora_need(i: &instances::Instance) -> Option<(String, Option<String>)> {
+    let mc = i.minecraft_version.clone();
+    match i.kind() {
+        instances::Kind::Lumora => Some((mc, None)),
+        k => k.loader().filter(|_| i.lumora_client).map(|l| (mc, Some(l.lumora_variant().to_string()))),
+    }
 }
 
 pub fn instance_id(profile: &str, lumora: bool) -> String {
@@ -170,11 +188,13 @@ impl Game {
             bootstrap,
             http,
             bundled_dir,
+            builds: std::sync::OnceLock::new(),
             os: Os::current(),
             preparing: Mutex::new(None),
             running: Arc::new(Mutex::new(Vec::new())),
             stopped: Arc::new(Mutex::new(Default::default())),
             data_root: std::sync::OnceLock::new(),
+            smoke_report: None,
         }
     }
 
@@ -183,6 +203,20 @@ impl Game {
         let mut config = Config::load(&self.bootstrap.config_file());
         let root = self.data_root.get_or_init(|| config::data_paths(&self.bootstrap, &mut config).root().to_path_buf());
         (config, LauncherPaths::new(root.clone()))
+    }
+
+    /// The installed Lumora builds, in the data folder of this session.
+    pub fn builds(&self) -> &Arc<Builds> {
+        self.builds.get_or_init(|| Arc::new(Builds::open(self.config().1.root(), &self.bundled_dir)))
+    }
+
+    /// What a Lumora build needs for the instances on the list: Minecraft versions, with the mod loader's variant.
+    pub fn lumora_needs(&self) -> Vec<(String, Option<String>)> {
+        let (mut config, paths) = self.config();
+        let mut out: Vec<_> = self.instances(&paths).list(&mut config).iter().filter_map(lumora_need).collect();
+        out.sort();
+        out.dedup();
+        out
     }
 
     /// The settings file and the launcher folder it lives in (accounts, settings), not the data folder.
@@ -574,9 +608,9 @@ impl Game {
         out
     }
 
-    /// Whether the launcher ships the Lumora Client for this mod loader and Minecraft version.
+    /// Whether the current build has the Lumora Client for this mod loader and Minecraft version.
     pub fn lumora_on_loader(&self, loader: &str, mc: &str) -> bool {
-        loader::Kind::of(loader).is_some_and(|k| bundled::Bundled::open(&self.bundled_dir).is_ok_and(|b| b.contains(&install::variant_jar_name(mc, k.lumora_variant()))))
+        loader::Kind::of(loader).is_some_and(|k| self.builds().current(&self.config().0).open().is_ok_and(|b| b.contains(&install::variant_jar_name(mc, k.lumora_variant()))))
     }
 
     /// The profile whose resource packs the selected instance uses: Lumora in a game folder of its own.
@@ -611,6 +645,23 @@ impl Game {
             self.stopped.lock().unwrap_or_else(|e| e.into_inner()).insert(pid);
             process::stop(pid);
         }
+    }
+
+    /// Downloads and checks everything of a built-in Lumora instance without starting it; the Java it would use.
+    pub async fn install_only(&self, profile: &str, repair: bool, emit: Emit) -> GResult<PathBuf> {
+        let (config, paths) = self.config();
+        let Some(p) = self.catalog.profile(profile) else { error::bail!("Unknown profile {profile}") };
+        let inst = self.instances(&paths);
+        let Some(instance) = inst.find(profile) else { error::bail!("Unknown instance {profile}") };
+        let dl = Downloader::new(self.http.clone(), config.parallel_downloads(), CancellationToken::new());
+        let report: install::Report = Arc::new(move |s: Option<String>, _, _| {
+            if let Some(stage) = s {
+                emit(PlayEvent { state: "preparing", stage, ..Default::default() });
+            }
+        });
+        let used = self.builds().for_start(&config, Some((p.minecraft_version.clone(), None)), &report, dl.cancel_token()).await?;
+        let installer = install::Install { paths: &paths, dl: &dl, catalog: &self.catalog, lumora: &used.source, os: &self.os, report };
+        Ok(installer.prepare(p, true, inst.layout(&config, &instance), None, &config, repair).await?.java)
     }
 
     /// Prepares and starts the game; resolves once the process runs (its end arrives as an `exited` event).
@@ -664,8 +715,10 @@ impl Game {
             })
         };
         let dl = Downloader::new(self.http.clone(), config.parallel_downloads(), cancel);
-        let installer = install::Install { paths: &paths, dl: &dl, catalog: &self.catalog, bundled_dir: &self.bundled_dir, os: &self.os, report };
-        let layout = inst.layout(&config, &instance);
+        let mut layout = inst.layout(&config, &instance);
+        let used = self.builds().for_start(&config, lumora_need(&instance), &report, dl.cancel_token()).await?;
+        layout.lumora_dir = self.builds().data_dir(&config, &used, &layout.lumora_dir)?;
+        let installer = install::Install { paths: &paths, dl: &dl, catalog: &self.catalog, lumora: &used.source, os: &self.os, report };
         let mc = instance.minecraft_version.as_str();
         let lumora_profile = || self.catalog.profiles.iter().find(|p| p.minecraft_version == mc);
         let java_path = instance.java_path.as_deref();
@@ -704,7 +757,7 @@ impl Game {
 
         emit(event("signing_in", t("play.status.signing_in", &[])));
         let identity = session().await?;
-        let history = config.bool_or("connectionHistory", true).then(|| Arc::new(crate::history::History::new(paths.root())));
+        let history = (self.smoke_report.is_none() && config.bool_or("connectionHistory", true)).then(|| Arc::new(crate::history::History::new(paths.root())));
         if let Some(h) = &history {
             h.record("GAME_START", &identity.uuid, &identity.username, id);
         }
@@ -727,10 +780,13 @@ impl Game {
         let status_file = layout.status_file(&slot.suffix());
         let _ = std::fs::remove_file(&status_file);
         props.push(format!("-Dlumora.statusFile={}", abs(&status_file)));
+        if let Some(report) = &self.smoke_report {
+            props.push(format!("-Dlumora.smokeTest={}", abs(report)));
+        }
         props.extend(extra_props);
         props.push(format!("-Dlumora.social.shareServer={}", config.social_share_server()));
         if lumora {
-            if let Some(p) = bundled::Bundled::open(&self.bundled_dir).ok().and_then(|b| bundled::builtin_addons_prop(&b, &layout.lumora_dir)) {
+            if let Some(p) = used.source.open().ok().and_then(|b| bundled::builtin_addons_prop(&b, &layout.lumora_dir)) {
                 props.push(p);
             }
         }
@@ -790,10 +846,11 @@ impl Game {
         self.running.lock().unwrap_or_else(|e| e.into_inner()).push(RunningGame {
             instance_id: id.to_string(),
             pid,
-            status_file,
+            status_file: status_file.clone(),
             started: stats::now_millis() as i64,
             minecraft_version: instance.minecraft_version.clone(),
             label: instance.kind().label(),
+            build: used.build.clone(),
         });
         emit(PlayEvent {
             instance_id: id.to_string(),
@@ -805,12 +862,18 @@ impl Game {
         });
         let (running, stopped, game_dir, id) = (self.running.clone(), self.stopped.clone(), layout.game_dir.clone(), id.to_string());
         let (stats_file, started_at) = (paths.play_stats(), stats::now_millis());
+        let record = self.smoke_report.is_none();
+        let builds = self.builds().clone();
         tokio::spawn(async move {
             let mut exit = process::wait(started, slot, game_dir.clone()).await;
-            stats::record(&stats_file, &id, started_at);
+            if record {
+                stats::record(&stats_file, &id, started_at);
+            }
             running.lock().unwrap_or_else(|e| e.into_inner()).retain(|g| g.pid != pid);
             let by_player = stopped.lock().unwrap_or_else(|e| e.into_inner()).remove(&pid);
             let ok = exit.code == 0 || by_player;
+            // the game writes the status file once its menu is there; a game the player ended is no failed start
+            let fallback = used.build.as_ref().and_then(|b| builds.ended(b, ok || status_file.is_file()));
             if !ok && exit.crash_report.is_none() {
                 // no crash report from Minecraft: keep the end of the output so the crash page can show it
                 match crate::crash::record_exit(&game_dir, &id, exit.code, &exit.output_log) {
@@ -826,6 +889,7 @@ impl Game {
                 exit_code: Some(if ok { 0 } else { exit.code }),
                 crash_report: exit.crash_report.filter(|_| !ok).map(|p| p.display().to_string()),
                 output_log: Some(exit.output_log.display().to_string()),
+                fallback,
                 ..Default::default()
             });
         });

@@ -5,7 +5,7 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use super::bundled::{self, Bundled};
+use super::bundled;
 use super::catalog::{Catalog, Profile};
 use super::config::Config;
 use super::download::{Downloader, Progress, ProgressFn, Task, Verify};
@@ -38,7 +38,8 @@ pub struct Install<'a> {
     pub paths: &'a LauncherPaths,
     pub dl: &'a Downloader,
     pub catalog: &'a Catalog,
-    pub bundled_dir: &'a std::path::Path,
+    /// The Lumora build of this start.
+    pub lumora: &'a bundled::Source,
     pub os: &'a Os,
     pub report: Report,
 }
@@ -123,7 +124,7 @@ impl Install<'_> {
         // addon jars there are offered in the hub (Addons) for installing
         std::fs::create_dir_all(self.paths.addon_library())?;
         self.stage(t("install.stage.client", &[&profile.display_name]));
-        let bundled = Bundled::open(self.bundled_dir)?;
+        let bundled = self.lumora.open()?;
         let mods = bundled::install_mods(&bundled, &self.catalog.resolve_mods(profile), &layout.client_dir())?;
         // only in an own instance: the standard folder is shared, its resourcepacks/ and options.txt stay the player's own
         if layout.own() {
@@ -289,14 +290,14 @@ impl Install<'_> {
         Ok(Prepared { version, minecraft_version: mc.to_string(), java, client_jar, layout, logging_config, loader: None })
     }
 
-    /// The loader variant of the Lumora Client (shipped in the bundled folder) if the launcher has it for `mc`.
+    /// Whether the build has the loader variant of the Lumora Client for `mc`.
     pub fn has_lumora_for(&self, kind: loader::Kind, mc: &str) -> bool {
-        Bundled::open(self.bundled_dir).is_ok_and(|b| b.contains(&variant_jar_name(mc, kind.lumora_variant())))
+        self.lumora.open().is_ok_and(|b| b.contains(&variant_jar_name(mc, kind.lumora_variant())))
     }
 
-    /// The loader variant of the Lumora Client, checked against its SHA-512 from the bundled index.
+    /// The loader variant of the Lumora Client, after its hash matched.
     pub fn lumora_for(&self, kind: loader::Kind, mc: &str) -> GResult<PathBuf> {
-        Bundled::open(self.bundled_dir)?.verified(&variant_jar_name(mc, kind.lumora_variant()))
+        self.lumora.open()?.verified(&variant_jar_name(mc, kind.lumora_variant()))
     }
 
     async fn resolve_java(&self, version: &Resolved, profile_component: Option<&str>, java_override: Option<&str>, config: &Config, verify: Verify) -> GResult<PathBuf> {

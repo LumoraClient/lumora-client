@@ -2,7 +2,7 @@
 
 Stand: **2026-11-03**. Alle Versionen, Dateinamen, Größen und Hashes stammen aus den Metadaten von Mojang
 (`piston-meta.mojang.com`) und der offiziellen Modrinth-API (`api.modrinth.com/v2`, nur Ressourcenpakete). Nichts
-davon ist geschätzt. Die vollständige Liste steht in `launcher-core/src/main/resources/lumora/profiles.json`.
+davon ist geschätzt. Die vollständige Liste steht in `launcher-tauri/resources/profiles.json`.
 
 ## 1. Profile: eine Minecraft-Version pro Profil
 

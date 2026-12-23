@@ -3,23 +3,18 @@
 ## Überblick
 
 ```
-LumoraLauncher.exe (jpackage, eigene jlink-Java-Runtime)
- └─ launcher-app        Swing/FlatLaf-GUI + CLI (--smoke-test, --install-only, --system-check)
-     └─ launcher-core   versionsunabhängige Logik, kein Minecraft-Code
-         ├─ config/     launcher.json: laden, validieren, reparieren, Backup bei Korruption
-         ├─ profile/    profiles.json: Lockfile aller Laufzeitprofile + Artefakte (SHA-512)
-         ├─ mojang/     Versions-Manifest, Versions-JSON, Regeln, Bibliotheken, Assets
-         ├─ java/       offizielle Mojang-Java-Runtime (all.json → Manifest → Dateien, SHA-1)
-         ├─ download/   verifizierte Downloads (Allow-List, Hash-Pflicht, Retry, atomare Dateien)
-         ├─ mods/       verifizierte Ablage der Lumora-JAR und der Ressourcenpakete in der Instanz
-         ├─ auth/       Microsoft → Xbox Live → XSTS → Minecraft Services, DPAPI-Session-Speicher
-         ├─ launch/     Startbefehl aus Versions-JSON, Prozessüberwachung, Mehrfachstart-Sperre
-         ├─ install/    ClientInstaller: orchestriert alle Schritte idempotent
-         ├─ library/    Welten, servers.dat (NBT), Screenshots, Ressourcenpakete, Server-Status (Server List Ping)
-         ├─ stats/      Spielzeit je Version (config/playstats.json)
-         ├─ history/    Verbindungsverlauf: Anmeldungen, Spielstarts, Server (config/connections.json)
-         ├─ diagnostics/ Systemprüfung, Crash-Analyse
-         └─ update/     Update-Prüfung über die Modrinth-API (nur mit Bestätigung)
+lumora-launcher.exe (Rust, Tauri 2; Quellcode: launcher-tauri/)
+ ├─ src/                Oberfläche (Svelte, TypeScript), ohne eigenen Netzwerkzugriff
+ ├─ resources/          Texte, News, Server-Liste, profiles.json (Lockfile aller Profile und Artefakte, SHA-512)
+ └─ src-tauri/src/
+     ├─ game/           Mojang-Metadaten, Downloads (Allow-List, Hash-Pflicht), Java, Loader, Instanzen, Spielstart
+     ├─ auth/, accounts.rs, secret.rs   Microsoft → Xbox Live → XSTS → Minecraft Services, DPAPI-Speicher
+     ├─ content/, pack/ Modrinth, CurseForge, Modpacks, Backups
+     ├─ social/         Lumora Social (WebSocket)
+     ├─ legacy.rs       einmalige Übernahme der Daten des Java-Launchers, Entfernen seiner Programmdateien
+     ├─ updater.rs      signiertes Selbst-Update
+     ├─ builds.rs       welcher Lumora-Build startet, Seite „Builds“ (Bibliothek crates/lumora-builds, docs/BUILD_UPDATES.md)
+     └─ cli.rs          --smoke-test, --install-only, --version
 
 Minecraft-Prozess (separater Prozess, Mojang-Java 25 für 26.x, sonst 21)
  └─ Lumora Loader (dev.lumora.loader.Main, kein Mod-Loader)
@@ -37,7 +32,7 @@ Minecraft-Prozess (separater Prozess, Mojang-Java 25 für 26.x, sonst 21)
 | Ein Profil pro Minecraft-Version, Begleit-Mod pro Version portiert | Die Minecraft-APIs unterscheiden sich je Version (z. B. `GuiGraphicsExtractor` in 26.1, `GuiGraphics` in 1.21). Jede Portierung liegt unter `client/mc<version>` und wird gegen ihre Version kompiliert und getestet. Das frühere VulkanMod-Profil wurde entfernt, siehe [COMPATIBILITY.md](COMPATIBILITY.md). |
 | Ressourcenpakete werden heruntergeladen, nicht gebündelt | Bezug aus der offiziellen Quelle (Modrinth-CDN) mit fest hinterlegtem SHA-512, keine Weiterverteilung. |
 | Mojangs Namensliste nur beim Nutzer | Die verschleierten Versionen werden erst auf dem Rechner des Nutzers mit Mojangs `client_mappings` umbenannt. Lumora verteilt weder die Liste noch eine umbenannte Minecraft-JAR. |
-| Launcher in Java statt nativ | Die Logik ist mit dem Mod-Ökosystem (JSON, Maven, Hashes) teilbar und gut testbar. jpackage liefert eine native EXE mit eigener Runtime, Nutzer brauchen kein Java. |
+| Launcher in Rust mit Tauri | Kleines Setup, schneller Start, keine eigene Java-Laufzeit. Java wird nur für das Spiel geladen. |
 | Eigene Spielinstanz pro Profil | Unterschiedliche Mod-Sätze und Konfigurationen beeinflussen sich nicht. Bibliotheken, Assets und Runtimes werden geteilt. |
 
 ## Datenverzeichnis
@@ -46,7 +41,7 @@ Minecraft-Prozess (separater Prozess, Mojang-Java 25 für 26.x, sonst 21)
 %APPDATA%\LumoraClient\           (oder LUMORA_HOME / installDir aus den Einstellungen)
  ├─ config\launcher.json          Launcher-Einstellungen (validiert)
  ├─ config\profiles.override.json bestätigte Komponenten-Updates (validiert, sonst ignoriert)
- ├─ auth\session.bin              Sitzung, DPAPI-verschlüsselt (nur aktueller Windows-Benutzer)
+ ├─ auth\accounts\               Sitzungen je Konto, DPAPI-verschlüsselt (nur aktueller Windows-Benutzer)
  ├─ logs\launcher.log             Launcher-Log (rotierend, 3 Generationen, Tokens geschwärzt)
  ├─ versions\, libraries\, assets\, runtime\, cache\mods\   geteilte, hash-geprüfte Daten
  ├─ instances.1.2, instances.21.11, instances.21.8   Spielordner (mods, config, saves, logs)
@@ -60,7 +55,7 @@ Minecraft-Prozess (separater Prozess, Mojang-Java 25 für 26.x, sonst 21)
    1. Mojang-Manifest → Versions-JSON (SHA-1 aus dem Manifest, Cache für Offline-Start); OS-Regeln werden angewandt (`ResolvedVersion.merge`)
    2. Client-JAR, Bibliotheken, Asset-Index und -Objekte, Log4j-Konfiguration: alles mit SHA-1
    3. Java-Runtime von Mojang (`java-runtime-epsilon` = Java 25 für 26.x, sonst `java-runtime-delta` = Java 21), jede Datei mit SHA-1
-   4. Lumora-JAR (SHA-512 aus `bundled-mods.json`) → `<Versionsordner>/.lumora/client`; Ressourcenpakete (SHA-512 aus dem Lockfile) → `resourcepacks`, nur in einer eigenen Instanz
+   4. Lumora-JAR des gewählten Builds (SHA-256 aus dem signierten Manifest; ohne Build aus `bundled/`, SHA-512 aus `bundled-mods.json`) → `<Versionsordner>/.lumora/client`; Ressourcenpakete (SHA-512 aus dem Lockfile) → `resourcepacks`, nur in einer eigenen Instanz
    5. 1.16.5 bis 1.21.11: Mojangs `client_mappings` (SHA-1 aus dem Versions-JSON) → `versions/<v>/<v>-client-mappings.txt`
    6. Marker `.lumora-verified`: Folgestarts prüfen nur noch Größe (QUICK). „Installation reparieren“ prüft alles erneut per Hash (FULL)
 2. **LOGGING_IN**: gespeicherte Sitzung gültig? → verwenden. Sonst Refresh-Token. Sonst interaktive Anmeldung:
@@ -282,7 +277,7 @@ client/mc<version>/…/api   (je Minecraft-Version)   McPlatform, McGameContext,
    `dev.lumora.client.compat`; für 1.8.9/1.12.2 bildet sie Screen, Widgets, Text und Grafik nach, sodass die
    Lumora-Bildschirme weitgehend unverändert bleiben.
 3. Neues Profil in `profiles.json` mit eigenen Artefakten und Hashes (`javaComponent` setzen, wenn Minecraft älter
-   als Java 21 ist), Modul in `lumoraClientVersions` (settings.gradle.kts); `launcher-app` bündelt es.
+   als Java 21 ist), Modul in `lumoraClientVersions` (settings.gradle.kts); `:launcher:stageBundled` bündelt es.
 
-`launcher-core` unterstützt beide Startformate: `arguments` (ab 1.13) und `minecraftArguments` mit extrahierten
+Der Launcher unterstützt beide Startformate: `arguments` (ab 1.13) und `minecraftArguments` mit extrahierten
 Natives (bis 1.12.2).

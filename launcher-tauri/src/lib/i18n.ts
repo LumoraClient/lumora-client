@@ -1,6 +1,6 @@
 // Language texts come from the launcher's shared language files; no UI text is written in code.
-import de from "../../../launcher-core/src/main/resources/lumora/lang/de_de.json";
-import en from "../../../launcher-core/src/main/resources/lumora/lang/en_us.json";
+import de from "../../resources/lang/de_de.json";
+import en from "../../resources/lang/en_us.json";
 
 type Table = Record<string, string>;
 

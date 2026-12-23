@@ -101,7 +101,7 @@ pub fn apply(app: &AppHandle) {
 
 /// The official session join: tells Mojang that this account joins `server_id`; the Lumora server then asks Mojang
 /// (`hasJoined`) and learns nothing but the public profile.
-async fn prove(app: &AppHandle, uuid: &str, server_id: &str) -> CmdResult<()> {
+pub(crate) async fn prove(app: &AppHandle, uuid: &str, server_id: &str) -> CmdResult<()> {
     let state = app.state::<AppState>();
     let err = |key: &str| UiError { key: key.into(), args: Vec::new() };
     let session = crate::fresh_session(&state).await.map_err(|e| {

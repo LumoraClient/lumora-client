@@ -55,7 +55,7 @@ interface Feed {
 }
 
 /** Pictures shipped with the launcher ("bundled:<name>.png"). */
-const BUNDLED = import.meta.glob<string>("../../../launcher-core/src/main/resources/lumora/news/*.png", {
+const BUNDLED = import.meta.glob<string>("../../resources/news/*.png", {
   query: "?url",
   import: "default",
   eager: true,

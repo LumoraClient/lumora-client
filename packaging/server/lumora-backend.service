@@ -2,6 +2,8 @@
 # Runs as the unprivileged user "lumora", listens only on 127.0.0.1 (nginx terminates TLS in front of it).
 # Database settings (LUMORA_DB_URL, LUMORA_DB_USER, LUMORA_DB_PASSWORD) come from /opt/lumora/config/backend.env
 # (mode 600, owner root): never from the code or the command line.
+# The public keys for builds (LUMORA_RELEASE_KEY_PRODUCTION, LUMORA_RELEASE_KEY_SNAPSHOT) stand there too; the files of
+# the builds are in /opt/lumora/data/releases.
 [Unit]
 Description=Lumora backend (friends, chat, presence, cosmetics sync)
 After=network-online.target postgresql.service
@@ -14,7 +16,7 @@ User=lumora
 Group=lumora
 EnvironmentFile=/opt/lumora/config/backend.env
 WorkingDirectory=/opt/lumora/backend
-ExecStart=/usr/bin/java -Xms128m -Xmx512m -XX:+UseG1GC -jar /opt/lumora/backend/lumora-social-server.jar --bind 127.0.0.1 --port 25600 --behind-proxy --data /opt/lumora/data
+ExecStart=/usr/bin/java -Xms128m -Xmx512m -XX:+UseG1GC -jar /opt/lumora/backend/lumora-social-server.jar --bind 127.0.0.1 --port 25600 --behind-proxy --data /opt/lumora/data --releases-port 25601
 Restart=always
 RestartSec=5
 # hardening

@@ -1,0 +1,317 @@
+package dev.lumora.social.server;
+
+import com.google.gson.JsonArray;
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
+
+import java.sql.Connection;
+import java.sql.DriverManager;
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Properties;
+import java.util.Set;
+
+/**
+ * Builds, roles and pipeline tokens in PostgreSQL ({@code db/V2__releases.sql}). It has its own connection, so a busy
+ * release never delays the chat. {@link PgStore} runs the migrations before this is used.
+ */
+final class ReleaseStore implements AutoCloseable {
+    static final String SNAPSHOT_ACCESS = "lumora.channel.snapshot.access";
+    static final String UPLOAD = "lumora.release.upload";
+    static final String MANAGE = "lumora.release.manage";
+    static final Set<String> ROLES = Set.of("user", "lac_plus", "gremium", "team", "founder");
+    static final Set<String> STATUS = Set.of("active", "deprecated", "withdrawn", "blocked", "archived");
+
+    private static final String INFO = "SELECT build_id, build_number, version, status, recommended, commit_hash, created, "
+            + "data_schema_version, minecraft_versions, description, notes, known_bugs FROM builds ";
+
+    private final String url;
+    private final Properties props = new Properties();
+    private Connection db;
+
+    ReleaseStore(String url, String user, String password) {
+        this.url = url;
+        if (user != null) {
+            props.setProperty("user", user);
+        }
+        if (password != null) {
+            props.setProperty("password", password);
+        }
+        props.setProperty("ApplicationName", "lumora-releases");
+    }
+
+    @FunctionalInterface
+    private interface Work<T> {
+        T run(Connection c) throws SQLException;
+    }
+
+    /** One transaction. */
+    private synchronized <T> T tx(Work<T> work) throws SQLException {
+        if (db == null || !db.isValid(3)) {
+            close();
+            db = DriverManager.getConnection(url, props);
+            db.setAutoCommit(false);
+        }
+        try {
+            T r = work.run(db);
+            db.commit();
+            return r;
+        } catch (SQLException | RuntimeException e) {
+            try {
+                db.rollback();
+            } catch (SQLException ignored) {
+                // a fresh connection next time
+            }
+            throw e;
+        }
+    }
+
+    @Override
+    public synchronized void close() {
+        if (db != null) {
+            try {
+                db.close();
+            } catch (SQLException ignored) {
+                // already broken
+            }
+            db = null;
+        }
+    }
+
+    private static PreparedStatement prepare(Connection c, String sql, Object... args) throws SQLException {
+        PreparedStatement ps = c.prepareStatement(sql);
+        for (int i = 0; i < args.length; i++) {
+            ps.setObject(i + 1, args[i]);
+        }
+        return ps;
+    }
+
+    private static int update(Connection c, String sql, Object... args) throws SQLException {
+        try (PreparedStatement ps = prepare(c, sql, args)) {
+            return ps.executeUpdate();
+        }
+    }
+
+    private static List<String> strings(Connection c, String sql, Object... args) throws SQLException {
+        try (PreparedStatement ps = prepare(c, sql, args); ResultSet rs = ps.executeQuery()) {
+            List<String> out = new ArrayList<>();
+            while (rs.next()) {
+                out.add(rs.getString(1).strip());
+            }
+            return out;
+        }
+    }
+
+    // ---------------------------------------------------------------- who may do what
+
+    /** The role of an account; someone who never used Lumora Social has the normal one. */
+    String role(String uuid) throws SQLException {
+        return tx(c -> strings(c, "SELECT role FROM users WHERE uuid = ?", uuid)).stream().findFirst().orElse("user");
+    }
+
+    Set<String> permissions(String role) throws SQLException {
+        return new HashSet<>(tx(c -> strings(c, "SELECT permission FROM role_permissions WHERE role = ?", role)));
+    }
+
+    /** Name and permission of a pipeline token, or null. */
+    String[] token(String hash, long now) throws SQLException {
+        return tx(c -> {
+            try (PreparedStatement ps = prepare(c, "SELECT name, permission FROM release_tokens WHERE token_hash = ? AND expires > ?", hash, now);
+                 ResultSet rs = ps.executeQuery()) {
+                return rs.next() ? new String[]{rs.getString(1), rs.getString(2)} : null;
+            }
+        });
+    }
+
+    /** A new token replaces the one of the same name. */
+    void saveToken(String hash, String name, String permission, long now, long expires) throws SQLException {
+        tx(c -> {
+            update(c, "DELETE FROM release_tokens WHERE name = ?", name);
+            update(c, "INSERT INTO release_tokens (token_hash, name, permission, created, expires) VALUES (?, ?, ?, ?, ?)", hash, name, permission, now, expires);
+            return audit(c, null, "release_token", name, permission);
+        });
+    }
+
+    /** @param player UUID without dashes: names can change hands. Returns false if the account is unknown. */
+    boolean setRole(String player, String role) throws SQLException {
+        return tx(c -> {
+            boolean ok = update(c, "UPDATE users SET role = ? WHERE uuid = ?", role, player) == 1;
+            if (ok) {
+                audit(c, null, "set_role", player, role);
+            }
+            return ok;
+        });
+    }
+
+    private static Void audit(Connection c, String actor, String action, String target, String detail) throws SQLException {
+        update(c, "INSERT INTO audit_logs (at, actor, action, target, detail) VALUES (?, ?, ?, ?, ?)",
+                System.currentTimeMillis(), actor, action, target, detail == null ? null : detail.substring(0, Math.min(500, detail.length())));
+        return null;
+    }
+
+    // ---------------------------------------------------------------- reading
+
+    private static JsonObject info(ResultSet rs) throws SQLException {
+        JsonObject o = new JsonObject();
+        o.addProperty("buildId", rs.getString(1));
+        o.addProperty("buildNumber", rs.getLong(2));
+        o.addProperty("version", rs.getString(3));
+        o.addProperty("status", rs.getString(4));
+        o.addProperty("recommended", rs.getBoolean(5));
+        o.addProperty("commit", rs.getString(6));
+        o.addProperty("created", rs.getString(7));
+        o.addProperty("dataSchemaVersion", rs.getInt(8));
+        o.add("minecraftVersions", JsonParser.parseString(rs.getString(9)));
+        o.addProperty("description", rs.getString(10));
+        o.addProperty("notes", rs.getString(11));
+        o.add("knownBugs", JsonParser.parseString(rs.getString(12)));
+        return o;
+    }
+
+    private JsonArray infos(String where, Object... args) throws SQLException {
+        return tx(c -> {
+            try (PreparedStatement ps = prepare(c, INFO + where, args); ResultSet rs = ps.executeQuery()) {
+                JsonArray out = new JsonArray();
+                while (rs.next()) {
+                    out.add(info(rs));
+                }
+                return out;
+            }
+        });
+    }
+
+    /** All builds of a channel, newest first; withdrawn and blocked ones too, so launchers learn about it. */
+    JsonArray builds(String channel, boolean drafts) throws SQLException {
+        return infos("WHERE channel = ? AND (? OR status <> 'draft') ORDER BY build_number DESC", channel, drafts);
+    }
+
+    JsonObject build(String channel, String id, boolean drafts) throws SQLException {
+        JsonArray a = infos("WHERE channel = ? AND build_id = ? AND (? OR status <> 'draft')", channel, id, drafts);
+        return a.isEmpty() ? null : a.get(0).getAsJsonObject();
+    }
+
+    /** The recommended build, otherwise the active one with the highest number (as in the launcher). */
+    JsonObject latest(String channel) throws SQLException {
+        JsonArray a = infos("WHERE channel = ? AND status = 'active' ORDER BY recommended DESC, build_number DESC LIMIT 1", channel);
+        return a.isEmpty() ? null : a.get(0).getAsJsonObject();
+    }
+
+    record Signed(byte[] manifest, String signature) {
+    }
+
+    Signed manifest(String channel, String id, boolean drafts) throws SQLException {
+        return tx(c -> {
+            try (PreparedStatement ps = prepare(c, "SELECT manifest, signature FROM builds WHERE channel = ? AND build_id = ? AND (? OR status <> 'draft')", channel, id, drafts);
+                 ResultSet rs = ps.executeQuery()) {
+                return rs.next() ? new Signed(rs.getBytes(1), rs.getString(2)) : null;
+            }
+        });
+    }
+
+    /** Channels in which a published build has this file. */
+    Set<String> channelsOf(String sha256) throws SQLException {
+        return new HashSet<>(tx(c -> strings(c, "SELECT DISTINCT b.channel FROM build_files f JOIN builds b USING (channel, build_id) "
+                + "WHERE f.sha256 = ? AND b.status <> 'draft'", sha256)));
+    }
+
+    // ---------------------------------------------------------------- publishing
+
+    long fileSize(String sha256) throws SQLException {
+        return tx(c -> strings(c, "SELECT size FROM release_files WHERE sha256 = ?", sha256)).stream().mapToLong(Long::parseLong).findFirst().orElse(-1);
+    }
+
+    void addFile(String sha256, long size) throws SQLException {
+        tx(c -> update(c, "INSERT INTO release_files (sha256, size, added) VALUES (?, ?, ?) ON CONFLICT DO NOTHING", sha256, size, System.currentTimeMillis()));
+    }
+
+    enum Registered { NEW, SAME, CONFLICT, FILE_MISSING }
+
+    /** Registers a build with all its files. An existing build is never changed. */
+    Registered register(ReleaseManifest m, byte[] manifest, String signature, String status, JsonObject texts, String actor, String by) throws SQLException {
+        return tx(c -> {
+            try (PreparedStatement ps = prepare(c, "SELECT manifest FROM builds WHERE channel = ? AND (build_id = ? OR build_number = ?)", m.channel, m.buildId, m.buildNumber);
+                 ResultSet rs = ps.executeQuery()) {
+                if (rs.next()) {
+                    return java.util.Arrays.equals(rs.getBytes(1), manifest) ? Registered.SAME : Registered.CONFLICT;
+                }
+            }
+            for (ReleaseManifest.Entry f : m.files) {
+                if (!strings(c, "SELECT size FROM release_files WHERE sha256 = ?", f.sha256()).equals(List.of(Long.toString(f.size())))) {
+                    return Registered.FILE_MISSING;
+                }
+            }
+            update(c, "INSERT INTO builds (channel, build_id, build_number, version, commit_hash, created, data_schema_version, minecraft_versions, "
+                            + "manifest, signature, status, registered) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", m.channel, m.buildId, m.buildNumber,
+                    m.version, m.commit, m.created, m.dataSchemaVersion, m.minecraftVersions.toString(), manifest, signature, status, System.currentTimeMillis());
+            for (ReleaseManifest.Entry f : m.files) {
+                update(c, "INSERT INTO build_files (channel, build_id, path, sha256) VALUES (?, ?, ?, ?)", m.channel, m.buildId, f.path(), f.sha256());
+            }
+            texts(c, m.channel, m.buildId, texts);
+            if (status.equals("active")) {
+                newest(c, m.channel, m.buildId);
+            }
+            audit(c, actor, "build_register", m.channel + "/" + m.buildId, by + ": " + status);
+            return Registered.NEW;
+        });
+    }
+
+    /** A newly released build is offered instead of an older one that was recommended until now. */
+    private static void newest(Connection c, String channel, String id) throws SQLException {
+        update(c, "UPDATE builds SET recommended = FALSE WHERE channel = ? AND recommended AND build_number < "
+                + "(SELECT build_number FROM builds WHERE channel = ? AND build_id = ?)", channel, channel, id);
+    }
+
+    private static int texts(Connection c, String channel, String id, JsonObject t) throws SQLException {
+        int n = 0;
+        for (String[] f : new String[][]{{"description", "description"}, {"notes", "notes"}, {"knownBugs", "known_bugs"}}) {
+            if (t.has(f[0])) {
+                String v = f[0].equals("knownBugs") ? t.getAsJsonArray(f[0]).toString() : t.get(f[0]).getAsString();
+                n = update(c, "UPDATE builds SET " + f[1] + " = ? WHERE channel = ? AND build_id = ?", v, channel, id);
+            }
+        }
+        return n;
+    }
+
+    boolean setTexts(String channel, String id, JsonObject t, String actor, String by) throws SQLException {
+        return tx(c -> {
+            boolean ok = texts(c, channel, id, t) == 1;
+            if (ok) {
+                audit(c, actor, "build_texts", channel + "/" + id, by);
+            }
+            return ok;
+        });
+    }
+
+    /** Releases a draft or withdraws, blocks, archives ... a build. A published build never becomes a draft again. */
+    boolean setStatus(String channel, String id, String status, String actor, String by) throws SQLException {
+        return tx(c -> {
+            List<String> old = strings(c, "SELECT status FROM builds WHERE channel = ? AND build_id = ? FOR UPDATE", channel, id);
+            if (old.isEmpty()) {
+                return false;
+            }
+            update(c, "UPDATE builds SET status = ?, recommended = recommended AND ? = 'active' WHERE channel = ? AND build_id = ?", status, status, channel, id);
+            if (old.get(0).equals("draft") && status.equals("active")) {
+                newest(c, channel, id);
+            }
+            audit(c, actor, "build_status", channel + "/" + id, by + ": " + old.get(0) + " -> " + status);
+            return true;
+        });
+    }
+
+    /** Offers this active build to everyone; an older one is a central rollback. */
+    boolean recommend(String channel, String id, String actor, String by) throws SQLException {
+        return tx(c -> {
+            if (strings(c, "SELECT build_id FROM builds WHERE channel = ? AND build_id = ? AND status = 'active' FOR UPDATE", channel, id).isEmpty()) {
+                return false;
+            }
+            update(c, "UPDATE builds SET recommended = FALSE WHERE channel = ? AND recommended", channel);
+            update(c, "UPDATE builds SET recommended = TRUE WHERE channel = ? AND build_id = ?", channel, id);
+            audit(c, actor, "build_recommend", channel + "/" + id, by);
+            return true;
+        });
+    }
+}

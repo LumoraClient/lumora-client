@@ -17,8 +17,8 @@
 
 ## Code
 
-- Java 25, 4 Leerzeichen, keine Wildcard-Imports. Der Launcher kompiliert mit `-Xlint:all -Werror`.
-- `launcher-core` darf keine Minecraft- oder Swing-Klassen verwenden.
+- Java 25, 4 Leerzeichen, keine Wildcard-Imports. Die Java-Module kompilieren mit `-Xlint:all -Werror`.
+- Launcher: Rust in `launcher-tauri/src-tauri`, Svelte in `launcher-tauri/src`. Alle Texte stehen in `resources/lang`.
 - Begleit-Mod: Bestehende Screens nur über Fabric-API-Events erweitern, nicht ersetzen. Mixins nur, wenn
   kein Event existiert, und dann nur lesend bzw. minimal (`defaultRequire: 1`).
 - Zugriff auf ViaFabricPlus nur über `RuntimeInfo` (Reflection auf öffentliche Klassen, mit
@@ -28,15 +28,15 @@
 
 ```bat
 gradlew.bat build                         & rem Unit-Tests aller Module
-gradlew.bat :launcher-core:integrationTest & rem echte Mod-JARs, braucht Internet
+cd launcher-tauri\src-tauri & cargo test  & rem Unit-Tests des Launchers
 ```
 
-Neue Logik in `launcher-core` braucht Unit-Tests. Netzwerkcode wird gegen `LocalServer` getestet, nicht
-gegen echte Dienste. Für Änderungen am Startpfad zusätzlich den Smoke-Test beider Profile auf einer GPU
+Neue Logik im Launcher braucht Unit-Tests. Netzwerkcode wird gegen einen lokalen Testserver (`wiremock`) getestet,
+nicht gegen echte Dienste. Für Änderungen am Startpfad zusätzlich den Smoke-Test beider Profile auf einer GPU
 ausführen (siehe [RELEASE.md](RELEASE.md)).
 
 ## Neue Minecraft-Version hinzufügen
 
 Siehe [ARCHITECTURE.md → Erweiterbarkeit](ARCHITECTURE.md#erweiterbarkeit-weitere-minecraft-versionen).
 Kurz: Kompatibilität aller Mods prüfen (`fabric.mod.json`: `depends`/`breaks`), neues Client-Modul unter
-`client/mc<version>`, Profile und Artefakte in `profiles.json`, Integrationstest erweitern.
+`client/mc<version>`, Profile und Artefakte in `profiles.json`.

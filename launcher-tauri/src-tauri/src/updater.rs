@@ -29,7 +29,7 @@ const SUMS: &str = "SHA256SUMS.txt";
 const SIG: &str = "SHA256SUMS.txt.sig";
 /// Largest setup accepted (protection against a wrong or endless download).
 const MAX_SETUP: u64 = 1024 * 1024 * 1024;
-const KEY: &str = include_str!("../../../launcher-core/src/main/resources/lumora/update-key.pub");
+const KEY: &str = include_str!("../../resources/update-key.pub");
 
 type CmdResult<T> = Result<T, UiError>;
 

@@ -1,0 +1,25 @@
+[package]
+name = "lumora-builds"
+version = "0.1.0"
+description = "Lumora builds: signed manifests, shared file store, downloads, installed builds, channels and rollback"
+edition = "2021"
+publish = false
+
+[dependencies]
+base64 = "0.23.1"
+ed25519-dalek = { version = "3.0.0", default-features = false, features = ["fast"] }
+futures-util = "0.3.34"
+hex = "0.4.3"
+log = "0.4.35"
+reqwest = { version = "0.13.5", default-features = false, features = ["native-tls", "json", "stream"] }
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
+sha2 = "0.11.3"
+tempfile = "3.27.0"
+tokio = { version = "1.54.2", features = ["fs", "io-util", "macros", "rt", "sync", "time"] }
+tokio-util = "0.7.20"
+url = "2.5.9"
+
+[dev-dependencies]
+tokio = { version = "1.54.2", features = ["rt-multi-thread"] }
+wiremock = "0.6.5"

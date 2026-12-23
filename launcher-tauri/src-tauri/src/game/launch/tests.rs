@@ -37,7 +37,7 @@ fn version(modern: bool) -> Resolved {
 }
 
 fn identity() -> Identity {
-    Identity { username: "Steve".into(), uuid: "0123".into(), access_token: "secret-token-123".into(), xuid: None }
+    Identity { username: "Steve".into(), uuid: "0123".into(), access_token: "secret-token-123".into(), xuid: None, demo: false }
 }
 
 #[test]

@@ -29,67 +29,14 @@ jobs:
       - name: Build and unit tests
         run: ./gradlew build --no-daemon --stacktrace
         shell: bash
-      - name: Integration test with the real VulkanMod / Sodium / ViaFabricPlus artifacts
-        run: ./gradlew :launcher-core:integrationTest --no-daemon
-        shell: bash
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: test-reports-${{ matrix.os }}
           path: '**/build/reports/tests/**'
 
-  windows-release:
-    name: Windows release (EXE, ZIP)
-    needs: test
-    runs-on: windows-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: '25'
-      - uses: gradle/actions/setup-gradle@v4
-      - name: Build release
-        run: ./gradlew :launcher-app:portableExe :launcher-app:releaseDist --no-daemon
-        shell: bash
-      # The setup (github.com/LumoraClient/lumora-installer) installs from LumoraClient.exe: check that this build still fits
-      - uses: actions/checkout@v4
-        with:
-          repository: LumoraClient/lumora-installer
-          path: lumora-installer
-      - name: Install this LumoraClient.exe with the setup (silent, sandbox) and uninstall
-        shell: pwsh
-        run: |
-          powershell -ExecutionPolicy Bypass -File lumora-installer\build.ps1 -Version ci -Out "$env:RUNNER_TEMP\LumoraClient-Setup.exe"
-          $env:LUMORA_HOME = "$env:RUNNER_TEMP\setup-home"
-          $env:LUMORA_SETUP_SANDBOX = "1"
-          $dir = "$env:RUNNER_TEMP\setup-app"
-          $exe = (Resolve-Path build\release\LumoraClient.exe).Path
-          $p = Start-Process "$env:RUNNER_TEMP\LumoraClient-Setup.exe" -ArgumentList "/S","--dir=$dir","--source=$exe","--versions=26.1.2,1.8.9","--theme=vanilla" -Wait -PassThru
-          if ($p.ExitCode -ne 0 -or -not (Test-Path "$dir\LumoraLauncher\LumoraLauncher.exe")) { Get-Content "$env:TEMP\LumoraSetup.log"; exit 1 }
-          if (-not (Test-Path "$env:LUMORA_HOME\config\setup.json")) { exit 1 }
-          $p = Start-Process "$dir\Deinstallieren.exe" -ArgumentList "/S" -Wait -PassThru
-          if ($p.ExitCode -ne 0 -or (Test-Path "$dir\LumoraLauncher")) { Get-Content "$env:TEMP\LumoraSetup.log"; exit 1 }
-      - name: Launcher self-check (no game start, no account)
-        shell: pwsh
-        run: |
-          $env:LUMORA_HOME = "$env:RUNNER_TEMP\lumora-home"
-          & build\release\LumoraLauncher\LumoraLauncherCli.exe --version
-          & build\release\LumoraLauncher\LumoraLauncherCli.exe --install-only --profile 26.3
-          if ($LASTEXITCODE -ne 0) { exit 1 }
-      # A full --smoke-test needs a GPU; hosted runners have none. Run it on a self-hosted GPU runner.
-      - uses: actions/upload-artifact@v4
-        with:
-          name: lumora-client-windows
-          path: |
-            build/release/*.zip
-            build/release/*.exe
-            build/release/SHA256SUMS.txt
-            build/release/README.txt
-            build/release/licenses/**
-
-  tauri-launcher:
-    name: Tauri launcher (tests, setup)
+  launcher:
+    name: Launcher (tests, setup, release files)
     needs: test
     runs-on: windows-latest
     steps:
@@ -113,10 +60,10 @@ jobs:
           npm run build
       - name: Unit tests
         working-directory: launcher-tauri/src-tauri
-        run: cargo test --locked
+        run: cargo test --locked --workspace
         shell: bash
-      - name: Build the setup
-        run: ./gradlew :launcher-app:tauriSetup --no-daemon
+      - name: Build the setup and the release folder
+        run: ./gradlew :launcher:releaseDist --no-daemon
         shell: bash
       - name: Install silently, check the files and uninstall
         shell: pwsh
@@ -131,7 +78,51 @@ jobs:
           # _?= keeps the uninstaller in its folder, so that -Wait really waits
           $p = Start-Process "$dir\uninstall.exe" -ArgumentList "/S","_?=$dir" -Wait -PassThru
           if ($p.ExitCode -ne 0 -or (Test-Path "$dir\lumora-launcher.exe") -or (Test-Path "$dir\bundled")) { exit 1 }
+      - name: Prepare a version (no game start, no account)
+        shell: pwsh
+        run: |
+          $env:LUMORA_HOME = "$env:RUNNER_TEMP\lumora-home"
+          $env:LUMORA_BUNDLED_DIR = "$PWD\launcher-tauri\build\bundled"
+          $p = Start-Process launcher-tauri\src-tauri\target\release\lumora-launcher.exe -ArgumentList "--install-only","--profile","26.3" -Wait -PassThru
+          if ($p.ExitCode -ne 0) { exit 1 }
       - uses: actions/upload-artifact@v4
         with:
           name: lumora-launcher-setup
-          path: launcher-tauri/build/LumoraLauncher-*-setup.exe
+          path: |
+            build/release/*.exe
+            build/release/*.zip
+            build/release/SHA256SUMS.txt
+            build/release/README.txt
+      # the jars exactly as tested here, for the snapshot build
+      - uses: actions/upload-artifact@v4
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        with:
+          name: bundled
+          path: launcher-tauri/build/bundled
+          retention-days: 3
+
+  # Every tested commit on main becomes a snapshot build (docs/BUILD_UPDATES.md). Off until the repository variable
+  # LUMORA_SNAPSHOTS is "true" and both secrets exist. Production builds are never published from here.
+  snapshot:
+    name: Publish the snapshot build
+    needs: launcher
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.LUMORA_SNAPSHOTS == 'true'
+    runs-on: ubuntu-latest
+    concurrency: snapshot
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # the build number is the number of commits
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 'lts/*'
+      - uses: actions/download-artifact@v4
+        with:
+          name: bundled
+          path: launcher-tauri/build/bundled
+      - name: Publish
+        run: node launcher-tauri/scripts/builds.mjs publish --channel snapshot --description "$(git log -1 --format=%s)"
+        env:
+          LUMORA_RELEASE_TOKEN: ${{ secrets.LUMORA_RELEASE_TOKEN }}
+          LUMORA_BUILD_KEY: ${{ secrets.LUMORA_SNAPSHOT_KEY }}

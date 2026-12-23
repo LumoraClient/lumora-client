@@ -181,7 +181,7 @@ vertraust.
 ## 6. Prüfen
 
 - Log: `Addon <id> <version> enabled` bzw. der Grund für `FAILED`.
-- Lumora-Smoke-Test (`LumoraLauncherCli --smoke-test --profile <version>`): der Bericht enthält unter `lumoraApi` alle
+- Lumora-Smoke-Test (`lumora-launcher --smoke-test --profile <version>`): der Bericht enthält unter `lumoraApi` alle
   Addons mit Zustand und alle Widgets; ein fehlgeschlagenes Addon lässt den Test scheitern.
 - Unit-Tests ohne Spiel: `lumora-core` hat eine `FakePlatform` (siehe `lumora-core/src/test`), mit der sich Addons im
   echten `LumoraCore` starten lassen.

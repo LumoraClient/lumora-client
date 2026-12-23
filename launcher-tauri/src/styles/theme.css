@@ -1,7 +1,7 @@
 /* Lumora launcher design: the tokens and components of the Swing launcher's Theme / Ui / Card (FlatLaf dark). */
 @font-face {
   font-family: "Silkscreen";
-  src: url("../../../launcher-app/src/main/resources/lumora/fonts/silkscreen-regular.ttf") format("truetype");
+  src: url("../../resources/fonts/silkscreen-regular.ttf") format("truetype");
   font-display: block;
 }
 

@@ -11,7 +11,7 @@
   // Side navigation of the Swing launcher (NavRail.java): logo on top, narrow entries with an icon and the page
   // name below it; the selected entry gets a flat, slightly lighter pill that glides between entries.
   import Icon from "./Icon.svelte";
-  import logo from "../../../launcher-app/src/main/resources/lumora/icon-256.png";
+  import logo from "../../resources/icon-256.png";
 
   let { entries, selected, onselect }: { entries: NavEntry[]; selected: string; onselect: (id: string) => void } =
     $props();

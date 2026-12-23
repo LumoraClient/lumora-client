@@ -4,8 +4,8 @@
 use std::collections::HashMap;
 use std::sync::OnceLock;
 
-const DE: &str = include_str!("../../../launcher-core/src/main/resources/lumora/lang/de_de.json");
-const EN: &str = include_str!("../../../launcher-core/src/main/resources/lumora/lang/en_us.json");
+const DE: &str = include_str!("../../resources/lang/de_de.json");
+const EN: &str = include_str!("../../resources/lang/en_us.json");
 
 struct Tables {
     lang: &'static str,

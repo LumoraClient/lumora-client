@@ -12,7 +12,7 @@ import java.nio.file.Path;
  * its layout - only the look changes.
  */
 public final class ThemeGen {
-    // launcher design tokens (dev.lumora.launcher.app.ui.Theme)
+    // launcher design tokens (launcher-tauri/src/styles/theme.css)
     static final int BG = 0xFF070B14;
     static final int SURFACE = 0xFF0D1424;
     static final int SURFACE_2 = 0xFF16213A;

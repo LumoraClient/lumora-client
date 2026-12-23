@@ -16,7 +16,7 @@ use crate::game::error::GameError;
 use crate::library::{blocking, ping, Status};
 use crate::{fsutil, AppState, UiError};
 
-const SERVERS_JSON: &str = include_str!("../../../launcher-core/src/main/resources/lumora/servers.json");
+const SERVERS_JSON: &str = include_str!("../../resources/servers.json");
 const MIN_GAP_SEC: i64 = 600;
 const DAY: i64 = 24 * 3600;
 const KEEP_SEC: i64 = 8 * DAY;

@@ -10,15 +10,8 @@ Lumora Client (Launcher und Begleit-Mod) © Lumora Client contributors, lizenzie
 
 | Komponente | Version | Lizenz | Urheber | Lizenztext |
 |---|---|---|---|---|
-| Gson | 2.14.0 | Apache-2.0 | Google LLC | `licenses/Apache-2.0.txt` |
-| Error Prone Annotations (transitiv über Gson) | 2.48.0 | Apache-2.0 | Google LLC | `licenses/Apache-2.0.txt` |
-| FlatLaf | 3.7.2 | Apache-2.0 | FormDev Software GmbH | im JAR (`META-INF/LICENSE`), `licenses/Apache-2.0.txt` |
-| FlatLaf Fonts Inter (Schriftart Inter) | 4.1 | SIL Open Font License 1.1 (Schrift), Apache-2.0 (Paket) | Rasmus Andersson (Inter), FormDev Software GmbH | im JAR |
-| Schrift **Silkscreen Regular** im Launcher (Lumora-Pixel-Design: Titel, Navigation, Knöpfe) | Google Fonts | **SIL Open Font License 1.1** | The Silkscreen Project Authors (Jason Kottke) | `launcher-app` JAR: `lumora/fonts/silkscreen-regular.ttf` und `lumora/fonts/OFL-Silkscreen.txt`; dieselbe Datei wie im Client-Paket „Lumora Schrift: Silkscreen“ (SHA-256 `b08f197a…9227`) |
-| JNA, JNA Platform | 5.19.1 | Apache-2.0 **oder** LGPL-2.1+ (hier gewählt: Apache-2.0) | Timothy Wall u. a. | im JAR (`META-INF/LICENSE`) |
-| TwelveMonkeys ImageIO WebP (imageio-webp mit imageio-core, imageio-metadata, common-lang, common-io, common-image): liest WebP-Bilder (Mod-Icons und Screenshots von Modrinth) | 3.15.3 | BSD-3-Clause | Harald Kuhr und Mitwirkende | `licenses/BSD-3-Clause-TwelveMonkeys.txt` (aus github.com/haraldk/TwelveMonkeys, Tag twelvemonkeys-3.15.3) |
-| OpenJDK-Laufzeit (jlink-Auszug von Amazon Corretto 25.0.3) | 25.0.3 | GPL-2.0 mit Classpath Exception | Oracle und Mitwirkende, Amazon | `runtime/legal/**` (vollständig mitgeliefert) |
-| Neuer Launcher (`LumoraLauncher-<version>-setup.exe`, Rust mit **Tauri 2** und Svelte 5; ohne FlatLaf, JNA, TwelveMonkeys und OpenJDK-Laufzeit): alle enthaltenen Rust-Crates und npm-Pakete einschließlich der Schrift Inter | siehe Liste | überwiegend MIT und Apache-2.0, dazu BSD, ISC, Zlib, Unicode-3.0, MPL-2.0, OFL-1.1 | jeweilige Urheber | `licenses/THIRD_PARTY_LAUNCHER.txt` (beim Build aus den Paketen gesammelt, `launcher-tauri/scripts/licenses.mjs`) |
+| Schrift **Silkscreen Regular** im Launcher (Lumora-Pixel-Design: Titel, Navigation, Knöpfe) | Google Fonts | **SIL Open Font License 1.1** | The Silkscreen Project Authors (Jason Kottke) | `licenses/OFL-Silkscreen.txt`; dieselbe Datei wie im Client-Paket „Lumora Schrift: Silkscreen“ (SHA-256 `b08f197a…9227`) |
+| Launcher (`LumoraLauncher-<version>-setup.exe`, Rust mit **Tauri 2** und Svelte 5): alle enthaltenen Rust-Crates und npm-Pakete einschließlich der Schrift Inter | siehe Liste | überwiegend MIT und Apache-2.0, dazu BSD, ISC, Zlib, Unicode-3.0, MPL-2.0, OFL-1.1 | jeweilige Urheber | `licenses/THIRD_PARTY_LAUNCHER.txt` (beim Build aus den Paketen gesammelt, `launcher-tauri/scripts/licenses.mjs`) |
 | Lumora-Begleit-Mod `lumora-client-mc<version>.jar` (16 Builds, 1.8.9 bis 26.3; mit lumora-api, lumora-core und lumora-social) | 0.1.0 | GPL-3.0-or-later | Lumora Client contributors | im JAR (`LICENSE_lumora`) |
 | Lumora Loader `bundled/lumora-loader.jar` (startet Minecraft ohne Mod-Loader; eigener Code) | 1.0.0 | GPL-3.0-or-later | Lumora Client contributors | im JAR (`LICENSE_lumora`) |
 | ↳ darin: SpongePowered **Mixin** in der von FabricMC gepflegten Fassung (`net.fabricmc:sponge-mixin`, nur die Bibliothek, kein Fabric Loader, keine Fabric API) | 0.17.4+mixin.0.8.7 | MIT | SpongePowered, FabricMC und Mitwirkende | im JAR (`LICENSE_mixin.txt`) |

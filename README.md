@@ -1,7 +1,7 @@
 # Lumora Client
 
 Eigenständige Minecraft-Client-Distribution für **Minecraft: Java Edition 1.8.9 bis 26.3** (18 Versionen) mit
-eigenem Windows-Launcher (`LumoraLauncher.exe`), eigenem **Lumora Loader** (Minecraft ohne Mod-Loader, nur Vanilla
+eigenem Windows-Launcher, eigenem **Lumora Loader** (Minecraft ohne Mod-Loader, nur Vanilla
 plus Lumora-Addons), der Lumora-Oberfläche (Hauptmenü, Hub, HUD-Editor, Widgets,
 Zoom, Schlaganimation) und **Lumora Social** (Freunde, Gruppen mit Rollen, Chat) in jeder Version.
 Java und Minecraft muss niemand selbst installieren: Launcher öffnen, anmelden, „Spielen“.
@@ -14,7 +14,7 @@ Java und Minecraft muss niemand selbst installieren: Launcher öffnen, anmelden,
 
 | Bereich | Umsetzung |
 |---|---|
-| Launcher | Native Windows-EXE (jpackage) mit eigener Java-Runtime und Startbildschirm. **Selbst-Update** über GitHub Releases (nur mit gültiger Ed25519-Signatur und SHA-256). **Startseite** mit großem Logo, Funktionsleiste und „Spiel starten“; der Pfeil daneben öffnet die **Versionsauswahl** (Startart und eine Kachel je Hauptversion mit eigener Pixel-Art oder deinem neuesten Screenshot, Unterversionen als Chips, Spielzeit, Dateien prüfen), Seitenleiste mit Zählern für Freunde und News, **Blaues Design** mit fließenden Effekten (Polarlicht im Startbanner, fließender Start-Knopf mit Lichtstreifen, gleitende Auswahl in der Seitenleiste, leuchtende Karten unter der Maus, weiche Seitenübergänge; „Weniger Bewegung“ schaltet alles ab), Akzentfarbe wählbar. **Startarten** Lumora Client und Vanilla (eigener Spielordner). Wählbare Mod-Loader sind vorerst entfernt. Updates, Diagnose, Logs |
+| Launcher | Native Windows-Anwendung (Rust, Tauri 2) mit eigenem Setup, ohne Java. Übernimmt beim ersten Start alle Daten des früheren Java-Launchers. **Selbst-Update** über GitHub Releases (nur mit gültiger Ed25519-Signatur und SHA-256). **Startseite** mit großem Logo, Funktionsleiste und „Spiel starten“; der Pfeil daneben öffnet die **Versionsauswahl** (Startart und eine Kachel je Hauptversion mit eigener Pixel-Art oder deinem neuesten Screenshot, Unterversionen als Chips, Spielzeit, Dateien prüfen), Seitenleiste mit Zählern für Freunde und News, **Blaues Design** mit fließenden Effekten (Polarlicht im Startbanner, fließender Start-Knopf mit Lichtstreifen, gleitende Auswahl in der Seitenleiste, leuchtende Karten unter der Maus, weiche Seitenübergänge; „Weniger Bewegung“ schaltet alles ab), Akzentfarbe wählbar. **Startarten** Lumora Client und Vanilla (eigener Spielordner). Wählbare Mod-Loader sind vorerst entfernt. Updates, Diagnose, Logs |
 | Performance | Grafik-Profile (Maximale FPS, Ausgewogen, Beste Grafik) für die `options.txt` der Version mit Sicherung und Wiederherstellen, Performance-Mods der Version, optimierter Garbage Collector, empfohlener Arbeitsspeicher, letzter Benchmark |
 | Neuigkeiten | News und Changelog, Filter Alle/Lumora/Minecraft: Lumora-News (mitgeliefert) und Minecraft: Java Edition News und Patch Notes aus Mojangs Launcher-Inhalten (`launchercontent.mojang.com`, wie im offiziellen Launcher), offline aus dem Cache |
 | Server | Beliebte Server und eigene Server, sortiert nach Spielern online: Spielerzahl, Server-Icon und Version **live vom Server** (Server List Ping), Verlauf (24 Std.) und Wochentrend aus eigenen Messungen, eigene Sterne-Bewertung, Suche, Filter nach Modus und Sprache, Beitreten per Quick Play |
@@ -36,8 +36,8 @@ Java und Minecraft muss niemand selbst installieren: Launcher öffnen, anmelden,
 
 ## Schnellstart (Nutzer)
 
-1. **`LumoraClient.exe`** doppelklicken (eine Datei, keine Installation; der erste Start entpackt sich einmalig).
-   Alternativ: `LumoraClient-Setup.exe` aus [lumora-installer](https://github.com/LumoraClient/lumora-installer) ausführen (lädt den neuesten Launcher; Assistent: Minecraft-Versionen, Ordner und Design wählen, Deinstallation über die Windows-Einstellungen) oder ZIP entpacken und `LumoraLauncher.exe` starten.
+1. **`LumoraLauncher-<version>-setup.exe`** aus den [Releases](https://github.com/LumoraClient/lumora-launcher/releases) ausführen
+   (pro Benutzer, ohne Adminrechte, Deinstallation über die Windows-Einstellungen).
 2. Im Launcher auf **Spielen** klicken.
 3. Beim ersten Mal: Downloads abwarten, Code auf microsoft.com/link eingeben.
 
@@ -48,16 +48,15 @@ Voraussetzungen: Windows 10/11 64 Bit, gekaufte Minecraft: Java Edition. Für di
 
 ```bat
 gradlew.bat build
-gradlew.bat :launcher-app:run
-gradlew.bat :launcher-app:releaseDist
+gradlew.bat :launcher:stageBundled
+gradlew.bat :launcher:releaseDist
 ```
 
 ## Projektstruktur
 
 ```
 lumora-client/
-├── launcher-core/        versionsunabhängige Launcher-Logik (+ profiles.json-Lockfile)
-├── launcher-app/         Swing-GUI, CLI, jpackage/Release-Tasks
+├── launcher-tauri/       Launcher: Rust-Logik (src-tauri), Oberfläche (src), Texte, News und Profile (resources), Setup
 ├── lumora-api/           öffentliche Client-API für Addons und Widgets (Java 21, ohne Minecraft-Klassen)
 ├── lumora-core/          Implementierung: Addon-Manager, Event-Bus, Widget-Registry, HUD-Layouts, Editor-Logik, Social-Ansicht im Spiel
 ├── lumora-social/        Lumora Social: Protokoll, Datenmodell, Client (Launcher und Mod), Mojang-Sitzungsnachweis
@@ -65,7 +64,7 @@ lumora-client/
 ├── lumora-loader/        Lumora Loader: startet Minecraft ohne Mod-Loader (Klassenlader, Mixin, Umbenennen der Spiel-JAR)
 ├── client/mc<version>/   Lumora-Client je Version (26.3 … 1.8.9, eigene Plattform-Hooks per Mixin) inkl. Minecraft-Adapter der API
 ├── examples/             Beispiel-Addon session-timer-addon
-├── packaging/            Icons + Generator, portable EXE, Windows-README, Lizenztexte
+├── packaging/            Icons + Generatoren, Server-Vorlagen, Windows-README, Lizenztexte
 ├── docs/                 Dokumentation, Screenshots, Testnachweise
 ├── .github/workflows/    CI (Linux + Windows, Release-Artefakte)
 └── gradle/               Wrapper (SHA-256-gepinnt) + Versionskatalog
@@ -75,6 +74,7 @@ lumora-client/
 
 - [BUILD.md](docs/BUILD.md): bauen, testen, Azure-App einrichten
 - [ARCHITECTURE.md](docs/ARCHITECTURE.md): Aufbau, Datenfluss, Sicherheit
+- [BUILD_UPDATES.md](docs/BUILD_UPDATES.md): Plan und Stand des Build-Update-Systems (Production, Snapshot)
 - [COMPATIBILITY.md](docs/COMPATIBILITY.md): Versionsmatrix aller Profile (Java, Namensliste, Client je Version)
 - [THIRD_PARTY_NOTICES.md](docs/THIRD_PARTY_NOTICES.md): Lizenzen und Distributionsform
 - [TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md): typische Fehler

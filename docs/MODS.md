@@ -189,21 +189,14 @@ Zwölf Referenzbilder, jedes einzeln betrachtet. Übernommen werden Ideen, keine
 ## Architektur
 
 ```
-launcher-core
- ├─ loader/      ModLoader (Fabric, Quilt, Forge, NeoForge), LoaderManager (= ModLoaderManager): Versionen, Installation
- ├─ instance/    Instance, InstanceKind, InstanceManager: eingebaute Lumora-Instanzen + eigene Instanzen
- ├─ platform/    ModPlatformProvider (Schnittstelle), gemeinsames Datenmodell, ModrinthProvider, ApiCache, ModRepository
- ├─ content/     InstalledContent (Scan + Metadaten), ContentManifest, CompatibilityChecker, DependencyResolver,
- │               ConflictDetector, ContentInstaller (Plan → Download → Prüfung → atomar einsetzen → Rollback)
- └─ pack/        SafeZip (Zip-Slip-Schutz), MrpackImporter (Analyse, Vorschau, Import)
-launcher-app
- ├─ pages/InstancesPage, InstanceView, CreateInstanceDialog, DiscoverPage, ProjectView, InstallDialog, ImportDialog
- └─ Startseite und Spielen-Knopf arbeiten mit der gewählten Instanz
+launcher-tauri/src-tauri/src/
+ ├─ game/loader/        Fabric, Quilt, Forge, NeoForge: Versionen, Installation
+ ├─ game/instances.rs   eingebaute Lumora-Instanzen und eigene Instanzen
+ ├─ content/            Modrinth, CurseForge, installierte Dateien mit Metadaten, Abhängigkeiten, Konflikte,
+ │                      Installation (Plan → Download → Prüfung → atomar einsetzen → Rollback)
+ └─ pack/               Modpacks (mrpack, CurseForge), Zip-Slip-Schutz, Import, Export, Backups
+launcher-tauri/src/pages/   Instanzen, Entdecken, Projektseite, Dialoge
 ```
-
-Zuordnung zu den Namen aus dem Auftrag: `ModRepository` vereint Such- und Metadatendienst (ModSearchService,
-ModMetadataService); `ContentInstaller` übernimmt ModInstaller und InstallationValidator; der Name `ModInstaller` ist
-schon für Lumoras eigene JARs vergeben.
 
 ## Datenablage
 
@@ -230,7 +223,7 @@ oder eigene Instanz). Es wird nichts verschoben.
 
 ## Tests (Etappe 1)
 
-- **Unit-Tests** (launcher-core): Instanzen anlegen, kopieren, umbenennen, löschen und prüfen; Modrinth-Provider gegen
+- **Unit-Tests** (`cargo test`): Instanzen anlegen, kopieren, umbenennen, löschen und prüfen; Modrinth-Provider gegen
   einen lokalen Server (Facetten, Suche, Projektseite, Cache, Kategorien); Installer mit Abhängigkeitsbaum, Update mit
   Sicherung, Rollback bei falscher Prüfsumme und verständlichen Ablehnungen; Mod-Metadaten von Fabric, Quilt, Forge,
   NeoForge und `mcmod.info` samt Jar-in-Jar; Konfliktprüfung; `SafeZip` gegen Zip-Slip; `.mrpack`-Analyse und -Import

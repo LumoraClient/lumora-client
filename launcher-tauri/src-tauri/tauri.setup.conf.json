@@ -6,7 +6,7 @@
     "copyright": "Lumora Client contributors, GPL-3.0-or-later",
     "shortDescription": "Lumora Launcher",
     "resources": {
-      "../../launcher-app/build/bundled/": "bundled/",
+      "../build/bundled/": "bundled/",
       "../build/licenses/": "licenses/"
     },
     "windows": {

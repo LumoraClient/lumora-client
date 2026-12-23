@@ -1,6 +1,6 @@
 // Builds the setup: launcher-tauri/build/LumoraLauncher-<version>-setup.exe (npm run setup). The version is
-// lumora.version of gradle.properties; the bundled Lumora jars have to be there (gradlew :launcher-app:stageBundled).
-// `gradlew :launcher-app:tauriSetup` does both.
+// lumora.version of gradle.properties; the bundled Lumora jars have to be there (gradlew :launcher:stageBundled).
+// `gradlew :launcher:tauriSetup` does both.
 import { spawnSync } from "node:child_process";
 import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -10,8 +10,8 @@ const app = dirname(dirname(fileURLToPath(import.meta.url)));
 const root = dirname(app);
 const version = /^lumora\.version=(.+)$/m.exec(readFileSync(join(root, "gradle.properties"), "utf8"))?.[1].trim();
 if (!version) throw new Error("lumora.version is missing in gradle.properties");
-const bundled = join(root, "launcher-app", "build", "bundled", "bundled-mods.json");
-if (!existsSync(bundled)) throw new Error("The Lumora jars are missing: run gradlew :launcher-app:stageBundled first");
+const bundled = join(app, "build", "bundled", "bundled-mods.json");
+if (!existsSync(bundled)) throw new Error("The Lumora jars are missing: run gradlew :launcher:stageBundled first");
 for (const jar of Object.keys(JSON.parse(readFileSync(bundled, "utf8")))) {
   if (!existsSync(join(dirname(bundled), jar))) throw new Error(`Bundled jar missing: ${jar}`);
 }
