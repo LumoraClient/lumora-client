@@ -167,17 +167,17 @@ hoch und meldet den Build an.
 |---|---|---|
 | 1 | Alter Launcher entfernt, Übernahme seiner Daten, neuer Launcher ist die einzige Basis | fertig |
 | 2 | Bibliothek `lumora-builds`: Manifest, Speicher, Downloads, Builds, Kanäle, Rollback von Hand | fertig |
-| 3 | Backend: Migration, Rollen, Release-API | fertig, noch nicht auf dem Server |
+| 3 | Backend: Migration, Rollen, Release-API | fertig, seit 23.12.2026 auf dem Server |
 | 4 | Launcher: Seite „Builds“, Spielstart mit gewähltem Build, getrennte Snapshot-Einstellungen | fertig |
 | 5 | Veröffentlichungsskript und Abnahmetest gegen einen lokalen Server | fertig |
 | 6 | Aufräumen, Wiederherstellung, Fehlstarts, Datenformat und Sicherungen | fertig |
-| 7 | GitHub Actions (Job `snapshot`), Einrichtung auf dem Server | vorbereitet, ausgeschaltet; braucht eine Freigabe |
+| 7 | GitHub Actions (Job `snapshot`), Einrichtung auf dem Server | Backend und nginx eingerichtet; Snapshot-Schlüssel, Tokens, Rollen und GitHub fehlen noch |
 
 Abnahme am 23.12.2026 gegen ein lokales Backend mit echtem PostgreSQL: 0.3.107 → 0.3.108 beim Start des Launchers, geladen
 wurde nur die eine geänderte Datei (8 von 151 MB), 0.3.107 blieb wählbar. Sperren von 0.3.108 führte zurück auf 0.3.107. Snapshot
 nur mit Rolle sichtbar, Übernahme nach Production ohne Upload, Smoke-Test 26.1.2 mit dem Snapshot-Build bestanden.
 
-## Einrichtung auf dem Server (einmalig, noch nicht geschehen)
+## Einrichtung auf dem Server (einmalig; Schritte 1 bis 3 am 23.12.2026 erledigt, noch ohne Snapshot-Schlüssel)
 
 1. Datenbank sichern (`docs/SOCIAL.md`, Abschnitt 4), dann das neue `lumora-social-server.jar` einspielen. Die Migration `V2` läuft
    beim Start. Sie macht aus `moderator` die Rolle `team` und aus `admin` die Rolle `founder`.

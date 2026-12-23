@@ -1,1 +1,2 @@
-# Public keys that may sign snapshot builds, one per line (base64, as in update-key.pub). Empty: no snapshots yet.
+# Public keys that may sign snapshot builds, one per line (base64, as in update-key.pub).
+MCowBQYDK2VwAyEAr/2lIKAjpV2+ZWpB7SMkogoIjrdawb414yYFtugYsE0=
