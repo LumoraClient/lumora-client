@@ -131,7 +131,8 @@ Bricht etwas ab, ist der bisherige Build unverändert startbar. Ein laufendes Sp
 ## 7. Oberfläche
 
 Neue Seite **Builds**: Kanäle (Snapshot nur mit Berechtigung), Liste mit Status, Datum, Release Notes, Commit und bekannten
-Fehlern, Knöpfe Installieren, Starten, Als Standard, Schützen, Löschen, dazu Automatisch/Manuell. Auf der Startseite steht der
+Fehlern, Knöpfe Installieren, Starten, Als Standard, Schützen, Löschen, dazu Automatisch/Manuell. Den Release Channel wählt man
+auch unter Einstellungen → Allgemein (nur mit Berechtigung sichtbar; eine neu vergebene Rolle gilt nach einem Neustart des Launchers). Auf der Startseite steht der
 gewählte Build und ein Hinweis, wenn ein Update bereitliegt. Alle Texte stehen in den Sprachdateien.
 
 ## 8. Rollback und Spielerdaten

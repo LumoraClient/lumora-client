@@ -10,6 +10,7 @@
   import Icon from "../components/Icon.svelte";
   import TabBar from "../components/TabBar.svelte";
   import ToggleSwitch from "../components/ToggleSwitch.svelte";
+  import { builds, type ChannelId } from "../lib/builds.svelte";
   import { launcherUpdate } from "../lib/launcherUpdate.svelte";
   import MessageDialog from "../components/MessageDialog.svelte";
   import InputDialog from "../components/InputDialog.svelte";
@@ -57,6 +58,8 @@
   const v = $derived(s?.values as SettingsValues | undefined);
 
   onMount(async () => {
+    // whether this account may choose the snapshot channel is up to the server; without an answer nothing is offered
+    builds.init().then(() => builds.refresh()).catch(() => {});
     try {
       s = await api.get();
     } catch (e) {
@@ -96,6 +99,30 @@
   }
 
   const restartHint = (title: string) => info(title, t("common.restart_hint"));
+
+  // ---- release channel of the Lumora builds
+
+  /** The channels to choose from. Someone who lost the permission can still leave the snapshot channel. */
+  const channels = $derived.by((): ChannelId[] => {
+    const st = builds.state;
+    if (!st) return [];
+    const ids = st.channels.map((c) => c.id);
+    return ids.includes(st.channel) ? ids : [...ids, st.channel];
+  });
+  let switching = $state(false);
+
+  async function setChannel(id: ChannelId) {
+    if (id === builds.state?.channel) return;
+    switching = true;
+    try {
+      await builds.setChannel(id);
+    } catch (e) {
+      error(t("settings.general.build_channel.title"), te(e));
+    } finally {
+      switching = false;
+      await builds.load();
+    }
+  }
 
   // ---- actions
 
@@ -267,6 +294,9 @@
       { id: "data_dir", cat: "general", icon: "folder", title: t("settings.general.data_dir.title"), desc: t("settings.general.data_dir.desc"), adv: false },
       { id: "game_dir", cat: "general", icon: "folder", title: t("settings.general.game_dir.title"), desc: t("settings.general.game_dir.desc"), adv: false },
       { id: "version", cat: "general", icon: "rocket", title: t("settings.general.version.title", st.version), desc: t("settings.general.version.desc", `github.com/${REPOSITORY}`), adv: false },
+      ...(channels.length > 1
+        ? [{ id: "build_channel", cat: "general", icon: "archive" as IconKind, title: t("settings.general.build_channel.title"), desc: t("settings.general.build_channel.desc"), adv: false }]
+        : []),
       { id: "update_auto", cat: "general", icon: "refresh", title: t("settings.general.update_auto.title"), desc: t("settings.general.update_auto.desc"), adv: false, bool: b("checkForUpdates") },
       { id: "language", cat: "general", icon: "globe", title: t("settings.general.language.title"), desc: t("settings.general.language.desc"), adv: false },
       { id: "channel", cat: "general", icon: "bolt", title: t("settings.general.channel.title"), desc: t("settings.general.channel.desc"), adv: true },
@@ -480,6 +510,16 @@
               restartHint(t("settings.general.language.title"));
             }}>{t(`settings.general.language.${l}`)}</button>
         {/each}
+      </div>
+    {:else if id === "build_channel"}
+      <div class="row">
+        <div class="segmented" role="group" aria-label={t("settings.general.build_channel.title")}>
+          {#each channels as c (c)}
+            <button class:on={builds.state?.channel === c} aria-pressed={builds.state?.channel === c} disabled={switching} onclick={() => setChannel(c)}>{t(`builds.channel.${c}`)}</button>
+          {/each}
+        </div>
+        <span class="hint">{switching && builds.state?.loading ? t("builds.loading", builds.state.loading[1]) : `Lumora ${builds.label}`}</span>
+        <button onclick={() => onnavigate("builds")}>{t("builds.open")}</button>
       </div>
     {:else if id === "channel"}
       <div class="segmented">
