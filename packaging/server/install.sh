@@ -10,7 +10,7 @@ export DEBIAN_FRONTEND=noninteractive
 
 echo "== packages"
 apt-get update -q
-apt-get install -y -q openjdk-21-jre-headless postgresql nginx ufw openssl
+apt-get install -y -q openjdk-21-jre-headless postgresql nginx ufw openssl rsync
 
 echo "== user and folders"
 id lumora >/dev/null 2>&1 || useradd --system --home-dir /opt/lumora --no-create-home --shell /usr/sbin/nologin lumora
@@ -18,6 +18,7 @@ install -d -m 755 -o root -g root /opt/lumora /opt/lumora/backend
 install -d -m 700 -o root -g root /opt/lumora/config
 install -d -m 750 -o lumora -g lumora /opt/lumora/data /opt/lumora/logs
 install -d -m 700 -o postgres -g postgres /opt/lumora/backups
+install -d -m 700 -o lumora -g lumora /opt/lumora/backup-releases /opt/lumora/data/releases
 
 echo "== database"
 ENV=/opt/lumora/config/backend.env
@@ -51,8 +52,8 @@ chmod 600 "$ENV"
 
 echo "== backend"
 install -m 644 -o root -g root "$SRC/lumora-social-server.jar" /opt/lumora/backend/lumora-social-server.jar
-install -m 755 -o root -g root "$SRC/lumora-backup.sh" /opt/lumora/backend/lumora-backup.sh
-install -m 644 -o root -g root "$SRC/lumora-backend.service" "$SRC/lumora-backup.service" "$SRC/lumora-backup.timer" /etc/systemd/system/
+install -m 755 -o root -g root "$SRC/lumora-backup.sh" "$SRC/lumora-backup-releases.sh" /opt/lumora/backend/
+install -m 644 -o root -g root "$SRC/lumora-backend.service" "$SRC/lumora-backup.service" "$SRC/lumora-backup-releases.service" "$SRC/lumora-backup.timer" /etc/systemd/system/
 systemctl daemon-reload
 systemctl enable --now lumora-backup.timer
 systemctl enable lumora-backend
