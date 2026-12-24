@@ -2,15 +2,18 @@ package dev.lumora.voice.ui;
 
 import dev.lumora.api.render.HudGraphics;
 import dev.lumora.voice.VoiceClient;
+import dev.lumora.voice.VoiceConfig;
 import dev.lumora.voice.render.NameTagState;
+import java.util.List;
 import java.util.UUID;
 
 /**
  * "VoiceChat" from the player menu: everything about one player in one window, like the volume screen of Simple Voice
- * Chat. Volume slider (0 to 200 %, only for you), mute, focus, block and reset, with the player's voice status.
+ * Chat. Volume slider (0 to 200 %, only for you), mute, focus, block and reset, with the player's voice status and the
+ * voice chats the player is connected with.
  */
 final class PlayerVoiceView extends Dialog {
-    static final int HEIGHT = 212;
+    static final int HEIGHT = 224;
     private final VoiceClient voice;
     private final UUID player;
     private final String name;
@@ -94,6 +97,14 @@ final class PlayerVoiceView extends Dialog {
             case ABSENT -> t(blocked() ? "lumoravoice.player.state.blocked" : "lumoravoice.player.state.absent");
         };
         int color = s == NameTagState.SPEAKING ? Ui.accent() : s == NameTagState.DISCONNECTED ? Theme.color("error") : Ui.muted();
-        Ui.label(g, Ui.fit(g, state, w - 36), x + 18, y + 160, color);
+        Ui.label(g, Ui.fit(g, state, w - 36), x + 18, y + 159, color);
+        var services = voice.services(player);
+        if (services.isEmpty()) return;
+        String line = connectedWith(services.stream().map(VoiceConfig.Service::label).toList());
+        // the full names of all three only fit into a wide window
+        if (g.textWidth(line) > w - 36) line = connectedWith(services.stream().map(voice::shortName).toList());
+        Ui.label(g, Ui.fit(g, line, w - 36), x + 18, y + 172, Ui.muted());
     }
+
+    private String connectedWith(List<String> names) { return t("lumoravoice.player.services", String.join(", ", names)); }
 }

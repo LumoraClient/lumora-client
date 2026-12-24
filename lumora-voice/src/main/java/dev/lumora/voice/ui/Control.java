@@ -89,7 +89,7 @@ public final class Control {
         if (!visible) return;
         boolean hover = (contains(mouseX, mouseY) || focused) && active, on = selected != null && selected.getAsBoolean();
         if (compact) {
-            String text = Ui.fit(g, label, width - 20);
+            String text = Ui.fit(g, label, Math.max(width - 20, width / 2)); // the page arrows are only 22 wide
             int ty = y + (height - 9) / 2;
             switch (style) {
                 case NAV -> {

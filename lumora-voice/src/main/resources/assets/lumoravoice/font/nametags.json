@@ -5,6 +5,9 @@
     {"type": "bitmap", "file": "lumoravoice:icon/plug_disconnected.png", "ascent": 7, "height": 8, "chars": [""]},
     {"type": "bitmap", "file": "lumoravoice:icon/speaker_idle.png", "ascent": 7, "height": 8, "chars": [""]},
     {"type": "bitmap", "file": "lumoravoice:icon/mic_server_muted.png", "ascent": 7, "height": 8, "chars": [""]},
-    {"type": "bitmap", "file": "lumoravoice:icon/speaker_group.png", "ascent": 7, "height": 8, "chars": [""]}
+    {"type": "bitmap", "file": "lumoravoice:icon/speaker_group.png", "ascent": 7, "height": 8, "chars": [""]},
+    {"type": "bitmap", "file": "lumoravoice:icon/service_simple.png", "ascent": 7, "height": 8, "chars": [""]},
+    {"type": "bitmap", "file": "lumoravoice:icon/service_plasmo.png", "ascent": 7, "height": 8, "chars": [""]},
+    {"type": "bitmap", "file": "lumoravoice:icon/service_laby.png", "ascent": 7, "height": 8, "chars": [""]}
   ]
 }

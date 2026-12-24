@@ -157,6 +157,17 @@ class PlasmoVoiceConnectionTest {
                 assertEquals(2, heard.size(), "the proximity copy of a group speaker is dropped");
                 assertEquals(11L, heard.get(1)[1]);
 
+                // proximity and group count separately: a group count far behind must not look like old packets
+                heard.clear(); Thread.sleep(1050);
+                byte[] ahead = PlasmoVoiceProtocol.datagram(PlasmoVoiceProtocol.SOURCE_AUDIO, new UUID(0, 0), out -> {
+                    out.writeLong(5000); PlasmoVoiceProtocol.bytes(out, sealed); PlasmoVoiceProtocol.uuid(out, SOURCE); out.writeByte(0); out.writeShort(16);
+                });
+                server.send(new DatagramPacket(ahead, ahead.length, client));
+                waitFor(() -> heard.size() == 1, "proximity voice");
+                server.send(new DatagramPacket(group, group.length, client));
+                waitFor(() -> heard.size() == 2, "group voice again");
+                assertTrue((long) heard.get(1)[1] > (long) heard.get(0)[1], "one rising count");
+
                 connection.groupVoice(false);
                 connection.audio(new byte[] {4});
                 PlasmoVoiceProtocol.Datagram datagram;

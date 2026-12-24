@@ -38,6 +38,7 @@ public final class LabyVoiceConnection implements VoiceService {
     @Override public boolean otherGroup(UUID id){return connected()&&channels.otherGroup(id);}
     public void control(byte[] payload){if(connected())queue.control(payload);}
     public boolean connected(){return running&&connected;}
+    @Override public boolean ended(){return !running;}
     public void visible(Set<UUID> ids){visible=Set.copyOf(ids);}
     public void audio(byte[] opus){if(!connected()||serverMuted)return;try{queue.audio(VoiceProtocol.audio(sequence++,opus),System.nanoTime());}catch(IOException ignored){}}
     public void silenceAudio(){queue.silence();}

@@ -57,6 +57,8 @@ public final class VoiceSettings {
         // --- general
         bind(s.toggle("enabled", false), () -> c().enabled, v -> c().enabled = v, VoiceClient::changed).section("lumoravoice.section.general");
         bind(s.dropdown("service", VoiceConfig.Service.AUTO), () -> c().service, v -> c().service = v, VoiceClient::reconnect);
+        // the next tick connects the other services or closes them
+        bind(s.toggle("all_services", true), () -> c().allServices, v -> c().allServices = v, null);
         bind(s.toggle("speak_in_menus", false), () -> c().speakInMenus, v -> c().speakInMenus = v, null);
         bind(s.toggle("pause_unfocused", true), () -> c().pauseUnfocused, v -> c().pauseUnfocused = v, null);
         bind(s.toggle("notification_sounds", true), () -> c().notificationSounds, v -> c().notificationSounds = v, null);
@@ -124,6 +126,7 @@ public final class VoiceSettings {
         bind(s.toggle("show_hud", true), () -> c().showHud, v -> c().showHud = v, null).section("lumoravoice.section.display");
         bind(s.toggle("name_icons", true), () -> c().showNameIcons, v -> c().showNameIcons = v, null);
         bind(s.toggle("tab_icons", true), () -> c().showTabIcons, v -> c().showTabIcons = v, null);
+        bind(s.toggle("service_tags", true), () -> c().showServiceTags, v -> c().showServiceTags = v, null);
         bind(s.toggle("channel_names", true), () -> c().showChannelNames, v -> c().showChannelNames = v, null);
         bind(s.toggle("speech_wave", false), () -> c().speechBubbleWave, v -> c().speechBubbleWave = v, null);
         s.button("hud_editor", withVoice(v -> host.openHudEditor()));
@@ -143,7 +146,7 @@ public final class VoiceSettings {
         bind(s.slider("block_pause_range", 48, 8, 128).step(4).unit(" m"), () -> Math.round(c().blockPauseRange), v -> c().blockPauseRange = v, null).requires(pause);
         bind(s.toggle("block_match_names", true), () -> c().blockMatchNames, v -> c().blockMatchNames = v, null);
 
-        // --- channels (Laby Voice)
+        // --- channels and groups
         s.button("channel_list", withVoice(v -> host.open(new ChannelListView(v, host)))).section("lumoravoice.section.channels");
         BooleanSetting own = bind(s.toggle("channel_activation_own", false), () -> c().useChannelActivation, v -> c().useChannelActivation = v, VoiceClient::changed);
         bind(s.selection("channel_activation", VoiceConfig.Activation.VOICE), () -> c().channelActivation, v -> c().channelActivation = v, VoiceClient::changed).requires(own);

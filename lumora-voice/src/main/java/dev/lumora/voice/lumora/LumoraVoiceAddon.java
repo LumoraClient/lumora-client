@@ -11,7 +11,6 @@ import dev.lumora.api.render.NameTags;
 import dev.lumora.voice.VoiceClient;
 import dev.lumora.voice.VoiceConfig;
 import dev.lumora.voice.VoiceLog;
-import dev.lumora.voice.render.NameTagState;
 import dev.lumora.voice.ui.ChannelListView;
 import dev.lumora.voice.ui.PlayerActions;
 import dev.lumora.voice.ui.Theme;
@@ -102,16 +101,7 @@ public final class LumoraVoiceAddon implements LumoraAddon {
 
     private Optional<NameTags.Icon> icon(java.util.UUID id, NameTags.Place place) {
         var voice = this.voice;
-        if (voice == null) return Optional.empty();
-        var c = voice.config();
-        if (place == NameTags.Place.WORLD ? !c.showNameIcons : !c.showTabIcons) return Optional.empty();
-        var state = voice.nameTagState(id);
-        if (state == NameTagState.ABSENT) return Optional.empty();
-        // channel under the name only when it differs from the own channel
-        String channel = place == NameTags.Place.WORLD && c.showChannelNames ? voice.channelOf(id) : "";
-        var channels = voice.channels();
-        if (!channel.isEmpty() && channels != null && channel.equals(voice.channelName(channels.current()))) channel = "";
-        return Optional.of(new NameTags.Icon(NameTagState.FONT, state.glyph(), state.color(), state.fallback(), channel.isEmpty() ? "" : "[" + channel + "]"));
+        return voice == null ? Optional.empty() : VoiceNameTag.icon(voice, id, place);
     }
 
     @Override

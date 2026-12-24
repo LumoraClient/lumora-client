@@ -24,7 +24,9 @@ public final class VoiceChannels {
     public synchronized User user(UUID id) { return users.get(id); }
     public synchronized UUID currentId() { var user = users.get(self); return user == null ? PROXIMITY : user.channelId(); }
     public synchronized Channel current() { return channels.getOrDefault(currentId(), channels.get(PROXIMITY)); }
-    public synchronized boolean remoteAllowed(UUID id) { var user = users.get(id); return user != null && !current().proximity() && user.channelId().equals(currentId()); }
+    public synchronized boolean remoteAllowed(UUID id) { var user = users.get(id); return user != null && secret() && user.channelId().equals(currentId()); }
+    /** You are in a channel that people nearby do not hear; one the service did not announce counts as such. */
+    public synchronized boolean secret() { UUID id = currentId(); var channel = channels.get(id); return !id.equals(PROXIMITY) && (channel == null || !channel.proximity()); }
     /** The channel {@code id} is in, or {@code null}. */
     public synchronized Channel channelOf(UUID id) { var user = users.get(id); return user == null ? null : channels.get(user.channelId()); }
     /** {@code id} is in a channel without proximity that you are not in (you never hear them). */

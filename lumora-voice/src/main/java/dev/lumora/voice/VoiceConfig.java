@@ -30,6 +30,10 @@ public final class VoiceConfig {
         public float rearGain(float front) { return this == STRONG && front < 0 ? 1 + .3f * Math.max(-1, front) : 1; }
     }
     public Service service = Service.AUTO;
+    /** Alle verfügbaren Sprachdienste gleichzeitig verbinden; {@link #service} ist dann der bevorzugte. */
+    public boolean allServices = true;
+    /** Abzeichen am Namen: mit welchen Sprachdiensten der Spieler verbunden ist. */
+    public boolean showServiceTags = true;
     public boolean enabled, muted, outputMuted, deafened, togglePtt, speakInMenus;
     public boolean pauseUnfocused = true;
     public Activation activation = Activation.PUSH_TO_TALK;

@@ -5,8 +5,10 @@ import dev.lumora.api.render.TextureRef;
 import dev.lumora.voice.VoiceClient;
 import dev.lumora.voice.VoiceConfig;
 import dev.lumora.voice.platform.VoicePlatform;
+import dev.lumora.voice.render.ServiceBadge;
 import dev.lumora.voice.render.SkinFaces;
 import java.util.List;
+import java.util.Objects;
 import java.util.OptionalInt;
 import java.util.UUID;
 import java.util.function.Function;
@@ -17,14 +19,25 @@ import java.util.function.Supplier;
  * ({@link #build}) and drawn at (0, 0) by {@link #draw}; the Lumora HUD editor places and scales it.
  */
 public final class VoiceHudContent {
-    /** Everything one frame needs. */
-    public record Content(String state, boolean speaking, List<VoiceClient.Nearby> people, List<String> labels, boolean disconnected, boolean heads, TextureRef icon) {
+    /** Everything one frame needs; {@code badges}: per person the voice chats they are connected with (empty while switched off). */
+    public record Content(String state, boolean speaking, List<VoiceClient.Nearby> people, List<String> labels, List<List<ServiceBadge>> badges,
+                          boolean disconnected, boolean heads, TextureRef icon) {
         /** Height of one speaker row: taller with player heads. */
         int rowPitch() { return heads ? HEAD_PITCH : 13; }
+
+        /** Width of the badges behind the name of person {@code i}, with the gaps before them. */
+        public int badgesWidth(int i) {
+            int width = 0;
+            for (var badge : badges.get(i)) width += BADGE_GAP + badge.width();
+            return width;
+        }
     }
 
     /** Head size (2x2 screen pixels per skin pixel) and row height with heads. */
     static final int HEAD = 16, HEAD_PITCH = HEAD + 4;
+
+    /** Space before a badge. */
+    static final int BADGE_GAP = 3;
 
     /** Status icons (16x16 pixel art, drawn 1:1 in their own colors) and where the status text starts. */
     static final int ICON = 16, ICON_X = 4, ICON_Y = 4, TEXT_X = ICON_X + ICON + 3;
@@ -33,7 +46,7 @@ public final class VoiceHudContent {
     static final TextureRef DISCONNECTED = icon("plug_disconnected");
     /** Microphone while you talk, smaller microphone while you are silent. */
     static final TextureRef MIC = icon("mic"), MIC_IDLE = icon("mic_idle");
-    /** Microphone with a red slash: muted or paused for a blocked player. */
+    /** Microphone with a red slash: muted or paused (blocked player nearby, private group lost). */
     static final TextureRef MIC_MUTED = icon("mic_muted");
     /** Microphone with an orange slash: muted by the voice service (Laby Voice moderation). */
     static final TextureRef MIC_SERVER_MUTED = icon("mic_server_muted");
@@ -51,15 +64,16 @@ public final class VoiceHudContent {
         boolean speaking = voice.audio().talking();
         if (c.hudOnlySpeaking && !speaking) return null;
         String paused = c.blockHint ? voice.pausedFor() : null;
+        boolean lost = voice.lostGroup() != null;
         VoicePlatform texts = voice.platform();
         String state = c.deafened ? texts.text("lumoravoice.hud.deafened") : c.muted ? texts.text("lumoravoice.hud.muted")
-                : paused != null ? texts.text("lumoravoice.hud.paused", paused) : c.outputMuted ? texts.text("lumoravoice.hud.output_muted")
+                : paused != null ? texts.text("lumoravoice.hud.paused", paused) : lost ? texts.text("lumoravoice.hud.group_lost") : c.outputMuted ? texts.text("lumoravoice.hud.output_muted")
                 : voice.serverMuted() ? texts.text("lumoravoice.hud.server_muted") : speaking ? texts.text("lumoravoice.hud.speaking")
                 : voice.connected() ? voice.serviceName() + " · " + pushToTalkKey.get() : texts.text("lumoravoice.hud.not_connected");
-        var channels = voice.channels(); boolean channelMode = channels != null && !channels.current().proximity();
-        var people = c.showSpeakers ? voice.nearby().stream().filter(p -> !c.hideInactive || channelMode || p.talking()).limit(c.maxSpeakers).toList() : List.<VoiceClient.Nearby>of();
+        // members of your Laby channel stay in the list while they are silent
+        var people = c.showSpeakers ? voice.nearby().stream().filter(p -> !c.hideInactive || p.channel() || p.talking()).limit(c.maxSpeakers).toList() : List.<VoiceClient.Nearby>of();
         boolean disconnected = !voice.connected();
-        return content(c, state, speaking, people, disconnected, statusIcon(c, disconnected, paused != null, voice.serverMuted(), speaking));
+        return content(c, state, speaking, people, disconnected, statusIcon(c, disconnected, paused != null || lost, voice.serverMuted(), speaking));
     }
 
     /** The icon for the status line, in the same priority as its text (but a lost connection comes first). */
@@ -73,18 +87,20 @@ public final class VoiceHudContent {
 
     private static Content content(VoiceConfig c, String state, boolean speaking, List<VoiceClient.Nearby> people, boolean disconnected, TextureRef icon) {
         List<String> labels = people.stream().map(p -> p.name() + (c.showDistance && p.distance() >= 0 ? " · " + Math.round(p.distance()) + " m" : "")).toList();
-        return new Content(state, speaking, people, labels, disconnected, c.showHeads, icon);
+        var badges = people.stream().map(p -> c.showServiceTags ? p.services().stream().map(ServiceBadge::of).filter(Objects::nonNull).toList() : List.<ServiceBadge>of()).toList();
+        return new Content(state, speaking, people, labels, badges, disconnected, c.showHeads, icon);
     }
 
     /** Sample content for the Lumora HUD editor when no world is loaded (no voice data exists then). */
     public static Content preview(VoiceConfig c, String pushToTalkKey) {
-        var people = List.of(new VoiceClient.Nearby(new UUID(0, 1), "Steve", 6, true, OptionalInt.empty()), new VoiceClient.Nearby(new UUID(0, 2), "Alex", 14, false, OptionalInt.empty()));
+        var people = List.of(new VoiceClient.Nearby(new UUID(0, 1), "Steve", 6, true, OptionalInt.empty(), List.of(VoiceConfig.Service.SIMPLE_VOICE_CHAT, VoiceConfig.Service.LABY), false),
+                new VoiceClient.Nearby(new UUID(0, 2), "Alex", 14, false, OptionalInt.empty(), List.of(VoiceConfig.Service.LABY), false));
         return content(c, "Laby Voice · " + pushToTalkKey, false, people, false, MIC_IDLE);
     }
 
     public static int width(HudGraphics g, VoiceConfig c, Content content) {
         int labels = 0;
-        for (String label : content.labels()) labels = Math.max(labels, g.textWidth(label));
+        for (int i = 0; i < content.labels().size(); i++) labels = Math.max(labels, g.textWidth(content.labels().get(i)) + content.badgesWidth(i));
         return Math.max(c.showIndicatorText ? g.textWidth(content.state()) + TEXT_X + 6 : TEXT_X + 2, labels + 25 + (c.showAudioWaves ? 25 : 0) + (content.heads() ? HEAD + 5 : 0));
     }
 
@@ -110,6 +126,11 @@ public final class VoiceHudContent {
             }
             int color = c.coloredNames && person.teamColor().isPresent() ? 0xFF000000 | person.teamColor().getAsInt() : person.talking() ? Ui.accent() : Ui.muted();
             Ui.label(g, content.labels().get(i), textX, rowY, color);
+            int badgeX = textX + g.textWidth(content.labels().get(i)) + BADGE_GAP;
+            for (var badge : content.badges().get(i)) {
+                g.texture(badge.texture(), badgeX, rowY, badge.width(), badge.height(), badge.textureWidth(), ServiceBadge.TEXTURE_HEIGHT);
+                badgeX += badge.width() + BADGE_GAP;
+            }
             if (c.showAudioWaves) {
                 float[] bars = wave.apply(person.id());
                 for (int bar = 0; bar < bars.length; bar++) {

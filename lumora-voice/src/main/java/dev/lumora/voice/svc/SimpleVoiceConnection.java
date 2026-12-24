@@ -17,7 +17,11 @@ import java.util.function.Consumer;
  */
 public final class SimpleVoiceConnection implements VoiceService {
     /** Daten aus dem Secret-Paket des Servers, Host und Port bereits aufgelöst. */
-    public record Init(String host, int port, UUID player, byte[] secret, float distance, int keepAliveMillis, boolean groups) {}
+    public record Init(String host, int port, UUID player, byte[] secret, float distance, int keepAliveMillis, boolean groups, LocalPort local) {
+        public Init(String host, int port, UUID player, byte[] secret, float distance, int keepAliveMillis, boolean groups) { this(host, port, player, secret, distance, keepAliveMillis, groups, new LocalPort()); }
+    }
+    /** Local UDP port of the first connection with this key: the server only answers there, so a new attempt uses it again. */
+    public static final class LocalPort { private volatile int port; }
     public record State(UUID id, String name, boolean disabled, boolean disconnected, UUID group) {}
     private final Init init;
     private final SimpleVoiceProtocol protocol;
@@ -39,6 +43,7 @@ public final class SimpleVoiceConnection implements VoiceService {
     @Override public String name() { return "Simple Voice Chat"; }
     @Override public boolean connected() { return running && connected; }
     @Override public boolean serverMuted() { return false; }
+    @Override public boolean ended() { return !running; }
     public UUID player() { return init.player(); }
     public boolean groupsEnabled() { return init.groups(); }
     public float distance() { return init.distance(); }
@@ -62,7 +67,7 @@ public final class SimpleVoiceConnection implements VoiceService {
     }
 
     private void run() {
-        try (var socket = new DatagramSocket()) {
+        try (var socket = bind()) {
             status.accept(new VoiceText("lumoravoice.status.connecting", name()));
             socket.connect(new InetSocketAddress(init.host(), init.port())); socket.setSoTimeout(5);
             long started = System.currentTimeMillis(), lastHandshake = 0, lastKeepAlive = started;
@@ -104,6 +109,15 @@ public final class SimpleVoiceConnection implements VoiceService {
         } catch (Exception failure) {
             if (running) status.accept(VoiceException.status(failure instanceof UnknownHostException ? new VoiceException("lumoravoice.status.unknown_host", name()) : failure, "lumoravoice.status.simple.failed"));
         } finally { connected = false; running = false; queue.clear(); }
+    }
+    /** The previous connection closes its socket within a few milliseconds; if the port stays taken, any other one. */
+    private DatagramSocket bind() throws IOException, InterruptedException {
+        for (int attempt = 0; init.local().port != 0 && attempt < 20; attempt++) {
+            try { return new DatagramSocket(init.local().port); } catch (BindException taken) { Thread.sleep(25); }
+        }
+        var socket = new DatagramSocket();
+        init.local().port = socket.getLocalPort();
+        return socket;
     }
     private static void send(DatagramSocket socket, byte[] bytes) throws IOException { socket.send(new DatagramPacket(bytes, bytes.length)); }
     @Override public void close() { running = false; queue.clear(); }

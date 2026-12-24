@@ -37,9 +37,12 @@ abstract class Dialog implements View {
     /** Dialog content between title and buttons. */
     protected abstract void drawContent(HudGraphics g);
 
+    /** Centers the card for the current GUI size and {@link #dialogHeight()}. */
+    protected void place() { w = Math.min(380, width - 32); x = (width - w) / 2; y = Math.max(12, (height - dialogHeight()) / 2); }
+
     private void resize(int newWidth, int newHeight) {
         width = newWidth; height = newHeight;
-        w = Math.min(380, width - 32); x = (width - w) / 2; y = Math.max(12, (height - dialogHeight()) / 2);
+        place();
         var values = fields.stream().map(TextField::value).toList();
         controls.clear();
         int focused = -1;

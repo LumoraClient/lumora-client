@@ -22,7 +22,9 @@ import java.util.function.Consumer;
  */
 public final class PlasmoVoiceConnection implements VoiceService {
     /** Like the real client: no ping for 30 s means the connection is gone. */
-    static final long TIMEOUT_MILLIS = 30_000, CONNECT_MILLIS = 15_000;
+    static final long TIMEOUT_MILLIS = 30_000, CONNECT_MILLIS = 15_000, CONFIG_MILLIS = 15_000;
+    /** Longer than any gap the playback fills up: it starts a new sentence. */
+    private static final long JUMP = 100;
 
     private final String host;
     private final int port;
@@ -44,6 +46,9 @@ public final class PlasmoVoiceConnection implements VoiceService {
     private final Map<UUID, String> sourceTypes = new ConcurrentHashMap<>();
     /** Players heard through a group (broadcast source) recently → time; their proximity copy is dropped meanwhile. */
     private final Map<UUID, Long> groupSpeakers = new ConcurrentHashMap<>();
+    /** The server counts group and proximity packets of a player separately; one rising count for both (UDP thread). */
+    private static final class Count { boolean group; long offset, last; }
+    private final Map<UUID, Count> counts = new HashMap<>();
     private volatile boolean running = true, udpConnected, groupVoice = true;
     private volatile SecretKeySpec key;
     private volatile PlasmoVoiceProtocol.Activation activation, groupActivation;
@@ -59,6 +64,8 @@ public final class PlasmoVoiceConnection implements VoiceService {
 
     /** Ready to speak: UDP answers and the config with the AES key arrived. */
     @Override public boolean connected() { return running && udpConnected && key != null; }
+
+    @Override public boolean ended() { return !running; }
 
     @Override public boolean serverMuted() { return serverMuted(self); }
 
@@ -157,7 +164,7 @@ public final class PlasmoVoiceConnection implements VoiceService {
         try (var socket = new DatagramSocket()) {
             status.accept(new VoiceText("lumoravoice.status.connecting", name()));
             socket.connect(new InetSocketAddress(host, port)); socket.setSoTimeout(5);
-            long started = System.currentTimeMillis(), lastPing = 0, keepAlive = started;
+            long started = System.currentTimeMillis(), lastPing = 0, keepAlive = started, answered = 0;
             byte[] buffer = new byte[PlasmoVoiceProtocol.MAX_DATA + 256];
             while (running) {
                 long now = System.currentTimeMillis();
@@ -165,6 +172,8 @@ public final class PlasmoVoiceConnection implements VoiceService {
                 if (!udpConnected && now - started > CONNECT_MILLIS)
                     throw new VoiceException("lumoravoice.status.unreachable", name(), port);
                 if (udpConnected && now - keepAlive > TIMEOUT_MILLIS) throw new VoiceException("lumoravoice.status.lost", name());
+                // the server skips the config when it still knows an older connection; it forgets that one when we are silent
+                if (udpConnected && key == null && now - answered > CONFIG_MILLIS) throw new VoiceException("lumoravoice.status.plasmo.no_config");
                 byte[] voice = queue.audio(System.nanoTime()); if (voice != null) send(socket, voice);
                 byte[] groupFrame = groupQueue.audio(System.nanoTime()); if (groupFrame != null) send(socket, groupFrame);
                 var packet = new DatagramPacket(buffer, buffer.length);
@@ -174,7 +183,7 @@ public final class PlasmoVoiceConnection implements VoiceService {
                 switch (datagram.type()) {
                     case PlasmoVoiceProtocol.PING -> {
                         keepAlive = now;
-                        if (!udpConnected) { udpConnected = true; status.accept(key != null ? new VoiceText("lumoravoice.status.connected", name()) : new VoiceText("lumoravoice.status.plasmo.waiting_config")); }
+                        if (!udpConnected) { udpConnected = true; answered = now; status.accept(key != null ? new VoiceText("lumoravoice.status.connected", name()) : new VoiceText("lumoravoice.status.plasmo.waiting_config")); }
                         send(socket, PlasmoVoiceProtocol.ping(secret, null, 0));
                     }
                     case PlasmoVoiceProtocol.SOURCE_AUDIO -> receive(datagram);
@@ -207,7 +216,11 @@ public final class PlasmoVoiceConnection implements VoiceService {
         try { opus = PlasmoVoiceProtocol.decrypt(aes, sound.data()); } catch (Exception broken) { return; }
         if (group) groupSpeakers.put(player, now);
         else if (sound.distance() > 0) ranges.put(player, (float) sound.distance());
-        audio.receive(player, sound.sequence(), opus);
+        var count = counts.computeIfAbsent(player, none -> { var first = new Count(); first.group = group; return first; });
+        if (count.group != group) { count.group = group; count.offset = count.last + JUMP - sound.sequence(); count.last = sound.sequence() + count.offset; }
+        long number = sound.sequence() + count.offset;
+        count.last = Math.max(count.last, number);
+        audio.receive(player, number, opus);
     }
 
     private void fail(String key, Object... args) { status.accept(new VoiceText(key, args)); running = false; }

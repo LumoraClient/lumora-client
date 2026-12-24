@@ -1,6 +1,8 @@
 package dev.lumora.voice.ui;
 
 import dev.lumora.voice.VoiceClient;
+import dev.lumora.voice.VoiceConfig.Service;
+import dev.lumora.voice.protocol.VoiceChannels;
 import dev.lumora.voice.protocol.VoicePackets;
 import dev.lumora.voice.protocol.VoiceProtocol;
 import dev.lumora.voice.svc.SvcGroups;
@@ -13,40 +15,107 @@ import java.util.UUID;
 
 /**
  * "Voice channels" (key B, or the button in the settings card): the Laby voice channels the server announces, or the
- * groups of Simple Voice Chat. A click joins one (password dialog if needed); create one, reload the Laby list or leave
- * the Simple Voice Chat group.
+ * groups of Simple Voice Chat or Plasmo Voice; tabs switch between them when you are connected to several. A click joins
+ * one (password dialog if needed); create one, reload the Laby list or leave the group.
  */
 public final class ChannelListView extends ListDialog {
     /** Member lines per channel or group before "+ n more". */
     static final int MAX_MEMBERS = 8;
+    /** Narrower tabs show the short name of the service. */
+    private static final int FULL_NAME_TAB = 122;
     private final VoiceClient voice;
+    /** The service whose list is shown; it stays until the player chooses another tab or the service is gone. */
+    private Service selected;
 
     public ChannelListView(VoiceClient voice, ViewHost host) {
         super(host, host.text("lumoravoice.channel.title"));
         this.voice = voice;
     }
 
+    /** Connected services with channels or groups, best first; Plasmo groups that only work by command come last. */
+    private List<Service> available() {
+        var out = new ArrayList<Service>();
+        for (var service : voice.connectedServices()) {
+            if (service == Service.LABY ? voice.channels() != null : service == Service.PLASMO_VOICE ? voice.plasmoGroups() != null : voice.groups() != null) out.add(service);
+        }
+        if (voice.plasmoGroupsByCommand()) out.add(Service.PLASMO_VOICE);
+        if (out.isEmpty() && voice.channels() != null) out.add(Service.LABY); // still connecting
+        return out;
+    }
+
+    /** The service shown: the chosen one, else the one you are in a group or channel of, else the best; {@code null} without any. */
+    private Service selected() {
+        var available = available();
+        if (selected == null || !available.contains(selected)) {
+            var next = available.stream().filter(this::joined).findFirst().orElse(available.isEmpty() ? null : available.getFirst());
+            if (next != selected) select(next);
+        }
+        return selected;
+    }
+
+    private void select(Service service) {
+        selected = service;
+        info = error = ""; // messages of the other list
+        startAt(0);
+    }
+
+    /** You are in a group of this service, or in a Laby channel other than the surroundings. */
+    private boolean joined(Service service) {
+        var channels = voice.channels(); var plasmo = voice.plasmoGroups();
+        return switch (service) {
+            case LABY -> channels != null && !channels.currentId().equals(VoiceChannels.PROXIMITY);
+            case PLASMO_VOICE -> plasmo != null && plasmo.current() != null;
+            default -> voice.ownGroup() != null;
+        };
+    }
+
     @Override
-    protected String title() { return voice.groups() != null || voice.plasmoGroups() != null ? t("lumoravoice.group.title") : super.title(); }
+    protected boolean tabbed() { return available().size() > 1; }
+
+    @Override
+    protected List<Control> tabs() {
+        var available = available(); boolean full = tabWidth(Math.max(1, available.size())) >= FULL_NAME_TAB;
+        return available.stream().map(service -> new Control(full ? service.label() : voice.shortName(service), "", () -> "", () -> { select(service); refresh(); })
+                .compact().toggle(() -> service == selected)).toList();
+    }
+
+    /** While you are in a private group, the people nearby in the other voice chats do not hear you. */
+    @Override
+    protected String note() {
+        var reach = voice.talkingTo();
+        if (reach.isEmpty() || reach.size() >= voice.connectedServices().size()) return "";
+        return t("lumoravoice.channel.only_here", String.join(", ", reach.stream().map(Service::label).toList()));
+    }
+
+    @Override
+    protected String title() { var service = selected(); return service == null || service == Service.LABY ? super.title() : t("lumoravoice.group.title"); }
 
     @Override
     protected Object state() {
-        var state = voice.channels();
-        if (state != null) return List.of(state.channels(), state.currentId(), state.users(), state.alert());
-        var groups = voice.groups();
-        if (groups != null) {
+        var service = selected();
+        if (service == null) return voice.connected();
+        var available = available();
+        var state = voice.channels(); var groups = voice.groups(); var plasmo = voice.plasmoGroups();
+        if (service == Service.LABY && state != null) return List.of(available, service, state.channels(), state.currentId(), state.users(), state.alert());
+        if (service == Service.SIMPLE_VOICE_CHAT && groups != null) {
             var list = groups.list();
-            return List.of(list, Objects.toString(voice.ownGroup()), list.stream().map(g -> voice.groupMemberList(g.id())).toList(), groups.alert());
+            return List.of(available, service, list, Objects.toString(voice.ownGroup()), list.stream().map(g -> voice.groupMemberList(g.id())).toList(), groups.alert());
         }
-        var plasmo = voice.plasmoGroups();
-        if (plasmo != null) return List.of(plasmo.groups(), Objects.toString(plasmo.current()), plasmo.members(), plasmo.alert());
-        return voice.connected();
+        if (service == Service.PLASMO_VOICE && plasmo != null) return List.of(available, service, plasmo.groups(), Objects.toString(plasmo.current()), plasmo.members(), plasmo.alert());
+        return List.of(available, service);
     }
 
     @Override
     protected List<Control> entries() {
+        var service = selected();
+        if (service == null) return List.of();
+        return switch (service) { case LABY -> channelEntries(); case PLASMO_VOICE -> plasmoEntries(); default -> groupEntries(); };
+    }
+
+    /** Laby voice channels. */
+    private List<Control> channelEntries() {
         var state = voice.channels();
-        if (state == null) return voice.plasmoGroups() != null ? plasmoEntries() : groupEntries();
+        if (state == null) return List.of();
         UUID current = state.currentId();
         var users = state.users();
         List<Control> out = new ArrayList<>();
@@ -84,6 +153,7 @@ public final class ChannelListView extends ListDialog {
     /** Groups of Plasmo Voice (pv-addon-groups): members are known for the own group only. */
     private List<Control> plasmoEntries() {
         var plasmo = voice.plasmoGroups();
+        if (plasmo == null) return List.of();
         var current = plasmo.current();
         List<Control> out = new ArrayList<>();
         var list = new ArrayList<>(plasmo.groups());
@@ -110,7 +180,9 @@ public final class ChannelListView extends ListDialog {
     private void joinPlasmo(dev.lumora.voice.plasmo.PlasmoGroups.Group group, boolean joined) {
         if (joined) return;
         if (group.password()) { host.open(PlasmoGroupPromptView.join(voice, host, group)); return; }
-        voice.plasmoGroups().join(group.id(), "");
+        var plasmo = voice.plasmoGroups();
+        if (plasmo == null) return;
+        plasmo.join(group.id(), "");
         info = t("lumoravoice.channel.joining", group.name()); error = "";
     }
 
@@ -124,7 +196,7 @@ public final class ChannelListView extends ListDialog {
         if (members.size() > MAX_MEMBERS) out.add(Control.member(null, t("lumoravoice.channel.more", members.size() - MAX_MEMBERS), () -> false, () -> ""));
     }
 
-    private void join(dev.lumora.voice.protocol.VoiceChannels.Channel channel, boolean joined) {
+    private void join(VoiceChannels.Channel channel, boolean joined) {
         UUID self = voice.platform().profile().map(p -> p.id()).orElse(null);
         if (joined || self == null) return;
         if (channel.password()) { host.open(ChannelPromptView.join(voice, host, channel.id(), voice.channelName(channel))); return; }
@@ -143,11 +215,10 @@ public final class ChannelListView extends ListDialog {
     protected String emptyText() {
         if (!voice.config().enabled) return t("lumoravoice.channel.voice_off");
         if (!voice.connected()) return t("lumoravoice.channel.not_connected", voice.status());
-        if (voice.channels() != null) return t("lumoravoice.channel.none");
-        if (voice.groups() != null) return t("lumoravoice.group.none");
-        if (voice.plasmoGroups() != null) return t("lumoravoice.group.none");
-        if (voice.plasmoGroupsByCommand()) return t("lumoravoice.group.by_command");
-        return t("lumoravoice.group.not_supported", voice.serviceName());
+        var service = selected();
+        if (service == null) return t("lumoravoice.group.not_supported", voice.serviceName());
+        if (service == Service.LABY) return t("lumoravoice.channel.none");
+        return t(service == Service.PLASMO_VOICE && voice.plasmoGroupsByCommand() ? "lumoravoice.group.by_command" : "lumoravoice.group.none");
     }
 
     /** Without a microphone or speaker, or while a blocked player pauses the microphone, being connected is not enough. */
@@ -163,8 +234,8 @@ public final class ChannelListView extends ListDialog {
 
     @Override
     protected List<Control> buttons() {
-        var plasmo = voice.plasmoGroups();
-        if (voice.channels() == null && plasmo != null) {
+        var service = selected(); var plasmo = voice.plasmoGroups();
+        if (service == Service.PLASMO_VOICE && plasmo != null) {
             var create = new Control(t("lumoravoice.channel.create"), t("lumoravoice.group.create.description"), () -> "", () -> host.open(PlasmoGroupPromptView.create(voice, host))).primary();
             var leave = new Control(t("lumoravoice.group.leave"), t("lumoravoice.group.leave.description"), () -> "", () -> {
                 plasmo.leave();
@@ -174,7 +245,7 @@ public final class ChannelListView extends ListDialog {
             leave.active = plasmo.current() != null && plasmo.capabilities().leave();
             return List.of(create, leave);
         }
-        if (voice.channels() == null && voice.groups() != null) {
+        if (service == Service.SIMPLE_VOICE_CHAT) {
             var create = new Control(t("lumoravoice.channel.create"), t("lumoravoice.group.create.description"), () -> "", () -> host.open(GroupPromptView.create(voice, host))).primary();
             var leave = new Control(t("lumoravoice.group.leave"), t("lumoravoice.group.leave.description"), () -> "", () -> {
                 voice.leaveGroup();
@@ -189,18 +260,17 @@ public final class ChannelListView extends ListDialog {
             voice.control(VoicePackets.RESET_CHANNEL_REQUEST, out -> { });
             info = t("lumoravoice.channel.loading"); error = "";
         }).compact();
-        create.active = reload.active = voice.channels() != null;
+        create.active = reload.active = service == Service.LABY;
         return List.of(create, reload);
     }
 
     @Override
     protected void drawContent(dev.lumora.api.render.HudGraphics g) {
-        var state = voice.channels();
-        if (state != null && !state.alert().isEmpty() && error.isEmpty()) error = state.alert();
-        var groups = voice.groups();
-        if (state == null && groups != null && !groups.alert().isEmpty()) { error = groups.alert().in(voice.platform()); info = ""; }
-        var plasmo = voice.plasmoGroups();
-        if (state == null && plasmo != null && !plasmo.alert().isEmpty()) { error = plasmo.alert().in(voice.platform()); info = ""; }
+        var service = selected();
+        var state = voice.channels(); var groups = voice.groups(); var plasmo = voice.plasmoGroups();
+        if (service == Service.LABY && state != null && !state.alert().isEmpty() && error.isEmpty()) error = state.alert();
+        if (service == Service.SIMPLE_VOICE_CHAT && groups != null && !groups.alert().isEmpty()) { error = groups.alert().in(voice.platform()); info = ""; }
+        if (service == Service.PLASMO_VOICE && plasmo != null && !plasmo.alert().isEmpty()) { error = plasmo.alert().in(voice.platform()); info = ""; }
         super.drawContent(g);
     }
 }

@@ -53,13 +53,16 @@ class VoiceUiTest {
 
     static final class Platform implements VoicePlatform {
         List<Named> tabList = new ArrayList<>();
+        Optional<Server> server = Optional.empty();
+        Optional<Listener> listener = Optional.empty();
+        List<Peer> players = List.of();
         @Override public Optional<Profile> profile() { return Optional.of(new Profile(new UUID(1, 1), "Me")); }
         @Override public void joinServer(String serverHash) {}
-        @Override public Optional<Server> server() { return Optional.empty(); }
+        @Override public Optional<Server> server() { return server; }
         @Override public boolean screenOpen() { return true; }
         @Override public boolean windowFocused() { return true; }
-        @Override public Optional<Listener> listener() { return Optional.empty(); }
-        @Override public List<Peer> players(int limit) { return List.of(); }
+        @Override public Optional<Listener> listener() { return listener; }
+        @Override public List<Peer> players(int limit) { return players; }
         @Override public boolean occluded(Peer peer) { return false; }
         @Override public int seaLevel() { return 63; }
         @Override public List<Named> tabList() { return tabList; }
@@ -540,7 +543,9 @@ class VoiceUiTest {
     @Test void settingsAreSortedIntoSections() throws Exception {
         Map<String, String> s = sections(settings);
         assertEquals("lumoravoice.section.general", s.get("enabled"));
+        assertEquals("lumoravoice.section.general", s.get("all_services"));
         assertEquals("lumoravoice.section.general", s.get("notification_sounds"));
+        assertEquals("lumoravoice.section.display", s.get("service_tags"));
         for (String key : List.of("muted", "output_muted", "deafened")) assertEquals("lumoravoice.section.mute", s.get(key), key);
         for (String key : List.of("microphone", "speaker", "alternative_audio", "input_backend", "output_backend", "microphone_test", "reopen_devices"))
             assertEquals("lumoravoice.section.devices", s.get(key), key);

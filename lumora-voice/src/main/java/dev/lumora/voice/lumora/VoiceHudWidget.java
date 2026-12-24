@@ -96,7 +96,7 @@ public final class VoiceHudWidget extends HudWidget {
         if (content == null) return 120;
         if (measuredWidth > 0) return measuredWidth;
         int chars = c().showIndicatorText ? content.state().length() : 0;
-        for (String label : content.labels()) chars = Math.max(chars, label.length() + 4);
+        for (int i = 0; i < content.labels().size(); i++) chars = Math.max(chars, content.labels().get(i).length() + 4 + content.badgesWidth(i) / 6);
         return 25 + chars * 6;
     }
 

@@ -3,6 +3,7 @@ package dev.lumora.voice;
 import dev.lumora.voice.audio.SilentAudio;
 import dev.lumora.voice.audio.VoiceAudio;
 import dev.lumora.voice.platform.VoicePlatform;
+import dev.lumora.voice.protocol.*;
 import dev.lumora.voice.render.NameTagState;
 import org.junit.jupiter.api.*;
 import org.junit.jupiter.api.io.TempDir;
@@ -170,8 +171,8 @@ class VoiceClientTest {
         assertTrue(client.status().contains("Plasmo Voice"), client.status());
     }
 
-    @Test void otherServicesIgnorePlasmoVoiceRequests() {
-        config.service = VoiceConfig.Service.LABY;
+    @Test void onlyTheChosenServiceAnswersWhenAllServicesIsOff() {
+        config.service = VoiceConfig.Service.LABY; config.allServices = false;
         platform.serverChannels.add("plasmo:voice/v2");
         client(); config.enabled = true; inWorld();
         ticks(VoiceClient.CONNECT_DELAY_TICKS + 1);
@@ -284,7 +285,7 @@ class VoiceClientTest {
         config.enabled = true;
         inWorld();
         boolean[] selfMuted = {false};
-        client.useConnection(new dev.lumora.voice.protocol.VoiceService() {
+        client.useConnection(VoiceConfig.Service.LABY, new dev.lumora.voice.protocol.VoiceService() {
             @Override public String name() { return "Laby Voice"; }
             @Override public boolean connected() { return true; }
             @Override public boolean serverMuted() { return selfMuted[0]; }
@@ -307,6 +308,321 @@ class VoiceClientTest {
         config.block(muted, "Muted");
         assertEquals(NameTagState.ABSENT, client.nameTagState(muted), "blocked players show nothing");
         assertEquals(0xFFFFFF, NameTagState.SERVER_MUTED.color());
+    }
+
+    /** A connected service that records what it is told to send. */
+    private static final class FakeService implements dev.lumora.voice.protocol.VoiceService {
+        final Set<UUID> players = new HashSet<>(), otherGroups = new HashSet<>();
+        final List<byte[]> sent = new ArrayList<>();
+        VoiceChannels channels;
+        boolean connected = true, muted, ended, closed;
+        float range = -1;
+        int silenced;
+        @Override public String name() { return "fake"; }
+        @Override public boolean connected() { return connected && !ended; }
+        @Override public boolean ended() { return ended; }
+        @Override public boolean serverMuted() { return muted; }
+        @Override public void audio(byte[] opus) { sent.add(opus); }
+        @Override public void silenceAudio() { silenced++; }
+        @Override public boolean participant(UUID id) { return players.contains(id); }
+        @Override public boolean otherGroup(UUID id) { return otherGroups.contains(id); }
+        @Override public VoiceChannels channels() { return channels; }
+        @Override public float range(UUID id) { return range; }
+        @Override public void close() { closed = true; }
+    }
+
+    private final UUID self = UUID.nameUUIDFromBytes("Me".getBytes());
+    private final FakeService simple = new FakeService(), plasmoVoice = new FakeService(), laby = new FakeService();
+
+    /** On a server that offers everything, connected to all three services. */
+    private VoiceClient everywhere() {
+        platform.profile = Optional.of(new VoicePlatform.Profile(self, "Me"));
+        platform.serverChannels.addAll(List.of("voicechat:request_secret", "plasmo:voice/v2"));
+        config.enabled = true; inWorld();
+        simple.range = 48; plasmoVoice.range = 32; laby.channels = new VoiceChannels(self);
+        client();
+        client.tick();
+        client.useConnection(VoiceConfig.Service.SIMPLE_VOICE_CHAT, simple);
+        client.useConnection(VoiceConfig.Service.PLASMO_VOICE, plasmoVoice);
+        client.useConnection(VoiceConfig.Service.LABY, laby);
+        return client;
+    }
+
+    private void joinLabyChannel(UUID channel) throws IOException {
+        announceLabyChannel(channel);
+        moveInLaby(channel);
+    }
+
+    private void announceLabyChannel(UUID channel) throws IOException {
+        var bytes = new ByteArrayOutputStream(); var out = new DataOutputStream(bytes);
+        out.writeShort(1); VoiceProtocol.uuid(out, channel); VoiceChannels.properties(out, Map.of("name", "Team"));
+        laby.channels.receive(VoicePackets.CHANNEL_SHOW, new DataInputStream(new ByteArrayInputStream(bytes.toByteArray())));
+    }
+
+    private void moveInLaby(UUID channel) throws IOException {
+        var bytes = new ByteArrayOutputStream(); var out = new DataOutputStream(bytes);
+        VoiceProtocol.uuid(out, self); VoiceProtocol.uuid(out, VoiceChannels.PROXIMITY); VoiceProtocol.uuid(out, channel); VoiceChannels.properties(out, Map.of());
+        laby.channels.receive(VoicePackets.USER_SWITCH, new DataInputStream(new ByteArrayInputStream(bytes.toByteArray())));
+    }
+
+    @Test void yourVoiceGoesToEveryConnectedService() {
+        var c = everywhere();
+        c.keys(() -> true, () -> false);
+        ticks(VoiceClient.CONNECT_DELAY_TICKS);
+        assertEquals(List.of(VoiceConfig.Service.SIMPLE_VOICE_CHAT, VoiceConfig.Service.PLASMO_VOICE, VoiceConfig.Service.LABY), c.talkingTo());
+        assertEquals("SVC + PLASMO + LABY", c.serviceName());
+        c.microphone(new byte[] {1});
+        assertEquals(List.of(1, 1, 1), List.of(simple.sent.size(), plasmoVoice.sent.size(), laby.sent.size()));
+        laby.muted = true;
+        c.tick(); c.microphone(new byte[] {2});
+        assertEquals(List.of(2, 2, 1), List.of(simple.sent.size(), plasmoVoice.sent.size(), laby.sent.size()), "muted by one service: the others go on");
+        assertFalse(c.serverMuted());
+        c.keys(() -> false, () -> false);
+        c.tick(); c.microphone(new byte[] {3});
+        assertEquals(2, simple.sent.size(), "push-to-talk released");
+    }
+
+    @Test void whisperingGoesToSimpleVoiceChatOnly() {
+        var c = everywhere();
+        c.keys(() -> false, () -> true);
+        ticks(VoiceClient.CONNECT_DELAY_TICKS);
+        c.microphone(new byte[] {1});
+        assertEquals(List.of(1, 0, 0), List.of(simple.sent.size(), plasmoVoice.sent.size(), laby.sent.size()));
+    }
+
+    @Test void aPrivateChannelIsNotHeardInTheOtherVoiceChats() throws IOException {
+        var c = everywhere();
+        c.keys(() -> true, () -> false);
+        joinLabyChannel(new UUID(5, 5));
+        ticks(VoiceClient.CONNECT_DELAY_TICKS);
+        c.microphone(new byte[] {1});
+        assertEquals(List.of(0, 0, 1), List.of(simple.sent.size(), plasmoVoice.sent.size(), laby.sent.size()));
+        assertEquals("Laby Voice", c.serviceName());
+        laby.muted = true;
+        c.tick(); c.microphone(new byte[] {2});
+        assertEquals(List.of(0, 0, 1), List.of(simple.sent.size(), plasmoVoice.sent.size(), laby.sent.size()), "muted in the channel: nothing leaks to the others");
+    }
+
+    @Test void onlySimpleVoiceChatGroupsThatPeopleNearbyHearReachTheOtherServices() throws IOException {
+        var c = everywhere();
+        c.keys(() -> true, () -> false);
+        UUID group = new UUID(7, 7);
+        state(self, "Me", group);
+        ticks(VoiceClient.CONNECT_DELAY_TICKS);
+        assertEquals(List.of(VoiceConfig.Service.SIMPLE_VOICE_CHAT), c.talkingTo(), "a group of unknown type counts as private");
+        state(self, "Me", null);
+        assertEquals(3, c.talkingTo().size());
+    }
+
+    /** How many services got one frame of the microphone now: Simple Voice Chat, Plasmo Voice, Laby Voice. */
+    private List<Integer> heardBy() {
+        simple.sent.clear(); plasmoVoice.sent.clear(); laby.sent.clear();
+        client.microphone(new byte[] {1});
+        return List.of(simple.sent.size(), plasmoVoice.sent.size(), laby.sent.size());
+    }
+
+    @Test void aLostPrivateLabyChannelDoesNotSendYourVoiceToEverybody() throws IOException {
+        var c = everywhere();
+        c.keys(() -> true, () -> false);
+        joinLabyChannel(new UUID(5, 5));
+        ticks(VoiceClient.CONNECT_DELAY_TICKS);
+        assertEquals(List.of(0, 0, 1), heardBy());
+        laby.ended = true;
+        ticks(3);
+        assertEquals(List.of(0, 0, 0), heardBy());
+        assertEquals(VoiceConfig.Service.LABY, c.lostGroup());
+        assertTrue(c.problemLine().contains("Laby Voice"), c.problemLine());
+        assertEquals(1, platform.notices.size(), "told once: " + platform.notices);
+        // a new connection starts outside of the channel
+        var again = new FakeService(); again.channels = new VoiceChannels(self);
+        c.useConnection(VoiceConfig.Service.LABY, again);
+        ticks(3);
+        assertEquals(List.of(0, 0, 0), heardBy());
+        assertTrue(again.sent.isEmpty());
+        c.toggleMute(); c.tick(); c.toggleMute(); c.tick();
+        assertNull(c.lostGroup(), "confirmed by muting yourself once");
+        assertEquals(List.of(1, 1, 0), heardBy());
+        assertEquals(1, again.sent.size());
+    }
+
+    @Test void aLostSimpleVoiceChatGroupDoesNotSendYourVoiceToEverybody() throws IOException {
+        var c = everywhere();
+        c.keys(() -> true, () -> false);
+        state(self, "Me", new UUID(7, 7));
+        ticks(VoiceClient.CONNECT_DELAY_TICKS);
+        assertEquals(List.of(1, 0, 0), heardBy());
+        simple.ended = true;
+        ticks(3);
+        assertEquals(List.of(0, 0, 0), heardBy());
+        platform.serverChannels.remove("voicechat:request_secret");
+        c.tick();
+        assertEquals(List.of(0, 1, 1), heardBy(), "moved to a server without it: the group is gone");
+    }
+
+    @Test void whisperingNeverBecomesNormalSpeechInTheOtherServices() throws IOException {
+        var c = everywhere();
+        c.keys(() -> true, () -> true);
+        ticks(VoiceClient.CONNECT_DELAY_TICKS);
+        assertEquals(List.of(1, 0, 0), heardBy());
+        simple.ended = true;
+        c.tick();
+        assertEquals(List.of(0, 0, 0), heardBy(), "Simple Voice Chat lost while the key is held");
+        simple.ended = false; c.useConnection(VoiceConfig.Service.SIMPLE_VOICE_CHAT, simple);
+        joinLabyChannel(new UUID(5, 5));
+        c.tick();
+        assertEquals(List.of(0, 0, 0), heardBy(), "in a private Laby channel people nearby hear nothing either");
+    }
+
+    @Test void aLabyChannelThatWasNotAnnouncedIsPrivate() throws IOException {
+        var c = everywhere();
+        c.keys(() -> true, () -> false);
+        moveInLaby(new UUID(5, 5));
+        ticks(VoiceClient.CONNECT_DELAY_TICKS);
+        assertEquals(List.of(0, 0, 1), heardBy());
+    }
+
+    @Test void whileJoiningAPrivateChannelOnlyItsServiceGetsYourVoice() throws IOException {
+        var c = everywhere();
+        c.keys(() -> true, () -> false);
+        ticks(VoiceClient.CONNECT_DELAY_TICKS);
+        announceLabyChannel(new UUID(5, 5));
+        c.control(VoicePackets.MOVE_USER, out -> { });
+        c.tick();
+        assertEquals(List.of(0, 0, 1), heardBy(), "before the service confirms");
+        ticks(VoiceClient.JOIN_TICKS);
+        assertEquals(List.of(1, 1, 1), heardBy(), "refused: as before");
+        c.control(VoicePackets.MOVE_USER, out -> { });
+        c.tick();
+        moveInLaby(new UUID(5, 5));
+        ticks(VoiceClient.JOIN_TICKS + 5);
+        assertEquals(List.of(0, 0, 1), heardBy());
+        moveInLaby(VoiceChannels.PROXIMITY);
+        ticks(2);
+        assertEquals(List.of(1, 1, 1), heardBy(), "left the channel");
+    }
+
+    /** {@code voicechat:secret}: key filled with {@code fill}, for the player {@code player} on this server. */
+    private void secret(int port, int fill, UUID player) throws IOException {
+        var bytes = new ByteArrayOutputStream(); var out = new DataOutputStream(bytes);
+        for (int i = 0; i < 16; i++) out.writeByte(fill);
+        out.writeInt(port); out.writeLong(player.getMostSignificantBits()); out.writeLong(player.getLeastSignificantBits());
+        out.writeByte(0); out.writeInt(1024); out.writeDouble(48); out.writeInt(1000); out.writeBoolean(true); out.writeByte(0); out.writeBoolean(false);
+        platform.deliver("voicechat:secret", bytes.toByteArray());
+    }
+
+    @Test void theGroupIsFoundWhenTheServerKnowsYouByAnotherId() throws Exception {
+        var c = everywhere();
+        c.keys(() -> true, () -> false);
+        ticks(VoiceClient.CONNECT_DELAY_TICKS);
+        UUID onServer = new UUID(3, 3);
+        platform.server = Optional.of(new VoicePlatform.Server("play.example.net", "127.0.0.1"));
+        secret(9, 1, onServer);
+        c.useConnection(VoiceConfig.Service.SIMPLE_VOICE_CHAT, simple);
+        state(onServer, "Me", new UUID(7, 7));
+        c.tick();
+        assertEquals(List.of(1, 0, 0), heardBy());
+    }
+
+    @Test void aKeyThatArrivesWhileVoiceIsOffIsUsedLater() throws Exception {
+        platform.serverChannels.add("voicechat:request_secret");
+        config.enabled = true; config.allServices = false; inWorld();
+        platform.server = Optional.of(new VoicePlatform.Server("play.example.net", "127.0.0.1"));
+        client();
+        ticks(VoiceClient.CONNECT_DELAY_TICKS);
+        try (var server = new java.net.DatagramSocket(0, java.net.InetAddress.getLoopbackAddress())) {
+            server.setSoTimeout(5000);
+            config.enabled = false;
+            ticks(5);
+            secret(server.getLocalPort(), 2, self);
+            assertFalse(client.connected());
+            platform.sent.clear();
+            config.enabled = true;
+            ticks(VoiceClient.CONNECT_DELAY_TICKS + 1);
+            var packet = new java.net.DatagramPacket(new byte[2048], 2048);
+            server.receive(packet);
+            assertTrue(packet.getLength() > 0, "connects with the stored key, without asking again");
+            assertFalse(platform.sent.contains("voicechat:request_secret"));
+        }
+    }
+
+    @Test void aServerThatDoesNotAnswerIsNotAskedForever() {
+        platform.serverChannels.add("voicechat:request_secret");
+        config.enabled = true; config.allServices = false; inWorld();
+        client();
+        ticks(20 * 60 * 10);
+        assertEquals(VoiceClient.MAX_REQUESTS, platform.sent.stream().filter(id -> id.equals("voicechat:request_secret")).count());
+        assertTrue(client.status().contains("nicht auf Simple Voice Chat geantwortet"), client.status());
+        client.reconnect();
+        ticks(3);
+        assertEquals(VoiceClient.MAX_REQUESTS + 1, platform.sent.stream().filter(id -> id.equals("voicechat:request_secret")).count(), "again by hand");
+    }
+
+    /** {@code voicechat:state} as the server sends it. */
+    private void state(UUID id, String name, UUID group) throws IOException {
+        var bytes = new ByteArrayOutputStream(); var out = new DataOutputStream(bytes);
+        out.writeBoolean(false); out.writeBoolean(false);
+        out.writeLong(id.getMostSignificantBits()); out.writeLong(id.getLeastSignificantBits());
+        out.writeByte(name.length()); out.writeBytes(name);
+        out.writeBoolean(group != null);
+        if (group != null) { out.writeLong(group.getMostSignificantBits()); out.writeLong(group.getLeastSignificantBits()); }
+        platform.deliver("voicechat:state", bytes.toByteArray());
+    }
+
+    @Test void showsWithWhichServicesAPlayerIsConnected() {
+        var c = everywhere();
+        var both = peer("Both", 0, 64, 30); var labyOnly = peer("Laby", 0, 64, 10); var labyFar = peer("Far", 0, 64, 30);
+        simple.players.add(both.id());
+        laby.players.addAll(List.of(both.id(), labyOnly.id(), labyFar.id()));
+        platform.players.addAll(List.of(both, labyOnly, labyFar));
+        ticks(VoiceClient.CONNECT_DELAY_TICKS);
+        assertEquals(List.of(VoiceConfig.Service.SIMPLE_VOICE_CHAT, VoiceConfig.Service.LABY), c.services(both.id()));
+        assertEquals(List.of(VoiceConfig.Service.LABY), c.services(labyOnly.id()));
+        assertEquals(3, c.services(self).size(), "you yourself");
+        assertEquals(List.of(), c.services(UUID.randomUUID()));
+        assertEquals(c.services(both.id()), c.nearby().getFirst().services());
+        config.block(both.id(), "Both");
+        assertEquals(List.of(), c.services(both.id()), "blocked players show nothing");
+    }
+
+    @Test void theChosenServiceComesFirst() {
+        config.service = VoiceConfig.Service.LABY;
+        var c = everywhere();
+        ticks(VoiceClient.CONNECT_DELAY_TICKS);
+        assertEquals(VoiceConfig.Service.LABY, c.connectedServices().getFirst());
+        config.allServices = false;
+        c.tick();
+        assertEquals(List.of(VoiceConfig.Service.LABY), c.connectedServices());
+        assertTrue(simple.closed && plasmoVoice.closed);
+    }
+
+    @Test void simpleVoiceChatChosenOnAServerWithoutItStillWorks() {
+        config.service = VoiceConfig.Service.SIMPLE_VOICE_CHAT; config.enabled = true; inWorld();
+        client();
+        ticks(VoiceClient.CONNECT_DELAY_TICKS);
+        assertTrue(client.status().startsWith("Dieser Server hat kein Simple Voice Chat"), client.status());
+        client.useConnection(VoiceConfig.Service.LABY, laby);
+        client.keys(() -> true, () -> false);
+        client.tick(); client.microphone(new byte[] {1});
+        assertTrue(client.connected());
+        assertEquals("Laby Voice", client.serviceName());
+        assertEquals(1, laby.sent.size());
+        // the server announces it later (or a proxy moves you to a server with it)
+        platform.serverChannels.add("voicechat:request_secret");
+        ticks(20);
+        assertEquals(List.of("voicechat:request_secret"), platform.sent);
+    }
+
+    @Test void aLostConnectionIsOpenedAgainAfterAPause() {
+        everywhere();
+        ticks(VoiceClient.CONNECT_DELAY_TICKS);
+        platform.sent.clear();
+        simple.ended = true;
+        ticks(100);
+        assertTrue(simple.closed);
+        assertEquals(List.of(), platform.sent.stream().filter(id -> id.equals("voicechat:request_secret")).toList(), "not at once");
+        ticks(2);
+        assertEquals(List.of("voicechat:request_secret"), platform.sent.stream().filter(id -> id.equals("voicechat:request_secret")).toList());
+        assertTrue(client.connected(), "the others go on meanwhile");
     }
 
     @Test void keyActionsSaveAndNotifyListeners() {

@@ -8,6 +8,8 @@ public interface VoiceService extends AutoCloseable {
     String name();
     boolean connected();
     boolean serverMuted();
+    /** Die Verbindung ist beendet oder fehlgeschlagen und kommt nicht von selbst zurück. */
+    default boolean ended() { return false; }
     /** Ein kodierter 20-ms-Opus-Frame vom Mikrofon. */
     void audio(byte[] opus);
     void silenceAudio();
