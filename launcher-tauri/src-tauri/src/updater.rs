@@ -26,7 +26,7 @@ use crate::game::error::GameError;
 use crate::game::hashing::{self, Algo, Expected, Hasher};
 use crate::{AppState, UiError, VERSION};
 
-pub const REPOSITORY: &str = "LumoraClient/lumora-launcher";
+pub const REPOSITORY: &str = "LumoraClient/lumora-client";
 const SUMS: &str = "SHA256SUMS.txt";
 const SIG: &str = "SHA256SUMS.txt.sig";
 /// Largest setup accepted (protection against a wrong or endless download).

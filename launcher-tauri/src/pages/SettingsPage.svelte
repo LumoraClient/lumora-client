@@ -31,7 +31,7 @@
   const CATEGORIES = ["general", "appearance", "game", "storage", "chat", "integrations", "debug"];
   const MIN_MEMORY_MB = 1024;
   const MAX_MEMORY_MB = 65536;
-  const REPOSITORY = "LumoraClient/lumora-launcher";
+  const REPOSITORY = "LumoraClient/lumora-client";
 
   /** A setting: switches (`bool`) become boxes, everything else a section with the control `id` renders. */
   interface Setting {

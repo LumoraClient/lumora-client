@@ -36,7 +36,7 @@ Java und Minecraft muss niemand selbst installieren: Launcher öffnen, anmelden,
 
 ## Schnellstart (Nutzer)
 
-1. **`LumoraLauncher-<version>-setup.exe`** aus den [Releases](https://github.com/LumoraClient/lumora-launcher/releases) ausführen
+1. **`LumoraLauncher-<version>-setup.exe`** aus den [Releases](https://github.com/LumoraClient/lumora-client/releases) ausführen
    (pro Benutzer, ohne Adminrechte, Deinstallation über die Windows-Einstellungen).
 2. Im Launcher auf **Spielen** klicken.
 3. Beim ersten Mal: Downloads abwarten, Code auf microsoft.com/link eingeben.
