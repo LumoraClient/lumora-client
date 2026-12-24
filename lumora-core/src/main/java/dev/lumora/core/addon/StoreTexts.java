@@ -80,6 +80,7 @@ public final class StoreTexts {
             case "chat" -> text("permission.chat", "open the chat and add to its menu");
             case "social" -> text("permission.social", "read your Lumora friends and your party");
             case "building" -> text("permission.building", "break and place blocks");
+            case "tablist" -> text("permission.tablist", "show its own tab list");
             default -> id;
         };
     }

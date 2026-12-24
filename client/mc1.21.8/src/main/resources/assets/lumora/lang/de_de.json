@@ -457,6 +457,7 @@
   "lumora.store.permission.chat": "den Chat öffnen und sein Menü erweitern",
   "lumora.store.permission.social": "deine Lumora-Freunde und deine Party lesen",
   "lumora.store.permission.building": "Blöcke abbauen und setzen",
+  "lumora.store.permission.tablist": "eine eigene Tab-Liste anzeigen",
   "lumora.store.reason.too_old": "%s läuft nicht mit Minecraft %s. Du brauchst mindestens %s.",
   "lumora.store.reason.too_new": "%s läuft noch nicht mit Minecraft %s. Es geht bis %s.",
   "lumora.store.reason.not_listed": "%s läuft nicht mit Minecraft %s. Es geht mit: %s.",

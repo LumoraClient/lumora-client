@@ -39,6 +39,7 @@ final class AddonContextImpl implements AddonContext {
     private final dev.lumora.api.ui.Theme theme;
     private final dev.lumora.api.chat.Chat chat;
     private final dev.lumora.api.building.Building building;
+    private final dev.lumora.api.tablist.TabList tabList;
     private final dev.lumora.api.social.SocialInfo social;
     private final dev.lumora.api.screen.AddonScreens screens;
     private final AddonTextures textures;
@@ -85,6 +86,10 @@ final class AddonContextImpl implements AddonContext {
         this.building = core.building().scoped(id, record.tracker, () -> {
             requireActive();
             require(AddonPermission.BUILDING);
+        });
+        this.tabList = core.tabList().scoped(id, record.tracker, () -> {
+            requireActive();
+            require(AddonPermission.TAB_LIST);
         });
         this.chat = core.chat().scoped(id, record.tracker, () -> {
             requireActive();
@@ -257,6 +262,12 @@ final class AddonContextImpl implements AddonContext {
     public dev.lumora.api.building.Building building() {
         require(AddonPermission.BUILDING);
         return building;
+    }
+
+    @Override
+    public dev.lumora.api.tablist.TabList tabList() {
+        require(AddonPermission.TAB_LIST);
+        return tabList;
     }
 
     @Override

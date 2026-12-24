@@ -128,6 +128,9 @@ public final class GuiGraphics {
 
     public int drawString(Font font, String text, int x, int y, int color, boolean shadow) {
         // 1.8.9 treats an alpha of 0 as opaque; Lumora colours always carry their alpha
+        if (color >>> 24 != 0xFF) {
+            GlStateManager.enableBlend(); // a rectangle before it switched blending off: translucent text came out opaque
+        }
         return font.renderer().draw(text, (float) x, (float) y, color, shadow);
     }
 

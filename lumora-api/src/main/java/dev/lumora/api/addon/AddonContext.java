@@ -124,6 +124,15 @@ public interface AddonContext {
         throw new UnsupportedOperationException("requires Lumora API 1.10");
     }
 
+    /**
+     * Minecraft's tab list: its entries, header and footer, and an own renderer in its place (permission {@code tablist}).
+     *
+     * @since 1.14.0
+     */
+    default dev.lumora.api.tablist.TabList tabList() {
+        throw new UnsupportedOperationException("requires Lumora API 1.14");
+    }
+
     /** Textures this addon makes at runtime from pixels (e.g. an album cover); no permission. @since 1.8.0 */
     default dev.lumora.api.render.DynamicTextures textures() {
         throw new UnsupportedOperationException("requires Lumora API 1.8");

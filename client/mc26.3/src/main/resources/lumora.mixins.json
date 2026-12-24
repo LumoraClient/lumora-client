@@ -38,6 +38,8 @@
     "NameTagBesideMixin",
     "NameTagOwnMixin",
     "TabListIconMixin",
+    "TabListRenderMixin",
+    "PlayerTabOverlayAccessor",
     "ItemTooltipMixin",
     "AvatarSubtitleMixin"
   ,

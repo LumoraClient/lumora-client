@@ -252,6 +252,13 @@ final class McPlatform implements Platform {
         return browsers;
     }
 
+    private final McTabList tabList = new McTabList();
+
+    @Override
+    public dev.lumora.core.tablist.TabListPlatform tabList() {
+        return tabList;
+    }
+
     private final McExtras extras = new McExtras();
 
     @Override

@@ -138,6 +138,15 @@ public final class LumoraRuntime {
         return core != null && (dev.lumora.core.extras.ChatModule.chatClick(mx, my, button) || core.hudClick(mx, my, button));
     }
 
+    /** The tab list drawn by an addon (API 1.14); false: Minecraft draws its own. */
+    public static boolean renderTabList() {
+        if (core == null || !core.tabList().active()) {
+            return false;
+        }
+        GuiGraphics g = GuiGraphics.create();
+        return core.tabList().render(GRAPHICS.with(g), g.guiWidth(), g.guiHeight());
+    }
+
     /** Graphics and context for the editor screen (same reused instances). */
     public static McHudGraphics graphics(GuiGraphics g) {
         return GRAPHICS.with(g);

@@ -119,6 +119,11 @@ public interface Platform {
         return dev.lumora.core.building.BuildingPlatform.NONE;
     }
 
+    /** Minecraft's tab list for addons ({@code AddonContext.tabList()}, Lumora API 1.14). */
+    default dev.lumora.core.tablist.TabListPlatform tabList() {
+        return dev.lumora.core.tablist.TabListPlatform.NONE;
+    }
+
     /** Game details for the built-in Lumora modules (potions, items, combo, fullbright, toggle sprint). */
     default dev.lumora.core.extras.GameExtras extras() {
         return dev.lumora.core.extras.GameExtras.NONE;

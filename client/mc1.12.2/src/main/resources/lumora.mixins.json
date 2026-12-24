@@ -28,6 +28,8 @@
     "NameTagOwnMixin",
     "NameTagBesideMixin",
     "TabListIconMixin",
+    "TabListRenderMixin",
+    "PlayerListHudAccessor",
     "ItemTooltipMixin"
   ,
     "CrosshairMixin",

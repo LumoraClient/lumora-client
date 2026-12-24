@@ -126,6 +126,11 @@ public final class LumoraRuntime {
         }
     }
 
+    /** The tab list drawn by an addon (API 1.14); false: Minecraft draws its own. */
+    public static boolean renderTabList(GuiGraphics g) {
+        return core != null && core.tabList().active() && core.tabList().render(GRAPHICS.with(g), g.guiWidth(), g.guiHeight());
+    }
+
     /** Graphics and context for the editor screen (same reused instances). */
     public static McHudGraphics graphics(GuiGraphics g) {
         return GRAPHICS.with(g);

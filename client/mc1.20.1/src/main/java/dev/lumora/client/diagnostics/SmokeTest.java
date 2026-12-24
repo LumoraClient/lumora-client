@@ -64,6 +64,9 @@ public final class SmokeTest {
     /** Performance comparison instead of the menu screenshots and the world steps ({@code -Dlumora.perfBench=true}). */
     private PerfBench perfBench;
     private int worldStep;
+    /** Ids of the addon menus still to be opened, and the open one. */
+    private Deque<String> addonMenus;
+    private String openMenu;
     /** Lumora's world loading screen was captured once. */
     private boolean loadingShot;
     private String savedSwing;
@@ -577,7 +580,57 @@ public final class SmokeTest {
                 worldStep++;
                 ticks = 0;
             }
-        } else if (worldStep == modes.length + 13 && ticks >= 5) {
+        } else if (worldStep == modes.length + 13) {
+            tabList(mc);
+        }
+    }
+
+    /** A picture of the menu of every installed addon that has one, one after the other. */
+    private void addonMenus(Minecraft mc) {
+        if (openMenu != null) {
+            screenshot(mc, "menu-" + openMenu);
+            mc.setScreen(null);
+        }
+        if (addonMenus == null) {
+            addonMenus = new ArrayDeque<>();
+            for (var addon : ApiSmoke.core().addonManager().addons()) {
+                if (ApiSmoke.core().views().hasMenu(addon.id())) {
+                    addonMenus.add(addon.id());
+                }
+            }
+        }
+        openMenu = addonMenus.poll();
+        if (openMenu != null) {
+            ApiSmoke.core().views().openMenu(openMenu);
+        } else {
+            phase = Phase.DONE;
+            finish(mc);
+        }
+    }
+
+    /** The tab list with made-up players: a small one, a full one, and closed again (an addon may fade it out). */
+    private void tabList(Minecraft mc) {
+        try {
+            if (ticks == 1) {
+                TabListSmoke.fill(mc, 12);
+                mc.options.keyPlayerList.setDown(true);
+            } else if (ticks == 3) {
+                screenshot(mc, "tablist-opening");
+            } else if (ticks == 40) {
+                screenshot(mc, "tablist");
+                TabListSmoke.fill(mc, 100);
+            } else if (ticks == 80) {
+                screenshot(mc, "tablist-100");
+                mc.options.keyPlayerList.setDown(false);
+            } else if (ticks == 100) {
+                screenshot(mc, "tablist-closed");
+            } else if (ticks > 100 && ticks % 40 == 0) {
+                addonMenus(mc);
+            }
+        } catch (ReflectiveOperationException | RuntimeException e) {
+            LOG.warn("Smoke test: tab list", e);
+            extraProblems.add("tab list: " + e);
+            mc.options.keyPlayerList.setDown(false);
             phase = Phase.DONE;
             finish(mc);
         }

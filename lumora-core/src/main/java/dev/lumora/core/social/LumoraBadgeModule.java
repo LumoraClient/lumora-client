@@ -121,7 +121,7 @@ public final class LumoraBadgeModule implements LumoraAddon {
         return Optional.of(BADGE);
     }
 
-    private static final NameTags.Icon BADGE = new NameTags.Icon(FONT, GLYPH, COLOR, FALLBACK, "");
+    public static final NameTags.Icon BADGE = new NameTags.Icon(FONT, GLYPH, COLOR, FALLBACK, "");
 
     /** Once per client tick; the real work once a second. */
     void tick() {

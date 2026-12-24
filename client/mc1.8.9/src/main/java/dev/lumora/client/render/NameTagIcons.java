@@ -143,6 +143,11 @@ public final class NameTagIcons {
         return Optional.of(code(found.get().color()) + found.get().fallback() + "§r");
     }
 
+    /** The icon alone in its chat color, for the tab list of an addon. */
+    public static String text(NameTags.Icon icon) {
+        return icon.fallback().isEmpty() ? "" : code(icon.color()) + icon.fallback() + "§r";
+    }
+
     /** {@code name} with the fallback icon of {@code player} appended (tab list), or {@code name} unchanged. */
     public static String decorate(String name, UUID player, NameTags.Place place) {
         String out = glyph(player, place).map(icon -> name + " " + icon).orElse(name);

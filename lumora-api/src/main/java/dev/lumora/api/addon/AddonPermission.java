@@ -31,7 +31,9 @@ public enum AddonPermission {
     /** Read Lumora Social friends and party, since 1.13.0 also share a status line ({@code AddonContext.social()}), since 1.5.0. */
     SOCIAL("social"),
     /** Building tools: break, place, pick, creative slots, click hooks ({@code AddonContext.building()}), since 1.10.0. */
-    BUILDING("building");
+    BUILDING("building"),
+    /** Read the tab list with ping, teams, header and footer and draw an own one ({@code AddonContext.tabList()}), since 1.14.0. */
+    TAB_LIST("tablist");
 
     private final String id;
 

@@ -91,6 +91,8 @@ Nur die Berechtigungen angeben, die gebraucht werden:
 | `design` | 1.5 | eigene Akzentfarben im Hub (das Theme lesen geht ohne) |
 | `chat` | 1.5 | Einträge im Menü von Chat-Nachrichten, Chat öffnen |
 | `social` | 1.5 | Freunde und Party von Lumora Social lesen |
+| `building` | 1.10 | Bauwerkzeuge im Kreativmodus (Minecraft 26.1 und neuer) |
+| `tablist` | 1.14 | Tab-Liste lesen (Ping, Teams, Header, Footer) und eine eigene zeichnen |
 
 Event-Bus, Übersetzungen, Ressourcen, die Addon-Einstellungen, das Theme sowie `configDirectory()` und `modLoaded(id)`
 gehen immer. Felder: siehe [API_REFERENCE.md](API_REFERENCE.md#lumora-addonjson).

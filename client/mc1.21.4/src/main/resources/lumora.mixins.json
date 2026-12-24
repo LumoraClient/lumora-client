@@ -31,6 +31,8 @@
     "NameTagOwnMixin",
     "PlayerNameTagMixin",
     "TabListIconMixin",
+    "TabListRenderMixin",
+    "PlayerTabOverlayAccessor",
     "ItemTooltipMixin"
   ,
     "OptionInstanceAccessor",

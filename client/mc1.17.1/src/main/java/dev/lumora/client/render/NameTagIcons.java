@@ -148,6 +148,11 @@ public final class NameTagIcons {
         return Optional.of(new Text(new net.minecraft.network.chat.TextComponent(icon.glyph()).withStyle(style)));
     }
 
+    /** The icon alone, for the tab list of an addon. */
+    public static Component component(NameTags.Icon icon) {
+        return build(icon, NameTags.Place.TAB_LIST).map(t -> t.component).orElse(net.minecraft.network.chat.TextComponent.EMPTY);
+    }
+
     /** The world icon as a kept text (fast path). */
     private static Text glyphText(NameTags.Icon icon) {
         Optional<Text> t = GLYPHS.get(icon);

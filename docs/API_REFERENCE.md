@@ -1,10 +1,15 @@
-# Lumora-API – Referenz (Version 1.13.0)
+# Lumora-API – Referenz (Version 1.14.0)
 
-Modul `lumora-api` (Artefakt `dev.lumora:lumora-api:1.13.0`, reines Java 21, keine Abhängigkeiten, keine
+Modul `lumora-api` (Artefakt `dev.lumora:lumora-api:1.14.0`, reines Java 21, keine Abhängigkeiten, keine
 Minecraft-Klassen). Die Implementierung steckt in `lumora-core` und den Minecraft-Adaptern unter `client/mc<version>`;
 Addons sprechen nur mit diesen Schnittstellen. Javadoc: `gradlew :lumora-api:javadoc` (→ `lumora-api/build/docs/javadoc`).
 
-**API 1.13.0** (`LumoraAPI.API_VERSION`) bringt geteilte Statuszeilen über Lumora Social: `SocialInfo.shareStatus(text, scope)`
+**API 1.14.0** (`LumoraAPI.API_VERSION`) bringt die Tab-Liste: `AddonContext.tabList()` (Berechtigung `tablist`) liefert
+alle Einträge mit Anzeigename, Ping, Spielmodus, Team und Punktestand sowie Header und Footer des Servers, und ein Addon kann
+mit `TabList.replace(renderer)` seine eigene Tab-Liste statt der von Minecraft zeichnen, in allen Minecraft-Versionen. Siehe
+[dev.lumora.api.tablist](#devlumoraapitablist-seit-114). Addons für 1.0 bis 1.13 laden unverändert weiter.
+
+**API 1.13.0** brachte geteilte Statuszeilen über Lumora Social: `SocialInfo.shareStatus(text, scope)`
 teilt eine kurze Zeile des Addons (z. B. den Song, den ein Musik-Addon spielt) mit allen Lumora-Spielern, nur mit
 Freunden oder niemandem; `SocialInfo.sharedStatus(uuid)` liest die Zeile eines anderen Spielers für dasselbe Addon
 (zwischengespeichert, nie blockierend, passend für `NameTags.Decorator#lines`). Siehe
@@ -524,6 +529,24 @@ Zur Schrift gehört `assets/myaddon/font/icons.json` mit
 
 Ohne Verbindung zum Lumora-Social-Server sind alle Listen leer. Nachrichten senden oder Freunde ändern kann ein Addon
 nicht; teilen kann es nur seine eigene Statuszeile.
+
+## dev.lumora.api.tablist (seit 1.14)
+
+`AddonContext.tabList()`, Berechtigung `tablist`. Alles auf dem Render-Thread aufrufen.
+
+| Typ | Inhalt |
+|---|---|
+| `TabList` | `replace(TabListRenderer)` zeichnet statt Minecraft (→ `Registration`; der neueste Renderer gewinnt), `players()` alle Einträge in Minecrafts Reihenfolge ohne die Grenze von 80, `header(maxWidth)` und `footer(maxWidth)` umbrochen, `drawText(g, text, x, y, color, shadow)`, `drawHead(g, uuid, x, y, size, alpha)`, `lumoraBadge()` |
+| `TabListRenderer` | `render(g, width, height)`: jeden Frame, solange Minecraft seine Liste zeigen würde; `false` überlässt Minecraft das Zeichnen |
+| `TabPlayer` | `id`, `name`, `displayName` (ohne Icons), `ping`, `gameMode`, `team`, `teamName`, `teamColor`, `score` (Objective der Tab-Liste), `icon` (Icon eines anderen Addons, z. B. Sprachchat), `lumora` (spielt gerade mit Lumora) |
+| `StyledText` | Text mit den Farben, Stilen und Schriften des Servers: `width()`, `plain()` |
+
+- **Leistung:** Lumora liest die Liste nur wenige Male pro Sekunde neu und nur, wenn jemand fragt. `players()` liefert so lange
+  dasselbe Listenobjekt: Sortierung und Layout nur neu berechnen, wenn es ein anderes ist, im Renderer nur zeichnen.
+- **Ausblenden:** Nach dem Loslassen der Taste ruft Minecraft den Renderer nicht mehr auf. Wer die Liste ausblenden will, zeichnet
+  sie in `HudRenderEvent` zu Ende.
+- **Fehler:** Wirft ein Renderer eine Ausnahme, wird er abgeschaltet und Minecrafts Tab-Liste ist wieder da.
+- Server tragen auch Einträge ein, die keine Spieler sind (NPCs, Textzeilen).
 
 ## dev.lumora.api.resource / i18n / task
 

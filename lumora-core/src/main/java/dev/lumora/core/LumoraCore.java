@@ -63,6 +63,7 @@ public final class LumoraCore implements Lumora {
     private final HudEditor hudEditor;
     private final dev.lumora.core.net.ChannelRegistry channels;
     private final dev.lumora.core.render.NameTagRegistry nameTags;
+    private final dev.lumora.core.tablist.TabListService tabList;
     private final dev.lumora.core.screen.ViewManager views;
     private final dev.lumora.core.interaction.PlayerMenuRegistry playerMenu;
     private final dev.lumora.core.interaction.PlayerInteraction interaction;
@@ -100,6 +101,7 @@ public final class LumoraCore implements Lumora {
         this.renderer = new HudRenderer(widgets, events);
         this.channels = new dev.lumora.core.net.ChannelRegistry(platform.channels(), log);
         this.nameTags = new dev.lumora.core.render.NameTagRegistry(log);
+        this.tabList = new dev.lumora.core.tablist.TabListService(log, platform::tabList, this::playsLumora);
         this.views = new dev.lumora.core.screen.ViewManager(platform.views(), log);
         this.playerMenu = new dev.lumora.core.interaction.PlayerMenuRegistry(log);
         this.interaction = new dev.lumora.core.interaction.PlayerInteraction(this, playerMenu);
@@ -207,6 +209,7 @@ public final class LumoraCore implements Lumora {
             hangWatchdog.tick();
         }
         tasks.tick();
+        tabList.tick();
         keybinds.tick();
         if (social != null) {
             social.tick();
@@ -248,6 +251,7 @@ public final class LumoraCore implements Lumora {
     }
 
     public void worldLeave() {
+        tabList.clear();
         connections.worldLeft();
         events.post(new WorldLeaveEvent());
     }
@@ -261,6 +265,7 @@ public final class LumoraCore implements Lumora {
     }
 
     public void resourcesReloaded() {
+        tabList.resourcesReloaded();
         events.post(new ResourcesReloadedEvent());
     }
 
@@ -373,6 +378,16 @@ public final class LumoraCore implements Lumora {
     /** Name tag icons; asked by the version adapter's name tag and tab list mixins. */
     public dev.lumora.core.render.NameTagRegistry nameTags() {
         return nameTags;
+    }
+
+    public dev.lumora.core.tablist.TabListService tabList() {
+        return tabList;
+    }
+
+    /** Whether another player plays with Lumora right now, as far as known. */
+    private boolean playsLumora(java.util.UUID player) {
+        dev.lumora.social.SocialClient c = social == null ? null : social.client();
+        return c != null && c.isLumoraPlayer(player.toString().replace("-", ""));
     }
 
     /** Entries of the player menu (Lumora's own and those of addons). */
