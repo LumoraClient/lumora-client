@@ -129,7 +129,7 @@ class SocialServerTest {
         assertEquals("CuzImMax", toby.requests().get(0).profile.name);
         get(toby.acceptFriend(MAX.uuid));
         await(() -> max.friends().size() == 1 && toby.friends().size() == 1, "friendship");
-        assertTrue(max.requests().isEmpty());
+        await(() -> max.requests().isEmpty(), "request gone at max");
         // presence: toby is in game (MENU), max sees it; then toby joins a server
         assertEquals(Presence.State.MENU, max.friend(TOBY.uuid).presence.state);
         toby.setPresence(new Presence(Presence.State.MULTIPLAYER, "mc.example.net", "1.8.9"));
@@ -144,7 +144,7 @@ class SocialServerTest {
         String dm = Conv.dm(MAX.uuid, TOBY.uuid);
         max.send(dm, "Moin! Bock auf BedWars?");
         await(() -> toby.unread(dm) == 1, "unread at toby");
-        assertTrue(tobyEvents.stream().anyMatch(e -> e.kind == SocialEvent.Kind.MESSAGE && e.message.text.startsWith("Moin")));
+        await(() -> tobyEvents.stream().anyMatch(e -> e.kind == SocialEvent.Kind.MESSAGE && e.message.text.startsWith("Moin")), "event at toby");
         max.setFocused(dm);
         await(() -> max.messages(dm).size() == 1 && max.pending(dm).isEmpty(), "own message confirmed");
         assertEquals(0, max.conversation(dm).othersRead);
@@ -165,7 +165,7 @@ class SocialServerTest {
         get(max.addMember(gid, TOBY.uuid));
         get(max.addMember(gid, SARAH.uuid));
         await(() -> toby.group(gid) != null && sarah.group(gid) != null, "members see group");
-        assertTrue(tobyEvents.stream().anyMatch(e -> e.kind == SocialEvent.Kind.NOTICE && e.text.contains("BedWars Squad")));
+        await(() -> tobyEvents.stream().anyMatch(e -> e.kind == SocialEvent.Kind.NOTICE && e.text.contains("BedWars Squad")), "event at toby");
         get(max.saveRole(gid, null, "Strateg", "shield", 0x8B5CF6, true));
         get(max.saveRole(gid, null, "Kämpfer", "sword", 0x4F7CFF, false));
         await(() -> max.group(gid).roles.size() == 4, "roles");
