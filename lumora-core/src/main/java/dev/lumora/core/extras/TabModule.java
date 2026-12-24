@@ -14,6 +14,9 @@ import dev.lumora.api.render.HudGraphics;
  * settings in Minecraft's tab list and sidebar methods.
  */
 public final class TabModule implements LumoraAddon {
+    /** Free pixels beside the ping number: two before it, one after it. */
+    private static final int PING_GAP = 3;
+
     private static volatile TabModule active;
 
     BooleanSetting pingNumbers;
@@ -83,6 +86,22 @@ public final class TabModule implements LumoraAddon {
     /** True if the sidebar is drawn exactly as vanilla (the adapter can skip the transform). */
     public boolean scoreboardUnchanged() {
         return scale.get() == 100 && offsetX.get() == 0 && offsetY.get() == 0;
+    }
+
+    /**
+     * Space Minecraft's tab list keeps free at the right of a row: {@code vanilla} fits the signal bars only, a number
+     * would cover the end of the longest name.
+     *
+     * @param highest highest ping in the list; the space fits at least three digits, so the list does not change its
+     *                width with every new value
+     */
+    public static int pingSpace(HudGraphics g, int vanilla, int highest) {
+        TabModule t = active;
+        if (t == null || !t.pingNumbers()) {
+            return vanilla;
+        }
+        int digits = Math.max(3, Integer.toString(Math.max(highest, 0)).length());
+        return Math.max(vanilla, g.textWidth("9".repeat(digits)) + PING_GAP);
     }
 
     /** Ping text right-aligned at {@code right} (the slot of vanilla's 10 px signal icon). */

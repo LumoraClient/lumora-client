@@ -64,6 +64,22 @@ class ExtrasTest {
     }
 
     @Test
+    void theTabListHasRoomForThePingNumber() {
+        dev.lumora.core.FakeGraphics g = new dev.lumora.core.FakeGraphics(); // 6 px per character
+        LumoraCore core = new LumoraCore(new FakePlatform(dir));
+        core.loadAddons(List.of());
+        assertEquals(21, TabModule.pingSpace(g, 13, 0), "three digits: the width does not jump between 9 and 10 or 99 and 100");
+        assertEquals(21, TabModule.pingSpace(g, 13, 999));
+        assertEquals(27, TabModule.pingSpace(g, 13, 1000), "a very slow player");
+        assertEquals(21, TabModule.pingSpace(g, 13, -1), "unknown");
+        assertEquals(40, TabModule.pingSpace(g, 40, 50), "never less than Minecraft");
+        TabModule.active().pingNumbers.set(false);
+        assertEquals(13, TabModule.pingSpace(g, 13, 999), "signal bars: as in Minecraft");
+        core.stopping();
+        assertEquals(13, TabModule.pingSpace(g, 13, 999), "module off");
+    }
+
+    @Test
     void potionEffectsAreAListWithPictureNameAndTime() {
         assertEquals("minecraft:textures/mob_effect/speed.png", key(GameExtras.EffectIcon.file("minecraft:speed")));
         assertEquals("minecraft:textures/gui/sprites/mob_effect/jump_boost.png", key(GameExtras.EffectIcon.sprite("minecraft:jump_boost")));
