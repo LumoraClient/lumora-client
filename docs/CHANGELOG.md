@@ -1,11 +1,11 @@
 # Änderungen
 
-## Unveröffentlicht
+## 0.4.1 (2026-12-24)
 
 ### Client
-- **Texte von Addons an Namen:** Addons können hinter dem Namen in der Tab-Liste und in der Freundesliste im Spiel einen kurzen Text zeigen, zum Beispiel den Song, den ein Spieler gerade hört. Das geht in allen Versionen von 1.8.9 bis 26.3, auch mit „Better Tablist“.
+- **Texte von Addons an Namen:** Addons können hinter dem Namen in der Tab-Liste und in der Freundesliste im Spiel einen kurzen Text zeigen. Zu sehen ist er, sobald ein installiertes Addon das nutzt. Das geht in allen Versionen von 1.8.9 bis 26.3, auch mit „Better Tablist“.
 - **Mehrere Addons am Namensschild:** Zeigen mehrere Addons eine Zeile über oder unter dem Namen, sind jetzt alle zu sehen statt nur die des ersten.
-- **Große Server:** Geteilte Statuszeilen wie der Song kommen auch bei mehr als 100 Spielern bei jedem an.
+- **Große Server:** Geteilte Statuszeilen von Addons kommen auch bei mehr als 100 Spielern bei jedem an.
 
 ### Für Addon-Entwickler
 - **Lumora API 1.15:** `NameTags.Decorator.note(uuid, place)` und `Place.FRIENDS`, siehe `docs/API_REFERENCE.md`. Die Zeilen (`lines`) mehrerer Addons werden zusammen gezeigt. Addons für 1.0 bis 1.14 laden unverändert weiter.
