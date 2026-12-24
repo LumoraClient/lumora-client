@@ -1,0 +1,52 @@
+name: retry
+
+# GitHub sometimes has no free machine (mostly Apple Silicon) and gives a job up after 15 minutes, before its first step.
+# This starts such jobs again until they got one. A run with a failed test or a run that someone cancelled stays as it is.
+on:
+  workflow_run:
+    workflows: [build, macos]
+    types: [completed]
+
+# starts jobs again and reads why they ended; no code of the repository is checked out or run here
+permissions:
+  actions: write
+  checks: read
+
+jobs:
+  retry:
+    name: Start jobs without a machine again
+    # the loop below covers the later attempts itself
+    if: github.event.workflow_run.conclusion != 'success' && github.event.workflow_run.run_attempt == 1
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    steps:
+      - shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN: ${{ github.event.workflow_run.id }}
+        run: |
+          run="repos/$GITHUB_REPOSITORY/actions/runs/$RUN"
+          for attempt in 1 2 3 4 5 6 7 8; do
+            # waits for the end of this attempt; an answer that fails is asked for again
+            while true; do
+              read -r now status < <(gh api "$run" -q '"\(.run_attempt) \(.status)"') || true
+              [ "${now:-0}" -le "$attempt" ] || { echo "Someone else started it again"; exit 0; }
+              [ "$now $status" != "$attempt completed" ] || break
+              sleep 60
+            done
+            jobs=$(gh api --paginate "$run/attempts/$attempt/jobs?per_page=100" -q '.jobs[] | select(.conclusion != "success" and .conclusion != "skipped") | "\(.id) \(.conclusion)"')
+            [ -n "$jobs" ] || { echo "Attempt $attempt: every job is done"; exit 0; }
+            without=0
+            while read -r id conclusion; do
+              if [ "$conclusion" = cancelled ] && gh api "repos/$GITHUB_REPOSITORY/check-runs/$id/annotations" -q '.[].message' | grep -q 'not acquired by Runner'; then
+                without=$((without + 1))
+              else
+                echo "Job $id: $conclusion, not started again"
+                exit 0
+              fi
+            done <<< "$jobs"
+            echo "Attempt $attempt: $without jobs got no machine, starting them again"
+            gh api -X POST "$run/rerun-failed-jobs"
+            sleep 30
+          done
+          echo "::warning::Still no machine after $attempt attempts"
