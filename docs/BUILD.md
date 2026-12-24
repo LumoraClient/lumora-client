@@ -44,9 +44,10 @@ Linux/macOS: dieselben Befehle mit `./gradlew`. Das Setup entsteht nur unter Win
 
 ## macOS (in Arbeit)
 
-> **Stand:** Der Launcher wird für macOS typgeprüft. App und Disk-Image sind eingerichtet, aber noch nie gebaut oder auf
-> einem Mac gestartet worden. Gebaut und geprüft wird das künftig in der CI (`.github/workflows/macos.yml`). Bis dieser
-> Lauf bestanden ist, gilt macOS als nicht unterstützt, und in den Releases gibt es kein Disk-Image.
+> **Stand:** Die CI (`.github/workflows/macos.yml`) baut App und Disk-Image, testet den Launcher auf Apple Silicon und
+> Intel, startet die App und bereitet Minecraft 26.3 und 1.8.9 vor. Ein Spielstart, die Anmeldung und das Mikrofon sind auf einem
+> Mac noch nicht erprobt. Bis dahin gibt es in den Releases kein Disk-Image. Findet GitHub keinen freien Mac, startet
+> `retry.yml` die betroffenen Schritte von selbst neu.
 
 ```sh
 rustup target add aarch64-apple-darwin x86_64-apple-darwin
