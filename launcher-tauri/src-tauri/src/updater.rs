@@ -1,7 +1,7 @@
-//! Self-update of the installed launcher from GitHub Releases, with the trust rules of the Java launcher's
-//! `LauncherUpdate`: a release needs `SHA256SUMS.txt` with an Ed25519 signature of the release key; the public half is
-//! built in, the private half stays with whoever builds releases (packaging/SignRelease.java). A compromised GitHub
-//! account alone cannot push an update. The setup's name carries its version, so the signed list also proves that an
+//! Self-update of the installed launcher from Lumora's own server, and from GitHub Releases when that has nothing or
+//! does not answer. Where a file comes from does not matter for trust: a release needs `SHA256SUMS.txt` with an Ed25519 signature of the release key; the public half is
+//! built in, the private half stays with whoever builds releases (packaging/SignRelease.java). A compromised server
+//! or GitHub account alone cannot push an update. The setup's name carries its version, so the signed list also proves that an
 //! older setup was not re-published as a newer one.
 //!
 //! The update itself is the new setup in passive mode: it waits for this launcher to end, replaces the files and
@@ -63,16 +63,18 @@ struct Release {
     version: String,
     notes: String,
     page: String,
-    setup: String,
     setup_size: u64,
-    sums: String,
-    sig: String,
+    /// Folders with the setup, `SHA256SUMS.txt` and its signature; the next one counts when one fails.
+    from: Vec<String>,
 }
 
-/// Where releases come from: GitHub with the built-in key.
+/// Where releases come from: Lumora's server and GitHub, both with the built-in key.
 struct Source {
+    /// The API of Lumora's server, ends with "/".
+    own: String,
+    /// GitHub's API.
     api: String,
-    /// What pages and downloads have to start with.
+    /// What pages and downloads on GitHub have to start with.
     base: String,
     key: String,
 }
@@ -82,9 +84,14 @@ impl Source {
         // tests of a whole update against a local server, development builds only: "<address>|<public key>"
         #[cfg(debug_assertions)]
         if let Some((addr, key)) = std::env::var("LUMORA_UPDATE_DEV").ok().and_then(|v| v.split_once('|').map(|(a, k)| (a.to_string(), k.to_string()))) {
-            return Self { api: format!("{addr}/api"), base: format!("{addr}/"), key };
+            return Self { own: format!("{addr}/api/v1/"), api: format!("{addr}/api"), base: format!("{addr}/"), key };
         }
-        Self { api: format!("https://api.github.com/repos/{REPOSITORY}"), base: format!("https://github.com/{REPOSITORY}/releases/"), key: KEY.into() }
+        Self {
+            own: crate::builds::API.into(),
+            api: format!("https://api.github.com/repos/{REPOSITORY}"),
+            base: format!("https://github.com/{REPOSITORY}/releases/"),
+            key: KEY.into(),
+        }
     }
 }
 
@@ -116,6 +123,27 @@ fn valid_version(v: &str) -> bool {
     !v.is_empty() && v.len() <= 40 && v.starts_with(|c: char| c.is_ascii_digit()) && v.chars().all(|c| c.is_ascii_alphanumeric() || c == '.' || c == '-')
 }
 
+fn notes(text: &Value) -> String {
+    text.as_str().unwrap_or("").chars().take(4000).collect()
+}
+
+/// A release on Lumora's server; GitHub has the same files.
+fn parse_own(r: &Value, prereleases: bool, source: &Source) -> Option<Release> {
+    let version = r["version"].as_str().filter(|v| valid_version(v))?.to_string();
+    if r["prerelease"].as_bool().unwrap_or(false) && !prereleases {
+        return None;
+    }
+    let name = package_name(&version);
+    let file = r["files"].as_array()?.iter().find(|f| f["name"].as_str() == Some(&name))?;
+    Some(Release {
+        notes: notes(&r["notes"]),
+        page: format!("{}tag/v{version}", source.base),
+        setup_size: file["size"].as_u64().unwrap_or(0),
+        from: vec![format!("{}launcher/{version}/", source.own), format!("{}download/v{version}/", source.base)],
+        version,
+    })
+}
+
 fn parse(r: &Value, prereleases: bool, base: &str) -> Option<Release> {
     let flag = |k: &str| r[k].as_bool().unwrap_or(false);
     if flag("draft") || (flag("prerelease") && !prereleases) {
@@ -132,21 +160,19 @@ fn parse(r: &Value, prereleases: bool, base: &str) -> Option<Release> {
         Some((url.to_string(), a["size"].as_u64().unwrap_or(0)))
     };
     // releases of the Java launcher have no setup of this launcher: not an update for it
-    let (setup, setup_size) = asset(&package_name(&version))?;
-    Some(Release {
-        notes: r["body"].as_str().unwrap_or("").chars().take(4000).collect(),
-        setup,
-        setup_size,
-        sums: asset(SUMS)?.0,
-        sig: asset(SIG)?.0,
-        version,
-        page,
-    })
+    let name = package_name(&version);
+    let (setup, setup_size) = asset(&name)?;
+    let folder = setup.strip_suffix(&name).filter(|f| f.ends_with('/'))?.to_string();
+    // GitHub keeps all files of a release in one folder
+    if asset(SUMS)?.0 != format!("{folder}{SUMS}") || asset(SIG)?.0 != format!("{folder}{SIG}") {
+        return None;
+    }
+    Some(Release { notes: notes(&r["body"]), setup_size, from: vec![folder], version, page })
 }
 
 /// The newest release above `current`.
-fn newest(list: &[Value], prereleases: bool, current: &str, base: &str) -> Option<Release> {
-    list.iter().filter_map(|r| parse(r, prereleases, base)).max_by(|a, b| compare(&a.version, &b.version)).filter(|r| compare(&r.version, current).is_gt())
+fn newest(list: impl Iterator<Item = Release>, current: &str) -> Option<Release> {
+    list.max_by(|a, b| compare(&a.version, &b.version)).filter(|r| compare(&r.version, current).is_gt())
 }
 
 /// Whether `signature` (base64) is the release key's signature of `data`; the key is X.509 DER in base64.
@@ -172,25 +198,58 @@ fn net(e: reqwest::Error) -> UiError {
     plain(e.without_url().to_string())
 }
 
-async fn small(http: &reqwest::Client, url: &str) -> CmdResult<Vec<u8>> {
-    let r = http.get(url).timeout(Duration::from_secs(60)).send().await.map_err(net)?;
+async fn small(http: &reqwest::Client, url: &str, max: usize, timeout: u64) -> CmdResult<Vec<u8>> {
+    let mut r = http.get(url).timeout(Duration::from_secs(timeout)).send().await.map_err(net)?;
     if !r.status().is_success() {
         return Err(plain(format!("HTTP {}", r.status().as_u16())));
     }
-    if r.content_length().is_some_and(|l| l > 64 * 1024) {
-        return Err(ui("update.error.too_large", &[]));
+    let mut b = Vec::new();
+    while let Some(chunk) = r.chunk().await.map_err(net)? {
+        b.extend_from_slice(&chunk);
+        if b.len() > max {
+            return Err(ui("update.error.too_large", &[]));
+        }
     }
-    let b = r.bytes().await.map_err(net)?;
-    if b.len() > 64 * 1024 {
-        return Err(ui("update.error.too_large", &[]));
-    }
-    Ok(b.to_vec())
+    Ok(b)
 }
 
-/// Downloads the setup into `dir` after checking the signed checksum list. Only a verified file gets its final name.
+/// The newest launcher: from Lumora's server, or from GitHub if that does not answer or has no release at all.
+async fn find(http: &reqwest::Client, source: &Source, prereleases: bool, current: &str) -> CmdResult<Option<Release>> {
+    let own = small(http, &format!("{}launcher", source.own), 2 * 1024 * 1024, 15).await;
+    let own = own.and_then(|b| serde_json::from_slice::<Value>(&b).map_err(|e| plain(e.to_string())));
+    match own.as_ref().map(|v| v["releases"].as_array()) {
+        Ok(Some(list)) if !list.is_empty() => return Ok(newest(list.iter().filter_map(|r| parse_own(r, prereleases, source)), current)),
+        Ok(_) => log::info!("No launcher version on Lumora's server, asking GitHub"),
+        Err(e) => log::warn!("Launcher versions on Lumora's server: {} {:?}, asking GitHub", e.key, e.args),
+    }
+    let url = format!("{}/releases?per_page=30", source.api);
+    let resp = http.get(&url).timeout(Duration::from_secs(30)).header("Accept", "application/vnd.github+json").send().await.map_err(net)?;
+    if !resp.status().is_success() {
+        return Err(plain(format!("HTTP {}", resp.status().as_u16())));
+    }
+    let list: Vec<Value> = resp.json().await.map_err(|e| ui("update.error.github", &[&e.without_url()]))?;
+    Ok(newest(list.iter().filter_map(|r| parse(r, prereleases, &source.base)), current))
+}
+
+/// Downloads the setup into `dir`, from the first folder that has a valid one.
 async fn download(http: &reqwest::Client, r: &Release, dir: &Path, key: &str, progress: impl Fn(u64, u64)) -> CmdResult<PathBuf> {
-    let sums = small(http, &r.sums).await?;
-    let sig = small(http, &r.sig).await?;
+    let mut error = ui("update.launcher.manual", &[]);
+    for from in &r.from {
+        match download_from(http, r, from, dir, key, &progress).await {
+            Ok(file) => return Ok(file),
+            Err(e) => {
+                log::warn!("Launcher {} from {from}: {} {:?}", r.version, e.key, e.args);
+                error = e;
+            }
+        }
+    }
+    Err(error)
+}
+
+/// Checks the signed checksum list first. Only a verified file gets its final name.
+async fn download_from(http: &reqwest::Client, r: &Release, from: &str, dir: &Path, key: &str, progress: &impl Fn(u64, u64)) -> CmdResult<PathBuf> {
+    let sums = small(http, &format!("{from}{SUMS}"), 64 * 1024, 60).await?;
+    let sig = small(http, &format!("{from}{SIG}"), 64 * 1024, 60).await?;
     if !verify(&sums, &String::from_utf8_lossy(&sig), key) {
         return Err(ui("update.error.signature", &[]));
     }
@@ -207,7 +266,7 @@ async fn download(http: &reqwest::Client, r: &Release, dir: &Path, key: &str, pr
         return Ok(target);
     }
     let tmp = tempfile::Builder::new().prefix("setup").suffix(".part").tempfile_in(dir).map_err(io)?.into_temp_path();
-    let resp = http.get(&r.setup).send().await.map_err(net)?;
+    let resp = http.get(format!("{from}{name}")).send().await.map_err(net)?;
     if !resp.status().is_success() {
         return Err(plain(format!("HTTP {}", resp.status().as_u16())));
     }
@@ -289,18 +348,11 @@ pub struct LauncherRelease {
     installable: bool,
 }
 
-/// Looks for a newer launcher on GitHub Releases (pre-releases only on that channel); None when up to date.
+/// Looks for a newer launcher (pre-releases only on that channel); None when up to date.
 #[tauri::command]
 pub async fn launcher_update_check(state: State<'_, AppState>) -> CmdResult<Option<LauncherRelease>> {
     let pre = state.game.config().0.bool_or("prereleases", false);
-    let source = Source::official();
-    let url = format!("{}/releases?per_page=30", source.api);
-    let resp = http().get(&url).timeout(Duration::from_secs(30)).header("Accept", "application/vnd.github+json").send().await.map_err(net)?;
-    if !resp.status().is_success() {
-        return Err(plain(format!("HTTP {}", resp.status().as_u16())));
-    }
-    let list: Vec<Value> = resp.json().await.map_err(|e| ui("update.error.github", &[&e.without_url()]))?;
-    let release = newest(&list, pre, VERSION, &source.base);
+    let release = find(&http(), &Source::official(), pre, VERSION).await?;
     *FOUND.lock().unwrap_or_else(|e| e.into_inner()) = release.clone();
     Ok(release.map(|r| LauncherRelease { version: r.version, current: VERSION, notes: r.notes, installable: install_dir().is_some() }))
 }
@@ -425,6 +477,11 @@ mod tests {
         assert!(compare("v1.0", "1.0.0").is_eq());
     }
 
+    /// The newest of these GitHub releases.
+    fn newest(list: &[Value], prereleases: bool, current: &str, base: &str) -> Option<Release> {
+        super::newest(list.iter().filter_map(|r| parse(r, prereleases, base)), current)
+    }
+
     #[test]
     fn only_newer_releases_with_a_signed_setup_count() {
         let base = "https://github.com/x/";
@@ -467,8 +524,7 @@ mod tests {
         for (p, b) in files {
             Mock::given(path(format!("/{p}"))).respond_with(ResponseTemplate::new(200).set_body_bytes(b)).mount(&s).await;
         }
-        let u = |p: &str| format!("{}/{p}", s.uri());
-        let r = Release { version: "0.4.2".into(), notes: String::new(), page: String::new(), setup: u("setup"), setup_size: 5, sums: u("sums"), sig: u("sig") };
+        let r = Release { version: "0.4.2".into(), notes: String::new(), page: String::new(), setup_size: 5, from: vec![format!("{}/", s.uri())] };
         (s, r)
     }
 
@@ -482,27 +538,69 @@ mod tests {
         let empty = |d: &Path| std::fs::read_dir(d).map(|r| r.count()).unwrap_or(0) == 0;
 
         let good = sums(&name, b"setup");
-        let (_s, r) = serve(vec![("setup", b"setup".to_vec()), ("sig", sign(&good)), ("sums", good.clone())]).await;
+        let (_s, r) = serve(vec![(name.as_str(), b"setup".to_vec()), (SIG, sign(&good)), (SUMS, good.clone())]).await;
         let d = tempfile::tempdir().unwrap();
         let file = download(&http, &r, d.path(), &public, |_, _| {}).await.unwrap();
         assert_eq!((std::fs::read(&file).unwrap(), file.file_name().unwrap().to_str().unwrap()), (b"setup".to_vec(), name.as_str()));
 
         // another file than the signed one: nothing stays behind
-        let (_s, r) = serve(vec![("setup", b"virus".to_vec()), ("sig", sign(&good)), ("sums", good.clone())]).await;
+        let (_s, r) = serve(vec![(name.as_str(), b"virus".to_vec()), (SIG, sign(&good)), (SUMS, good.clone())]).await;
         let d = tempfile::tempdir().unwrap();
         assert_eq!(download(&http, &r, d.path(), &public, |_, _| {}).await.unwrap_err().key, "update.error.checksum");
         assert!(empty(d.path()));
 
         // a list signed with another key
         let other = b64(&SigningKey::from_bytes(&[8; 32]).sign(&good).to_bytes()).into_bytes();
-        let (_s, r) = serve(vec![("setup", b"setup".to_vec()), ("sig", other), ("sums", good)]).await;
+        let (_s, r) = serve(vec![(name.as_str(), b"setup".to_vec()), (SIG, other), (SUMS, good)]).await;
         assert_eq!(download(&http, &r, d.path(), &public, |_, _| {}).await.unwrap_err().key, "update.error.signature");
 
         // an old, correctly signed release offered as a newer version
         let old = sums(&setup_name("0.4.0"), b"setup");
-        let (_s, r) = serve(vec![("setup", b"setup".to_vec()), ("sig", sign(&old)), ("sums", old)]).await;
+        let (_s, r) = serve(vec![(name.as_str(), b"setup".to_vec()), (SIG, sign(&old)), (SUMS, old)]).await;
         assert_eq!(download(&http, &r, d.path(), &public, |_, _| {}).await.unwrap_err().key, "update.error.missing");
         assert!(empty(d.path()));
+    }
+
+    #[tokio::test]
+    async fn github_helps_out_when_the_own_server_cannot() {
+        let (key, public) = keys();
+        let name = setup_name("0.4.2");
+        let sums = format!("{}  {name}\n", hashing::bytes(b"setup", Algo::Sha256)).into_bytes();
+        let sig = b64(&key.sign(&sums).to_bytes()).into_bytes();
+        let http = reqwest::Client::new();
+        let answer = |body: Value| ResponseTemplate::new(200).set_body_json(body);
+        let get = |p: String, r: ResponseTemplate| Mock::given(path(p)).respond_with(r);
+        let own = |v: &str| json!({"version": v, "prerelease": v.contains('-'), "status": "active", "notes": "own", "files": [{"name": package_name(v), "size": 5}]});
+
+        let s = MockServer::start().await;
+        let source = Source { own: format!("{}/api/v1/", s.uri()), api: format!("{}/api", s.uri()), base: format!("{}/", s.uri()), key: public };
+        get("/api/releases".into(), answer(json!([release("v0.4.3", &source.base, &[&package_name("0.4.3"), SUMS, SIG])]))).mount(&s).await;
+
+        // no server, an error page and a server without any version: GitHub
+        for r in [ResponseTemplate::new(502), ResponseTemplate::new(200).set_body_string("<html>"), answer(json!({"releases": []}))] {
+            let own = get("/api/v1/launcher".into(), r).mount_as_scoped(&s).await;
+            assert_eq!(find(&http, &source, false, "0.4.1").await.unwrap().unwrap().version, "0.4.3");
+            drop(own);
+        }
+        // the own server decides once it has versions, also when none is newer
+        let list = json!({"releases": [own("0.4.2"), own("0.5.0-pre.1"), own("0.4.0"), own("9/../x"), {"version": "8.0.0", "files": []}]});
+        get("/api/v1/launcher".into(), answer(list)).mount(&s).await;
+        assert!(find(&http, &source, false, "0.4.2").await.unwrap().is_none());
+        assert_eq!(find(&http, &source, true, "0.4.2").await.unwrap().unwrap().version, "0.5.0-pre.1");
+        let r = find(&http, &source, false, "0.4.1").await.unwrap().unwrap();
+        assert_eq!((r.version.as_str(), r.notes.as_str(), r.page), ("0.4.2", "own", format!("{}tag/v0.4.2", source.base)));
+
+        // a damaged file on the own server: the one from GitHub, checked in the same way
+        for (folder, setup) in [("api/v1/launcher/0.4.2", b"virus"), ("download/v0.4.2", b"setup")] {
+            for (file, body) in [(name.as_str(), setup.to_vec()), (SUMS, sums.clone()), (SIG, sig.clone())] {
+                get(format!("/{folder}/{file}"), ResponseTemplate::new(200).set_body_bytes(body)).mount(&s).await;
+            }
+        }
+        let r = Release { version: "0.4.2".into(), notes: String::new(), page: String::new(), setup_size: 5, from: vec![format!("{}launcher/0.4.2/", source.own), format!("{}download/v0.4.2/", source.base)] };
+        let d = tempfile::tempdir().unwrap();
+        let file = download(&http, &r, d.path(), &source.key, |_, _| {}).await.unwrap();
+        assert_eq!(std::fs::read(file).unwrap(), b"setup");
+        assert_eq!(std::fs::read_dir(d.path()).unwrap().count(), 1);
     }
 
     #[test]

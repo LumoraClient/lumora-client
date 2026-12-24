@@ -278,4 +278,120 @@ class ReleaseServiceTest {
         assertTrue(limited);
         assertFalse(ReleaseManifest.validId("../x"));
     }
+
+    private static JsonObject launcher(String version, String sums, KeyPair key) throws Exception {
+        JsonObject o = signed(sums.getBytes(StandardCharsets.UTF_8), key);
+        o.add("sums", o.remove("manifest"));
+        o.addProperty("version", version);
+        o.addProperty("notes", "Neu");
+        return o;
+    }
+
+    private String text(String path, String token) throws Exception {
+        HttpResponse<byte[]> r = send("GET", path, token, null);
+        assertEquals(200, r.statusCode(), path);
+        return new String(r.body(), StandardCharsets.UTF_8);
+    }
+
+    @Test
+    void launcherVersionsNeedTheReleaseKeyAndApproval() throws Exception {
+        String ci = pipeline(ReleaseStore.UPLOAD);
+        String founder = account(1, "founder");
+        byte[] setup = "setup".getBytes();
+        String name = "LumoraLauncher-0.4.0-setup.exe";
+        String sums = sha(setup) + "  " + name + "\n" + sha("zip".getBytes()) + "  LumoraSocialServer-0.4.0.zip\n";
+        assertEquals(409, post("admin/launcher", ci, launcher("0.4.0", sums, production)).statusCode(), "file not uploaded");
+        assertEquals(204, send("PUT", "admin/files/" + sha(setup), ci, setup).statusCode());
+        assertEquals(401, post("admin/launcher", null, launcher("0.4.0", sums, production)).statusCode());
+        assertEquals(403, post("admin/launcher", account(2, "team"), launcher("0.4.0", sums, production)).statusCode());
+        assertEquals(400, post("admin/launcher", ci, launcher("0.4.0", sums, snapshot)).statusCode(), "the key of the pipeline");
+        assertEquals(400, post("admin/launcher", ci, launcher("0.4.1", sums, production)).statusCode(), "an old list as a new version");
+        assertEquals(400, post("admin/launcher", ci, launcher("../0.4.0", sums, production)).statusCode());
+        assertEquals(204, post("admin/launcher", ci, launcher("0.4.0", sums, production)).statusCode());
+        assertEquals(204, post("admin/launcher", ci, launcher("0.4.0", sums, production)).statusCode(), "a draft can be replaced");
+
+        // nobody sees the draft except who may release it
+        assertEquals(0, json(send("GET", "launcher", null, null)).getAsJsonArray("releases").size());
+        assertEquals(0, json(send("GET", "launcher", ci, null)).getAsJsonArray("releases").size());
+        assertEquals(1, json(send("GET", "launcher", founder, null)).getAsJsonArray("releases").size());
+        for (String file : List.of(name, "SHA256SUMS.txt", "SHA256SUMS.txt.sig")) {
+            assertEquals(404, get("launcher/0.4.0/" + file, null), file);
+        }
+        assertEquals(403, post("admin/launcher/0.4.0/status", ci, obj("status", "active")).statusCode());
+        assertEquals(404, post("admin/launcher/0.4.9/status", founder, obj("status", "active")).statusCode());
+        assertEquals(204, post("admin/launcher/0.4.0/status", founder, obj("status", "active")).statusCode());
+
+        assertEquals("[{\"version\":\"0.4.0\",\"prerelease\":false,\"status\":\"active\",\"notes\":\"Neu\",\"files\":[{\"name\":\"" + name + "\",\"size\":5}]}]",
+                json(send("GET", "launcher", null, null)).get("releases").toString());
+        assertEquals("setup", text("launcher/0.4.0/" + name, null));
+        assertEquals("tup", new String(send("GET", "launcher/0.4.0/" + name, null, null, "Range", "bytes=2-").body()));
+        assertEquals(sums, text("launcher/0.4.0/SHA256SUMS.txt", null));
+        assertTrue(ReleaseManifest.signed(sums.getBytes(), text("launcher/0.4.0/SHA256SUMS.txt.sig", null), production.getPublic()));
+        assertEquals(404, get("launcher/0.4.0/LumoraSocialServer-0.4.0.zip", null), "not a file of the launcher");
+        assertEquals(204, post("admin/launcher", ci, launcher("0.4.0", sums, production)).statusCode(), "the same again is harmless");
+        assertEquals(409, post("admin/launcher", ci, launcher("0.4.0", sums + "\n", production)).statusCode(), "released: never changes");
+        assertEquals(204, post("admin/launcher/0.4.0/status", founder, obj("status", "withdrawn")).statusCode());
+        assertEquals(404, get("launcher/0.4.0/" + name, null));
+    }
+
+    private void sql(String sql) throws Exception {
+        try (Connection c = DriverManager.getConnection(url, "postgres", null); Statement st = c.createStatement()) {
+            st.execute(sql);
+        }
+    }
+
+    private boolean onDisk(String content) {
+        String sha = sha(content.getBytes(StandardCharsets.UTF_8));
+        return java.nio.file.Files.exists(dir.resolve(sha.substring(0, 2)).resolve(sha));
+    }
+
+    @Test
+    void oldSnapshotsAreForgottenAndNothingElse() throws Exception {
+        String ci = pipeline(ReleaseStore.UPLOAD);
+        String founder = account(1, "founder");
+        json(publish(ci, "snapshot", "blocked", 1, "blocked"));
+        json(post("admin/builds/snapshot/blocked/status", founder, obj("status", "blocked")));
+        json(publish(ci, "snapshot", "chosen", 2, "chosen"));
+        json(post("admin/builds/snapshot/chosen/recommend", founder, new JsonObject()));
+        json(publish(ci, "snapshot", "old", 3, "old"));
+        json(publish(ci, "snapshot", "shared", 4, "shared"));
+        json(publish(ci, "production", "1.0", 1, "shared"));
+        byte[] setup = "setup".getBytes();
+        assertEquals(204, send("PUT", "admin/files/" + sha(setup), ci, setup).statusCode());
+        assertEquals(204, post("admin/launcher", ci, launcher("0.4.0", sha(setup) + "  LumoraLauncher-0.4.0-setup.exe\n", production)).statusCode());
+        for (String unused : List.of("waiting", "asked", "never")) {
+            assertEquals(204, send("PUT", "admin/files/" + sha(unused.getBytes()), ci, unused.getBytes()).statusCode());
+        }
+        // everything so far was uploaded two days ago, except one file; the pipeline has just asked for another one
+        sql("UPDATE release_files SET added = added - 172800000 WHERE sha256 <> '" + sha("waiting".getBytes()) + "'");
+        JsonObject ask = JsonParser.parseString("{\"sha256\":[\"" + sha("asked".getBytes()) + "\"]}").getAsJsonObject();
+        assertEquals(0, json(post("admin/files/missing", ci, ask)).getAsJsonArray("missing").size());
+
+        int last = 4 + ReleaseService.KEPT_SNAPSHOTS;
+        for (int n = 5; n < last - 1; n++) {
+            json(publish(ci, "snapshot", "s" + n, n, "content " + n));
+        }
+        assertEquals(200, get("builds/snapshot/old", founder), "among the newest");
+        for (int n = last - 1; n <= last; n++) {
+            json(publish(ci, "snapshot", "s" + n, n, "content " + n));
+        }
+        assertEquals(404, get("builds/snapshot/chosen", founder), "a newer build ended its recommendation");
+        assertEquals(200, get("builds/snapshot/blocked", founder));
+        assertEquals(404, get("builds/snapshot/old", founder));
+        assertEquals(404, get("builds/snapshot/shared", founder));
+        assertEquals(200, get("builds/snapshot/s5", founder));
+        assertEquals(ReleaseService.KEPT_SNAPSHOTS + 1, json(send("GET", "builds?channel=snapshot", founder, null)).getAsJsonArray("builds").size());
+        assertFalse(onDisk("old") || onDisk("never"));
+        assertTrue(onDisk("blocked") && onDisk("shared") && onDisk("setup") && onDisk("waiting") && onDisk("asked") && onDisk("content 5"));
+        assertEquals(200, get("builds/production/1.0", founder));
+
+        // a recommended one stays, however old it is
+        json(post("admin/builds/snapshot/s5/recommend", founder, new JsonObject()));
+        store.cleanUp(1, 0);
+        assertEquals(200, get("builds/snapshot/s5", founder));
+        assertEquals(3, json(send("GET", "builds?channel=snapshot", founder, null)).getAsJsonArray("builds").size());
+        // a file that was forgotten can come again
+        json(publish(ci, "snapshot", "again", last + 1, "old"));
+        assertTrue(onDisk("old"));
+    }
 }

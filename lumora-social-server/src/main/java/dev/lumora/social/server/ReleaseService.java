@@ -25,16 +25,18 @@ import java.security.PublicKey;
 import java.security.SecureRandom;
 import java.sql.SQLException;
 import java.util.Base64;
+import java.util.HashMap;
 import java.util.HexFormat;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.regex.Pattern;
 
 /**
- * The release API ({@code /api/v1}, docs/BUILD_UPDATES.md): which builds exist, their signed manifests and files. It
- * listens only on the local address, nginx in front adds TLS. Every request for a snapshot checks the role in the
+ * The release API ({@code /api/v1}, docs/BUILD_UPDATES.md): which builds exist, their signed manifests and files, and the
+ * versions of the launcher itself. It listens only on the local address, nginx in front adds TLS. Every request for a snapshot checks the role in the
  * database, so a role that was taken away counts at once and nothing the launcher claims matters.
  *
  * <p>Tokens are 256 random bits and exist here only as SHA-256; neither they nor request headers are ever logged.
@@ -46,6 +48,11 @@ final class ReleaseService implements AutoCloseable {
     private static final long MAX_FILE = 512L << 20;
     private static final int CHALLENGES_PER_MINUTE = 20;
     private static final int MAX_CHALLENGES = 20_000;
+    /** Snapshots that stay on the server, and how long a file waits for its build. */
+    static final int KEPT_SNAPSHOTS = 20;
+    static final long UNUSED_MS = 24 * 3_600_000L;
+    private static final String SUMS = "SHA256SUMS.txt";
+    private static final Pattern VERSION = Pattern.compile("[0-9][A-Za-z0-9.-]{0,39}");
     private static final SecureRandom RANDOM = new SecureRandom();
 
     /** Signed-in account or pipeline token of a request. */
@@ -84,6 +91,8 @@ final class ReleaseService implements AutoCloseable {
     private final Map<String, Challenge> challenges = new ConcurrentHashMap<>();
     private final Map<String, Session> sessions = new ConcurrentHashMap<>();
     private final Map<String, Window> attempts = new ConcurrentHashMap<>();
+    /** Held while files appear or disappear together with their row in the database. */
+    private final Object disk = new Object();
 
     /**
      * @param keys public key per channel; a channel without one accepts no builds
@@ -102,6 +111,7 @@ final class ReleaseService implements AutoCloseable {
         http.setExecutor(pool);
         http.createContext("/", this::handle);
         http.start();
+        cleanUp();
     }
 
     int port() {
@@ -173,6 +183,12 @@ final class ReleaseService implements AutoCloseable {
                 json(x, 200, o);
             }
             case "GET files/2" -> file(x, p[1]);
+            case "GET launcher/1" -> {
+                JsonObject o = new JsonObject();
+                o.add("releases", store.launchers(caller(x).may(ReleaseStore.MANAGE)));
+                json(x, 200, o);
+            }
+            case "GET launcher/3" -> launcherFile(x, p[1], p[2]);
             case "POST session/2" -> {
                 if (!p[1].equals("challenge")) {
                     throw new Refused(404, "not_found");
@@ -324,6 +340,25 @@ final class ReleaseService implements AutoCloseable {
                 throw new Refused(403, "not_allowed");
             }
         }
+        send(x, sha256, in.contains("production"));
+    }
+
+    /** A file of a launcher version, under the same names as on its GitHub release. */
+    private void launcherFile(HttpExchange x, String version, String name) throws IOException, SQLException, Refused {
+        boolean all = caller(x).may(ReleaseStore.MANAGE);
+        if (name.equals(SUMS) || name.equals(SUMS + ".sig")) {
+            ReleaseStore.Signed s = found(store.launcherSums(version, all));
+            byte[] b = name.equals(SUMS) ? s.manifest() : s.signature().getBytes(StandardCharsets.UTF_8);
+            x.getResponseHeaders().set("Content-Type", "text/plain; charset=utf-8");
+            x.getResponseHeaders().set("Cache-Control", "no-store");
+            x.sendResponseHeaders(200, b.length);
+            x.getResponseBody().write(b);
+            return;
+        }
+        send(x, found(store.launcherFile(version, name, all)), false);
+    }
+
+    private void send(HttpExchange x, String sha256, boolean everyone) throws IOException, Refused {
         Path f = path(sha256);
         if (!Files.isRegularFile(f)) {
             throw new Refused(404, "not_found");
@@ -341,7 +376,7 @@ final class ReleaseService implements AutoCloseable {
         var h = x.getResponseHeaders();
         h.set("Content-Type", "application/octet-stream");
         h.set("Accept-Ranges", "bytes");
-        h.set("Cache-Control", in.contains("production") ? "public, max-age=31536000, immutable" : "private, no-store");
+        h.set("Cache-Control", everyone ? "public, max-age=31536000, immutable" : "private, no-store");
         if (from > 0) {
             h.set("Content-Range", "bytes " + from + "-" + (size - 1) + "/" + size);
         }
@@ -364,6 +399,19 @@ final class ReleaseService implements AutoCloseable {
             missing(x);
         } else if (m.equals("POST") && p.length == 2 && p[1].equals("builds")) {
             register(x, need(x, ReleaseStore.UPLOAD));
+        } else if (m.equals("POST") && p.length == 2 && p[1].equals("launcher")) {
+            registerLauncher(x, need(x, ReleaseStore.UPLOAD));
+        } else if (m.equals("POST") && p.length == 4 && p[1].equals("launcher") && p[3].equals("status")) {
+            Caller c = need(x, ReleaseStore.MANAGE);
+            String s = text(body(x), "status");
+            if (!s.equals("active") && !s.equals("withdrawn")) {
+                throw new Refused(400, "invalid_status");
+            }
+            if (!store.setLauncherStatus(p[2], s, c.uuid, c.name)) {
+                throw new Refused(404, "not_found");
+            }
+            Log.info("Releases: launcher " + p[2] + " is now " + s + ", by " + c.name);
+            x.sendResponseHeaders(204, -1);
         } else if (m.equals("POST") && p.length == 5 && p[1].equals("builds")) {
             Caller c = need(x, ReleaseStore.MANAGE);
             JsonObject b = body(x);
@@ -414,8 +462,10 @@ final class ReleaseService implements AutoCloseable {
                 if (size == 0 || !HexFormat.of().formatHex(d.digest()).equals(sha256)) {
                     throw new Refused(400, "checksum_mismatch");
                 }
-                Files.move(tmp, target, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
-                store.addFile(sha256, size);
+                synchronized (disk) {
+                    Files.move(tmp, target, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+                    store.addFile(sha256, size);
+                }
             } finally {
                 Files.deleteIfExists(tmp);
             }
@@ -435,8 +485,13 @@ final class ReleaseService implements AutoCloseable {
             if (!ReleaseManifest.SHA256.matcher(sha).matches()) {
                 throw new Refused(400, "invalid_hash");
             }
-            if (store.fileSize(sha) < 0 || !Files.isRegularFile(path(sha))) {
-                out.add(sha);
+            synchronized (disk) {
+                long size = store.fileSize(sha);
+                if (size < 0 || !Files.isRegularFile(path(sha))) {
+                    out.add(sha);
+                } else {
+                    store.addFile(sha, size); // its build comes next: the clean-up leaves it alone
+                }
             }
         }
         JsonObject o = new JsonObject();
@@ -462,12 +517,78 @@ final class ReleaseService implements AutoCloseable {
         }
         String status = m.channel.equals("snapshot") ? "active" : "draft";
         switch (store.register(m, bytes, signature.strip(), status, texts(b), c.uuid, c.name)) {
-            case NEW -> Log.info("Releases: " + m.channel + "/" + m.buildId + " registered by " + c.name + " (" + status + ")");
+            case NEW -> {
+                Log.info("Releases: " + m.channel + "/" + m.buildId + " registered by " + c.name + " (" + status + ")");
+                cleanUp();
+            }
             case SAME -> { }
             case CONFLICT -> throw new Refused(409, "build_exists");
             case FILE_MISSING -> throw new Refused(409, "file_missing");
         }
         json(x, 200, found(store.build(m.channel, m.buildId, true)));
+    }
+
+    /**
+     * A version of the launcher: the list of checksums with the signature of the release key, as on GitHub, and which
+     * of the listed files are here. It starts as a draft.
+     */
+    private void registerLauncher(HttpExchange x, Caller c) throws IOException, SQLException, Refused {
+        JsonObject b = body(x);
+        String version = text(b, "version");
+        String signature = text(b, "signature").strip();
+        String notes = b.has("notes") ? text(b, "notes") : "";
+        byte[] sums;
+        try {
+            sums = Base64.getDecoder().decode(text(b, "sums"));
+        } catch (IllegalArgumentException e) {
+            throw new Refused(400, "invalid_sums");
+        }
+        if (!VERSION.matcher(version).matches() || notes.length() > 20_000) {
+            throw new Refused(400, "invalid_request");
+        }
+        PublicKey key = keys.get("production");
+        if (key == null || !ReleaseManifest.signed(sums, signature, key)) {
+            throw new Refused(400, "invalid_signature");
+        }
+        Map<String, String> listed = new HashMap<>();
+        for (String line : new String(sums, StandardCharsets.UTF_8).split("\\R")) {
+            String[] f = line.strip().split("\\s+\\*?", 2);
+            // the version is part of the names, so a signed list cannot be passed off as another version
+            if (f.length == 2 && ReleaseManifest.SHA256.matcher(f[0]).matches()
+                    && (f[1].equals("LumoraLauncher-" + version + "-setup.exe") || f[1].equals("LumoraLauncher-" + version + ".dmg"))) {
+                listed.put(f[1], f[0]);
+            }
+        }
+        if (listed.isEmpty()) {
+            throw new Refused(400, "no_launcher_in_sums");
+        }
+        boolean prerelease = b.has("prerelease") && b.get("prerelease").getAsBoolean();
+        switch (store.registerLauncher(version, prerelease, notes, new ReleaseStore.Signed(sums, signature), listed, c.uuid, c.name)) {
+            case NEW -> Log.info("Releases: launcher " + version + " registered by " + c.name + " (draft)");
+            case SAME -> { }
+            case CONFLICT -> throw new Refused(409, "version_exists");
+            case FILE_MISSING -> throw new Refused(409, "file_missing");
+        }
+        x.sendResponseHeaders(204, -1);
+    }
+
+    /** Old snapshots and files nothing uses any more, at the start and after every new build. */
+    private void cleanUp() {
+        try {
+            int files = 0;
+            synchronized (disk) {
+                for (String sha256 : store.cleanUp(KEPT_SNAPSHOTS, System.currentTimeMillis() - UNUSED_MS)) {
+                    if (Files.deleteIfExists(path(sha256))) {
+                        files++;
+                    }
+                }
+            }
+            if (files > 0) {
+                Log.info("Releases: " + files + " files of old snapshots deleted");
+            }
+        } catch (SQLException | IOException e) {
+            Log.warn("Releases: clean-up: " + e.getMessage());
+        }
     }
 
     /** Only the known text fields, checked. */

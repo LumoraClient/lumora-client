@@ -35,8 +35,8 @@ Neue Bibliothek `launcher-tauri/src-tauri/crates/lumora-builds`, ohne Abhängigk
 | `RecoveryManager` | letzter funktionierender Build, Fehlstarts, Reste abgebrochener Installationen |
 
 `game/install.rs` bekommt statt des festen Ordners `bundled/` den Ordner des gewählten Builds. Der Rest des Spielstarts
-bleibt, wie er ist. Das Selbst-Update des Launchers (`updater.rs`) bleibt ein eigenes System über die
-GitHub-Releases. Ein Lumora-Build braucht kein neues Setup: Der Launcher meldet die Version, mit der er gebaut wurde, und ein Build
+bleibt, wie er ist. Das Selbst-Update des Launchers (`updater.rs`) bleibt ein eigenes System mit eigenem Setup
+(Abschnitt „Den Launcher selbst veröffentlichen“). Ein Lumora-Build braucht kein neues Setup: Der Launcher meldet die Version, mit der er gebaut wurde, und ein Build
 kann mit `minLauncherVersion` eine neuere verlangen.
 
 ## 2. Ordner auf dem Rechner des Spielers
@@ -98,10 +98,18 @@ wie bisher). Kein neuer offener Port.
 | `POST /api/v1/session/challenge`, `POST /api/v1/session` | Anmeldung über den Mojang-Sitzungsdienst wie bei Lumora Social |
 | `PUT /api/v1/admin/files/{sha256}`, `POST /api/v1/admin/builds` | Berechtigung zum Hochladen |
 | `POST /api/v1/admin/builds/{channel}/{id}/{status,recommend,texts}` | Berechtigung zum Verwalten |
+| `GET /api/v1/launcher`, `/launcher/{version}/{datei}` | alle; Entwürfe nur mit Berechtigung zum Verwalten |
+| `POST /api/v1/admin/launcher` | Berechtigung zum Hochladen (legt einen Entwurf an) |
+| `POST /api/v1/admin/launcher/{version}/status` | Berechtigung zum Verwalten |
 
 Tabellen (Migration `V2`): `builds`, `build_files`, `release_files`, `role_permissions`, `release_tokens` (nur als Hash). Jede
 Verwaltungsaktion steht in `audit_logs`. Manifest und Dateien eines veröffentlichten Builds lassen sich nicht ändern, nur Status
 und Texte.
+
+Aufräumen: Nach jedem neuen Build und beim Start behält der Server die neuesten 20 Snapshots, dazu den empfohlenen und
+gesperrte. Ältere vergisst er samt der Dateien, die kein anderer Build und keine Launcher-Version mehr braucht. Dateien, die
+jünger als 24 Stunden sind, bleiben immer, weil ihr Build noch angemeldet werden kann. Production-Builds und Launcher-Versionen
+löscht der Server nie. Auf den Rechnern der Spieler ändert sich dadurch nichts.
 
 Status: `draft`, `active`, `deprecated`, `withdrawn` (keine automatische Installation), `blocked` (startet nicht), `archived`.
 
@@ -204,3 +212,21 @@ node launcher-tauri/scripts/builds.mjs status production/0.3.4 active --token-fi
 Aus einem getesteten Snapshot: `builds.mjs promote <build-id> --notes notes.md`. Fehlerhafter Build: `builds.mjs texts
 production/0.3.4 --bug "…"`, dann `status production/0.3.4 withdrawn` oder `blocked`. Ein Setup und ein GitHub-Release braucht es nur,
 wenn sich der Launcher selbst geändert hat.
+
+## Den Launcher selbst veröffentlichen
+
+Der Launcher fragt zuerst den eigenen Server nach einer neuen Version. Antwortet der nicht oder kennt er noch keine Version, fragt
+er GitHub. Auch beim Herunterladen ist GitHub der Ersatz, wenn eine Datei auf dem Server fehlt oder beschädigt ist. An beiden Orten
+liegen dieselben Dateien, und der Launcher nimmt sie nur mit der Signatur des Release-Schlüssels über `SHA256SUMS.txt` an. Der
+Server prüft sie beim Anmelden ebenfalls.
+
+Nach dem GitHub-Release (`docs/RELEASE.md`), aus demselben `build/release`:
+
+```bash
+node launcher-tauri/scripts/builds.mjs launcher --notes notes.md --token-file <admin-token>
+node launcher-tauri/scripts/builds.mjs launcher-status 0.4.0 active --token-file <admin-token>
+```
+
+Den GitHub-Release braucht es weiterhin: Launcher bis 0.3.107 kennen nur ihn, und die Release-Seite ist der Weg von Hand. Eine
+fehlerhafte Version an beiden Orten zurückziehen: `launcher-status 0.4.0 withdrawn` und den GitHub-Release als Entwurf setzen.
+Solange der Server noch eine andere Version kennt, entscheidet er allein.

@@ -20,7 +20,7 @@ use crate::game::install::Report;
 use crate::i18n::t;
 use crate::{AppState, UiError};
 
-const API: &str = "https://lumora.jardateien.de/api/v1/";
+pub const API: &str = "https://lumora.jardateien.de/api/v1/";
 /// Production builds are signed with the release key, which never leaves the developer's computer; snapshots with the
 /// key of the build pipeline.
 const PRODUCTION_KEY: &str = include_str!("../../resources/update-key.pub");
