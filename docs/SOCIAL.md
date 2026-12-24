@@ -77,6 +77,7 @@ Der Server läuft auf Ubuntu 24.04 hinter nginx. Die Vorlagen liegen in [`packag
 | `lumora-backend.service` | systemd-Dienst als Benutzer `lumora` (ohne Root), lauscht nur auf `127.0.0.1:25600`, `--behind-proxy`, Härtung (`ProtectSystem=strict` u. a.) |
 | `nginx-lumora.conf` | TLS-Endpunkt `lumora.jardateien.de`, WebSocket-Weiterleitung, `/health` |
 | `lumora-backup.sh`, `.service`, `.timer` | tägliches `pg_dump` um 04:00, 14 Tage aufbewahrt in `/opt/lumora/backups` |
+| `lumora-backup-releases.sh`, `.service` | danach eine Kopie der Build-Dateien in `/opt/lumora/backup-releases`; Gelöschtes bleibt dort 14 Tage in `removed/`. Liegt auf derselben Platte: schützt vor versehentlichem Löschen, nicht vor einem Plattenausfall |
 
 Datenbankzugang nur über Umgebungsvariablen aus `/opt/lumora/config/backend.env` (Rechte 600, Besitzer root):
 `LUMORA_DB_URL` (`jdbc:postgresql://127.0.0.1:5432/lumora`), `LUMORA_DB_USER`, `LUMORA_DB_PASSWORD`. Das Passwort

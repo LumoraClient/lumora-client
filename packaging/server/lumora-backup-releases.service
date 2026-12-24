@@ -1,0 +1,20 @@
+# /etc/systemd/system/lumora-backup-releases.service: copy of the files of the builds, started by lumora-backup.service
+[Unit]
+Description=Lumora backup of the build files
+# the dump first: every file it knows is then in the copy
+After=lumora-backup.service
+
+[Service]
+Type=oneshot
+# the owner of the files; the backend itself cannot write to the copy (ProtectSystem=strict in its unit)
+User=lumora
+Group=lumora
+ExecStart=/bin/sh /opt/lumora/backend/lumora-backup-releases.sh
+Nice=10
+IOSchedulingClass=idle
+NoNewPrivileges=true
+PrivateTmp=true
+PrivateNetwork=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/opt/lumora/backup-releases

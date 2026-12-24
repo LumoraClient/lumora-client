@@ -1,8 +1,9 @@
-# /etc/systemd/system/lumora-backup.service: one database dump (see lumora-backup.timer)
+# /etc/systemd/system/lumora-backup.service: one database dump (see lumora-backup.timer), then the files of the builds
 [Unit]
 Description=Lumora database backup
 Requires=postgresql.service
 After=postgresql.service
+Wants=lumora-backup-releases.service
 
 [Service]
 Type=oneshot
