@@ -244,7 +244,7 @@ class SocialServerTest {
         get(sarah.acceptFriend(MAX.uuid));
         get(sarah.addFriend("Toby")); // max is a friend of both
         get(toby.acceptFriend(SARAH.uuid));
-        await(() -> toby.friends().size() == 2, "toby has max and sarah");
+        await(() -> toby.friends().size() == 2 && max.friend(TOBY.uuid) != null && sarah.friend(TOBY.uuid) != null, "toby has max and sarah, both have him");
 
         // status: busy is shown with the activity, invisible looks offline to friends (applied on the server)
         get(toby.setPresenceMode("busy"));
@@ -346,7 +346,7 @@ class SocialServerTest {
         assertTrue(get(max.playerCard(TOBY.uuid)).invited);
         get(toby.acceptParty(toby.partyInvites().get(0).id));
         await(() -> toby.party() != null && max.party().members.size() == 2, "joined");
-        assertTrue(toby.partyInvites().isEmpty());
+        await(() -> toby.partyInvites().isEmpty(), "invitation gone");
         assertTrue(get(max.playerCard(TOBY.uuid)).sameParty);
 
         // only the leader invites; sarah declines
