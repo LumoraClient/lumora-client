@@ -81,7 +81,7 @@ final class McTabList implements TabListPlatform {
                     team == null ? Optional.empty() : Optional.of(new Text(team.getDisplayName())),
                     team == null ? OptionalInt.empty() : color(mc.textRenderer, team),
                     objective == null ? Optional.empty() : score(scoreboard, objective, entry.getProfile().getName()),
-                    NameTagIcons.icon(id, NameTags.Place.TAB_LIST).map(this::icon), id.equals(self) || lumora.test(id)));
+                    NameTagIcons.suffix(id, NameTags.Place.TAB_LIST).map(Text::new), id.equals(self) || lumora.test(id)));
         }
         return out;
     }

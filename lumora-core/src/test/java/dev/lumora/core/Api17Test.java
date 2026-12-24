@@ -44,7 +44,7 @@ class Api17Test {
     }
 
     @Test
-    void nameTagLinesComeFromTheFirstDecoratorThatHasSome() throws Exception {
+    void nameTagLinesComeFromTheDecoratorThatHasSome() throws Exception {
         UUID steve = UUID.randomUUID();
         UUID alex = UUID.randomUUID();
         // an icon-only decorator (a lambda, as before 1.7) has no lines

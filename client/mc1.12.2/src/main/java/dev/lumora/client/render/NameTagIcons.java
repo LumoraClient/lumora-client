@@ -148,9 +148,29 @@ public final class NameTagIcons {
         return icon.fallback().isEmpty() ? "" : code(icon.color()) + icon.fallback() + "§r";
     }
 
-    /** {@code name} with the fallback icon of {@code player} appended (tab list), or {@code name} unchanged. */
+    /** The short text of the addons beside the name of {@code player} (Lumora API 1.15), or empty. */
+    private static Optional<String> note(UUID player, NameTags.Place place) {
+        var core = LumoraRuntime.core();
+        if (core == null || player == null || !core.nameTags().active()) {
+            return Optional.empty();
+        }
+        // reset first: without own codes the text would take the color of the name
+        return core.nameTags().note(player, place).map(note -> "§r" + note + "§r");
+    }
+
+    /** What the addons show after the name of {@code player} (tab list): fallback icon, text or both; or empty. */
+    public static Optional<String> suffix(UUID player, NameTags.Place place) {
+        Optional<String> icon = glyph(player, place);
+        Optional<String> note = note(player, place);
+        return icon.isEmpty() ? note : note.isEmpty() ? icon : Optional.of(icon.get() + " " + note.get());
+    }
+
+    /**
+     * {@code name} with the fallback icon and the text of the addons for {@code player} appended (tab list), or
+     * {@code name} unchanged.
+     */
     public static String decorate(String name, UUID player, NameTags.Place place) {
-        String out = glyph(player, place).map(icon -> name + " " + icon).orElse(name);
+        String out = suffix(player, place).map(s -> name + " " + s).orElse(name);
         return leadingGlyph(player, place).map(lead -> lead + " " + out).orElse(out);
     }
 

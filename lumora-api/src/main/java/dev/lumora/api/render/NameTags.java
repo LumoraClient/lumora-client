@@ -13,7 +13,18 @@ import java.util.UUID;
 public interface NameTags {
     Registration register(Decorator decorator);
 
-    enum Place { WORLD, TAB_LIST }
+    /** Where a player's name is shown. */
+    enum Place {
+        WORLD,
+        TAB_LIST,
+        /**
+         * The friends list of Lumora Social in the game. Only {@link Decorator#note} is asked for it, never
+         * {@link Decorator#icon}.
+         *
+         * @since 1.15.0
+         */
+        FRIENDS
+    }
 
     interface Decorator {
         /** Icon for {@code player} at {@code place}, or empty for none. Called on the render thread. */
@@ -28,13 +39,27 @@ public interface NameTags {
         default Optional<Lines> lines(UUID player) {
             return Optional.empty();
         }
+
+        /**
+         * A short text beside the name of {@code player}, or empty for none: in the tab list after the name and its icon
+         * ({@link Place#TAB_LIST}), in the friends list below the name instead of the online state
+         * ({@link Place#FRIENDS}). Never asked for {@link Place#WORLD}, see {@link #lines}. Minecraft's formatting codes
+         * ({@code §e}, ...) set colors. Keep it short, the tab list grows with it. Called on the render thread, up to
+         * every frame, like {@link #icon}.
+         *
+         * @since 1.15.0
+         */
+        default Optional<String> note(UUID player, Place place) {
+            return Optional.empty();
+        }
     }
 
     /**
      * Text lines at a player's name tag, drawn like the name itself (same size, box and see-through behavior): one
      * directly above the name, one directly below it. Plain text; Minecraft's formatting codes ({@code §e}, ...) set
      * colors. A server's score line under the name ("below name" objective) is drawn at the same place as
-     * {@code below}.
+     * {@code below}. Since 1.15 the lines of several addons are shown together: texts for the same place are joined in one
+     * line.
      *
      * @param above line above the name, or empty
      * @param below line below the name, or empty

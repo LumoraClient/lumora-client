@@ -86,7 +86,7 @@ Nur die Berechtigungen angeben, die gebraucht werden:
 | `players` | 1.1 | andere Spieler, Sichtlinie, Tab-Liste |
 | `session` | 1.1 | Konto, Mojang-Join |
 | `network` | 1.1 | Plugin-Kanäle |
-| `nametags` | 1.1 | Symbole am Namen |
+| `nametags` | 1.1 | Symbole am Namen, Zeilen am Namensschild (1.7), kurze Texte in Tab-Liste und Freundesliste (1.15) |
 | `playermenu` | 1.4 | eigene Einträge im Spielermenü |
 | `design` | 1.5 | eigene Akzentfarben im Hub (das Theme lesen geht ohne) |
 | `chat` | 1.5 | Einträge im Menü von Chat-Nachrichten, Chat öffnen |
@@ -411,7 +411,23 @@ context.nameTags().register(new NameTags.Decorator() {
 
 Die Zeilen sehen aus wie der Name selbst (Größe, Kasten, Durchsicht durch Wände) und folgen ihm beim Schleichen.
 Minecrafts Formatierungscodes (`§e`, `§7` …) färben den Text. Eine Punktezeile des Servers unter dem Namen liegt an
-derselben Stelle wie die untere Zeile.
+derselben Stelle wie die untere Zeile. Zeigen mehrere Addons Zeilen, stehen sie seit API 1.15 zusammen in einer Zeile.
+
+### Kurzer Text in Tab-Liste und Freundesliste (API 1.15)
+
+Mit `"api": "1.15.0"` und `"depends": { "lumora": ">=1.15.0" }` überschreibt derselbe Decorator zusätzlich `note`:
+
+```java
+    @Override
+    public Optional<String> note(UUID player, NameTags.Place place) {
+        String song = songs.get(player);               // nur nachschlagen: wird jedes Frame gefragt
+        return song == null ? Optional.empty() : Optional.of("§a♪ §7" + song);
+    }
+```
+
+`Place.TAB_LIST` steht hinter Name und Symbol, `Place.FRIENDS` in der Freundesliste im Spiel statt des Online-Status (nur bei
+Freunden, die online sind). Für `Place.WORLD` fragt Lumora nicht, dort gibt es `lines`. Eigene Tab-Listen anderer Addons
+bekommen den Text zusammen mit dem Symbol über `TabPlayer.icon()`.
 
 ### Zeilen im Item-Tooltip
 

@@ -3,6 +3,7 @@ package dev.lumora.core.social;
 import dev.lumora.social.Rules;
 
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -14,7 +15,8 @@ import java.util.concurrent.ConcurrentHashMap;
  * Status lines other players share per addon ({@code SocialInfo.sharedStatus}): the render thread reads the cache and
  * marks the players it asks for, the client tick asks Lumora Social for the wanted ones in batches (one lookup per addon
  * at a time, at most every {@link #BATCH_MS}), answers count for {@link #REFRESH_MS}, players nobody asked for in
- * {@link #FORGET_MS} are dropped.
+ * {@link #FORGET_MS} are dropped. With more players than fit in one lookup (tab list of a big server) those without an
+ * answer come first, then the oldest answers.
  */
 public final class SharedStatuses {
     static final long BATCH_MS = 3_000;
@@ -31,6 +33,9 @@ public final class SharedStatuses {
         volatile long fetched = -1;
         volatile long wanted;
     }
+
+    /** A player to ask for; {@code fetched} is negative without an answer. */
+    private record Due(String uuid, long fetched) {}
 
     private final Map<String, Map<String, Entry>> byKey = new ConcurrentHashMap<>();
     private final Map<String, Long> lastLookup = new ConcurrentHashMap<>();
@@ -52,19 +57,21 @@ public final class SharedStatuses {
             if (inFlight.contains(key) || now - lastLookup.getOrDefault(key, Long.MIN_VALUE / 2) < BATCH_MS) {
                 continue;
             }
-            List<String> due = new ArrayList<>();
+            List<Due> waiting = new ArrayList<>();
             for (Map.Entry<String, Entry> p : players.entrySet()) {
                 long f = p.getValue().fetched;
                 if (f < 0 || now - f >= REFRESH_MS) {
-                    due.add(p.getKey());
-                    if (due.size() >= Rules.STATUS_LOOKUP_MAX) {
-                        break;
-                    }
+                    waiting.add(new Due(p.getKey(), f));
                 }
             }
-            if (due.isEmpty()) {
+            if (waiting.isEmpty()) {
                 continue;
             }
+            if (waiting.size() > Rules.STATUS_LOOKUP_MAX) {
+                waiting.sort(Comparator.comparingLong(Due::fetched));
+                waiting = waiting.subList(0, Rules.STATUS_LOOKUP_MAX);
+            }
+            List<String> due = waiting.stream().map(Due::uuid).toList();
             inFlight.add(key);
             lastLookup.put(key, now);
             CompletableFuture<Map<String, String>> answer;

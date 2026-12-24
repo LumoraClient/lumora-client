@@ -4,6 +4,7 @@ import dev.lumora.api.game.ConnectionInfo;
 import dev.lumora.api.game.GameContext;
 import dev.lumora.api.notify.Notification;
 import dev.lumora.api.notify.NotificationType;
+import dev.lumora.api.render.NameTags;
 import dev.lumora.core.LumoraCore;
 import dev.lumora.core.Platform;
 import dev.lumora.social.Conv;
@@ -104,6 +105,11 @@ public final class LumoraSocial {
     /** Status lines other players share per addon (SocialInfo#sharedStatus). */
     public SharedStatuses statuses() {
         return statuses;
+    }
+
+    /** What addons show at a friend in the friends list (NameTags.Decorator#note), or empty; {@code uuid} without dashes. */
+    Optional<String> friendNote(String uuid) {
+        return core.nameTags().note(SocialInfoImpl.uuid(uuid), NameTags.Place.FRIENDS);
     }
 
     /** Why there is no client (for the screen), else null. */

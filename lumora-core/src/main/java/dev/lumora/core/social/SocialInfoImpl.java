@@ -43,7 +43,10 @@ public final class SocialInfoImpl implements SocialInfo {
 
     /** UUID from 32 hex digits (Lumora Social's form). */
     static UUID uuid(String hex) {
-        return UUID.fromString(hex.replaceFirst("(\\p{XDigit}{8})(\\p{XDigit}{4})(\\p{XDigit}{4})(\\p{XDigit}{4})(\\p{XDigit}{12})", "$1-$2-$3-$4-$5"));
+        if (hex.length() != 32) {
+            return UUID.fromString(hex);
+        }
+        return new UUID(Long.parseUnsignedLong(hex, 0, 16, 16), Long.parseUnsignedLong(hex, 16, 32, 16));
     }
 
     static String hex(UUID id) {

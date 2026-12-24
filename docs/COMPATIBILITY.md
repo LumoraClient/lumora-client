@@ -84,6 +84,7 @@ abbildet:
 | Namensschild-Symbol (`nametags`) | Zeichen der Addon-Schrift | Zeichen der Addon-Schrift | Zeichen der Addon-Schrift | keine eigenen Schriften: Text `fallback` in der nächstliegenden Chatfarbe |
 | Zeile unter dem Namen (`Icon.subtitle`) | ✅ | – | – | – |
 | Zeilen über und unter dem Namen (`NameTags.Lines`, API 1.7) | ✅ | ✅ | ✅ | ✅ ohne Kasten; nur Zeichen, die die Schrift der Version kennt |
+| Kurzer Text in Tab-Liste und Freundesliste (`NameTags.Decorator.note`, API 1.15) | ✅ | ✅ | ✅ | ✅ nur Zeichen, die die Schrift der Version kennt |
 | Tooltip-Zeilen (`ItemTooltipEvent`, API 1.7) | ✅ | ✅ | ✅ | ✅ |
 | Menüs (`screens`) | generischer `AddonViewScreen` | `AddonViewScreen` | `AddonViewScreen` | `AddonViewScreen`; Tastencodes aus `Keys` auch mit LWJGL 2 |
 

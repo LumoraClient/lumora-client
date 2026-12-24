@@ -17,8 +17,9 @@ import java.util.UUID;
  * @param teamName    display name of the team; empty without one
  * @param teamColor   RGB colour of the team; empty without a team or colour
  * @param score       value of the objective the server shows in the tab list (points, or hearts as a number), if any
- * @param icon        icon another addon shows at this player in the tab list (see
- *                    {@link dev.lumora.api.render.NameTags}), e.g. the speaker of a voice chat
+ * @param icon        what other addons show after the name of this player in the tab list (see
+ *                    {@link dev.lumora.api.render.NameTags}): the icon, e.g. the speaker of a voice chat, and since 1.15.0
+ *                    behind it their short texts ({@code NameTags.Decorator.note}), or only the texts without an icon
  * @param lumora      the player plays with Lumora right now, as far as the player lets others see it
  * @since 1.14.0
  */

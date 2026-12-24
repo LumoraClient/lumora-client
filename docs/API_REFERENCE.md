@@ -1,10 +1,15 @@
-# Lumora-API – Referenz (Version 1.14.0)
+# Lumora-API – Referenz (Version 1.15.0)
 
-Modul `lumora-api` (Artefakt `dev.lumora:lumora-api:1.14.0`, reines Java 21, keine Abhängigkeiten, keine
+Modul `lumora-api` (Artefakt `dev.lumora:lumora-api:1.15.0`, reines Java 21, keine Abhängigkeiten, keine
 Minecraft-Klassen). Die Implementierung steckt in `lumora-core` und den Minecraft-Adaptern unter `client/mc<version>`;
 Addons sprechen nur mit diesen Schnittstellen. Javadoc: `gradlew :lumora-api:javadoc` (→ `lumora-api/build/docs/javadoc`).
 
-**API 1.14.0** (`LumoraAPI.API_VERSION`) bringt die Tab-Liste: `AddonContext.tabList()` (Berechtigung `tablist`) liefert
+**API 1.15.0** (`LumoraAPI.API_VERSION`) bringt kurze Texte an Spielernamen: `NameTags.Decorator.note(uuid, place)` zeigt einen
+Text hinter dem Namen in der Tab-Liste (`Place.TAB_LIST`) und in der Freundesliste im Spiel (neu: `Place.FRIENDS`), etwa den
+Song eines Spielers. Texte und Zeilen (`lines`) mehrerer Addons sind jetzt zusammen zu sehen statt nur die des ersten. Siehe
+[NameTags](#nametags-seit-11-berechtigung-nametags). Addons für 1.0 bis 1.14 laden unverändert weiter.
+
+**API 1.14.0** brachte die Tab-Liste: `AddonContext.tabList()` (Berechtigung `tablist`) liefert
 alle Einträge mit Anzeigename, Ping, Spielmodus, Team und Punktestand sowie Header und Footer des Servers, und ein Addon kann
 mit `TabList.replace(renderer)` seine eigene Tab-Liste statt der von Minecraft zeichnen, in allen Minecraft-Versionen. Siehe
 [dev.lumora.api.tablist](#devlumoraapitablist-seit-114). Addons für 1.0 bis 1.13 laden unverändert weiter.
@@ -61,7 +66,7 @@ umgesetzt. Addons für 1.0 laden unverändert weiter: Beim Laden gilt „gleiche
 | `AddonContext.session()` → `session.SessionService` | `session` | Profil (UUID, Name) und Mojang-Session-Join für einen Server-Hash; das Token sieht das Addon nie |
 | `AddonContext.channels()` → `net.PluginChannels` | `network` | Plugin-Kanäle `namespace:path` mit Rohbytes, ein Addon pro Kanal |
 | `AddonContext.screens()` → `screen.AddonScreens` | `screens` | Vollbild-Menüs (`AddonView`), Zurück, Zwischenablage, Addon-Einstellungen im Hub, Hauptmenü mit ▶-Knopf im Hub (`registerMenu`) |
-| `AddonContext.nameTags()` → `render.NameTags` | `nametags` | Symbol hinter Spielernamen in Namensschild und Tab-Liste, optional eine Zeile unter dem Namensschild |
+| `AddonContext.nameTags()` → `render.NameTags` | `nametags` | Symbol hinter Spielernamen in Namensschild und Tab-Liste, optional eine Zeile unter dem Namensschild. Seit 1.7 Zeilen über und unter dem Namen, seit 1.15 kurze Texte in Tab-Liste und Freundesliste |
 | `AddonContext.configDirectory()`, `modLoaded(id)` | – | `config`-Ordner des Spiels; ob eine Mod mit dieser ID installiert ist |
 
 Die neuen Methoden von `AddonContext` sind `default`-Methoden, die `UnsupportedOperationException("requires Lumora API
@@ -219,15 +224,17 @@ sollen, fangen das ab und zeichnen etwas anderes.
 
 ### NameTags (seit 1.1, Berechtigung `nametags`)
 
-Symbole hinter Spielernamen: am Namensschild über dem Spieler und am Namen in der Tab-Liste.
+Symbole hinter Spielernamen: am Namensschild über dem Spieler und am Namen in der Tab-Liste. Dazu Textzeilen am Namensschild
+(seit 1.7) und kurze Texte in der Tab-Liste und der Freundesliste (seit 1.15).
 
 | Typ | Zweck |
 |---|---|
 | `NameTags` | `register(Decorator)` → `Registration` |
 | `NameTags.Decorator` | `icon(UUID player, Place place)` → `Optional<Icon>`; leer = kein Symbol. Wird **jedes Frame** auf dem Render-Thread gefragt, also billig halten. Haben mehrere Addons einen Decorator, gewinnt der erste mit Symbol; ein Decorator, der eine Ausnahme wirft, wird einmal protokolliert und danach übersprungen. |
-| `NameTags.Place` | `WORLD` (Namensschild), `TAB_LIST` |
+| `NameTags.Place` | `WORLD` (Namensschild), `TAB_LIST`; seit 1.15 `FRIENDS` (Freundesliste von Lumora Social im Spiel, nur für `note`, nie für `icon`) |
 | `NameTags.Icon` | record `(font, glyph, color, fallback, subtitle)`, siehe unten |
-| `NameTags.Decorator.lines(UUID player)` (seit 1.7) | → `Optional<Lines>`; Standard: leer. Wird wie `icon` jedes Frame gefragt; der erste Decorator mit Zeilen gewinnt |
+| `NameTags.Decorator.lines(UUID player)` (seit 1.7) | → `Optional<Lines>`; Standard: leer. Wird wie `icon` jedes Frame gefragt. Seit 1.15 stehen die Zeilen mehrerer Addons zusammen in einer Zeile, in der Reihenfolge der Registrierung und mit `\|` getrennt; vorher gewann der erste Decorator mit Zeilen |
+| `NameTags.Decorator.note(UUID player, Place place)` (seit 1.15) | → `Optional<String>`; Standard: leer. Kurzer Text: `TAB_LIST` hinter Name und Symbol, `FRIENDS` bei Freunden, die online sind, statt des Online-Status (auf die Breite gekürzt). Für `WORLD` wird nicht gefragt, dafür gibt es `lines`. Formatierungscodes (`§a` …) färben, ohne sie ist der Text in der Tab-Liste weiß; Schrift und Farbe des Symbols übernimmt er nicht. Kurz halten, die Tab-Liste wird mit ihm breiter. Texte mehrerer Addons stehen zusammen wie bei `lines` |
 | `NameTags.Lines` (seit 1.7) | record `(above, below)`: eine Textzeile direkt über und eine direkt unter dem Namen, gezeichnet wie der Name selbst (Größe, Kasten, Durchsicht). Reiner Text, Minecrafts Formatierungscodes (`§e` …) färben. Zeigt der Server eine Punktezeile unter dem Namen, liegt sie an derselben Stelle wie `below`. Auf 1.8.9 und 1.12.2 ohne Kasten |
 
 `Icon`-Felder:
@@ -538,7 +545,7 @@ nicht; teilen kann es nur seine eigene Statuszeile.
 |---|---|
 | `TabList` | `replace(TabListRenderer)` zeichnet statt Minecraft (→ `Registration`; der neueste Renderer gewinnt), `players()` alle Einträge in Minecrafts Reihenfolge ohne die Grenze von 80, `header(maxWidth)` und `footer(maxWidth)` umbrochen, `drawText(g, text, x, y, color, shadow)`, `drawHead(g, uuid, x, y, size, alpha)`, `lumoraBadge()` |
 | `TabListRenderer` | `render(g, width, height)`: jeden Frame, solange Minecraft seine Liste zeigen würde; `false` überlässt Minecraft das Zeichnen |
-| `TabPlayer` | `id`, `name`, `displayName` (ohne Icons), `ping`, `gameMode`, `team`, `teamName`, `teamColor`, `score` (Objective der Tab-Liste), `icon` (Icon eines anderen Addons, z. B. Sprachchat), `lumora` (spielt gerade mit Lumora) |
+| `TabPlayer` | `id`, `name`, `displayName` (ohne Icons), `ping`, `gameMode`, `team`, `teamName`, `teamColor`, `score` (Objective der Tab-Liste), `icon` (was andere Addons hinter dem Namen zeigen: Icon, z. B. Sprachchat, seit 1.15 dahinter ihre Texte aus `NameTags.Decorator.note`, oder nur die Texte), `lumora` (spielt gerade mit Lumora) |
 | `StyledText` | Text mit den Farben, Stilen und Schriften des Servers: `width()`, `plain()` |
 
 - **Leistung:** Lumora liest die Liste nur wenige Male pro Sekunde neu und nur, wenn jemand fragt. `players()` liefert so lange

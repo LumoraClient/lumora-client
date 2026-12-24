@@ -181,11 +181,33 @@ public final class NameTagIcons {
         return core.nameTags().leading(player, place);
     }
 
+    /** The short text of the addons beside the name of {@code player} (Lumora API 1.15), or empty. */
+    private static Optional<Component> note(UUID player, NameTags.Place place) {
+        var core = LumoraRuntime.core();
+        if (core == null || player == null || !core.nameTags().active()) {
+            return Optional.empty();
+        }
+        return core.nameTags().note(player, place).map(Component::literal);
+    }
+
+    /** What the addons show after the name of {@code player} (tab list): icon, text or both; or empty. */
+    public static Optional<Component> suffix(UUID player, NameTags.Place place) {
+        Optional<Component> icon = glyph(player, place);
+        Optional<Component> note = note(player, place);
+        if (icon.isEmpty() || note.isEmpty()) {
+            return icon.isEmpty() ? note : icon;
+        }
+        // an empty root, so the text does not take the font and color of the icon
+        return Optional.of(Component.empty().append(icon.get()).append(" ").append(note.get()));
+    }
+
     /**
-     * {@code name} with the core's icon before it and the addon icon after it (tab list), or {@code name} unchanged.
+     * {@code name} with the core's icon before it and icon and text of the addons after it (tab list), or {@code name}
+     * unchanged.
      */
     public static Component decorate(Component name, UUID player, NameTags.Place place) {
-        Component out = glyph(player, place).<Component>map(icon -> name.copy().append(" ").append(icon)).orElse(name);
+        // an empty root, so the text of the addons does not take the style of the name
+        Component out = suffix(player, place).<Component>map(s -> Component.empty().append(name).append(" ").append(s)).orElse(name);
         Optional<Text> lead = leadingIcon(player, place).flatMap(icon -> build(icon, place));
         // an empty root, so the name does not take the font of the icon
         return lead.<Component>map(t -> Component.empty().append(t.component).append(" ").append(out)).orElse(out);

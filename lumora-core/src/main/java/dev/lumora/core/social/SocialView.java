@@ -228,15 +228,36 @@ public final class SocialView {
         return (int) Math.ceil(g.textWidth(s) * 0.75);
     }
 
-    private static String fit(HudGraphics g, String s, int max, boolean smallText) {
+    /** {@code s}, or as much of its start as fits in {@code max} with "…"; never cuts a formatting code in half. */
+    static String fit(HudGraphics g, String s, int max, boolean smallText) {
         if ((smallText ? smallWidth(g, s) : g.textWidth(s)) <= max) {
             return s;
         }
-        String r = s;
-        while (r.length() > 1 && (smallText ? smallWidth(g, r + "…") : g.textWidth(r + "…")) > max) {
-            r = r.substring(0, r.length() - 1);
+        // at least one character stays; notes of addons are long and drawn every frame, so halve instead of step
+        int lo = Math.min(1, s.length());
+        int hi = Math.max(lo, s.length() - 1);
+        while (lo < hi) {
+            int mid = (lo + hi + 1) >>> 1;
+            String r = s.substring(0, whole(s, mid)) + "…";
+            if ((smallText ? smallWidth(g, r) : g.textWidth(r)) <= max) {
+                lo = mid;
+            } else {
+                hi = mid - 1;
+            }
         }
-        return r + "…";
+        return s.substring(0, whole(s, lo)) + "…";
+    }
+
+    /** The nearest end at or before {@code end} that splits neither a surrogate pair nor a formatting code ("§a"). */
+    private static int whole(String s, int end) {
+        int e = end;
+        if (e > 0 && e < s.length() && Character.isSurrogatePair(s.charAt(e - 1), s.charAt(e))) {
+            e--;
+        }
+        while (e > 0 && s.charAt(e - 1) == '§') {
+            e--;
+        }
+        return e;
     }
 
     /** 8x8 skin face; colored initial until it is loaded. */
@@ -281,6 +302,11 @@ public final class SocialView {
             case SINGLEPLAYER -> t("Einzelspieler", "Singleplayer") + v;
             case MULTIPLAYER -> (p.detail.isEmpty() ? t("Mehrspieler", "Multiplayer") : t("Auf ", "On ") + p.detail) + v;
         };
+    }
+
+    /** Second line of a friend in the list: what addons show at a friend who is online, else the presence. */
+    String friendLine(Friend f) {
+        return f.presence.online() ? social.friendNote(f.profile.uuid).orElseGet(() -> presenceText(f.presence)) : presenceText(f.presence);
     }
 
     private static void dot(HudGraphics g, Presence p, int x, int y, int ring) {
@@ -566,7 +592,7 @@ public final class SocialView {
             int unread = c.unread(conv);
             int textW = w - 30 - (unread > 0 ? 16 : 0);
             g.text(fit(g, f.profile.name, textW, false), x + 25, yy + 3, f.presence.online() ? TEXT : MUTED, false);
-            small(g, fit(g, presenceText(f.presence), textW, true), x + 25, yy + 13, f.presence.online() ? MUTED : DIM);
+            small(g, fit(g, friendLine(f), textW, true), x + 25, yy + 13, f.presence.online() ? MUTED : DIM);
             badge(g, unread, x + w - 6, yy + 6);
             yy += 22;
         }
