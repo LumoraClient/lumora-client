@@ -23,6 +23,8 @@
 7. Aus `build/release/` veröffentlichen: Setup, `LumoraClient.exe`, `SHA256SUMS.txt`, `SHA256SUMS.txt.sig`, Social-Server-ZIP.
    `LumoraClient.exe` darf nicht fehlen, solange es noch Spieler mit dem Java-Launcher (bis 0.3.107) gibt.
    Den Quellcode zum selben Commit bereitstellen (GPL-3.0).
+8. Dieselben Dateien auf den eigenen Server legen, von dort holen Launcher ab 0.4.0 ihre Updates
+   (`docs/BUILD_UPDATES.md`, „Den Launcher selbst veröffentlichen“).
 
 ## Inhalt von `build/release/`
 

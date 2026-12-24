@@ -8,6 +8,11 @@
 //   node scripts/builds.mjs texts <channel>/<id> [--description text] [--notes file.md] [--bug text]...
 //   node scripts/builds.mjs list [--channel ...]
 //
+// The launcher itself, from build/release (`gradlew :launcher:releaseDist`, signed with the release key):
+//   node scripts/builds.mjs launcher [--notes file.md] [--prerelease]         uploads it as a draft
+//   node scripts/builds.mjs launcher-status <version> active|withdrawn
+//   node scripts/builds.mjs launcher-list
+//
 // The jars come from `gradlew :launcher:stageBundled`. Secrets are only read, never printed:
 //   token  LUMORA_RELEASE_TOKEN or --token-file <file>
 //   key    LUMORA_BUILD_KEY (base64) or --key <file>; production defaults to ~/.lumora-signing/release-ed25519.key
@@ -24,7 +29,7 @@ const [command, ...rest] = process.argv.slice(2);
 const words = [];
 const options = {};
 for (let i = 0; i < rest.length; i++) {
-  if (rest[i] === "--allow-dirty") options["allow-dirty"] = true;
+  if (rest[i] === "--allow-dirty" || rest[i] === "--prerelease") options[rest[i].slice(2)] = true;
   else if (rest[i].startsWith("--")) (options[rest[i].slice(2)] ??= []).push(rest[++i]);
   else words.push(rest[i]);
 }
@@ -149,11 +154,43 @@ async function publish() {
   const number = Number(git("rev-list", "--count", "HEAD"));
   const m = manifest(channel, channel === "production" ? property("lumora.version") : randomId(), number, list.map((f) => f.entry));
   signed(m); // a missing key ends this before anything is uploaded
-  const { missing } = await call("POST", "admin/files/missing", { sha256: m.files.map((f) => f.sha256) });
-  const upload = list.filter((f) => missing.includes(f.entry.sha256));
-  console.log(`Uploading ${upload.length} of ${list.length} files (${(upload.reduce((s, f) => s + f.entry.size, 0) / 1048576).toFixed(1)} MB)`);
-  for (const f of upload) await call("PUT", `admin/files/${f.entry.sha256}`, null, readFileSync(f.file));
+  await upload(list.map((f) => ({ file: f.file, sha256: f.entry.sha256, size: f.entry.size })));
   await register(m);
+}
+
+/** Uploads what the server does not have yet. */
+async function upload(list) {
+  const { missing } = await call("POST", "admin/files/missing", { sha256: list.map((f) => f.sha256) });
+  const files = list.filter((f) => missing.includes(f.sha256));
+  console.log(`Uploading ${files.length} of ${list.length} files (${(files.reduce((s, f) => s + f.size, 0) / 1048576).toFixed(1)} MB)`);
+  for (const f of files) await call("PUT", `admin/files/${f.sha256}`, null, readFileSync(f.file));
+}
+
+/** The setup (and the disk image, if there is one) with the signed list that the GitHub release has too. */
+async function launcher() {
+  const dir = option("release-dir") ?? join(root, "build", "release");
+  const read = (name) => (existsSync(join(dir, name)) ? readFileSync(join(dir, name)) : fail(`${name} is missing: run gradlew :launcher:releaseDist with the release key first`));
+  const version = property("lumora.version");
+  const sums = read("SHA256SUMS.txt");
+  const signature = read("SHA256SUMS.txt.sig").toString().trim();
+  if (!local && !trusted("production").some((k) => verify(null, sums, k, b64(signature)))) fail("The signature of SHA256SUMS.txt is not valid");
+  const list = [];
+  for (const line of sums.toString().split("\n")) {
+    const [sha256, name] = line.trim().split(/\s+/);
+    if (name !== `LumoraLauncher-${version}-setup.exe` && name !== `LumoraLauncher-${version}.dmg`) continue;
+    const data = read(name);
+    if (createHash("sha256").update(data).digest("hex") !== sha256) fail(`${name} does not match SHA256SUMS.txt`);
+    list.push({ file: join(dir, name), sha256, size: data.length });
+  }
+  if (!list.length) fail(`SHA256SUMS.txt has no launcher ${version}`);
+  await upload(list);
+  const notes = option("notes") ? readFileSync(option("notes"), "utf8").trim() : "";
+  await call("POST", "admin/launcher", { version, prerelease: !!options.prerelease, notes, sums: sums.toString("base64"), signature });
+  console.log(`Launcher ${version}: draft. Release it with: node scripts/builds.mjs launcher-status ${version} active`);
+}
+
+async function launcherList() {
+  for (const r of (await call("GET", "launcher")).releases) console.log(`${r.version}  ${r.status}${r.prerelease ? "  pre-release" : ""}  ${r.files.map((f) => f.name).join(", ")}`);
 }
 
 /** The same files as a tested snapshot, signed again as production; nothing is uploaded. */
@@ -187,6 +224,17 @@ switch (command) {
   case "list":
     (await call("GET", `builds?channel=${option("channel") === "snapshot" ? "snapshot" : "production"}`)).builds.forEach(show);
     break;
+  case "launcher":
+    await launcher();
+    break;
+  case "launcher-status":
+    if (!/^[0-9][A-Za-z0-9.-]*$/.test(words[0] ?? "")) fail("Expected a version");
+    await call("POST", `admin/launcher/${words[0]}/status`, { status: words[1] });
+    await launcherList();
+    break;
+  case "launcher-list":
+    await launcherList();
+    break;
   default:
-    fail("publish | promote | status | recommend | texts | list (see the top of this file)");
+    fail("publish | promote | status | recommend | texts | list | launcher | launcher-status | launcher-list (see the top of this file)");
 }

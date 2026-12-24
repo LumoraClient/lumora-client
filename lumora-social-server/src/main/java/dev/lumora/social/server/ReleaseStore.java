@@ -12,11 +12,12 @@ import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Properties;
 import java.util.Set;
 
 /**
- * Builds, roles and pipeline tokens in PostgreSQL ({@code db/V2__releases.sql}). It has its own connection, so a busy
+ * Builds, launcher versions, roles and pipeline tokens in PostgreSQL ({@code db/V2__releases.sql}, {@code V3__launcher.sql}). It has its own connection, so a busy
  * release never delays the chat. {@link PgStore} runs the migrations before this is used.
  */
 final class ReleaseStore implements AutoCloseable {
@@ -224,8 +225,115 @@ final class ReleaseStore implements AutoCloseable {
         return tx(c -> strings(c, "SELECT size FROM release_files WHERE sha256 = ?", sha256)).stream().mapToLong(Long::parseLong).findFirst().orElse(-1);
     }
 
+    /** Also for a file that is already there: {@link #cleanUp} leaves alone what was just asked for or uploaded. */
     void addFile(String sha256, long size) throws SQLException {
-        tx(c -> update(c, "INSERT INTO release_files (sha256, size, added) VALUES (?, ?, ?) ON CONFLICT DO NOTHING", sha256, size, System.currentTimeMillis()));
+        tx(c -> update(c, "INSERT INTO release_files (sha256, size, added) VALUES (?, ?, ?) ON CONFLICT (sha256) DO UPDATE SET added = excluded.added",
+                sha256, size, System.currentTimeMillis()));
+    }
+
+    /**
+     * Forgets snapshots beyond the newest {@code keep}, except a recommended one and blocked ones (launchers have to
+     * learn about those), then every file that nothing uses any more. Files added after {@code before} stay: their
+     * build may be about to be registered. Production builds and launcher versions are never touched.
+     *
+     * @return the forgotten files, to be deleted from the disk
+     */
+    List<String> cleanUp(int keep, long before) throws SQLException {
+        return tx(c -> {
+            List<String> old = strings(c, "SELECT build_id FROM builds WHERE channel = 'snapshot' AND NOT recommended AND status <> 'blocked' "
+                    + "AND build_number NOT IN (SELECT build_number FROM builds WHERE channel = 'snapshot' ORDER BY build_number DESC LIMIT ?)", keep);
+            for (String id : old) {
+                update(c, "DELETE FROM build_files WHERE channel = 'snapshot' AND build_id = ?", id);
+                update(c, "DELETE FROM builds WHERE channel = 'snapshot' AND build_id = ?", id);
+                audit(c, null, "build_cleanup", "snapshot/" + id, null);
+            }
+            return strings(c, "DELETE FROM release_files r WHERE added < ? AND NOT EXISTS (SELECT 1 FROM build_files f WHERE f.sha256 = r.sha256) "
+                    + "AND NOT EXISTS (SELECT 1 FROM launcher_files l WHERE l.sha256 = r.sha256) RETURNING sha256", before);
+        });
+    }
+
+    // ---------------------------------------------------------------- the launcher itself
+
+    /** Versions of the launcher, the latest registered first. Without {@code all} only the released ones. */
+    JsonArray launchers(boolean all) throws SQLException {
+        return tx(c -> {
+            JsonArray out = new JsonArray();
+            try (PreparedStatement ps = prepare(c, "SELECT version, prerelease, status, notes FROM launcher_releases WHERE ? OR status = 'active' "
+                    + "ORDER BY registered DESC LIMIT 20", all); ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    JsonObject o = new JsonObject();
+                    o.addProperty("version", rs.getString(1));
+                    o.addProperty("prerelease", rs.getBoolean(2));
+                    o.addProperty("status", rs.getString(3));
+                    o.addProperty("notes", rs.getString(4));
+                    out.add(o);
+                }
+            }
+            for (var e : out) {
+                JsonArray files = new JsonArray();
+                try (PreparedStatement ps = prepare(c, "SELECT name, size FROM launcher_files JOIN release_files USING (sha256) WHERE version = ? ORDER BY name",
+                        e.getAsJsonObject().get("version").getAsString()); ResultSet rs = ps.executeQuery()) {
+                    while (rs.next()) {
+                        JsonObject o = new JsonObject();
+                        o.addProperty("name", rs.getString(1));
+                        o.addProperty("size", rs.getLong(2));
+                        files.add(o);
+                    }
+                }
+                e.getAsJsonObject().add("files", files);
+            }
+            return out;
+        });
+    }
+
+    /** The signed list of checksums of a version, or null. */
+    Signed launcherSums(String version, boolean all) throws SQLException {
+        return tx(c -> {
+            try (PreparedStatement ps = prepare(c, "SELECT sums, signature FROM launcher_releases WHERE version = ? AND (? OR status = 'active')", version, all);
+                 ResultSet rs = ps.executeQuery()) {
+                return rs.next() ? new Signed(rs.getBytes(1), rs.getString(2)) : null;
+            }
+        });
+    }
+
+    /** Hash of a file of a version, or null. */
+    String launcherFile(String version, String name, boolean all) throws SQLException {
+        return tx(c -> strings(c, "SELECT sha256 FROM launcher_files JOIN launcher_releases USING (version) WHERE version = ? AND name = ? AND (? OR status = 'active')",
+                version, name, all)).stream().findFirst().orElse(null);
+    }
+
+    /** Registers a version as a draft. A draft of the same version is replaced, a released one never changes. */
+    Registered registerLauncher(String version, boolean prerelease, String notes, Signed sums, Map<String, String> files, String actor, String by) throws SQLException {
+        return tx(c -> {
+            try (PreparedStatement ps = prepare(c, "SELECT sums, status FROM launcher_releases WHERE version = ? FOR UPDATE", version); ResultSet rs = ps.executeQuery()) {
+                if (rs.next() && !rs.getString(2).equals("draft")) {
+                    return java.util.Arrays.equals(rs.getBytes(1), sums.manifest()) ? Registered.SAME : Registered.CONFLICT;
+                }
+            }
+            for (String sha256 : files.values()) {
+                if (strings(c, "SELECT sha256 FROM release_files WHERE sha256 = ?", sha256).isEmpty()) {
+                    return Registered.FILE_MISSING;
+                }
+            }
+            update(c, "DELETE FROM launcher_releases WHERE version = ? AND status = 'draft'", version);
+            update(c, "INSERT INTO launcher_releases (version, prerelease, status, notes, sums, signature, registered) VALUES (?, ?, 'draft', ?, ?, ?, ?)",
+                    version, prerelease, notes, sums.manifest(), sums.signature(), System.currentTimeMillis());
+            for (Map.Entry<String, String> f : files.entrySet()) {
+                update(c, "INSERT INTO launcher_files (version, name, sha256) VALUES (?, ?, ?)", version, f.getKey(), f.getValue());
+            }
+            audit(c, actor, "launcher_register", version, by);
+            return Registered.NEW;
+        });
+    }
+
+    boolean setLauncherStatus(String version, String status, String actor, String by) throws SQLException {
+        return tx(c -> {
+            boolean ok = update(c, "UPDATE launcher_releases SET status = ? WHERE version = ?", status, version) == 1;
+            if (ok) {
+                audit(c, actor, "launcher_status", version, by + ": " + status);
+            }
+            return ok;
+        });
     }
 
     enum Registered { NEW, SAME, CONFLICT, FILE_MISSING }

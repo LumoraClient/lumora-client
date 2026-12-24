@@ -1,4 +1,4 @@
-// Updates: the launcher itself (GitHub Releases, installed by its setup) and the resource packs of the selected
+// Updates: the launcher itself (from Lumora's server or GitHub, installed by its setup) and the resource packs of the selected
 // instance. One place for the check at start, the settings page and the start page's menu; App shows the dialog and the
 // play bar the download.
 import { invoke } from "@tauri-apps/api/core";
