@@ -40,13 +40,13 @@ tasks.processResources {
 ```
 
 In einem eigenen Projekt: zuerst im Lumora-Projekt `gradlew :lumora-api:publish` ausführen (schreibt
-`build/repo/dev/lumora/lumora-api/1.5.0/`), dann im Addon:
+`build/repo/dev/lumora/lumora-api/1.15.0/`), dann im Addon:
 
 ```groovy
 repositories {
     maven { url = file("../lumora-client/build/repo").toURI(); content { includeGroup 'dev.lumora' } }
 }
-dependencies { compileOnly 'dev.lumora:lumora-api:1.5.0' }
+dependencies { compileOnly 'dev.lumora:lumora-api:1.15.0' }
 ```
 
 Einfacher ist die [Addon-Vorlage](https://github.com/LumoraClient/lumora-addon-template): Sie bringt die API als
