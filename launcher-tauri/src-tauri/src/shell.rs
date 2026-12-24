@@ -42,15 +42,20 @@ pub fn create_window(app: &AppHandle, config: &Config, tray: bool) -> tauri::Res
     if !config.bool_or("hardwareAcceleration", true) {
         args.push_str(" --disable-gpu");
     }
-    WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
+    let window = WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
         .title("Lumora Client")
         .inner_size(1320.0, 840.0)
         .min_inner_size(1180.0, 720.0)
+        // on a small screen (1920x1080 at 150 %, small MacBooks) no larger than the space beside the task bar or the Dock
+        .prevent_overflow()
         .background_color(tauri::window::Color(7, 11, 20, 255))
         .visible(!tray)
         .additional_browser_args(&args)
-        .initialization_script(format!("window.__LUMORA_LANG = {}; window.__LUMORA_OS = {:?};", serde_json::Value::from(language(config)), std::env::consts::OS))
-        .build()?;
+        .initialization_script(format!("window.__LUMORA_LANG = {}; window.__LUMORA_OS = {:?};", serde_json::Value::from(language(config)), std::env::consts::OS));
+    // a dark title bar above the dark page
+    #[cfg(target_os = "macos")]
+    let window = window.theme(Some(tauri::Theme::Dark));
+    window.build()?;
     #[cfg(target_os = "macos")]
     set_menu(app)?;
     sync_tray(app);
