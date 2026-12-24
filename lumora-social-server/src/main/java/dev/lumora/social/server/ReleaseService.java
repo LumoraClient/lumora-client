@@ -35,8 +35,8 @@ import java.util.concurrent.Executors;
 import java.util.regex.Pattern;
 
 /**
- * The release API ({@code /api/v1}, docs/BUILD_UPDATES.md): which builds exist, their signed manifests and files, and the
- * versions of the launcher itself. It listens only on the local address, nginx in front adds TLS. Every request for a snapshot checks the role in the
+ * The release API ({@code /api/v1}, docs/BUILD_UPDATES.md): which builds exist, their signed manifests and files, the
+ * versions of the launcher itself and the addon store (docs/ADDON_STORE.md). It listens only on the local address, nginx in front adds TLS. Every request for a snapshot checks the role in the
  * database, so a role that was taken away counts at once and nothing the launcher claims matters.
  *
  * <p>Tokens are 256 random bits and exist here only as SHA-256; neither they nor request headers are ever logged.
@@ -189,6 +189,20 @@ final class ReleaseService implements AutoCloseable {
                 json(x, 200, o);
             }
             case "GET launcher/3" -> launcherFile(x, p[1], p[2]);
+            case "GET addons/1" -> addons(x);
+            case "GET addons/3" -> {
+                if (!p[2].equals("icon")) {
+                    throw new Refused(404, "not_found");
+                }
+                send(x, found(store.addonIcon(p[1])), false);
+            }
+            case "GET addons/4" -> {
+                if (!p[3].equals("file")) {
+                    throw new Refused(404, "not_found");
+                }
+                // a resumed download was counted when it began
+                send(x, found(store.addonFile(p[1], p[2], x.getRequestHeaders().getFirst("Range") == null)), false);
+            }
             case "POST session/2" -> {
                 if (!p[1].equals("challenge")) {
                     throw new Refused(404, "not_found");
@@ -358,6 +372,22 @@ final class ReleaseService implements AutoCloseable {
         send(x, found(store.launcherFile(version, name, all)), false);
     }
 
+    /** The addon store. Clients ask often: without a change the answer is only a status. */
+    private void addons(HttpExchange x) throws IOException, SQLException, Refused {
+        JsonObject o = new JsonObject();
+        o.add("addons", store.addons(caller(x).may(ReleaseStore.MANAGE)));
+        JsonObject same = o.deepCopy(); // a download alone is no reason for everybody to fetch the list again
+        same.getAsJsonArray("addons").forEach(a -> a.getAsJsonObject().remove("downloads"));
+        String tag = '"' + sha256(same.toString()).substring(0, 32) + '"';
+        x.getResponseHeaders().set("ETag", tag);
+        String known = x.getRequestHeaders().getFirst("If-None-Match");
+        if (known != null && (known.startsWith("W/") ? known.substring(2) : known).equals(tag)) {
+            x.sendResponseHeaders(304, -1);
+            return;
+        }
+        json(x, 200, o);
+    }
+
     private void send(HttpExchange x, String sha256, boolean everyone) throws IOException, Refused {
         Path f = path(sha256);
         if (!Files.isRegularFile(f)) {
@@ -411,6 +441,20 @@ final class ReleaseService implements AutoCloseable {
                 throw new Refused(404, "not_found");
             }
             Log.info("Releases: launcher " + p[2] + " is now " + s + ", by " + c.name);
+            x.sendResponseHeaders(204, -1);
+        } else if (m.equals("POST") && p.length == 2 && p[1].equals("addons")) {
+            // live at once and in everybody's game: not for the token of the build pipeline
+            publishAddon(x, need(x, ReleaseStore.MANAGE));
+        } else if (m.equals("POST") && p.length == 5 && p[1].equals("addons") && p[4].equals("status")) {
+            Caller c = need(x, ReleaseStore.MANAGE);
+            String s = text(body(x), "status");
+            if (!s.equals("active") && !s.equals("withdrawn")) {
+                throw new Refused(400, "invalid_status");
+            }
+            if (!store.setAddonStatus(p[2], p[3], s, c.uuid, c.name)) {
+                throw new Refused(404, "not_found");
+            }
+            Log.info("Addons: " + p[2] + "/" + p[3] + " is now " + s + ", by " + c.name);
             x.sendResponseHeaders(204, -1);
         } else if (m.equals("POST") && p.length == 5 && p[1].equals("builds")) {
             Caller c = need(x, ReleaseStore.MANAGE);
@@ -565,6 +609,71 @@ final class ReleaseService implements AutoCloseable {
         boolean prerelease = b.has("prerelease") && b.get("prerelease").getAsBoolean();
         switch (store.registerLauncher(version, prerelease, notes, new ReleaseStore.Signed(sums, signature), listed, c.uuid, c.name)) {
             case NEW -> Log.info("Releases: launcher " + version + " registered by " + c.name + " (draft)");
+            case SAME -> { }
+            case CONFLICT -> throw new Refused(409, "version_exists");
+            case FILE_MISSING -> throw new Refused(409, "file_missing");
+        }
+        x.sendResponseHeaders(204, -1);
+    }
+
+    /**
+     * A version of an addon whose jar is already here: a statement about exactly this file, signed with the release key
+     * (which is not on this server), so that nobody but its owner can bring code into the players' games.
+     */
+    private void publishAddon(HttpExchange x, Caller c) throws IOException, SQLException, Refused {
+        JsonObject b = body(x);
+        String signature = text(b, "signature").strip();
+        String notes = b.has("notes") ? text(b, "notes") : null;
+        String icon = b.has("icon") ? text(b, "icon") : null;
+        byte[] statement;
+        try {
+            statement = Base64.getDecoder().decode(text(b, "statement"));
+        } catch (IllegalArgumentException e) {
+            throw new Refused(400, "invalid_statement");
+        }
+        PublicKey key = keys.get("production");
+        if (key == null || !ReleaseManifest.signed(statement, signature, key)) {
+            throw new Refused(400, "invalid_signature");
+        }
+        if (notes != null && notes.length() > 20_000) {
+            throw new Refused(400, "too_long");
+        }
+        JsonObject s;
+        try {
+            s = JsonParser.parseString(new String(statement, StandardCharsets.UTF_8)).getAsJsonObject();
+        } catch (RuntimeException e) {
+            throw new Refused(400, "invalid_statement");
+        }
+        String sha256 = text(s, "sha256");
+        if (!text(s, "type").equals("lumora-addon") || !ReleaseManifest.SHA256.matcher(sha256).matches()) {
+            throw new Refused(400, "invalid_statement");
+        }
+        if (icon != null && !ReleaseManifest.SHA256.matcher(icon).matches()) {
+            throw new Refused(400, "invalid_icon");
+        }
+        JsonObject d;
+        ReleaseStore.Registered r;
+        synchronized (disk) { // the clean-up does not take the files away in between
+            Path jar = path(sha256);
+            if (!Files.isRegularFile(jar) || icon != null && !Files.isRegularFile(path(icon))) {
+                throw new Refused(409, "file_missing");
+            }
+            try {
+                d = AddonJar.read(jar);
+            } catch (IllegalArgumentException e) {
+                throw new Refused(400, "invalid_addon: " + e.getMessage());
+            }
+            if (!text(s, "id").equals(text(d, "id")) || !text(s, "version").equals(text(d, "version"))
+                    || !text(s, "size").equals(Long.toString(Files.size(jar)))) {
+                throw new Refused(400, "statement_mismatch");
+            }
+            if (icon != null && !AddonJar.icon(path(icon))) {
+                throw new Refused(400, "invalid_icon");
+            }
+            r = store.publishAddon(d, sha256, new ReleaseStore.Signed(statement, signature), notes, icon, c.uuid, c.name);
+        }
+        switch (r) {
+            case NEW -> Log.info("Addons: " + text(d, "id") + "/" + text(d, "version") + " published by " + c.name);
             case SAME -> { }
             case CONFLICT -> throw new Refused(409, "version_exists");
             case FILE_MISSING -> throw new Refused(409, "file_missing");

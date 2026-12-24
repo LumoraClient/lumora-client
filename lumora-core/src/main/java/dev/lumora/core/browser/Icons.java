@@ -20,7 +20,7 @@ import java.util.concurrent.TimeUnit;
  * Server favicons and world icons as small pixel grids drawn with fills (no textures, so it works the same on every
  * Minecraft version). Images are decoded and scaled down (box filter) off the client thread.
  */
-final class Icons {
+public final class Icons {
     static final int MAX_BYTES = 512 * 1024;
     private static final int[] NONE = new int[0];
     private static final Map<String, int[]> CACHE = new ConcurrentHashMap<>();
@@ -67,7 +67,7 @@ final class Icons {
     }
 
     /** PNG to {@code size x size} ARGB pixels; empty array if it is not a readable image. */
-    static int[] decode(byte[] png, int size) {
+    public static int[] decode(byte[] png, int size) {
         if (png == null || png.length == 0 || png.length > MAX_BYTES) {
             return NONE;
         }

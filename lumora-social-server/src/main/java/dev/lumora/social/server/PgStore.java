@@ -37,7 +37,7 @@ import java.util.Set;
  */
 final class PgStore implements Persistence {
     /** Migrations in order; each runs once, inside a transaction. */
-    private static final String[] MIGRATIONS = {"V1__init.sql", "V2__releases.sql", "V3__launcher.sql"};
+    private static final String[] MIGRATIONS = {"V1__init.sql", "V2__releases.sql", "V3__launcher.sql", "V4__addons.sql"};
 
     private final String url;
     private final Properties props;

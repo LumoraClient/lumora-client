@@ -38,7 +38,7 @@ import java.util.Set;
  */
 public final class HubView implements AddonView {
     /** What the main area shows. */
-    public enum Page { MODULES, THEMES, PROFILES, SYSTEM, ADDONS }
+    public enum Page { MODULES, THEMES, PROFILES, SYSTEM, ADDONS, STORE }
 
     static final int TEXT = 0xFFE8EEFA;
     static final int MUTED = 0xFF8D9BB8;
@@ -146,8 +146,11 @@ public final class HubView implements AddonView {
     private int maxScroll;
     private float sideScroll;
     private int sideMax;
-    private int contentTop;
-    private int contentBottom;
+    int contentTop;
+    int contentBottom;
+    /** Size of the screen in the current frame. */
+    int screenWidth;
+    int screenHeight;
     private int sideTop;
     private int sideBottom;
     private int sideLeft;
@@ -167,9 +170,17 @@ public final class HubView implements AddonView {
     private final dev.lumora.core.addon.AddonLibrary library;
     private List<dev.lumora.core.addon.AddonLibrary.Entry> libraryEntries = List.of();
     private long libraryScannedAt;
+    private final dev.lumora.core.addon.AddonStore addonStore;
+    private final StorePage store;
 
     public HubView(LumoraCore core, HubHost host) {
+        this(core, host, core.addonStore());
+    }
+
+    /** Hub with another addon store (tests). */
+    HubView(LumoraCore core, HubHost host, dev.lumora.core.addon.AddonStore addonStore) {
         this.core = core;
+        this.addonStore = addonStore;
         this.host = host;
         Translations tr = core.translations();
         String lang = tr == null ? "" : tr.language();
@@ -177,18 +188,18 @@ public final class HubView implements AddonView {
         java.nio.file.Path config = core.platform().configDir();
         this.favorites = new Favorites(config == null ? null : config.resolve("lumora").resolve("favorites.json"),
                 core.taskService().io());
-        java.nio.file.Path addonsDir = core.platform().addonsDir();
-        this.library = new dev.lumora.core.addon.AddonLibrary(dev.lumora.core.addon.AddonLibrary.locate(addonsDir), addonsDir,
-                core.minecraftVersion());
+        this.library = addonStore.library();
+        this.store = new StorePage(this, addonStore, core.platform());
     }
 
-    /** Hub opened on a page (smoke test): 0 modules, 1 themes, 3 profiles, 4 system, 5 addons (2: modules, zoom is a settings page now). */
+    /** Hub opened on a page (smoke test): 0 modules, 1 themes, 3 profiles, 4 system, 5 addons, 6 addon store (2: modules, zoom is a settings page now). */
     public static void select(int index) {
         page = switch (index) {
             case 1 -> Page.THEMES;
             case 3 -> Page.PROFILES;
             case 4 -> Page.SYSTEM;
             case 5 -> Page.ADDONS;
+            case 6 -> Page.STORE;
             default -> Page.MODULES;
         };
         category = ALL;
@@ -567,6 +578,8 @@ public final class HubView implements AddonView {
         hits.clear();
         frameTipKey = null;
         frameTip = null;
+        screenWidth = width;
+        screenHeight = height;
         long now = System.currentTimeMillis();
         if (openedAt == 0) {
             openedAt = now;
@@ -656,8 +669,8 @@ public final class HubView implements AddonView {
         sideMax = 0;
         sideScroll = 0;
         int iy = sideTop;
-        sideItem(g, x + 8, iy, w - 16, ih, "all", "Addons", String.valueOf(cards.size()), page == Page.MODULES || page == Page.ADDONS,
-                mx, my, true, () -> open(Page.MODULES));
+        sideItem(g, x + 8, iy, w - 16, ih, "all", "Addons", String.valueOf(cards.size()),
+                page == Page.MODULES || page == Page.ADDONS || page == Page.STORE, mx, my, true, () -> open(Page.MODULES));
         iy += ih + gap;
         sideItem(g, x + 8, iy, w - 16, ih, "heart_full", t("Freunde", "Friends"), friendsBadge(), false, mx, my, true, host::openFriends);
         iy += ih + gap;
@@ -746,7 +759,8 @@ public final class HubView implements AddonView {
     }
 
     /**
-     * The tabs of the Addons page: all, favorites and the categories, then the addon library. Returns the height used.
+     * The tabs of the Addons page: all, favorites and the categories, then the addon library and the addon store.
+     * Returns the height used.
      */
     private int categoryTabs(HudGraphics g, int x, int y, int w, List<Card> cards, int mx, int my) {
         List<String> cats = new ArrayList<>(categories(cards));
@@ -782,6 +796,14 @@ public final class HubView implements AddonView {
             open(Page.ADDONS);
             libraryScannedAt = 0; // read the folder again
         });
+        cx += tw + 4;
+        String shop = store.tab();
+        tw = g.textWidth(shop) + HubGlyphs.SIZE + 14;
+        if (cx + tw > x + w && cx > x) {
+            cx = x;
+            cy += h + 4;
+        }
+        tab(g, cx, cy, tw, h, "store", shop, page == Page.STORE, mx, my, () -> open(Page.STORE));
         return cy + h - y;
     }
 
@@ -813,6 +835,7 @@ public final class HubView implements AddonView {
             case PROFILES -> t("Profile", "Profiles");
             case SYSTEM -> "System";
             case ADDONS -> t("Addon-Bibliothek", "Addon library");
+            case STORE -> store.title();
         };
         int titleX = left;
         g.push();
@@ -822,12 +845,14 @@ public final class HubView implements AddonView {
         g.pop();
 
         List<Card> shown = filter(cards, category, search, favorites.all());
-        if (page == Page.MODULES) {
+        List<dev.lumora.core.addon.AddonStore.Item> offers = page == Page.STORE ? store.shown(search) : List.of();
+        if (searchable()) {
             int sbw = Math.max(96, Math.min(170, (right - left) * 38 / 100));
             int sbh = 16;
             int sby = ty + (titleH - sbh) / 2;
             searchBox(g, right - sbw, sby, sbw, sbh, mx, my);
-            String count = shown.size() + (shown.size() == 1 ? t(" Modul", " module") : t(" Module", " modules"));
+            String count = page == Page.STORE ? store.count(offers.size())
+                    : shown.size() + (shown.size() == 1 ? t(" Modul", " module") : t(" Module", " modules"));
             int titleEnd = titleX + Math.round(g.textWidth("§l" + title) * titleScale);
             if (right - sbw - 8 - g.textWidth(count) > titleEnd + 8) {
                 g.rightText(count, right - sbw - 8, sby + 4, MUTED, false);
@@ -840,7 +865,7 @@ public final class HubView implements AddonView {
         int ly = ty + titleH + (compact ? 8 : 12);
         accentLine(g, x, ly, w);
         contentTop = ly + (compact ? 8 : 10);
-        if (page == Page.MODULES || page == Page.ADDONS) {
+        if (page == Page.MODULES || page == Page.ADDONS || page == Page.STORE) {
             contentTop += categoryTabs(g, left, contentTop, right - left, cards, mx, my) + (compact ? 6 : 8);
         }
         contentBottom = y + h - (compact ? 6 : 10);
@@ -857,6 +882,7 @@ public final class HubView implements AddonView {
             case PROFILES -> profiles(g, left, top, right - left, mx, my);
             case SYSTEM -> system(g, left, top, right - left, mx, my);
             case ADDONS -> addonsPage(g, left, top, right - left, mx, my);
+            case STORE -> store.render(g, left, top, right - left, offers, mx, my);
         };
         clipHits = false;
         g.disableScissor();
@@ -906,7 +932,8 @@ public final class HubView implements AddonView {
             text = text.substring(1);
         }
         if (text.isEmpty() && !searchFocused) {
-            g.text(trim(g, t("Module suchen…", "Search modules…"), max), tx, y + (h - 8) / 2, DIM, false);
+            g.text(trim(g, page == Page.STORE ? store.searchHint() : t("Module suchen…", "Search modules…"), max), tx, y + (h - 8) / 2,
+                    DIM, false);
         } else {
             g.text(text, tx, y + (h - 8) / 2, TEXT, false);
         }
@@ -1064,7 +1091,7 @@ public final class HubView implements AddonView {
     long tipDelay = TIP_DELAY;
 
     /** The element {@code key} is under the mouse this frame; its hover window comes from {@code tip}. */
-    private void offerTip(String key, java.util.function.Supplier<Tip> tip) {
+    void offerTip(String key, java.util.function.Supplier<Tip> tip) {
         frameTipKey = key;
         frameTip = tip;
     }
@@ -1583,7 +1610,7 @@ public final class HubView implements AddonView {
         return row(g, x, y, w, label, mx, my, (rx, ry) -> switchControl(g, rx, ry, on), () -> host.set(option, !on));
     }
 
-    private static void switchControl(HudGraphics g, int right, int y, boolean on) {
+    static void switchControl(HudGraphics g, int right, int y, boolean on) {
         int sw = 22;
         int x = right - sw;
         g.roundedRect(x, y + 1, sw, 11, 5, on ? LumoraTheme.accent() : 0xFF344150);
@@ -1853,6 +1880,7 @@ public final class HubView implements AddonView {
                 toast(error == null ? e.name() + t(" installiert: nach einem Neustart aktiv", " installed: active after a restart")
                         : t("Installieren fehlgeschlagen: ", "Install failed: ") + error);
                 libraryScannedAt = 0;
+                addonStore.refresh();
             });
         } else {
             boolean ok = e.status() == dev.lumora.core.addon.AddonLibrary.Status.INSTALLED;
@@ -1928,7 +1956,7 @@ public final class HubView implements AddonView {
         g.text(trim(g, value == null || value.isBlank() ? "?" : value, w - 18), x + 10, y + 19, color, false);
     }
 
-    private void button(HudGraphics g, int x, int y, int w, int h, String label, boolean primary, int mx, int my, Runnable action) {
+    void button(HudGraphics g, int x, int y, int w, int h, String label, boolean primary, int mx, int my, Runnable action) {
         boolean hover = in(mx, my, x, y, w, h) && (!clipHits || my >= contentTop && my < contentBottom);
         if (ButtonStyleModule.drawViewButton(g, this, label + x, x, y, w, h, hover)) {
             // the button design chosen under Themes
@@ -1996,8 +2024,18 @@ public final class HubView implements AddonView {
         return mx >= x && mx < x + w && my >= y && my < y + h;
     }
 
+    /** The mouse is over the visible part of the scrolling content. */
+    boolean visible(int my) {
+        return my >= contentTop && my < contentBottom;
+    }
+
+    /** The search box belongs to the module cards and to the addon store. */
+    private static boolean searchable() {
+        return page == Page.MODULES || page == Page.STORE;
+    }
+
     /** Click area; inside the scrolling content only its visible part counts. */
-    private void hit(int x, int y, int w, int h, Runnable action) {
+    void hit(int x, int y, int w, int h, Runnable action) {
         int y1 = y;
         int y2 = y + h;
         if (clipHits) {
@@ -2039,7 +2077,7 @@ public final class HubView implements AddonView {
     @Override
     public boolean keyPressed(int key, boolean ctrl, boolean shift) {
         if (ctrl && key == Keys.F) {
-            if (page != Page.MODULES) {
+            if (!searchable()) {
                 open(Page.MODULES);
             }
             searchFocused = true;
@@ -2073,7 +2111,7 @@ public final class HubView implements AddonView {
             return true; // the key that opened the hub
         }
         if (!searchFocused) {
-            if (page != Page.MODULES || ch == ' ') {
+            if (!searchable() || ch == ' ') {
                 return false;
             }
             searchFocused = true;
@@ -2083,6 +2121,11 @@ public final class HubView implements AddonView {
             scrollTarget = 0;
         }
         return true;
+    }
+
+    @Override
+    public void removed() {
+        store.removed();
     }
 
     @Override

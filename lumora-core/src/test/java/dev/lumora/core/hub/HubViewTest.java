@@ -128,7 +128,7 @@ class HubViewTest {
     void everyPageRendersOnSmallAndLargeScreens() {
         LumoraCore core = core();
         HubView view = new HubView(core, new FakeHost());
-        for (int page = 0; page < 6; page++) {
+        for (int page = 0; page < 7; page++) {
             HubView.select(page);
             for (int[] size : new int[][]{{320, 240}, {427, 240}, {854, 480}, {1280, 720}}) {
                 FakeGraphics g = new FakeGraphics();

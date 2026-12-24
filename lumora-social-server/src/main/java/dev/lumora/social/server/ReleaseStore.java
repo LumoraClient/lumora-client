@@ -1,8 +1,10 @@
 package dev.lumora.social.server;
 
 import com.google.gson.JsonArray;
+import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
+import dev.lumora.api.Version;
 
 import java.sql.Connection;
 import java.sql.DriverManager;
@@ -10,14 +12,18 @@ import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.util.ArrayList;
+import java.util.Base64;
+import java.util.Comparator;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Properties;
 import java.util.Set;
 
 /**
- * Builds, launcher versions, roles and pipeline tokens in PostgreSQL ({@code db/V2__releases.sql}, {@code V3__launcher.sql}). It has its own connection, so a busy
+ * Builds, launcher versions, roles and pipeline tokens in PostgreSQL ({@code db/V2__releases.sql}, {@code V3__launcher.sql},
+ * {@code V4__addons.sql}). It has its own connection, so a busy
  * release never delays the chat. {@link PgStore} runs the migrations before this is used.
  */
 final class ReleaseStore implements AutoCloseable {
@@ -234,7 +240,7 @@ final class ReleaseStore implements AutoCloseable {
     /**
      * Forgets snapshots beyond the newest {@code keep}, except a recommended one and blocked ones (launchers have to
      * learn about those), then every file that nothing uses any more. Files added after {@code before} stay: their
-     * build may be about to be registered. Production builds and launcher versions are never touched.
+     * build may be about to be registered. Production builds, launcher versions and addons are never touched.
      *
      * @return the forgotten files, to be deleted from the disk
      */
@@ -248,7 +254,8 @@ final class ReleaseStore implements AutoCloseable {
                 audit(c, null, "build_cleanup", "snapshot/" + id, null);
             }
             return strings(c, "DELETE FROM release_files r WHERE added < ? AND NOT EXISTS (SELECT 1 FROM build_files f WHERE f.sha256 = r.sha256) "
-                    + "AND NOT EXISTS (SELECT 1 FROM launcher_files l WHERE l.sha256 = r.sha256) RETURNING sha256", before);
+                    + "AND NOT EXISTS (SELECT 1 FROM launcher_files l WHERE l.sha256 = r.sha256) "
+                    + "AND NOT EXISTS (SELECT 1 FROM addon_versions a WHERE a.sha256 = r.sha256) AND NOT EXISTS (SELECT 1 FROM addons i WHERE i.icon = r.sha256) RETURNING sha256", before);
         });
     }
 
@@ -331,6 +338,140 @@ final class ReleaseStore implements AutoCloseable {
             boolean ok = update(c, "UPDATE launcher_releases SET status = ? WHERE version = ?", status, version) == 1;
             if (ok) {
                 audit(c, actor, "launcher_status", version, by + ": " + status);
+            }
+            return ok;
+        });
+    }
+
+    // ---------------------------------------------------------------- addon store
+
+    /**
+     * The addons with their versions, the newest version first. Without {@code all} only released versions; an addon
+     * without one is not in the list.
+     */
+    JsonArray addons(boolean all) throws SQLException {
+        Map<String, JsonObject> addons = new LinkedHashMap<>();
+        Map<String, List<JsonObject>> versions = new LinkedHashMap<>();
+        tx(c -> {
+            try (PreparedStatement ps = prepare(c, "SELECT a.id, a.icon, a.created, a.downloads, v.descriptor, v.sha256, f.size, v.statement, v.signature, "
+                    + "v.notes, v.status, v.published FROM addons a JOIN addon_versions v ON v.addon = a.id JOIN release_files f ON f.sha256 = v.sha256 "
+                    + "WHERE ? OR v.status = 'active' ORDER BY a.id", all); ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    String id = rs.getString(1);
+                    if (!addons.containsKey(id)) {
+                        JsonObject a = new JsonObject();
+                        a.addProperty("id", id);
+                        a.addProperty("icon", rs.getString(2));
+                        a.addProperty("created", rs.getLong(3));
+                        a.addProperty("downloads", rs.getLong(4));
+                        addons.put(id, a);
+                        versions.put(id, new ArrayList<>());
+                    }
+                    JsonObject v = JsonParser.parseString(rs.getString(5)).getAsJsonObject();
+                    v.addProperty("sha256", rs.getString(6));
+                    v.addProperty("size", rs.getLong(7));
+                    v.addProperty("statement", Base64.getEncoder().encodeToString(rs.getBytes(8)));
+                    v.addProperty("signature", rs.getString(9));
+                    v.addProperty("notes", rs.getString(10));
+                    v.addProperty("status", rs.getString(11));
+                    v.addProperty("published", rs.getLong(12));
+                    versions.get(id).add(v);
+                }
+            }
+            return null;
+        });
+        JsonArray out = new JsonArray();
+        addons.forEach((id, a) -> {
+            List<JsonObject> list = versions.get(id);
+            list.sort(Comparator.comparing((JsonObject v) -> Version.parse(v.get("version").getAsString())).reversed());
+            a.addProperty("updated", list.stream().mapToLong(v -> v.get("published").getAsLong()).max().orElse(0));
+            JsonArray vs = new JsonArray();
+            for (JsonObject v : list) {
+                v.remove("id");
+                // what the addon is called: as in its newest version
+                for (String k : new String[]{"name", "description", "authors"}) {
+                    JsonElement e = v.remove(k);
+                    if (!a.has(k)) {
+                        a.add(k, e);
+                    }
+                }
+                vs.add(v);
+            }
+            a.add("versions", vs);
+            out.add(a);
+        });
+        return out;
+    }
+
+    /** Hash of the jar of a released version, or null; counts the download if asked to. */
+    String addonFile(String id, String version, boolean count) throws SQLException {
+        return tx(c -> {
+            String sha256 = strings(c, "SELECT sha256 FROM addon_versions WHERE addon = ? AND version = ? AND status = 'active'", id, version)
+                    .stream().findFirst().orElse(null);
+            if (sha256 != null && count) {
+                update(c, "UPDATE addons SET downloads = downloads + 1 WHERE id = ?", id);
+            }
+            return sha256;
+        });
+    }
+
+    /** Hash of the picture of an addon that has a released version, or null. */
+    String addonIcon(String id) throws SQLException {
+        return tx(c -> strings(c, "SELECT icon FROM addons a WHERE id = ? AND icon IS NOT NULL AND EXISTS "
+                + "(SELECT 1 FROM addon_versions v WHERE v.addon = a.id AND v.status = 'active')", id)).stream().findFirst().orElse(null);
+    }
+
+    /**
+     * Publishes a version at once. A published version never changes its file; publishing the same file again only
+     * renews the notes and the picture.
+     *
+     * @param notes null = unchanged
+     * @param icon  null = unchanged
+     */
+    Registered publishAddon(JsonObject descriptor, String sha256, Signed statement, String notes, String icon, String actor, String by) throws SQLException {
+        String id = descriptor.get("id").getAsString();
+        String version = descriptor.get("version").getAsString();
+        return tx(c -> {
+            for (String f : icon == null ? List.of(sha256) : List.of(sha256, icon)) {
+                if (strings(c, "SELECT sha256 FROM release_files WHERE sha256 = ?", f).isEmpty()) {
+                    return Registered.FILE_MISSING;
+                }
+            }
+            long now = System.currentTimeMillis();
+            update(c, "INSERT INTO addons (id, created) VALUES (?, ?) ON CONFLICT DO NOTHING", id, now);
+            strings(c, "SELECT id FROM addons WHERE id = ? FOR UPDATE", id); // one publication of an addon at a time
+            List<String> old = strings(c, "SELECT sha256 FROM addon_versions WHERE addon = ? AND version = ?", id, version);
+            if (!old.isEmpty() && !old.get(0).equals(sha256)) {
+                return Registered.CONFLICT;
+            }
+            if (old.isEmpty()) {
+                // "1.2" and "1.2.0" are the same version for the client
+                Version v = Version.parse(version);
+                for (String other : strings(c, "SELECT version FROM addon_versions WHERE addon = ?", id)) {
+                    if (Version.parse(other).compareTo(v) == 0) {
+                        return Registered.CONFLICT;
+                    }
+                }
+                update(c, "INSERT INTO addon_versions (addon, version, descriptor, sha256, statement, signature, status, published) VALUES (?, ?, ?, ?, ?, ?, 'active', ?)",
+                        id, version, descriptor.toString(), sha256, statement.manifest(), statement.signature(), now);
+            }
+            if (notes != null) {
+                update(c, "UPDATE addon_versions SET notes = ? WHERE addon = ? AND version = ?", notes, id, version);
+            }
+            if (icon != null) {
+                update(c, "UPDATE addons SET icon = ? WHERE id = ?", icon, id);
+            }
+            audit(c, actor, "addon_publish", id + "/" + version, by);
+            return old.isEmpty() ? Registered.NEW : Registered.SAME;
+        });
+    }
+
+    /** Takes a version out of the store or puts it back. */
+    boolean setAddonStatus(String id, String version, String status, String actor, String by) throws SQLException {
+        return tx(c -> {
+            boolean ok = update(c, "UPDATE addon_versions SET status = ? WHERE addon = ? AND version = ?", status, id, version) == 1;
+            if (ok) {
+                audit(c, actor, "addon_status", id + "/" + version, by + ": " + status);
             }
             return ok;
         });
