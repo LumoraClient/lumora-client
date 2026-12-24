@@ -73,7 +73,7 @@ Je Build ein unveränderliches Dokument, Schema-Version `1`:
 ```
 
 - **Nur Nötiges laden:** `minecraft` und `loader` sagen, wofür eine Datei gebraucht wird. Statt 152 MB lädt ein Spieler
-  den Loader, LumoraVoice und die JARs seiner Versionen. Fehlt später eine Version, lädt der Launcher sie vor dem Start nach.
+  den Loader und die JARs seiner Versionen. Fehlt später eine Version, lädt der Launcher sie vor dem Start nach.
 - **Signatur:** Ed25519 über die exakten Bytes. Zwei Schlüssel: Production nimmt nur den vorhandenen Release-Schlüssel an, der
   nie in die CI kommt. Snapshot hat einen eigenen. Wer die CI übernimmt, kann damit keinen Production-Build ausgeben.
 - **Prüfungen:** Kanal und Build-ID müssen zur Anfrage passen, Pfade bestehen nur aus einfachen Namen, doppelte Pfade, falsche
@@ -107,8 +107,9 @@ Tabellen (Migration `V2`): `builds`, `build_files`, `release_files`, `role_permi
 Verwaltungsaktion steht in `audit_logs`. Manifest und Dateien eines veröffentlichten Builds lassen sich nicht ändern, nur Status
 und Texte.
 
-Aufräumen: Nach jedem neuen Build und beim Start behält der Server die neuesten 20 Snapshots, dazu den empfohlenen und
-gesperrte. Ältere vergisst er samt der Dateien, die kein anderer Build und keine Launcher-Version mehr braucht. Dateien, die
+Aufräumen: Es gibt immer nur **einen** Snapshot. Ein neuer ersetzt ihn, sobald er angemeldet ist; wird ein älterer Build erst
+danach fertig, nimmt der Server ihn nicht an (`superseded`). Nur gesperrte bleiben zusätzlich stehen, damit die Launcher davon
+erfahren. Den ersetzten Snapshot vergisst der Server samt der Dateien, die kein anderer Build und keine Launcher-Version mehr braucht. Dateien, die
 jünger als 24 Stunden sind, bleiben immer, weil ihr Build noch angemeldet werden kann. Production-Builds, Launcher-Versionen
 und Addons löscht der Server nie. Auf den Rechnern der Spieler ändert sich dadurch nichts.
 

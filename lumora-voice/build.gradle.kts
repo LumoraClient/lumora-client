@@ -1,14 +1,13 @@
-// LumoraVoice, built into the Lumora Client: voice chat for Laby Voice, Simple Voice Chat and Plasmo Voice with spatial
+// LumoraVoice, an addon for the Lumora Client: voice chat for Laby Voice, Simple Voice Chat and Plasmo Voice with spatial
 // sound and speaker display, for every Minecraft version (1.8.9 to 26.3). The code only uses the Lumora API.
-// The audio libraries (Opus, RNNoise with its natives, Kotlin) make the jar about 18 MB, so it is not copied into every
-// client jar: the launcher ships it once (bundled/lumora-voice.jar) and hands it to the game as a built-in addon
-// (-Dlumora.builtinAddons, see dev.lumora.core.addon.BuiltInAddons). Formerly the separate addon LumoraVoice 0.9.8.
+// Players install it from the addon store (docs/ADDON_STORE.md); neither the client nor the launcher brings it. The audio
+// libraries (Opus, RNNoise with its natives, Kotlin) make the jar about 18 MB.
 plugins {
     `java-library`
 }
 
-/** Version of the voice module itself (the addon descriptor); 1.0.0 = first version built into the client. */
-val voiceVersion = "1.0.0"
+/** Version of the addon: raise it for every release in the store. 1.0.0 was built into the client (0.3.106 to 0.3.107). */
+val voiceVersion = "1.1.0"
 
 base {
     archivesName.set("lumora-voice")
@@ -69,7 +68,7 @@ tasks.processResources {
 }
 
 tasks.jar {
-    archiveFileName.set("lumora-voice.jar")
+    archiveFileName.set("lumora-voice-$voiceVersion.jar")
     // the bundled libraries flat inside the jar; a path shipped by two libraries fails the build instead of
     // silently dropping one copy
     inputs.files(bundled)

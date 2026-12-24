@@ -3,7 +3,7 @@
   "id": "lumoravoice",
   "name": "LumoraVoice",
   "version": "${version}",
-  "description": "Sprachchat mit Laby Voice, Simple Voice Chat und Plasmo Voice, räumlichem Klang und Sprecheranzeige (fest im Client)",
+  "description": "Sprachchat mit Laby Voice, Simple Voice Chat und Plasmo Voice, räumlichem Klang und Sprecheranzeige",
   "authors": ["Lumora"],
   "api": "1.5.0",
   "minecraft": ["*"],

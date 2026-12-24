@@ -30,8 +30,6 @@ dependencies {
     for (v in versions("lumoraForgeVersions")) {
         bundledMod(project(path = ":client-mc$v", configuration = "forgeElements")) { isTransitive = false }
     }
-    // LumoraVoice, built into the client but shipped once (bundled/lumora-voice.jar, -Dlumora.builtinAddons)
-    bundledMod(project(path = ":lumora-voice", configuration = "runtimeElements")) { isTransitive = false }
     // the Lumora Loader (starts profiles with loader "lumora" without a mod loader)
     bundledMod(project(path = ":lumora-loader", configuration = "runtimeElements")) { isTransitive = false }
 }

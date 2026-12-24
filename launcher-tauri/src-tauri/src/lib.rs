@@ -255,7 +255,7 @@ impl From<game::error::GameError> for UiError {
     }
 }
 
-/// The launcher's `bundled` folder (Lumora Client, Loader, LumoraVoice): `LUMORA_BUNDLED_DIR` for development,
+/// The launcher's `bundled` folder (Lumora Client, Loader): `LUMORA_BUNDLED_DIR` for development,
 /// else where the installer puts it. Only read: in the macOS app every written file would break the signature.
 fn bundled_dir() -> std::path::PathBuf {
     if let Some(v) = std::env::var_os("LUMORA_BUNDLED_DIR").filter(|v| !v.is_empty()) {

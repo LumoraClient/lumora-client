@@ -31,6 +31,21 @@ Das Werkzeug liest den Verwaltungs-Token aus `~/.lumora-signing/release-admin.to
 `~/.lumora-signing/release-ed25519.key`. Beide bleiben auf dem Rechner. Der Token der Build-Pipeline darf keine Addons
 veröffentlichen.
 
+## LumoraVoice
+
+Der Sprachchat ist ein Addon aus dem Store (Id `lumoravoice`). Launcher und Client bringen ihn nicht mehr mit; sein Quellcode
+bleibt hier in `lumora-voice/`. Für eine neue Version `voiceVersion` in `lumora-voice/build.gradle.kts` erhöhen, dann:
+
+```bash
+./gradlew :lumora-voice:build
+node launcher-tauri/scripts/addons.mjs publish lumora-voice/build/libs/lumora-voice-1.1.0.jar --notes "…"
+```
+
+- Die Einstellungen liegen weiter in `config/lumoravoice.json` der Instanz. Wer den eingebauten Sprachchat hatte, behält sie,
+  sobald er das Addon installiert.
+- Client 0.3.106 bis 0.3.107 und Snapshots aus dieser Zeit haben den Sprachchat eingebaut. Der Store zeigt dort „Fest eingebaut“,
+  und der Launcher übergibt ihn diesen Builds weiterhin.
+
 ## Sicherheit
 
 Ein Addon ist Code, der im Spiel jedes Nutzers läuft. Deshalb zählt nicht, was der Server sagt, sondern eine Erklärung, die auf

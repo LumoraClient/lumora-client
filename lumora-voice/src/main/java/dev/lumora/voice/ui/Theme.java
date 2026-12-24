@@ -11,7 +11,7 @@ import java.util.Map;
 import java.util.function.Supplier;
 
 /**
- * UI colors of LumoraVoice: built into the client, they follow the look chosen in the Lumora hub ({@link #follow}:
+ * UI colors of LumoraVoice: in the client they follow the look chosen in the Lumora hub ({@link #follow}:
  * accent colour, surfaces, borders, text); the defaults below are used outside the client (tests). {@code assets/lumoravoice/theme.json} documents them; the Lumora addon can pass a
  * resource-pack override through {@link #reload(Supplier)}. Colors: {@code "#RRGGBB"} or {@code "#AARRGGBB"}.
  */

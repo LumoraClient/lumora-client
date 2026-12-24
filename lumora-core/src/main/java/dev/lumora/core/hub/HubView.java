@@ -1830,7 +1830,7 @@ public final class HubView implements AddonView {
         }
         String label;
         boolean action = false;
-        // an addon that is part of the client now (LumoraVoice): nothing to install or update from the library
+        // an addon that is part of the client: nothing to install or update from the library
         boolean builtIn = core.addonManager().record(e.id()).map(r -> r.descriptor().builtIn()).orElse(false);
         switch (builtIn ? dev.lumora.core.addon.AddonLibrary.Status.INSTALLED : e.status()) {
             case INSTALLED -> label = builtIn ? t("Fest eingebaut", "Built in") : t("Installiert", "Installed");

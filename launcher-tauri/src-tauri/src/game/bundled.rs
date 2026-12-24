@@ -1,5 +1,5 @@
 //! The Lumora files a game starts with: those of an installed build (`crate::builds`) or the ones shipped with the
-//! launcher (`bundled/`): the Lumora Client per version, the Lumora Loader and LumoraVoice.
+//! launcher (`bundled/`): the Lumora Client per version and the Lumora Loader.
 //! `bundled-mods.json` maps each file name to its SHA-512 (written by the Gradle build), so a tampered or truncated
 //! file is refused. Same format and checks as the Java launcher's `BundledMods`, `ModInstaller` and `BuiltInAddons`.
 
@@ -15,6 +15,7 @@ use crate::fsutil;
 
 pub const INDEX: &str = "bundled-mods.json";
 pub const LOADER_JAR: &str = "lumora-loader.jar";
+/// The voice chat of builds from before it became an addon of the store; newer builds do not have it.
 pub const VOICE: &str = "lumora-voice.jar";
 pub const MANAGED_LIST: &str = ".lumora-managed.json";
 
@@ -115,10 +116,12 @@ pub fn place(sources: Vec<(String, PathBuf)>, dir: &Path) -> GResult<Vec<PathBuf
     Ok(out)
 }
 
-/// `-Dlumora.builtinAddons=<copy>` for LumoraVoice, or None (not shipped, or broken: the game starts without it).
+/// `-Dlumora.builtinAddons=<copy>` for an older build that still brings LumoraVoice, else None (also when the file is
+/// broken: the game starts without it).
 /// The game gets a copy named after its hash in `<lumora>/builtin/`, since a running game keeps its file locked.
 pub fn builtin_addons_prop(bundled: &Bundled, lumora_dir: &Path) -> Option<String> {
     if !bundled.contains(VOICE) {
+        remove_staged(&lumora_dir.join("builtin"), None);
         return None;
     }
     let staged = bundled.verified(VOICE).and_then(|src| stage(&src, &lumora_dir.join("builtin")));
@@ -141,14 +144,19 @@ fn stage(src: &Path, dir: &Path) -> GResult<PathBuf> {
         std::fs::copy(src, &tmp)?;
         std::fs::rename(&tmp, &target)?;
     }
-    for e in std::fs::read_dir(dir)?.flatten() {
+    remove_staged(dir, Some(&target));
+    Ok(target)
+}
+
+/// Removes the copies of the voice chat in `dir` except `keep`.
+fn remove_staged(dir: &Path, keep: Option<&Path>) {
+    for e in std::fs::read_dir(dir).into_iter().flatten().flatten() {
         let name = e.file_name().to_string_lossy().to_string();
-        if name.starts_with("lumora-voice-") && name.ends_with(".jar") && e.path() != target {
+        if name.starts_with("lumora-voice-") && name.ends_with(".jar") && Some(e.path().as_path()) != keep {
             // still used by a running game: removed next time
             let _ = std::fs::remove_file(e.path());
         }
     }
-    Ok(target)
 }
 
 #[cfg(test)]
@@ -203,5 +211,20 @@ mod tests {
         assert!(prop.starts_with("-Dlumora.builtinAddons="));
         let files: Vec<_> = std::fs::read_dir(lumora.path().join("builtin")).unwrap().flatten().collect();
         assert_eq!(files.len(), 1);
+    }
+
+    #[test]
+    fn a_build_without_voice_leaves_no_copy_behind() {
+        let src = tempfile::tempdir().unwrap();
+        let lumora = tempfile::tempdir().unwrap();
+        let dir = lumora.path().join("builtin");
+        let b = bundle(src.path(), &[("a.jar", b"one")]);
+        assert!(builtin_addons_prop(&b, lumora.path()).is_none(), "no folder yet");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("lumora-voice-old.jar"), b"x").unwrap();
+        std::fs::write(dir.join("other.jar"), b"x").unwrap();
+        assert!(builtin_addons_prop(&b, lumora.path()).is_none());
+        assert!(!dir.join("lumora-voice-old.jar").exists());
+        assert!(dir.join("other.jar").exists(), "only the voice chat's own copies");
     }
 }
