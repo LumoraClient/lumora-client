@@ -68,7 +68,7 @@ Die erzeugten EXEs sind **nicht signiert**. Windows SmartScreen warnt deshalb be
 
 ## Teststatus dieses Standes
 
-**0.4.0 (vorbereitet am 2026-12-24, noch nicht veröffentlicht):**
+**0.4.0 (2026-12-24):**
 - **Inhalt:** Neuer Launcher (Rust/Tauri) statt des Java-Launchers, Lumora-Builds vom eigenen Server, Addon-Store, API 1.14 (Tab-Liste), LumoraVoice nur noch als Addon. Siehe `CHANGELOG.md`.
 - **Build:** `gradlew build` erfolgreich, 751 Tests ohne Fehler. `npm run check` ohne Fehler, `cargo test --workspace` 202 bestanden, 2 übersprungen. `gradlew :launcher:releaseDist` erfolgreich.
 - **Smoke-Test** mit dem Launcher 0.4.0 (stumm, Test-Home): 1.8.9, 26.1.2 und 26.3 bestanden. Die übrigen 13 Versionen für diesen Stand nicht gestartet.
