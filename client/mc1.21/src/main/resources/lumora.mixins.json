@@ -76,6 +76,7 @@
     "platform.BuiltInPackSourceMixin",
     "platform.PackRepositoryMixin",
     "platform.DiscardedPayloadMixin",
+    "platform.RawPayloadMixin",
     "platform.ClientCustomPayloadMixin",
     "perf.GuiGraphicsManagedAccessor",
     "perf.EntityCullableMixin",

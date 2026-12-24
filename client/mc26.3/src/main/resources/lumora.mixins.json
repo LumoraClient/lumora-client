@@ -97,6 +97,7 @@
     "platform.BuiltInPackSourceMixin",
     "platform.PackRepositoryMixin",
     "platform.DiscardedPayloadMixin",
+    "platform.RawPayloadMixin",
     "platform.ClientCustomPayloadMixin",
     "perf.EntityCullableMixin",
     "perf.BlockEntityCullableMixin",

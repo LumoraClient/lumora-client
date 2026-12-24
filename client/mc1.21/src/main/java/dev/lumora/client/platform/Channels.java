@@ -2,6 +2,7 @@ package dev.lumora.client.platform;
 
 import io.netty.buffer.ByteBuf;
 import net.minecraft.client.Minecraft;
+import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.common.ServerboundCustomPayloadPacket;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
@@ -17,7 +18,9 @@ import java.util.function.BiConsumer;
  * {@code DiscardedPayload} and drops their bytes; for registered channels {@code DiscardedPayloadMixin} hands out
  * {@link #codec} instead, which keeps the bytes in a {@link Raw} payload. {@code ClientCustomPayloadMixin} delivers
  * those on the client thread. Registered channels are announced to the server with {@code minecraft:register}
- * when a world is joined (servers such as Paper only send to channels a client registered).
+ * when a world is joined (servers such as Paper only send to channels a client registered). Next to other mods the codec
+ * of a channel may be theirs (Fabric API owns {@code minecraft:register}) and cannot encode a {@link Raw}
+ * payload, so {@code RawPayloadMixin} writes it with {@link #write} instead.
  */
 public final class Channels {
     public static final ResourceLocation REGISTER = ResourceLocation.fromNamespaceAndPath("minecraft", "register");
@@ -64,6 +67,12 @@ public final class Channels {
             buf.readBytes(data);
             return new Raw(t, data);
         });
+    }
+
+    /** Writes the channel id and the bytes, without the codec registered for the channel. */
+    public static void write(FriendlyByteBuf buf, Raw payload) {
+        buf.writeResourceLocation(payload.type().id());
+        buf.writeBytes(payload.data());
     }
 
     /** Network thread: hands a received payload to its receiver on the client thread. */
