@@ -1,6 +1,56 @@
 {
   "news": [
     {
+      "id": "lumora-new-launcher",
+      "date": "2026-12-24",
+      "author": "Lumora",
+      "version": "0.4.0",
+      "title": "Der neue Lumora Launcher ist da",
+      "text": "Komplett neu geschrieben, mit gewohntem Aussehen: Der Launcher braucht kein eigenes Java mehr und hält den Lumora Client selbst aktuell.",
+      "image": "launcher.png",
+      "body": [
+        {
+          "p": "Version 0.4.0 bringt einen komplett neuen Launcher. Aussehen und Funktionen kennst du, darunter ist alles neu:"
+        },
+        {
+          "list": [
+            "Deine Daten bleiben: Konten, Instanzen, Welten, Spielzeit und Einstellungen aus dem alten Launcher werden beim ersten Start übernommen.",
+            "Updates ohne neues Setup: Neue Versionen des Lumora Clients lädt der Launcher beim Start selbst, und nur die Dateien, die sich geändert haben.",
+            "Jederzeit zurück: Unter „Builds“ siehst du alle installierten Versionen und kannst wieder auf eine ältere wechseln.",
+            "Geprüft: Installiert wird nur, was von Lumora signiert ist."
+          ]
+        },
+        {
+          "p": "Der Sprachchat ist jetzt wieder ein Addon. Wenn du ihn nutzt, installiere LumoraVoice im Addon-Store des Lumora Hubs. Deine Einstellungen bleiben erhalten."
+        }
+      ]
+    },
+    {
+      "id": "lumora-addon-store",
+      "date": "2026-12-24",
+      "author": "Lumora",
+      "version": "0.4.0",
+      "title": "Der Addon-Store: Addons direkt im Spiel installieren",
+      "text": "Im Lumora Hub findest du jetzt alle Addons an einem Ort: suchen, installieren, aktualisieren und entfernen, ohne Dateien zu kopieren.",
+      "image": "news-addon-store.png",
+      "body": [
+        {
+          "p": "Den Addon-Store öffnest du im Lumora Hub (Rechte Umschalttaste) über den Reiter „Addon-Store“:"
+        },
+        {
+          "list": [
+            "Installieren mit einem Klick: Du siehst vorher, für welche Versionen ein Addon ist und was es darf.",
+            "Immer aktuell: Gibt es eine neue Version, zeigt der Store sie an. Die Hinweise kannst du abschalten.",
+            "Sicher: Lumora installiert nur Addons, die vom Lumora-Team signiert sind.",
+            "Zum Start dabei: Better Tablist, LumoraVoice, Spotify, BuildingUtilities, Baublase und Session Timer."
+          ]
+        },
+        {
+          "p": "Eigene Addons aus dem Ordner „addons“ funktionieren weiter wie bisher."
+        }
+      ]
+    },
+    {
       "id": "lumora-voice-builtin",
       "date": "2026-11-27",
       "author": "Lumora",

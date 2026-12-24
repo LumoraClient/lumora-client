@@ -1,5 +1,24 @@
 # Änderungen
 
+## 0.4.0 (2026-12-24)
+
+### Launcher
+- **Neuer Launcher:** Der Lumora Launcher ist komplett neu geschrieben (Rust statt Java), mit demselben Aussehen und denselben Funktionen. Er bringt kein eigenes Java mehr mit und wird normal installiert, ohne Adminrechte.
+- **Umstieg ohne Verluste:** Wer bisher den alten Launcher nutzt, bekommt den neuen über das gewohnte Update. Konten, Instanzen, Welten, Spielzeit und Einstellungen werden beim ersten Start übernommen, die alten Programmdateien entfernt er selbst.
+- **Updates ohne neues Setup:** Neue Versionen des Lumora Clients lädt der Launcher beim Start selbst und nur die geänderten Dateien. Die Seite „Builds“ zeigt alle installierten Versionen, zurück auf eine ältere geht es jederzeit.
+- **Updates vom Lumora-Server:** Der Launcher fragt zuerst den eigenen Server und nimmt GitHub als Ersatz. Installiert wird nur, was mit dem Release-Schlüssel signiert ist.
+- **Kleine Bildschirme:** Das Fenster ist beim Öffnen nie größer als der freie Platz neben der Taskleiste.
+
+### Client
+- **Addon-Store:** Eine neue Seite im Lumora Hub zeigt alle Addons vom Lumora-Server. Suchen, installieren, aktualisieren und entfernen geht direkt im Spiel, auf Wunsch mit Hinweis bei neuen Versionen.
+- **Eigene Tab-Listen:** Addons können Minecrafts Tab-Liste durch eine eigene ersetzen, in allen Versionen von 1.8.9 bis 26.3. Das erste ist „Better Tablist“ im Addon-Store.
+- **Sprachchat ist wieder ein Addon:** LumoraVoice ist nicht mehr fest eingebaut. Installiere es im Addon-Store, deine Einstellungen bleiben erhalten.
+- **Behoben:** Mit Sprachchat und Fabric API brach der Beitritt zu Servern mit „Failed to encode packet“ ab (1.20.6 bis 26.3).
+- **Behoben:** Durchscheinender Text direkt nach einer Fläche wurde in 1.8.9 und 1.12.2 deckend gezeichnet.
+
+### Für Addon-Entwickler
+- **Lumora API 1.14:** `AddonContext.tabList()` mit der Berechtigung `tablist`, siehe `docs/API_REFERENCE.md`. Addons für 1.0 bis 1.13 laden unverändert weiter.
+
 ## 0.3.107 (2026-11-27)
 
 ### Launcher
