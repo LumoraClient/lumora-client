@@ -452,3 +452,7 @@ Zeichen einer eigenen Schrift (`ChatIcons.Icon(font, glyph)`), wie die Namenssch
 Hover-Texte der Nachricht bleiben, Kopieren gibt `:name:` zurück, nur die eigene Anzeige ändert sich. Auf 1.8.9 und
 1.12.2 (keine eigenen Schriften) bleibt der Text stehen. Lumoras eingebautes Modul *Emoji Chat* (Twemoji, Picker,
 Vorschläge beim Tippen von `:jo`) ist genau mit dieser API gebaut.
+
+## 12. Im Addon-Store veröffentlichen
+
+Addons, die Lumora veröffentlicht, installieren die Spieler mit einem Klick im Lumora-Hub: [ADDON_STORE.md](ADDON_STORE.md).

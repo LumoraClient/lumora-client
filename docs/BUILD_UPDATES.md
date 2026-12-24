@@ -101,6 +101,7 @@ wie bisher). Kein neuer offener Port.
 | `GET /api/v1/launcher`, `/launcher/{version}/{datei}` | alle; Entwürfe nur mit Berechtigung zum Verwalten |
 | `POST /api/v1/admin/launcher` | Berechtigung zum Hochladen (legt einen Entwurf an) |
 | `POST /api/v1/admin/launcher/{version}/status` | Berechtigung zum Verwalten |
+| `GET /api/v1/addons …`, `POST /api/v1/admin/addons …` | der Addon-Store, siehe [ADDON_STORE.md](ADDON_STORE.md) |
 
 Tabellen (Migration `V2`): `builds`, `build_files`, `release_files`, `role_permissions`, `release_tokens` (nur als Hash). Jede
 Verwaltungsaktion steht in `audit_logs`. Manifest und Dateien eines veröffentlichten Builds lassen sich nicht ändern, nur Status
@@ -108,8 +109,8 @@ und Texte.
 
 Aufräumen: Nach jedem neuen Build und beim Start behält der Server die neuesten 20 Snapshots, dazu den empfohlenen und
 gesperrte. Ältere vergisst er samt der Dateien, die kein anderer Build und keine Launcher-Version mehr braucht. Dateien, die
-jünger als 24 Stunden sind, bleiben immer, weil ihr Build noch angemeldet werden kann. Production-Builds und Launcher-Versionen
-löscht der Server nie. Auf den Rechnern der Spieler ändert sich dadurch nichts.
+jünger als 24 Stunden sind, bleiben immer, weil ihr Build noch angemeldet werden kann. Production-Builds, Launcher-Versionen
+und Addons löscht der Server nie. Auf den Rechnern der Spieler ändert sich dadurch nichts.
 
 Status: `draft`, `active`, `deprecated`, `withdrawn` (keine automatische Installation), `blocked` (startet nicht), `archived`.
 

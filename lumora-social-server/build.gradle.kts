@@ -6,6 +6,8 @@ plugins {
 
 dependencies {
     implementation(project(":lumora-social"))
+    // versions and version ranges of addons mean the same as in the client
+    implementation(project(":lumora-api"))
     implementation(libs.gson)
     implementation("org.postgresql:postgresql:42.7.7")
     // real PostgreSQL in the tests (binaries from Maven Central, started in a temporary folder)

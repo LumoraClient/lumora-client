@@ -59,6 +59,7 @@ public final class LumoraCore implements Lumora {
     private final HudRenderer renderer;
     private final AddonManager addons;
     private final dev.lumora.core.addon.JarAddonLoader jarAddons;
+    private final dev.lumora.core.addon.AddonStore addonStore;
     private final HudEditor hudEditor;
     private final dev.lumora.core.net.ChannelRegistry channels;
     private final dev.lumora.core.render.NameTagRegistry nameTags;
@@ -126,6 +127,7 @@ public final class LumoraCore implements Lumora {
         this.hangWatchdog = HangWatchdog.fromSystemProperty(platform::gameDir, log);
         this.addons = new AddonManager(this, dir.resolve("addons.json"), dir.resolve("addons"));
         this.jarAddons = new dev.lumora.core.addon.JarAddonLoader(platform.addonsDir(), platform.addonParentLoader(), log);
+        this.addonStore = dev.lumora.core.addon.AddonStore.create(this, notifications);
         this.hudEditor = new HudEditor() {
             @Override
             public void open() {
@@ -211,6 +213,7 @@ public final class LumoraCore implements Lumora {
             started = true;
             keybinds.register("lumora", "social", "lumora.key.social", dev.lumora.api.input.Keys.U, platform::openSocial);
             social = dev.lumora.core.social.LumoraSocial.start(this, platform);
+            addonStore.start();
             events.post(new ClientStartedEvent());
         }
     }
@@ -226,6 +229,7 @@ public final class LumoraCore implements Lumora {
         }
         widgets.tick();
         addons.tick();
+        addonStore.tick();
         try {
             interaction.tick();
         } catch (RuntimeException | LinkageError e) {
@@ -306,6 +310,7 @@ public final class LumoraCore implements Lumora {
         if (social != null) {
             social.stop();
         }
+        addonStore.close();
         addons.shutdown();
         jarAddons.close();
         if (widgets.dirty()) {
@@ -365,6 +370,11 @@ public final class LumoraCore implements Lumora {
     /** Lumora's own loader for addon jars in the addons folder. */
     public dev.lumora.core.addon.JarAddonLoader jarAddons() {
         return jarAddons;
+    }
+
+    /** Lumora's addon store (page "Addon-Store" of the hub). */
+    public dev.lumora.core.addon.AddonStore addonStore() {
+        return addonStore;
     }
 
     public AddonManager addonManager() {

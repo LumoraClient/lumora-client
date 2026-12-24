@@ -11,11 +11,11 @@ import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
-import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.stream.Stream;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipFile;
@@ -57,7 +57,7 @@ public final class AddonLibrary {
     private final Path addons;
     private final String minecraft;
     /** Ids installed in this session (they load after a restart). */
-    private final Set<String> pending = new LinkedHashSet<>();
+    private final Set<String> pending = ConcurrentHashMap.newKeySet();
 
     /**
      * @param library   the library folder, null if there is none (no Lumora folder found)
@@ -95,19 +95,39 @@ public final class AddonLibrary {
         return library;
     }
 
+    /** An addon jar in the game's addon folder. */
+    record Installed(Path jar, AddonDescriptor descriptor) {
+    }
+
+    /** The addons in the game's folder by id, without the ones that go at the next start (several copies: the newest). */
+    Map<String, Installed> installed() {
+        Map<String, Installed> out = new HashMap<>();
+        for (Path jar : jars(addons, false)) {
+            AddonDescriptor d = descriptorOrNull(jar);
+            if (d != null && !removalPending(jar)) {
+                out.merge(d.id(), new Installed(jar, d), (a, b) -> b.descriptor().version().compareTo(a.descriptor().version()) > 0 ? b : a);
+            }
+        }
+        return out;
+    }
+
+    /** The game has a folder for addon jars. */
+    boolean hasAddonFolder() {
+        return addons != null;
+    }
+
+    /** Installed in this session: active after a restart. */
+    boolean pending(String id) {
+        return pending.contains(id);
+    }
+
     /** All jars of the library with their state, by name; creates the folder if it is missing. */
     public List<Entry> scan() {
         if (library == null) {
             return List.of();
         }
         List<Path> jars = jars(library, true);
-        Map<String, String> installed = new HashMap<>();
-        for (Path jar : jars(addons, false)) {
-            AddonDescriptor d = descriptorOrNull(jar);
-            if (d != null && !removalPending(jar)) {
-                installed.put(d.id(), d.version().toString());
-            }
-        }
+        Map<String, Installed> installed = installed();
         List<Entry> out = new ArrayList<>();
         for (Path jar : jars) {
             AddonDescriptor d;
@@ -117,7 +137,8 @@ public final class AddonLibrary {
                 out.add(new Entry(jar, null, e.getMessage(), Status.BROKEN, null));
                 continue;
             }
-            String have = installed.get(d.id());
+            Installed copy = installed.get(d.id());
+            String have = copy == null ? null : copy.descriptor().version().toString();
             Status s;
             if (pending.contains(d.id())) {
                 s = Status.RESTART;
@@ -145,32 +166,62 @@ public final class AddonLibrary {
             return e.error();
         }
         try {
-            Files.createDirectories(addons);
-            Path target = addons.resolve(e.jar().getFileName().toString());
-            for (Path jar : jars(addons, false)) {
-                AddonDescriptor d = descriptorOrNull(jar);
-                if (d != null && d.id().equals(e.id()) && !jar.getFileName().equals(target.getFileName())) {
-                    try {
-                        Files.delete(jar);
-                    } catch (IOException locked) {
-                        markForRemoval(jar);
-                    }
-                }
-            }
-            Path tmp = addons.resolve(target.getFileName() + ".part");
-            Files.copy(e.jar(), tmp, StandardCopyOption.REPLACE_EXISTING);
-            try {
-                Files.move(tmp, target, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
-            } catch (IOException locked) {
-                // the same file name is loaded right now: keep the new copy under a new name, drop the old at restart
-                Path other = addons.resolve(stem(target) + "-" + e.descriptor().version() + ".jar");
-                Files.move(tmp, other, StandardCopyOption.REPLACE_EXISTING);
-                markForRemoval(target);
-            }
-            pending.add(e.id());
+            place(e.jar(), e.descriptor(), e.jar().getFileName().toString());
             return null;
         } catch (IOException ex) {
             return ex.getMessage() == null ? ex.toString() : ex.getMessage();
+        }
+    }
+
+    /**
+     * Copies a jar into the addon folder as {@code fileName}; an older copy of the same addon is removed now or, if the
+     * game has it open, at the next start.
+     */
+    synchronized void place(Path source, AddonDescriptor descriptor, String fileName) throws IOException {
+        Files.createDirectories(addons);
+        Path target = addons.resolve(fileName);
+        Path tmp = addons.resolve(fileName + ".part");
+        try {
+            // the copy first: without space on the disk the old version stays
+            Files.copy(source, tmp, StandardCopyOption.REPLACE_EXISTING);
+            for (Path jar : jars(addons, false)) {
+                AddonDescriptor d = descriptorOrNull(jar);
+                if (d != null && d.id().equals(descriptor.id()) && !jar.getFileName().equals(target.getFileName())) {
+                    deleteOrMark(jar);
+                }
+            }
+            try {
+                Files.move(tmp, target, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+                unmark(target);
+            } catch (IOException locked) {
+                // the same file name is loaded right now: keep the new copy under a new name, drop the old at restart
+                Path other = addons.resolve(stem(target) + "-" + descriptor.version() + ".jar");
+                Files.move(tmp, other, StandardCopyOption.REPLACE_EXISTING);
+                unmark(other);
+                markForRemoval(target);
+            }
+            pending.add(descriptor.id());
+        } finally {
+            Files.deleteIfExists(tmp);
+        }
+    }
+
+    /** Removes the jars of an addon from the addon folder, now or (open in the running game) at the next start. */
+    synchronized void remove(String id) throws IOException {
+        for (Path jar : jars(addons, false)) {
+            AddonDescriptor d = descriptorOrNull(jar);
+            if (d != null && d.id().equals(id)) {
+                deleteOrMark(jar);
+            }
+        }
+        pending.remove(id);
+    }
+
+    private void deleteOrMark(Path jar) throws IOException {
+        try {
+            Files.delete(jar);
+        } catch (IOException locked) {
+            markForRemoval(jar);
         }
     }
 
@@ -214,6 +265,18 @@ public final class AddonLibrary {
             names.add(n);
         }
         Files.write(list, names, StandardCharsets.UTF_8);
+    }
+
+    /** A new file took this name: it must not go at the next start. */
+    private void unmark(Path jar) throws IOException {
+        Path list = addons.resolve(REMOVE_FILE);
+        if (!Files.isRegularFile(list)) {
+            return;
+        }
+        List<String> names = new ArrayList<>(Files.readAllLines(list, StandardCharsets.UTF_8));
+        if (names.removeIf(n -> n.trim().equals(jar.getFileName().toString()))) {
+            Files.write(list, names, StandardCharsets.UTF_8);
+        }
     }
 
     private static String stem(Path jar) {

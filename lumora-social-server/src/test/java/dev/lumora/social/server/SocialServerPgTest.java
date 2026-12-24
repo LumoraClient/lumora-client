@@ -60,7 +60,7 @@ class SocialServerPgTest extends SocialServerTest {
             assertEquals(3, count(st, "SELECT COUNT(*) FROM users"));
             assertEquals(2, count(st, "SELECT COUNT(*) FROM friendships"), "max-toby and max-sarah, each stored once");
             assertTrue(count(st, "SELECT COUNT(*) FROM messages") >= 61, "dm + 60 group messages");
-            assertEquals(3, count(st, "SELECT MAX(version) FROM schema_version"));
+            assertEquals(4, count(st, "SELECT MAX(version) FROM schema_version"));
         }
     }
 

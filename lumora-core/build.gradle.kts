@@ -21,3 +21,13 @@ dependencies {
 tasks.withType<JavaCompile>().configureEach {
     options.release.set(21)
 }
+
+tasks.processResources {
+    // the addon store checks the signatures of the addons with the launcher's release key (one source, no copy in git)
+    from(rootProject.file("launcher-tauri/resources/update-key.pub")) { into("lumora") }
+}
+
+tasks.test {
+    // no test may ever ask the real addon store: a closed port on this computer instead
+    systemProperty("lumora.addons.store", "http://127.0.0.1:9/api/v1")
+}

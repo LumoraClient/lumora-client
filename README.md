@@ -83,6 +83,7 @@ lumora-client/
 - [API_REFERENCE.md](docs/API_REFERENCE.md): Lumora-API (Klassen, Events, Dateien)
 - [CREATE_ADDON.md](docs/CREATE_ADDON.md) und [CREATE_WIDGET.md](docs/CREATE_WIDGET.md): erstes Addon und Widget Schritt für Schritt
 - [HUD_EDITOR.md](docs/HUD_EDITOR.md): Bedienung, Profile, Speicherung
+- [ADDON_STORE.md](docs/ADDON_STORE.md): Addons für alle veröffentlichen, aktualisieren, zurückziehen
 - [SOCIAL.md](docs/SOCIAL.md): Freunde, Gruppen, Chat; Server betreiben, Sicherheit, Protokoll
 - [LABYVOICE_MIGRATION.md](docs/LABYVOICE_MIGRATION.md): LabyVoice auf der Lumora-API
 - [LABYCONNECT.md](docs/LABYCONNECT.md): Analyse der LabyMod-4-API. Ergebnis: keine zulässige Schnittstelle für externe Clients
