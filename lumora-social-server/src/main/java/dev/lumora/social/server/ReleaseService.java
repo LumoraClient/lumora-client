@@ -48,8 +48,8 @@ final class ReleaseService implements AutoCloseable {
     private static final long MAX_FILE = 512L << 20;
     private static final int CHALLENGES_PER_MINUTE = 20;
     private static final int MAX_CHALLENGES = 20_000;
-    /** Snapshots that stay on the server, and how long a file waits for its build. */
-    static final int KEPT_SNAPSHOTS = 20;
+    /** There is one snapshot, a new one replaces it; and how long a file waits for its build. */
+    static final int KEPT_SNAPSHOTS = 1;
     static final long UNUSED_MS = 24 * 3_600_000L;
     private static final String SUMS = "SHA256SUMS.txt";
     private static final Pattern VERSION = Pattern.compile("[0-9][A-Za-z0-9.-]{0,39}");
@@ -566,6 +566,14 @@ final class ReleaseService implements AutoCloseable {
                 cleanUp();
             }
             case SAME -> { }
+            case SUPERSEDED -> {
+                Log.info("Releases: " + m.channel + "/" + m.buildId + " not registered, a newer one is there");
+                JsonObject o = new JsonObject();
+                o.addProperty("buildId", m.buildId);
+                o.addProperty("status", "superseded");
+                json(x, 200, o);
+                return;
+            }
             case CONFLICT -> throw new Refused(409, "build_exists");
             case FILE_MISSING -> throw new Refused(409, "file_missing");
         }

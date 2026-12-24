@@ -477,9 +477,9 @@ final class ReleaseStore implements AutoCloseable {
         });
     }
 
-    enum Registered { NEW, SAME, CONFLICT, FILE_MISSING }
+    enum Registered { NEW, SAME, SUPERSEDED, CONFLICT, FILE_MISSING }
 
-    /** Registers a build with all its files. An existing build is never changed. */
+    /** Registers a build with all its files. An existing build is never changed; a snapshot older than the one there is left out. */
     Registered register(ReleaseManifest m, byte[] manifest, String signature, String status, JsonObject texts, String actor, String by) throws SQLException {
         return tx(c -> {
             try (PreparedStatement ps = prepare(c, "SELECT manifest FROM builds WHERE channel = ? AND (build_id = ? OR build_number = ?)", m.channel, m.buildId, m.buildNumber);
@@ -487,6 +487,11 @@ final class ReleaseStore implements AutoCloseable {
                 if (rs.next()) {
                     return java.util.Arrays.equals(rs.getBytes(1), manifest) ? Registered.SAME : Registered.CONFLICT;
                 }
+            }
+            // two pipelines may finish in the other order
+            if (m.channel.equals("snapshot")
+                    && !strings(c, "SELECT build_id FROM builds WHERE channel = 'snapshot' AND build_number > ? LIMIT 1", m.buildNumber).isEmpty()) {
+                return Registered.SUPERSEDED;
             }
             for (ReleaseManifest.Entry f : m.files) {
                 if (!strings(c, "SELECT size FROM release_files WHERE sha256 = ?", f.sha256()).equals(List.of(Long.toString(f.size())))) {

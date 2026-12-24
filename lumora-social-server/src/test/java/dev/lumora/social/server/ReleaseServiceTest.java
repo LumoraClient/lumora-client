@@ -346,7 +346,7 @@ class ReleaseServiceTest {
     }
 
     @Test
-    void oldSnapshotsAreForgottenAndNothingElse() throws Exception {
+    void aNewSnapshotReplacesTheOldOneAndNothingElse() throws Exception {
         String ci = pipeline(ReleaseStore.UPLOAD);
         String founder = account(1, "founder");
         json(publish(ci, "snapshot", "blocked", 1, "blocked"));
@@ -367,31 +367,24 @@ class ReleaseServiceTest {
         JsonObject ask = JsonParser.parseString("{\"sha256\":[\"" + sha("asked".getBytes()) + "\"]}").getAsJsonObject();
         assertEquals(0, json(post("admin/files/missing", ci, ask)).getAsJsonArray("missing").size());
 
-        int last = 4 + ReleaseService.KEPT_SNAPSHOTS;
-        for (int n = 5; n < last - 1; n++) {
-            json(publish(ci, "snapshot", "s" + n, n, "content " + n));
-        }
-        assertEquals(200, get("builds/snapshot/old", founder), "among the newest");
-        for (int n = last - 1; n <= last; n++) {
-            json(publish(ci, "snapshot", "s" + n, n, "content " + n));
-        }
+        assertEquals(200, get("builds/snapshot/shared", founder), "the current one");
+        json(publish(ci, "snapshot", "s5", 5, "content 5"));
         assertEquals(404, get("builds/snapshot/chosen", founder), "a newer build ended its recommendation");
         assertEquals(200, get("builds/snapshot/blocked", founder));
         assertEquals(404, get("builds/snapshot/old", founder));
         assertEquals(404, get("builds/snapshot/shared", founder));
         assertEquals(200, get("builds/snapshot/s5", founder));
-        assertEquals(ReleaseService.KEPT_SNAPSHOTS + 1, json(send("GET", "builds?channel=snapshot", founder, null)).getAsJsonArray("builds").size());
+        assertEquals(2, json(send("GET", "builds?channel=snapshot", founder, null)).getAsJsonArray("builds").size(), "the new one and the blocked one");
         assertFalse(onDisk("old") || onDisk("never"));
         assertTrue(onDisk("blocked") && onDisk("shared") && onDisk("setup") && onDisk("waiting") && onDisk("asked") && onDisk("content 5"));
         assertEquals(200, get("builds/production/1.0", founder));
 
-        // a recommended one stays, however old it is
-        json(post("admin/builds/snapshot/s5/recommend", founder, new JsonObject()));
-        store.cleanUp(1, 0);
+        // an older pipeline that ends later changes nothing
+        assertEquals("superseded", json(publish(ci, "snapshot", "late", 4, "late")).get("status").getAsString());
+        assertEquals(404, get("builds/snapshot/late", founder));
         assertEquals(200, get("builds/snapshot/s5", founder));
-        assertEquals(3, json(send("GET", "builds?channel=snapshot", founder, null)).getAsJsonArray("builds").size());
         // a file that was forgotten can come again
-        json(publish(ci, "snapshot", "again", last + 1, "old"));
+        json(publish(ci, "snapshot", "again", 6, "old"));
         assertTrue(onDisk("old"));
     }
 }
