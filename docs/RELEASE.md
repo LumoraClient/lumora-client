@@ -68,6 +68,14 @@ Die erzeugten EXEs sind **nicht signiert**. Windows SmartScreen warnt deshalb be
 
 ## Teststatus dieses Standes
 
+**0.4.4 (2026-12-25):**
+- **Inhalt:** Launcher meldet sich nach dem Ende der Sitzung selbst neu an, Addon-Store als eigener Bereich im Lumora Hub. Siehe `CHANGELOG.md`. Client und Launcher, der Server braucht kein Update.
+- **Build:** `gradlew build :launcher:releaseDist` erfolgreich, 767 Tests ohne Fehler. `npm run check` ohne Fehler, `cargo test --workspace` 205 bestanden, 2 übersprungen.
+- **Smoke-Test** mit dem Launcher 0.4.4 (stumm, Test-Home): 1.8.9, 1.20.1, 26.1.2 und 26.3 bestanden. Die übrigen 12 Versionen für diesen Stand nicht gestartet.
+- **Addon-Store im Bild geprüft** in 1.8.9 und 26.1.2. Der gelbe Name bei Updates in schmalen Fenstern ist nur durch einen Unit-Test geprüft.
+- **Erneute Anmeldung:** durch Unit-Tests geprüft, mit einem echten Konto nach dem Ende der Sitzung noch nicht gesehen. Die Testversion 0.4.4-beta.1 startet und lädt Builds.
+- **Release-Dateien:** `SHA256SUMS.txt.sig` gegen `update-key.pub` geprüft, `sha256sum -c` ohne Fehler, `lumora-launcher.exe --version` meldet 0.4.4.
+
 **0.4.3 (2026-12-25):**
 - **Inhalt:** Lumora-Ränge im Spiel und im Launcher, siehe `CHANGELOG.md`. Client und Launcher, der Server mit den Rängen läuft schon.
 - **Build:** `gradlew build :launcher:releaseDist` erfolgreich, 766 Tests ohne Fehler. `npm run check` ohne Fehler, `cargo test --workspace` 202 bestanden, 2 übersprungen.

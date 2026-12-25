@@ -1,6 +1,6 @@
 # Änderungen
 
-## Unveröffentlicht
+## 0.4.4 (2026-12-25)
 
 ### Launcher
 - **Behoben:** War der Launcher länger als eine Stunde offen oder startete der Lumora-Server neu, ließen sich Snapshots nicht mehr laden („not allowed for this account“). Der Launcher meldet sich jetzt von selbst neu an.
