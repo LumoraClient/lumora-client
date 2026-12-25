@@ -298,6 +298,22 @@ final class PgStore implements Persistence {
         }
     }
 
+    @Override
+    public synchronized Map<String, String> ranks() throws IOException {
+        try (Statement st = connection().createStatement();
+             ResultSet rs = st.executeQuery("SELECT uuid, role FROM users WHERE role <> 'user'")) {
+            Map<String, String> m = new HashMap<>();
+            while (rs.next()) {
+                m.put(rs.getString(1).strip(), rs.getString(2));
+            }
+            db.commit();
+            return m;
+        } catch (SQLException e) {
+            rollbackQuietly();
+            throw new IOException(e.getMessage(), e);
+        }
+    }
+
     /** Whether the database holds no players yet (a fresh installation, target of an import). */
     synchronized boolean empty() throws IOException {
         try (Statement st = connection().createStatement(); ResultSet rs = st.executeQuery("SELECT COUNT(*) FROM users")) {

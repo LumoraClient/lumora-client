@@ -29,6 +29,7 @@
   import ToggleSwitch from "../ToggleSwitch.svelte";
   import PlayerFace from "./PlayerFace.svelte";
   import type { SocialForm } from "./SocialDialog.svelte";
+  import RankBadge from "./RankBadge.svelte";
   import SocialRow from "./SocialRow.svelte";
   import Symbol from "./Symbol.svelte";
 
@@ -266,6 +267,7 @@
             {@const entries = memberMenu(g, m)}
             <SocialRow
               title={me ? t("social.you", m.name) : m.name}
+              rank={m.rank}
               subtitle={role.name}
               subtitleColor={rgb(role.color)}
               height={52}
@@ -321,7 +323,7 @@
     {@const server = sharedServer(p)}
     <div class="titles">
       <div class="grow">
-        <div class="big">{social.nameOf(partner)}</div>
+        <div class="big">{social.nameOf(partner)} <RankBadge rank={f?.rank ?? ""} named /></div>
         <div class="under" style:color={presenceColor(p)}>● {presenceText(p)}</div>
       </div>
     </div>

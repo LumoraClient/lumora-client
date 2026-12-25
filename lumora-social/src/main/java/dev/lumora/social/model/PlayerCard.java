@@ -30,9 +30,11 @@ public final class PlayerCard {
     public final String partyInvite;
     /** You invited the player into your party and they have not answered. */
     public final boolean invited;
+    /** Lumora rank; {@link Rank#USER} also when the player does not let others see it. */
+    public final Rank rank;
 
     public PlayerCard(String uuid, String name, boolean lumora, boolean friend, long friendSince, Request request, Presence presence,
-                      List<String> groups, boolean sameParty, String partyInvite, boolean invited) {
+                      List<String> groups, boolean sameParty, String partyInvite, boolean invited, Rank rank) {
         this.uuid = uuid;
         this.name = name;
         this.lumora = lumora;
@@ -44,6 +46,7 @@ public final class PlayerCard {
         this.sameParty = sameParty;
         this.partyInvite = partyInvite;
         this.invited = invited;
+        this.rank = rank;
     }
 
     public static PlayerCard read(JsonObject o) {
@@ -67,7 +70,8 @@ public final class PlayerCard {
         }
         return new PlayerCard(uuid, Js.str(o, "name", null), Js.bool(o, "lumora", false), Js.bool(o, "friend", false),
                 Js.num(o, "friendSince", 0), r, p == null ? null : Presence.read(p), groups, Js.bool(o, "sameParty", false),
-                Js.str(o, "partyInvite", null), Js.bool(o, "invited", false));
+                Js.str(o, "partyInvite", null), Js.bool(o, "invited", false),
+                Rank.of(Js.str(o, "rank", null)));
     }
 
     public JsonObject json() {

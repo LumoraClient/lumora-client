@@ -312,6 +312,10 @@ public final class PlayerInteraction {
         };
     }
 
+    dev.lumora.api.i18n.Translations translations() {
+        return platform.translations();
+    }
+
     String t(String german, String english) {
         return platform.translations().language().startsWith("de") ? german : english;
     }

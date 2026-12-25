@@ -1,5 +1,17 @@
 # Änderungen
 
+## Unveröffentlicht
+
+### Client
+- **Lumora-Ränge:** Wer den Rang LAC+, Gremium, Team oder Founder hat, bekommt hinter dem Lumora-Stern ein eigenes Zeichen: Blitz, Edelstein, Schild oder Krone. Zu sehen ist es über dem Kopf, in der Tab-Liste (auch mit „Better Tablist“) und in der Freundesliste im Spiel. Der Stern bleibt für alle gleich. Das Spielermenü (mittlere Maustaste) nennt den Rang. Abschalten lässt sich die Anzeige im Modul „Lumora Badge“ mit „Ränge zeigen“. Das gilt für alle Versionen von 1.8.9 bis 26.3.
+- **Behoben:** Auf 1.8.9 und 1.12.2 waren die Gruppensymbole Schild und Spitzhacke in Lumora Social unsichtbar.
+
+### Launcher
+- **Lumora-Ränge:** Der Rang steht beim eigenen Konto unter „Konto“ und auf der Seite „Social“ hinter dem Namen von dir, deinen Freunden und den Mitgliedern deiner Gruppen.
+
+### Server
+- **Lumora-Ränge:** Der Server schickt den Rang mit. Ein mit `--set-role` geänderter Rang ist nach höchstens 30 Sekunden bei allen zu sehen, ohne Neustart. Wer das Badge vor anderen verbirgt, verbirgt auch den Rang; Freunde und Gruppenmitglieder sehen ihn weiterhin.
+
 ## 0.4.2 (2026-12-25)
 
 ### Client

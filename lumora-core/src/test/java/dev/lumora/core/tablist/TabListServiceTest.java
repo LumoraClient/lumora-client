@@ -82,6 +82,38 @@ class TabListServiceTest {
     }
 
     @Test
+    void theRankGoesBeforeWhatAddonsShow() {
+        record Fake(String plain, int width) implements StyledText { }
+        List<String> drawn = new ArrayList<>();
+        List<Optional<StyledText>> addon = new ArrayList<>(List.of(Optional.empty()));
+        TabListPlatform p = new TabListPlatform() {
+            @Override
+            public List<TabPlayer> players(Predicate<UUID> lumora) {
+                return List.of(new TabPlayer(MAX, "Max", EMPTY, 20, TabPlayer.GameMode.SURVIVAL, "", Optional.empty(), OptionalInt.empty(),
+                        Optional.empty(), addon.get(0), true));
+            }
+
+            @Override public List<StyledText> header(int maxWidth) { return List.of(); }
+            @Override public List<StyledText> footer(int maxWidth) { return List.of(); }
+            @Override public StyledText icon(NameTags.Icon icon) { return new Fake(icon.fallback(), 9); }
+            @Override public void drawText(HudGraphics g, StyledText t, int x, int y, int color, boolean shadow) { drawn.add(t.plain() + "@" + x); }
+            @Override public void drawHead(HudGraphics g, UUID player, int x, int y, int size, int alpha) { }
+        };
+        TabListService ranked = new TabListService(log, () -> p, id -> true, id -> Optional.of(new NameTags.Icon("a:b", "x", 0, "crown", "")));
+        TabList l = ranked.scoped("test", tracker, () -> { });
+        StyledText alone = l.players().get(0).icon().orElseThrow();
+        assertEquals(9, alone.width());
+        l.drawText(null, alone, 5, 0, -1, false);
+        ranked.clear();
+        addon.set(0, Optional.of(new Fake("song", 20)));
+        StyledText both = l.players().get(0).icon().orElseThrow();
+        assertEquals(32, both.width());
+        assertEquals("crown song", both.plain());
+        l.drawText(null, both, 5, 0, -1, false);
+        assertEquals(List.of("crown@5", "crown@5", "song@17"), drawn);
+    }
+
+    @Test
     void nobodyAskingCostsNothing() {
         for (int i = 0; i < 100; i++) {
             service.tick();

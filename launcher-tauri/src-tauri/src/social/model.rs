@@ -23,17 +23,24 @@ pub fn list<T>(o: &Value, key: &str, read: impl Fn(&Value) -> Option<T>) -> Vec<
     o.get(key).and_then(Value::as_array).map(|a| a.iter().filter_map(read).collect()).unwrap_or_default()
 }
 
-/// A Minecraft profile: UUID (32 hex digits, no dashes) and current name.
+/// A Minecraft profile: UUID (32 hex digits, no dashes) and current name. `rank` is the Lumora rank where the server
+/// tells it (oneself, friends, members of a shared group), else empty.
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct Profile {
     pub uuid: String,
     pub name: String,
+    pub rank: &'static str,
 }
 
 impl Profile {
+    /// An own account before the server said more about it.
+    pub fn new(uuid: String, name: String) -> Self {
+        Self { uuid, name, rank: "" }
+    }
+
     pub fn read(o: &Value) -> Option<Self> {
         let name = text(o, "name");
-        Some(Self { uuid: rules::uuid(text(o, "uuid"))?, name: rules::valid_name(name).then(|| name.to_string())? })
+        Some(Self { uuid: rules::uuid(text(o, "uuid"))?, name: rules::valid_name(name).then(|| name.to_string())?, rank: rules::rank(text(o, "rank")) })
     }
 }
 

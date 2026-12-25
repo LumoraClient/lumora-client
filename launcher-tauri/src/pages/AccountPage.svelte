@@ -6,10 +6,12 @@
   import { api, type AccountList } from "../lib/api";
   import { account, type PlayerSkin, type SavedSkin, type SkinProfile } from "../lib/account";
   import { ago } from "../lib/instanceUi";
+  import { social } from "../lib/social.svelte";
   import Avatar from "../components/Avatar.svelte";
   import Icon from "../components/Icon.svelte";
   import MessageDialog from "../components/MessageDialog.svelte";
   import SkinViewer from "../components/SkinViewer.svelte";
+  import RankBadge from "../components/social/RankBadge.svelte";
   import TabBar from "../components/TabBar.svelte";
   import SecurityTab from "./account/SecurityTab.svelte";
   import HistoryTab from "./account/HistoryTab.svelte";
@@ -295,6 +297,7 @@
               <div class="line">
                 <span class="name">{a.username}</span>
                 {#if active}<span class="chip">{t("account.active_chip")}</span>{/if}
+                {#if social.me === a.uuid.replaceAll("-", "").toLowerCase()}<RankBadge rank={social.state?.me.rank ?? ""} named />{/if}
               </div>
               <div class="muted sub" title={`UUID ${a.uuid}`}>{t("account.last_used", ago(a.lastUsed))}</div>
             </div>

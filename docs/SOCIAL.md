@@ -25,6 +25,7 @@ Adresse.
 | Rollen | eigene Rollen (Name, Symbol, Farbe, „darf verwalten“), feste Rollen Owner und Mitglied, Rolle zuweisen, Gruppe übergeben | Anzeige (Symbol und Farbe neben dem Namen) |
 | Chat | Direkt- und Gruppenchat, Tagestrenner, Rollen-Tags, Uhrzeit, ✓ zugestellt / ✓✓ gelesen, ältere Nachrichten beim Hochscrollen, fehlgeschlagene Nachrichten erneut senden; eigene Nachrichten bearbeiten und löschen, Suche (Protokoll) | gleich, Eingabefeld mit Einfügen (Strg+V) |
 | Privatsphäre | Einstellungen unten links: Status (Online, Beschäftigt, Abwesend, Unsichtbar), wer Anfragen schicken darf (alle, Freunde von Freunden, niemand), blockierte Spieler, Server-Adresse für Freunde | Modul „Lumora Badge“: ob andere dein Badge sehen |
+| Lumora-Ränge | hinter dem Namen (Konto, Freunde, Gruppenmitglieder) | hinter dem Lumora-Stern, in der Freundesliste und im Spielermenü: Blitz (LAC+), Edelstein (Gremium), Schild (Team), Krone (Founder) |
 | Lumora-Badge | – | ein Lumora-Stern vor dem Namen anderer Lumora-Spieler, über dem Kopf und in der Tab-Liste (Modul „Lumora Badge“) |
 | Benachrichtigungen | Zähler an „Freunde“ in der Navigation, Ungelesen-Zähler je Freund und Gruppe, stummschalten | Lumora-Hinweise für neue Nachrichten, Anfragen und Freunde, die online kommen; stummschalten |
 
@@ -55,7 +56,7 @@ Name, Symbol, Beschreibung und Rollen einer Gruppe bearbeitet man im Launcher. I
   Freundschaftsanfragen an“, aber keinen Hinweis auf die Blockierung. Zwischen blockierten Spielern gibt es keine
   Cosmetics, keine Emotes, keine Statuszeilen, keine Party-Einladungen und kein Badge.
 - **Lumora-Badge:** Das Spiel fragt den Server, welche Spieler in der Tab-Liste und in der Nähe gerade mit Lumora
-  spielen. Der Server antwortet nur mit Ja oder Nein und lässt Spieler aus, die ihr Badge ausgeschaltet haben oder die
+  spielen. Der Server antwortet nur mit Ja oder Nein und dem Lumora-Rang und lässt Spieler aus, die ihr Badge ausgeschaltet haben oder die
   mit dem Fragenden blockiert sind. Nur Spieler, die gerade im Spiel sind, zählen (der Launcher allein nicht).
 - **Eingaben** werden auf beiden Seiten bereinigt (Steuer- und Bidi-Zeichen, Minecraft-Formatcodes). Längen: Nachricht
   500 Zeichen, Gruppenname 32, Beschreibung 300, Rolle 20.
@@ -98,7 +99,7 @@ java -jar lumora-social-server.jar [--port 25600] [--bind 0.0.0.0] [--data ./lum
 | `--import` | kopiert einen alten Datenordner einmalig in eine leere Datenbank |
 | `--tls-keystore` | PKCS12-Keystore für `wss://` direkt im Server; Passwort in `LUMORA_SOCIAL_TLS_PASSWORD` |
 | `--releases-port` | zusätzlich der Dienst für Lumora-Builds, nur auf `127.0.0.1` ([BUILD_UPDATES.md](BUILD_UPDATES.md)); braucht die Datenbank |
-| `--set-role <uuid> <rolle>` | setzt die Rolle eines Kontos (`user`, `lac_plus`, `gremium`, `team`, `founder`) und beendet sich |
+| `--set-role <uuid> <rolle>` | setzt die Rolle eines Kontos (`user`, `lac_plus`, `gremium`, `team`, `founder`) und beendet sich. Der laufende Server übernimmt sie innerhalb von 30 s |
 | `--release-token <name> <upload\|manage> <datei>` | schreibt einen Zugriffstoken für Builds in eine neue Datei und beendet sich |
 | `--dev-auth` | **Nur zum Testen**: keine Mojang-Prüfung. Startet nur zusammen mit `--bind 127.0.0.1` |
 
@@ -121,6 +122,11 @@ Migrationsdateien dazu. `GET /health` antwortet mit `ok`.
   `lumora:badge` (auf 1.8.9 und 1.12.2 das Zeichen ✦). Eine Abfrage `lumora.who` für bis zu 256 Spieler (die nahen zuerst),
   höchstens alle 5 s bei Änderungen der Liste, sonst alle 30 s; nahe Spieler kommen zusätzlich als `recognized`-Push über
   `cosmetics.watch`. Beim Zeichnen nur ein Nachschlagen in einer Menge.
+- Lumora-Ränge (`dev.lumora.social.model.Rank`): Quelle ist nur `users.role` in der Datenbank. `Hub.refreshRanks` liest sie
+  alle 30 s und meldet Änderungen. Der Rang steht als `rank` im Profil (`self`, Freunde, Gruppenmitglieder), in `player.card`
+  und in `recognized`, als `ranks` in den Antworten auf `lumora.who` und `cosmetics.watch`. Fremde bekommen ihn nur zusammen
+  mit dem Badge. Im Spiel zeichnet ihn `Ranks` als weiteres Zeichen der Schrift `lumora:badge` (Textur aus
+  `packaging/RankArt.java`). Ohne Datenbank liest der Server zum Testen `ranks.json` aus dem Datenordner.
 - Geteilte Statuszeilen (seit Lumora-API 1.13, z. B. der Song des Spotify-Addons unter dem Namen): `status.set` legt je
   Addon eine Zeile mit Sichtbarkeit `all`, `friends` oder `none` ab, nur solange die Verbindung besteht (nichts wird
   gespeichert); `status.get` fragt bis zu 100 Spieler auf einmal ab und bekommt nur die Zeilen, die der Fragende sehen
@@ -134,7 +140,7 @@ Protokoll (JSON-Textnachrichten, Feld `op`; Anfragen mit `rid` werden mit `ok`/`
 |---|---|
 | Anmeldung | `hello` (Protokoll, Profil) → `challenge` (Server-ID) → `login` → `welcome` (Freunde, Anfragen, Gruppen, Unterhaltungen, Einstellungen, Blockierte) oder `rejected` |
 | Client → Server | `presence`, `status.set`, `status.get`, `cosmetics.set`, `cosmetics.watch` (Antwort auch mit `lumora`), `lumora.who`, `emote.play`, `emote.stop`, `friend.request/accept/decline/remove`, `block`, `unblock`, `settings.set`, `group.create/update/delete/add/kick/leave`, `group.role.save/delete`, `group.member.role`, `conv.mute`, `msg.send/history/read/edit/delete/search` |
-| Server → Client | `friends`, `requests`, `presence`, `settings`, `cosmetics`, `emote`, `recognized`, `group`, `group.removed`, `conv` (Ungelesen, Lesestand), `msg`, `msg.update`, `history`, `notice` |
+| Server → Client | `self` (eigener Rang geändert), `friends`, `requests`, `presence`, `settings`, `cosmetics`, `emote`, `recognized`, `group`, `group.removed`, `conv` (Ungelesen, Lesestand), `msg`, `msg.update`, `history`, `notice` |
 
 ## 6. Tests
 

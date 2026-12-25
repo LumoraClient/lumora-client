@@ -52,7 +52,7 @@ fn dev_target() -> Option<(String, Profile)> {
     let (url, who) = v.split_once('|')?;
     let (name, uuid) = who.split_once(':')?;
     let ok = url.starts_with("ws://127.0.0.1:") && rules::valid_name(name);
-    ok.then(|| rules::uuid(uuid)).flatten().map(|uuid| (url.to_string(), Profile { uuid, name: name.to_string() }))
+    ok.then(|| rules::uuid(uuid)).flatten().map(|uuid| (url.to_string(), Profile::new(uuid, name.to_string())))
 }
 
 fn target(state: &AppState) -> Option<(String, Profile)> {
@@ -63,7 +63,7 @@ fn target(state: &AppState) -> Option<(String, Profile)> {
     let active = list.active?;
     let a = list.accounts.into_iter().find(|a| a.uuid == active)?;
     let uuid = rules::uuid(&a.uuid)?;
-    rules::valid_name(&a.username).then(|| (OFFICIAL.to_string(), Profile { uuid, name: a.username }))
+    rules::valid_name(&a.username).then(|| (OFFICIAL.to_string(), Profile::new(uuid, a.username)))
 }
 
 /// (Re)creates the connection after a start or a change of the account; after a new sign-in with the same account a

@@ -406,6 +406,9 @@ final class PlayerMenuView implements AddonView {
             rows.add(new String[] {"Lumora", owner.t("nein", "no")});
         } else {
             rows.add(new String[] {"Lumora", owner.t("ja", "yes")});
+            if (c.rank.shown()) {
+                rows.add(new String[] {owner.translations().translate("lumora.rank.label"), dev.lumora.core.social.Ranks.name(owner.translations(), c.rank)});
+            }
             if (c.friend) {
                 rows.add(new String[] {owner.t("Freund seit", "Friends since"), c.friendSince > 0 ? DATE.format(Instant.ofEpochMilli(c.friendSince)) : "–"});
             } else {

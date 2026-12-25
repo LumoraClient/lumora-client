@@ -55,6 +55,20 @@ class SocialServerPgTest extends SocialServerTest {
     }
 
     @Override
+    void setRank(dev.lumora.social.model.Profile p, String rank) throws Exception {
+        try (ReleaseStore store = new ReleaseStore(url(), "postgres", null)) {
+            // a new account is in the database with the next save, at most a second later
+            await(() -> {
+                try {
+                    return store.setRole(p.uuid, rank);
+                } catch (java.sql.SQLException e) {
+                    throw new AssertionError(e);
+                }
+            }, "account in the database");
+        }
+    }
+
+    @Override
     void checkStorage() throws Exception {
         try (Connection c = java.sql.DriverManager.getConnection(url(), "postgres", null); Statement st = c.createStatement()) {
             assertEquals(3, count(st, "SELECT COUNT(*) FROM users"));

@@ -408,6 +408,13 @@ impl Client {
                 return Next::Online;
             }
             "rejected" => return Next::Rejected(server_text(&o, "reason", "social.error.rejected")),
+            // the own rank changed
+            "self" => {
+                if let Some(me) = o.get("self").and_then(Profile::read) {
+                    self.state().me = me;
+                    self.fire(Event::State);
+                }
+            }
             "friends" => {
                 self.state().friends = by_uuid(list(&o, "friends", Friend::read));
                 self.fire(Event::State);

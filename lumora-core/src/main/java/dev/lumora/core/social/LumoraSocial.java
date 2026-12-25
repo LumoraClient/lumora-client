@@ -112,6 +112,11 @@ public final class LumoraSocial {
         return core.nameTags().note(SocialInfoImpl.uuid(uuid), NameTags.Place.FRIENDS);
     }
 
+    /** The name of a Lumora rank in the player's language. */
+    String rankName(dev.lumora.social.model.Rank rank) {
+        return Ranks.name(platform.translations(), rank);
+    }
+
     /** Why there is no client (for the screen), else null. */
     public String disabledReason() {
         return disabledReason;

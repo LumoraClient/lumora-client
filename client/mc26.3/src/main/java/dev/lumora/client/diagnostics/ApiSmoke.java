@@ -290,13 +290,14 @@ final class ApiSmoke {
     }
 
     /**
-     * The Lumora Badge before the names of the preview players, through the core's leading slot and the name tag
+     * The Lumora Badge with the highest ranks before the names of the preview players, through the core's leading slot and the name tag
      * mixins (no Lumora server needed). Unregister the result to remove it.
      */
     static dev.lumora.api.Registration badgePreview(Map<java.util.UUID, Integer> states) {
-        var badge = new dev.lumora.api.render.NameTags.Icon("lumora:badge", "\uE000", 0xFFFFFF, "\u00a7b\u2726", "");
+        var ranks = dev.lumora.social.model.Rank.values();
         return core().nameTags().registerLeading((id, place) -> states.containsKey(id)
-                ? java.util.Optional.of(badge) : java.util.Optional.empty());
+                ? java.util.Optional.of(dev.lumora.core.social.Ranks.withStar(ranks[ranks.length - 1 - states.get(id) % ranks.length]))
+                : java.util.Optional.empty());
     }
 
     private static String fmt(float v) {

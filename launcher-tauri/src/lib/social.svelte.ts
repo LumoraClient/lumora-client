@@ -7,9 +7,13 @@ import type { UiError } from "./api";
 import type { IconKind } from "./icons";
 import { language, t, te } from "./i18n";
 
+/** Lumora's own ranks (dev.lumora.social.model.Rank), given by the Lumora server only; "" is a normal user. */
+export type Rank = "" | "lac_plus" | "gremium" | "team" | "founder";
+
 export interface Profile {
   uuid: string;
   name: string;
+  rank: Rank;
 }
 
 export interface Presence {
@@ -147,6 +151,14 @@ export const ROLES_MAX = 12;
 export const ICONS = ["circle", "crown", "shield", "sword", "star", "bow", "pickaxe", "heart", "flame", "bolt", "gem", "flag"];
 export const COLORS = [0x18b4cc, 0x4f7cff, 0x8b5cf6, 0xec4899, 0xf2555a, 0xf5b342, 0x3dd68c, 0x22c3a6, 0x98a1ad, 0xe8eaed];
 const NAME_COLORS = ["#a78bfa", "#f472b6", "#4ade80", "#fbbf24", "#38bdf8", "#818cf8", "#fb7185", "#2dd4bf"];
+
+/** Colour and symbol of the ranks, the same as in the game. */
+export const RANKS = {
+  lac_plus: { color: "#3dd68c", icon: "r_bolt" },
+  gremium: { color: "#8b5cf6", icon: "r_gem" },
+  team: { color: "#f2555a", icon: "r_shield" },
+  founder: { color: "#f5b342", icon: "r_crown" },
+} as const;
 
 export const OWNER = "owner";
 export const MEMBER = "member";

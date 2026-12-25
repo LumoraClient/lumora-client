@@ -14,9 +14,12 @@
   // on the right a counter or small round buttons.
   import type { Snippet } from "svelte";
   import Icon from "../Icon.svelte";
+  import type { Rank } from "../../lib/social.svelte";
+  import RankBadge from "./RankBadge.svelte";
 
   let {
     title,
+    rank = "",
     subtitle = "",
     strong = "",
     titleColor = "var(--text)",
@@ -31,6 +34,8 @@
     picture,
   }: {
     title: string;
+    /** Lumora rank of the player, shown behind the name. */
+    rank?: Rank;
     subtitle?: string;
     /** Bold end of the line below, e.g. the server in "spielt auf hypixel.net". */
     strong?: string;
@@ -62,7 +67,7 @@
   {#if onclick}<button class="hit" aria-label={title} aria-current={selected} {onclick}></button>{/if}
   {@render picture()}
   <div class="texts">
-    <div class="title" style:color={titleColor}>{title}</div>
+    <div class="head"><span class="title" style:color={titleColor}>{title}</span><RankBadge {rank} /></div>
     {#if subtitle}<div class="sub" style:color={subtitleColor}>{subtitle}{#if strong}{" "}<b>{strong}</b>{/if}</div>{/if}
   </div>
   {#if badge > 0}<span class="badge">{badge > 99 ? "99+" : badge}</span>{/if}
@@ -108,7 +113,13 @@
     min-width: 0;
     pointer-events: none;
   }
+  .head {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
   .title {
+    min-width: 0;
     font-size: 14.5px;
     font-weight: 700;
     white-space: nowrap;

@@ -71,6 +71,11 @@ pub fn valid_name(name: &str) -> bool {
     (1..=16).contains(&name.len()) && name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
 }
 
+/// Lumora's own ranks (`dev.lumora.social.model.Rank`); a normal user, a missing or an unknown one is "".
+pub fn rank(id: &str) -> &'static str {
+    ["lac_plus", "gremium", "team", "founder"].into_iter().find(|r| *r == id).unwrap_or("")
+}
+
 /// Profile UUIDs travel without dashes, lower case.
 pub fn uuid(s: &str) -> Option<String> {
     let u = s.replace('-', "").to_ascii_lowercase();

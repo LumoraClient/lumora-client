@@ -8,6 +8,7 @@ import dev.lumora.social.model.Group;
 import dev.lumora.social.model.Presence;
 import dev.lumora.social.model.PlayerCard;
 import dev.lumora.social.model.Profile;
+import dev.lumora.social.model.Rank;
 import dev.lumora.social.model.Role;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
@@ -53,6 +54,7 @@ class SocialServerTest {
     static void quiet() {
         Log.quiet = true;
         Hub.messageBurst = 1000;
+        Hub.rankRefreshSeconds = 1;
     }
 
     @AfterEach
@@ -521,6 +523,56 @@ class SocialServerTest {
         server.close();
         startServer();
         assertFalse(connect(MAX, "game").showBadge(), "kept after a restart");
+    }
+
+    /** What the administrator does with --set-role while the server runs. */
+    void setRank(Profile p, String rank) throws Exception {
+        java.nio.file.Files.writeString(data.resolve("ranks.json"), "{\"" + p.uuid + "\": \"" + rank + "\"}");
+    }
+
+    @Test
+    void ranksReachFriendsGroupsAndPlayersNearby() throws Exception {
+        startServer();
+        SocialClient toby = connect(TOBY, "game");
+        SocialClient max = connect(MAX, "game");
+        SocialClient sarah = connect(SARAH, "launcher");
+        get(max.addFriend("JustSarah"));
+        await(() -> sarah.incomingRequests() == 1, "request");
+        get(sarah.acceptFriend(MAX.uuid));
+        await(() -> sarah.friend(MAX.uuid) != null, "friends");
+        get(toby.watchCosmetics(List.of(MAX.uuid)));
+        assertTrue(toby.isLumoraPlayer(MAX.uuid));
+        assertEquals(Rank.USER, toby.rankOf(MAX.uuid), "a normal user has no rank to show");
+        assertEquals(Rank.USER, max.self().rank);
+
+        // given while everybody is online: the player, friends and players nearby see it without a new login
+        setRank(MAX, "founder");
+        await(() -> max.self().rank == Rank.FOUNDER, "own rank");
+        await(() -> sarah.friend(MAX.uuid).profile.rank == Rank.FOUNDER, "rank at the friend");
+        await(() -> toby.rankOf(MAX.uuid) == Rank.FOUNDER, "rank pushed to the player nearby");
+        get(toby.lookupLumora(List.of(MAX.uuid)));
+        assertEquals(Rank.FOUNDER, toby.rankOf(MAX.uuid), "rank in the tab-list lookup");
+        assertEquals(Rank.FOUNDER, get(toby.playerCard(MAX.uuid)).rank);
+
+        // whoever hides the badge hides the rank from strangers, not from friends
+        get(max.setShowBadge(false));
+        await(() -> toby.rankOf(MAX.uuid) == Rank.USER, "rank hidden with the badge");
+        assertEquals(Rank.USER, get(toby.playerCard(MAX.uuid)).rank);
+        assertEquals(Rank.FOUNDER, get(sarah.playerCard(MAX.uuid)).rank);
+        get(max.setShowBadge(true));
+        await(() -> toby.rankOf(MAX.uuid) == Rank.FOUNDER, "rank back");
+
+        // a later login gets it with the welcome; a client cannot claim one
+        max.close();
+        await(() -> !toby.isLumoraPlayer(MAX.uuid) && toby.rankOf(MAX.uuid) == Rank.USER, "gone with the badge");
+        assertEquals(Rank.FOUNDER, connect(MAX, "launcher").self().rank);
+        assertEquals(Rank.USER, connect(new Profile(TOBY.uuid, TOBY.name, Rank.FOUNDER), "launcher").self().rank);
+
+        // changed and taken away again
+        setRank(MAX, "lac_plus");
+        await(() -> sarah.friend(MAX.uuid).profile.rank == Rank.LAC_PLUS, "other rank");
+        setRank(MAX, "user");
+        await(() -> sarah.friend(MAX.uuid).profile.rank == Rank.USER, "rank taken away");
     }
 
     @Test

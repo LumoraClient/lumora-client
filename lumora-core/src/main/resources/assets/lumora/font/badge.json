@@ -6,7 +6,16 @@
       "ascent": 7,
       "height": 8,
       "chars": [
-        ""
+        "\uE000"
+      ]
+    },
+    {
+      "type": "bitmap",
+      "file": "lumora:font/ranks.png",
+      "ascent": 7,
+      "height": 8,
+      "chars": [
+        "\uE001\uE002\uE003\uE004"
       ]
     }
   ]

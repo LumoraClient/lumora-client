@@ -109,6 +109,8 @@ public final class SocialClient implements AutoCloseable {
     private boolean showBadge = true;
     /** Players in this game who play with Lumora and show the badge (from the watched players and tab-list lookups). */
     private final Set<String> lumoraPlayers = new HashSet<>();
+    /** The Lumora ranks of those players, only the ones that are shown. */
+    private final Map<String, dev.lumora.social.model.Rank> lumoraRanks = new HashMap<>();
     private List<Profile> blocked = List.of();
     private final Map<String, Group> groups = new LinkedHashMap<>();
     private final Map<String, ConversationInfo> convs = new HashMap<>();
@@ -372,6 +374,16 @@ public final class SocialClient implements AutoCloseable {
                     w.sendClose(WebSocket.NORMAL_CLOSURE, "rejected");
                 }
             }
+            case "self" -> {
+                // the own rank changed
+                Profile me = Profile.read(Js.obj(o, "self"));
+                if (me != null) {
+                    synchronized (this) {
+                        self = me;
+                    }
+                    fire(SocialEvent.of(SocialEvent.Kind.SETTINGS));
+                }
+            }
             case "friends" -> {
                 List<Friend> list = Js.list(o, "friends", Friend::read);
                 synchronized (this) {
@@ -456,11 +468,7 @@ public final class SocialClient implements AutoCloseable {
                 String u = Rules.uuid(Js.str(o, "uuid", null));
                 if (u != null) {
                     synchronized (this) {
-                        if (Js.bool(o, "lumora", false)) {
-                            lumoraPlayers.add(u);
-                        } else {
-                            lumoraPlayers.remove(u);
-                        }
+                        mark(u, Js.bool(o, "lumora", false), Js.str(o, "rank", null));
                     }
                 }
             }
@@ -938,17 +946,34 @@ public final class SocialClient implements AutoCloseable {
                 }
             }
         }
+        JsonObject ranks = reply == null ? null : Js.obj(reply, "ranks");
         synchronized (this) {
             for (com.google.gson.JsonElement e : asked) {
                 String u = e.getAsString();
-                if (yes.contains(u)) {
-                    lumoraPlayers.add(u);
-                } else {
-                    lumoraPlayers.remove(u);
-                }
+                mark(u, yes.contains(u), ranks == null ? null : Js.str(ranks, u, null));
             }
         }
         return yes;
+    }
+
+    /** Notes what the server said about {@code uuid}; the caller holds the lock. */
+    private void mark(String uuid, boolean lumora, String rankId) {
+        if (lumora) {
+            lumoraPlayers.add(uuid);
+        } else {
+            lumoraPlayers.remove(uuid);
+        }
+        dev.lumora.social.model.Rank rank = dev.lumora.social.model.Rank.of(rankId);
+        if (lumora && rank.shown()) {
+            lumoraRanks.put(uuid, rank);
+        } else {
+            lumoraRanks.remove(uuid);
+        }
+    }
+
+    /** The Lumora rank of a player for whom {@link #isLumoraPlayer} is true (USER: none, or not known). */
+    public synchronized dev.lumora.social.model.Rank rankOf(String uuid) {
+        return uuid == null ? dev.lumora.social.model.Rank.USER : lumoraRanks.getOrDefault(uuid, dev.lumora.social.model.Rank.USER);
     }
 
     /** Whether {@code uuid} plays with Lumora right now and shows the badge (known for watched and looked-up players). */

@@ -22,7 +22,7 @@ type Log = Arc<Mutex<Vec<Event>>>;
 fn client(url: &str, name: &str, uuid: &str, join: Join) -> (Arc<Client>, Log) {
     let log = Log::default();
     let l = log.clone();
-    let c = Client::new(url, Profile { uuid: uuid.into(), name: name.into() }, join, Box::new(move |_, e| l.lock().unwrap().push(e.clone())));
+    let c = Client::new(url, Profile::new(uuid.into(), name.into()), join, Box::new(move |_, e| l.lock().unwrap().push(e.clone())));
     tokio::spawn(c.clone().run());
     (c, log)
 }
@@ -98,9 +98,9 @@ async fn signs_in_and_keeps_unsent_messages_across_a_reconnect() {
     let url = server(move |mut ws, n| {
         let conv = c1.clone();
         async move {
-            let friend = |state: &str| json!({"profile": {"uuid": STEVE, "name": "Steve"}, "presence": {"state": state, "detail": "§aplay.x.net", "version": "26.3"}, "since": 5});
+            let friend = |state: &str| json!({"profile": {"uuid": STEVE, "name": "Steve", "rank": "team"}, "presence": {"state": state, "detail": "§aplay.x.net", "version": "26.3"}, "since": 5});
             sign_in(&mut ws, json!({
-                "op": "welcome", "self": {"uuid": ALEX, "name": "Alex"}, "friends": [friend("MULTIPLAYER"), {"profile": {"uuid": "broken"}}],
+                "op": "welcome", "self": {"uuid": ALEX, "name": "Alex", "rank": "rank_of_a_newer_server"}, "friends": [friend("MULTIPLAYER"), {"profile": {"uuid": "broken"}}],
                 "conversations": [{"conv": conv, "unread": 2, "lastRead": 1, "othersRead": 0, "last": message(3, &conv, STEVE, "hi")}],
                 "settings": {"requestPolicy": "nobody", "presenceMode": "busy"}, "blocked": [], "newerField": 1
             }))
@@ -122,6 +122,7 @@ async fn signs_in_and_keeps_unsent_messages_across_a_reconnect() {
             assert_eq!(read(&mut ws).await["id"], 4);
             write(&mut ws, json!({"op": "msg", "message": message(5, &conv, STEVE, "neu")})).await;
             assert_eq!(read(&mut ws).await["id"], 5);
+            write(&mut ws, json!({"op": "self", "self": {"uuid": ALEX, "name": "Alex", "rank": "founder"}})).await;
             write(&mut ws, json!({"op": "presence", "uuid": STEVE, "presence": {"state": "OFFLINE"}})).await;
             tokio::time::sleep(Duration::from_secs(5)).await;
         }
@@ -137,6 +138,7 @@ async fn signs_in_and_keeps_unsent_messages_across_a_reconnect() {
     assert_eq!(s["friends"].as_array().unwrap().len(), 1);
     assert_eq!((s["friends"][0]["name"].as_str(), s["friends"][0]["presence"]["detail"].as_str()), (Some("Steve"), Some("play.x.net")));
     assert_eq!((s["requestPolicy"].as_str(), s["presenceMode"].as_str(), s["conversations"][&conv]["unread"].as_i64()), (Some("nobody"), Some("busy"), Some(2)));
+    assert_eq!((s["me"]["rank"].as_str(), s["friends"][0]["rank"].as_str()), (Some(""), Some("team")), "unknown ranks are not shown");
     c.send_message(&conv, "  hallo ");
     until("lost", || state(&c)["status"] == "offline").await;
     assert!(serde_json::to_value(c.chat(&conv)).unwrap()["pending"][0]["text"] == "hallo");
@@ -145,6 +147,7 @@ async fn signs_in_and_keeps_unsent_messages_across_a_reconnect() {
     assert_eq!(joined.lock().unwrap().len(), 2);
     c.focus(Some(conv.clone()));
     until("friend offline", || state(&c)["friends"][0]["presence"]["state"] == "offline").await;
+    assert_eq!(state(&c)["me"]["rank"], "founder", "given while online");
     let chat = serde_json::to_value(c.chat(&conv)).unwrap();
     let ids: Vec<i64> = chat["messages"].as_array().unwrap().iter().map(|m| m["id"].as_i64().unwrap()).collect();
     assert_eq!((ids, chat["complete"].as_bool()), (vec![2, 3, 4, 5], Some(true)));

@@ -101,7 +101,8 @@ public final class LumoraCore implements Lumora {
         this.renderer = new HudRenderer(widgets, events);
         this.channels = new dev.lumora.core.net.ChannelRegistry(platform.channels(), log);
         this.nameTags = new dev.lumora.core.render.NameTagRegistry(log);
-        this.tabList = new dev.lumora.core.tablist.TabListService(log, platform::tabList, this::playsLumora);
+        this.tabList = new dev.lumora.core.tablist.TabListService(log, platform::tabList, this::playsLumora,
+                dev.lumora.core.social.LumoraBadgeModule::tabListRank);
         this.views = new dev.lumora.core.screen.ViewManager(platform.views(), log);
         this.playerMenu = new dev.lumora.core.interaction.PlayerMenuRegistry(log);
         this.interaction = new dev.lumora.core.interaction.PlayerInteraction(this, playerMenu);

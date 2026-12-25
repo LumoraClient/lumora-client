@@ -242,6 +242,7 @@
             {@const online = f.presence.state !== "offline"}
             <SocialRow
               title={f.name}
+              rank={f.rank}
               titleColor={online ? presenceColor(f.presence) : "var(--text)"}
               subtitle={listText(f.presence)}
               strong={sharedServer(f.presence) ?? ""}
@@ -278,6 +279,7 @@
       <div class="self">
         <SocialRow
           title={s.me.name}
+          rank={s.me.rank}
           subtitle={connection.text}
           subtitleColor={connection.color}
           tip={connection.text}
@@ -305,6 +307,7 @@
           <div class="who" role="list">
             <SocialRow
               title={group ? group.name : social.nameOf(partner)}
+              rank={group ? "" : (social.friend(partner)?.rank ?? "")}
               subtitle={group ? tn("social.members", group.members.length) : presenceText(presence)}
               height={48}>
               {#snippet picture()}

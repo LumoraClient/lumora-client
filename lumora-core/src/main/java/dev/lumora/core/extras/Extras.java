@@ -114,7 +114,7 @@ public final class Extras {
                         dev.lumora.core.cosmetics.CosmeticsModule.class),
                         () -> new dev.lumora.core.cosmetics.CosmeticsModule(platform, social)),
                 AddonCandidate.of(LumoraCore.builtInDescriptor(dev.lumora.core.social.LumoraBadgeModule.ID, "Lumora Badge",
-                        "A Lumora star in front of the names of players who play with Lumora, above their heads and in the tab list",
+                        "A Lumora star in front of the names of players who play with Lumora, above their heads and in the tab list, and the symbol of their Lumora rank",
                         dev.lumora.core.social.LumoraBadgeModule.class),
                         () -> new dev.lumora.core.social.LumoraBadgeModule(() -> {
                             dev.lumora.core.social.LumoraSocial ls = social.get();

@@ -224,6 +224,17 @@ public final class SocialView {
         g.pop();
     }
 
+    /** A name with the symbol of the Lumora rank behind it; the symbol stays when the name has to be cut. */
+    private static void name(HudGraphics g, dev.lumora.social.model.Profile p, String after, int x, int y, int max, int color) {
+        String symbol = p.rank.shown() ? Ranks.symbol(p.rank) : "";
+        int room = symbol.isEmpty() ? 0 : g.textWidth(symbol) + 3;
+        String s = fit(g, p.name + after, max - room, false);
+        g.text(s, x, y, color, false);
+        if (room > 0) {
+            g.text(symbol, x + g.textWidth(s) + 3, y, 0xFF000000 | p.rank.color, false);
+        }
+    }
+
     private static int smallWidth(HudGraphics g, String s) {
         return (int) Math.ceil(g.textWidth(s) * 0.75);
     }
@@ -318,11 +329,11 @@ public final class SocialView {
     static String glyph(String icon) {
         return switch (icon == null ? "" : icon) {
             case "crown" -> "♛";
-            case "shield" -> "⛨";
+            case "shield" -> "☗"; // U+26E8 is missing in the font of 1.8.9 and 1.12.2
             case "sword" -> "⚔";
             case "star" -> "★";
             case "bow" -> "➶";
-            case "pickaxe" -> "⛏";
+            case "pickaxe" -> "⚒"; // as is U+26CF
             case "heart" -> "❤";
             case "flame" -> "♨";
             case "bolt" -> "⚡";
@@ -449,7 +460,7 @@ public final class SocialView {
             int sc;
             switch (c.status()) {
                 case ONLINE -> {
-                    st = c.self().name + " · " + Endpoint.display(c.uri());
+                    st = c.self().name + " · " + (c.self().rank.shown() ? social.rankName(c.self().rank) + " · " : "") + Endpoint.display(c.uri());
                     sc = OK;
                 }
                 case CONNECTING -> {
@@ -591,7 +602,7 @@ public final class SocialView {
             dot(g, f.presence, x + 18, yy + 16, conv.equals(selected) ? SELECTED : SURFACE);
             int unread = c.unread(conv);
             int textW = w - 30 - (unread > 0 ? 16 : 0);
-            g.text(fit(g, f.profile.name, textW, false), x + 25, yy + 3, f.presence.online() ? TEXT : MUTED, false);
+            name(g, f.profile, "", x + 25, yy + 3, textW, f.presence.online() ? TEXT : MUTED);
             small(g, fit(g, friendLine(f), textW, true), x + 25, yy + 13, f.presence.online() ? MUTED : DIM);
             badge(g, unread, x + w - 6, yy + 6);
             yy += 22;
@@ -1051,7 +1062,7 @@ public final class SocialView {
                         }
                         boolean canKick = manage && !self && !m.profile.uuid.equals(gr.owner) && (me.equals(gr.owner) || !gr.canManage(m.profile.uuid));
                         int textW = w - 28 - (canKick ? 14 : 0);
-                        g.text(fit(g, m.profile.name + (self ? t(" (du)", " (you)") : ""), textW, false), x + 23, yy + 2, TEXT, false);
+                        name(g, m.profile, self ? t(" (du)", " (you)") : "", x + 23, yy + 2, textW, TEXT);
                         small(g, fit(g, glyph(r.icon) + " " + r.name, textW, true), x + 23, yy + 11, 0xFF000000 | r.color);
                         if (canKick) {
                             String key = "kick:" + gr.id + m.profile.uuid;

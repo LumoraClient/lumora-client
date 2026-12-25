@@ -16,6 +16,7 @@ import dev.lumora.social.model.Party;
 import dev.lumora.social.model.PartyInvite;
 import dev.lumora.social.model.Presence;
 import dev.lumora.social.model.Profile;
+import dev.lumora.social.model.Rank;
 import dev.lumora.social.model.Role;
 
 import java.io.IOException;
@@ -80,12 +81,19 @@ final class Hub implements WsServer.Handler {
         return t;
     });
     private boolean dirty;
+    /** uuid -> Lumora rank, only those above a normal user; read from the store by {@link #refreshRanks}. */
+    private Map<String, Rank> ranks = Map.of();
+    private boolean ranksFailed;
+    /** How often the ranks are read again, in seconds (lowered by tests). */
+    static int rankRefreshSeconds = 30;
 
     Hub(Persistence store, State state, Verifier verifier, boolean dev) {
         this.store = store;
         this.state = state;
         this.verifier = verifier;
         this.dev = dev;
+        refreshRanks();
+        timer.scheduleWithFixedDelay(this::refreshRanks, rankRefreshSeconds, rankRefreshSeconds, TimeUnit.SECONDS);
         timer.scheduleWithFixedDelay(this::saveIfDirty, 1, 1, TimeUnit.SECONDS);
         timer.scheduleWithFixedDelay(this::pruneRates, 10, 10, TimeUnit.MINUTES);
         timer.scheduleWithFixedDelay(this::pruneInvites, 30, 30, TimeUnit.SECONDS);
@@ -100,6 +108,53 @@ final class Hub implements WsServer.Handler {
             }
             return q.isEmpty();
         });
+    }
+
+    /**
+     * Reads the ranks from the store and tells everybody who sees a changed one. A failure keeps the known ranks. Must
+     * not throw: the timer would never call it again.
+     */
+    void refreshRanks() {
+        Map<String, Rank> next = new HashMap<>();
+        try {
+            for (Map.Entry<String, String> e : store.ranks().entrySet()) {
+                Rank r = Rank.of(e.getValue());
+                if (r.shown()) {
+                    next.put(e.getKey(), r);
+                }
+            }
+            ranksFailed = false;
+        } catch (IOException | RuntimeException e) {
+            if (!ranksFailed) {
+                Log.warn("Reading the ranks failed: " + e);
+            }
+            ranksFailed = true;
+            return;
+        }
+        synchronized (this) {
+            Map<String, Rank> before = ranks;
+            ranks = next;
+            Set<String> changed = new HashSet<>(before.keySet());
+            changed.addAll(next.keySet());
+            changed.removeIf(u -> before.get(u) == next.get(u));
+            for (String u : changed) {
+                rankChanged(u);
+            }
+        }
+    }
+
+    private void rankChanged(String uuid) {
+        if (!state.users.containsKey(uuid)) {
+            return;
+        }
+        sendTo(uuid, Js.op("self").put("self", ranked(uuid).json()).toString());
+        for (String f : friendsOf(uuid)) {
+            sendFriends(f);
+        }
+        for (State.GroupRec g : groupsOf(uuid)) {
+            sendGroup(g);
+        }
+        badgeChanged(uuid);
     }
 
     synchronized void saveIfDirty() {
@@ -374,7 +429,7 @@ final class Hub implements WsServer.Handler {
 
     /**
      * Whether {@code viewer} sees the Lumora badge at {@code player}: the player is in the game with Lumora right now,
-     * shows the badge and neither blocked the other. Only the yes/no leaves the server.
+     * shows the badge and neither blocked the other. Only the yes/no and the Lumora rank leave the server.
      */
     private boolean recognized(String viewer, String player) {
         if (viewer.equals(player) || !state.settingsOf(player).showBadge || state.blocked(viewer, player)) {
@@ -392,7 +447,9 @@ final class Hub implements WsServer.Handler {
     private void badgeChanged(String player) {
         for (Client w : List.copyOf(cosmeticWatchers.getOrDefault(player, Set.of()))) {
             if (w.profile != null) {
-                w.conn.send(Js.op("recognized").put("uuid", player).put("lumora", recognized(w.profile.uuid, player)).toString());
+                boolean lumora = recognized(w.profile.uuid, player);
+                w.conn.send(Js.op("recognized").put("uuid", player).put("lumora", lumora)
+                        .put("rank", lumora ? rankId(player) : null).toString());
             }
         }
     }
@@ -534,6 +591,27 @@ final class Hub implements WsServer.Handler {
         return new Profile(uuid, u == null ? "?" : u.name);
     }
 
+    /** The profile with the Lumora rank, for the player, friends and members of a shared group. */
+    private Profile ranked(String uuid) {
+        Profile p = profile(uuid);
+        return new Profile(p.uuid, p.name, ranks.getOrDefault(uuid, Rank.USER));
+    }
+
+    /** The rank as sent, null for a normal user. */
+    private String rankId(String uuid) {
+        Rank r = ranks.get(uuid);
+        return r == null ? null : r.id;
+    }
+
+    /** The ranks of the players in a badge answer (only those who have one). */
+    private JsonObject ranksOf(JsonArray lumora) {
+        Js.Obj o = Js.obj();
+        for (JsonElement e : lumora) {
+            o.put(e.getAsString(), rankId(e.getAsString()));
+        }
+        return o.json();
+    }
+
     private Set<String> friendsOf(String uuid) {
         return state.friends.getOrDefault(uuid, Map.of()).keySet();
     }
@@ -565,7 +643,7 @@ final class Hub implements WsServer.Handler {
     private JsonArray friendsJson(String uuid) {
         List<Friend> l = new ArrayList<>();
         for (Map.Entry<String, Long> e : state.friends.getOrDefault(uuid, Map.of()).entrySet()) {
-            l.add(new Friend(profile(e.getKey()), presence(e.getKey()), e.getValue()));
+            l.add(new Friend(ranked(e.getKey()), presence(e.getKey()), e.getValue()));
         }
         return Js.array(l, Friend::json);
     }
@@ -588,7 +666,7 @@ final class Hub implements WsServer.Handler {
     private Group group(State.GroupRec g) {
         List<Member> members = new ArrayList<>();
         for (Map.Entry<String, State.MemberRec> m : g.members.entrySet()) {
-            members.add(new Member(profile(m.getKey()), m.getValue().role, m.getValue().joined));
+            members.add(new Member(ranked(m.getKey()), m.getValue().role, m.getValue().joined));
         }
         return new Group(g.id, g.name, g.description, g.icon, g.color, g.owner, new ArrayList<>(g.roles.values()), members, g.created);
     }
@@ -650,7 +728,7 @@ final class Hub implements WsServer.Handler {
                 convs.add(info(uuid, conv));
             }
         }
-        return Js.op("welcome").put("self", profile(uuid).json()).put("friends", friendsJson(uuid))
+        return Js.op("welcome").put("self", ranked(uuid).json()).put("friends", friendsJson(uuid))
                 .put("requests", requestsJson(uuid)).put("groups", groups)
                 .put("conversations", Js.array(convs, ConversationInfo::json))
                 .put("party", partyJson(uuid)).put("partyInvites", invitesJson(uuid))
@@ -830,7 +908,8 @@ final class Hub implements WsServer.Handler {
                     }
                 }
                 c.watching = next;
-                reply = Js.op("ok").put("rid", rid).put("loadouts", found).put("lumora", lumora).json();
+                reply = Js.op("ok").put("rid", rid).put("loadouts", found).put("lumora", lumora)
+                        .put("ranks", ranksOf(lumora)).json();
             }
             case "lumora.who" -> {
                 // which of these players (the tab list) play with Lumora and show the badge; one-shot, no updates
@@ -841,7 +920,7 @@ final class Hub implements WsServer.Handler {
                         lumora.add(u);
                     }
                 }
-                reply = Js.op("ok").put("rid", rid).put("lumora", lumora).json();
+                reply = Js.op("ok").put("rid", rid).put("lumora", lumora).put("ranks", ranksOf(lumora)).json();
             }
             case "emote.play", "emote.stop" -> {
                 // an emote to the players near the sender (who may see it), no echo, nothing stored
@@ -1015,6 +1094,9 @@ final class Hub implements WsServer.Handler {
                 }
                 Long since = state.friends.getOrDefault(me, Map.of()).get(other);
                 card.put("friend", since != null).put("friendSince", since == null ? 0 : since);
+                if (since != null || state.settingsOf(other).showBadge && !state.blocked(me, other)) {
+                    card.put("rank", rankId(other));
+                }
                 card.put("request", state.requests.getOrDefault(other, Map.of()).containsKey(me) ? "in"
                         : state.requests.getOrDefault(me, Map.of()).containsKey(other) ? "out" : "");
                 if (since != null) {

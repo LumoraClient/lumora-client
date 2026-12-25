@@ -14,7 +14,9 @@ import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.nio.file.StandardOpenOption;
 import java.util.ArrayDeque;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 
 /**
  * Files of a server instance in the data directory:
@@ -22,6 +24,7 @@ import java.util.List;
  *   <li>{@code state.json}: players, friendships, requests, groups, read positions (written atomically),</li>
  *   <li>{@code messages/<conversation>.jsonl}: one message per line, appended; on start the newest
  *       {@link Rules#HISTORY_KEPT} are loaded and longer files are shortened.</li>
+ *   <li>{@code ranks.json}, optional and only read: Lumora ranks for tests, {@code {"<uuid>": "founder"}}.</li>
  * </ul>
  * Message texts are stored as plain text: whoever runs the server can read them (documented in SOCIAL.md).
  */
@@ -33,6 +36,20 @@ final class FileStore implements Persistence {
         this.dir = dir;
         this.messagesDir = dir.resolve("messages");
         Files.createDirectories(messagesDir);
+    }
+
+    @Override
+    public Map<String, String> ranks() throws IOException {
+        Path f = dir.resolve("ranks.json");
+        Map<String, String> m = new HashMap<>();
+        if (Files.isRegularFile(f)) {
+            try {
+                Js.object(Files.readString(f, StandardCharsets.UTF_8)).entrySet().forEach(e -> m.put(e.getKey(), e.getValue().getAsString()));
+            } catch (RuntimeException e) {
+                throw new IOException("ranks.json: " + e.getMessage(), e);
+            }
+        }
+        return m;
     }
 
     @Override
