@@ -89,6 +89,14 @@
     "perf.BlockEntityCullingMixin",
     "perf.LevelExtractFrameMixin",
     "perf.SectionDirtyMixin",
+    "perf.ParticleMixin",
+    "perf.QuadParticleMixin",
+    "perf.ParticleEngineMixin",
+    "perf.ParticleTypeMixin",
+    "perf.FireworkStarterMixin",
+    "perf.WeatherMixin",
+    "perf.EntityDispatcherMixin",
+    "perf.PlayerTrailMixin",
     "perf.CloudColorMixin"],
   "injectors": {
     "defaultRequire": 1

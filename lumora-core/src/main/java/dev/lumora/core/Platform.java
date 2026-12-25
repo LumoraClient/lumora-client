@@ -101,6 +101,11 @@ public interface Platform {
         return java.util.EnumSet.of(dev.lumora.core.perf.Optimization.SMART_HUD, dev.lumora.core.perf.Optimization.STARTUP);
     }
 
+    /** The limits of the module "Performance" this version adapter implements; the others are hidden in its settings. */
+    default java.util.Set<dev.lumora.core.perf.RenderLimit> renderLimits() {
+        return java.util.Set.of();
+    }
+
     /**
      * Translation key that says why an optimization is not available in this version (e.g. Minecraft already does it),
      * or null for the general "not supported in this version".

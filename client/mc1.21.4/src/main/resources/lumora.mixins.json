@@ -95,7 +95,15 @@
     "perf.EntityCullingMixin",
     "perf.BlockEntityCullingMixin",
     "perf.LevelExtractFrameMixin",
-    "perf.SectionDirtyMixin"],
+    "perf.SectionDirtyMixin",
+    "perf.ParticleMixin",
+    "perf.ParticleEngineMixin",
+    "perf.FireworkStarterMixin",
+    "perf.WeatherMixin",
+    "perf.PlayerCullMixin",
+    "perf.NameOnlyStateMixin",
+    "perf.PlayerNameOnlyMixin",
+    "perf.EntityShadowMixin"],
   "injectors": {
     "defaultRequire": 1
   },

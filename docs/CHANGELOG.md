@@ -2,8 +2,20 @@
 
 ## Unveröffentlicht
 
-### LumoraVoice 1.1.1 (Addon-Store)
-- **Behoben:** Beim Wechsel auf einen anderen Server hinter derselben Adresse fragt Simple Voice Chat den neuen Server sofort nach seinem Schlüssel, statt erst nach dem Verbindungsabbruch.
+### Client
+Das Modul „Performance“ spart jetzt auch bei Partikeln, Funktionsblöcken und Spielern. Alles gilt für 1.8.9 bis 26.3, wenn nichts anderes dabeisteht.
+- **Partikel-Optimierung:** Partikel außerhalb des Blickfelds werden nicht mehr gezeichnet (ab 1.21.11 macht das Minecraft schon selbst), und ihr Licht wird nur noch einmal pro Tick berechnet statt in jedem Frame.
+- **Funktionsblöcke im Blickfeld:** Truhen, Schilder, Köpfe, Banner und andere Funktionsblöcke außerhalb des Bildschirms werden nicht mehr gezeichnet.
+- **Spieler hinter Wänden:** Von Spielern, die ganz hinter Blöcken stehen, wird nur das Namensschild gezeichnet. Wer leuchtet, mit Elytra fliegt, reitet, schläft oder ein Emote macht, bleibt immer ganz sichtbar.
+- **Neue Grenzen, alle zuerst wie in Minecraft:** Höchstzahl der Partikel, einzelne Partikel-Arten ausblenden (Block, Treffer, Explosion, Feuerwerk, Trank, Rauch, Totem, Wasser), Radius von Regen und Schnee (bis 1.21.8, danach hat Minecraft eine eigene Einstellung) sowie Entfernungen für Schilder, Köpfe, Banner, Truhen und Schatten.
+- **1.8.9 und 1.12.2:** „Entity Culling“ arbeitet jetzt auch in der Third-Person-Ansicht.
+- **Behoben:** „Entity Culling“ konnte den Strahl eines End-Portals (Gateway) ausblenden, obwohl er zu sehen war, in 1.8.9 und 1.12.2 auch bewegte Kolben und Doppeltruhen am Rand einer Wand.
+- **Shader-Mods (Iris):** Was gerade nicht zu sehen ist, wirft weiterhin seinen Schatten.
+- **Behoben (1.8.9 und 1.12.2):** Lag ein Stapel oder ein benutztes Werkzeug in der Lumora-Hotbar, konnte eine andere Anzeige (z. B. FPS) als graues Kästchen ohne Text erscheinen.
+- **Behoben (1.8.9 und 1.12.2):** Ein alter Fehler von Minecraft behielt jeden Spieler, den du gesehen hast, bis zum Verlassen der Welt im Arbeitsspeicher. Lumora räumt sie jetzt auf, sobald sie weg sind.
+
+### Launcher
+- **Grafik-Profile:** Sie setzen in den neuen Minecraft-Versionen (ab 1.21.11) jetzt auch Laub, Transparenz, Wetter-Radius, Wolken-Entfernung und Texturfilter.
 
 ## 0.4.5 (2026-12-25)
 
@@ -29,6 +41,9 @@ Das Modul „Chat“ kann viel mehr, und jede Funktion lässt sich einzeln absch
 - **Ältere Logs:** Neben dem Live-Log wählst du frühere Logs einer Instanz aus, auch gepackte, mit derselben Suche und denselben Filtern.
 - **Behoben:** Ein abgebrochener Start meldet nicht mehr „Start fehlgeschlagen“. Läuft schon ein anderes Spiel, nennt die Meldung nicht mehr das falsche Profil, sondern sagt, wo du mehrere Instanzen erlaubst.
 - **Behoben:** Wählst du als Datenordner den Ordner über deinem Lumora-Ordner (z. B. „.minecraft“), nimmt der Launcher den vorhandenen Lumora-Ordner darin, statt daneben neu anzufangen.
+
+### LumoraVoice 1.1.1 (Addon-Store)
+- **Behoben:** Beim Wechsel auf einen anderen Server hinter derselben Adresse fragt Simple Voice Chat den neuen Server sofort nach seinem Schlüssel, statt erst nach dem Verbindungsabbruch.
 
 ## 0.4.4 (2026-12-25)
 

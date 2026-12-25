@@ -59,6 +59,35 @@ public final class Culling {
         }
     }
 
+    /**
+     * Players that are always drawn completely: the own one and the one looked through, and all whose body or effects
+     * reach far out of their box or can be seen through walls (glowing, gliding with an elytra or its trail still in the
+     * air, sleeping, emoting, riding or ridden, spin attack, dying, getting up after swimming).
+     */
+    public static boolean neverCullPlayer(Player p, Minecraft mc) {
+        return p == mc.player || p == mc.getCameraEntity() || p.isFallFlying() || ((TrailOwner) p).lumora$trailing()
+                || p.isPassenger() || p.isVehicle() || p.isSleeping() || dev.lumora.core.cosmetics.Cosmetics.emoting(p.getUUID())
+                || p.isAutoSpinAttack() || p.deathTime > 0 || p.getSwimAmount(1) > 0 && !p.isVisuallySwimming()
+                || mc.shouldEntityAppearGlowing(p);
+    }
+
+    /** The hidden player whose name tag shows and whose render state Minecraft extracts next, or null (render thread). */
+    private static Player nameOnly;
+
+    /** Decided for every player right before its render state is extracted; null: draw as usual. */
+    public static void nameOnly(Player p) {
+        nameOnly = p;
+    }
+
+    /** Whether only the name tag of this entity is wanted, valid once: figures in menus are never affected. */
+    public static boolean takeNameOnly(Entity entity) {
+        if (nameOnly != entity) {
+            return false;
+        }
+        nameOnly = null;
+        return true;
+    }
+
     /** Entities that are always drawn: parts of them can be seen through walls or outside their box. */
     public static boolean neverCull(Entity entity, Minecraft mc) {
         return entity instanceof Player || entity instanceof FishingHook

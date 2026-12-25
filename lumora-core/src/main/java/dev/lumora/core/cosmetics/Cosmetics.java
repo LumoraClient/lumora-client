@@ -270,6 +270,23 @@ public final class Cosmetics {
         return self.emote.active(now());
     }
 
+    /**
+     * Whether an emote moves another player's body right now or is about to (it may lie, jump or turn outside the player's
+     * bounding box, so the player culling leaves these players alone). Render thread; no allocation.
+     */
+    public static boolean emoting(UUID player) {
+        Cosmetics c = instance;
+        if (c == null || !c.showOthers || player == null) {
+            return false;
+        }
+        PlayerAnimState st = c.others.get(player);
+        if (st != null && st.emote.active(now())) {
+            return true;
+        }
+        // started, but the player has not been drawn since
+        return c.remote.emote(player) != null && (st == null || st.remoteStart != c.remote.emoteStart(player));
+    }
+
     /** Leaving a world: emotes end, other players are forgotten. */
     public void reset() {
         self.emote.reset();

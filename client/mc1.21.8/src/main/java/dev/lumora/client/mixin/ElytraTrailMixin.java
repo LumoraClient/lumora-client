@@ -1,6 +1,7 @@
 package dev.lumora.client.mixin;
 
 import com.mojang.blaze3d.vertex.PoseStack;
+import dev.lumora.client.perf.PlayerCull;
 import dev.lumora.client.render.ElytraTrails;
 import dev.lumora.client.render.TrailHolder;
 import dev.lumora.core.extras.ElytraTrailsModule;
@@ -23,7 +24,11 @@ public abstract class ElytraTrailMixin {
     @Inject(method = "extractRenderState(Lnet/minecraft/world/entity/LivingEntity;Lnet/minecraft/client/renderer/entity/state/LivingEntityRenderState;F)V",
             at = @At("TAIL"))
     private void lumora$elytraMesh(LivingEntity entity, LivingEntityRenderState state, float partial, CallbackInfo ci) {
-        ((TrailHolder) state).lumora$trail(entity instanceof Player p ? ElytraTrails.mesh(p, partial) : null);
+        ElytraTrailsModule.Mesh mesh = entity instanceof Player p ? ElytraTrails.mesh(p, partial) : null;
+        ((TrailHolder) state).lumora$trail(mesh);
+        if (entity instanceof PlayerCull cull) {
+            cull.lumora$trailing(mesh != null && !mesh.isEmpty()); // player culling: draw it as long as the trail shows
+        }
     }
 
     @Inject(method = "render(Lnet/minecraft/client/renderer/entity/state/LivingEntityRenderState;Lcom/mojang/blaze3d/vertex/PoseStack;Lnet/minecraft/client/renderer/MultiBufferSource;I)V",

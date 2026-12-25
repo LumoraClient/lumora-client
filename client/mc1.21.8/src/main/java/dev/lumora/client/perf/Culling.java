@@ -1,10 +1,13 @@
 package dev.lumora.client.perf;
 
 import dev.lumora.client.LumoraClient;
+import dev.lumora.client.platform.Hooks;
 import dev.lumora.core.perf.OcclusionCuller;
+import dev.lumora.core.perf.Particles;
 import dev.lumora.core.perf.PerformanceEngine;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
+import net.minecraft.client.player.AbstractClientPlayer;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.Leashable;
 import net.minecraft.world.entity.player.Player;
@@ -22,14 +25,22 @@ import net.minecraft.world.level.chunk.status.ChunkStatus;
 public final class Culling {
     private static OcclusionCuller culler;
     private static ClientLevel lastLevel;
+    private static boolean world;
 
     private Culling() {
     }
 
-    /** Creates the culler (client start). */
+    /** Creates the culler (client start) and keeps the remembered light of the particles fresh. */
     public static void init() {
         culler = new OcclusionCuller(Culling::section, msg -> LumoraClient.LOG.warn(msg));
         PerformanceEngine.culler(culler);
+        Hooks.onEndTick(Culling::endTick);
+    }
+
+    private static void endTick(Minecraft mc) {
+        if (mc.level != null && !mc.level.tickRateManager().runsNormally()) {
+            Particles.clock++; // frozen world: the particles stand still, but the light around them may change
+        }
     }
 
     /** The culler while entity culling is switched on, otherwise null. */
@@ -51,6 +62,15 @@ public final class Culling {
         c.frame(camX, camY, camZ);
     }
 
+    /** Whether the world part of a frame is being drawn (render thread). */
+    public static boolean world() {
+        return world;
+    }
+
+    public static void world(boolean drawing) {
+        world = drawing;
+    }
+
     /** Blocks of a section changed (client thread). */
     public static void invalidate(int sx, int sy, int sz) {
         OcclusionCuller c = culler;
@@ -64,6 +84,17 @@ public final class Culling {
         return entity instanceof Player || entity instanceof FishingHook
                 || entity instanceof Leashable l && l.getLeashHolder() != null
                 || mc.shouldEntityAppearGlowing(entity);
+    }
+
+    /**
+     * Players that are always drawn completely, with the optimization for players: the own one and the camera, and those
+     * of whom something can be seen through walls (glowing) or that reach far out of their box (elytra and its Lumora
+     * trail, riptide, lying or falling down, riding).
+     */
+    public static boolean neverCullPlayer(AbstractClientPlayer p, Minecraft mc) {
+        return p == mc.player || p == mc.getCameraEntity() || p.isFallFlying() || ((PlayerCull) p).lumora$trailing()
+                || p.isPassenger() || p.isVehicle() || p.isSleeping() || dev.lumora.core.cosmetics.Cosmetics.emoting(p.getUUID()) || p.deathTime > 0 || p.isAutoSpinAttack()
+                || p.getSwimAmount(1) > 0 && !p.isVisuallySwimming() || mc.shouldEntityAppearGlowing(p);
     }
 
     /** Culling thread: the opaque full blocks of a section, or null if it is not loaded. */

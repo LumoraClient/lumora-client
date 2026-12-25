@@ -221,6 +221,7 @@ public final class GuiGraphics {
     /** Count and durability bar of an item at (x, y), like the hotbar. */
     public void renderItemDecorations(ItemStack stack, int x, int y) {
         mc.getItemRenderer().renderGuiItemOverlay(mc.textRenderer, stack, x, y);
+        GlStateManager.disableLighting(); // Minecraft leaves it on after a count or a durability bar: the next rectangle turned grey
         GlStateManager.enableBlend();
     }
 

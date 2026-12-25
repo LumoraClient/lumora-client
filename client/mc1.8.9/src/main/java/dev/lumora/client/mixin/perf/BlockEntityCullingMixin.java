@@ -3,42 +3,79 @@ package dev.lumora.client.mixin.perf;
 import dev.lumora.client.perf.Culling;
 import dev.lumora.core.perf.Cullable;
 import dev.lumora.core.perf.OcclusionCuller;
+import dev.lumora.core.perf.PerformanceEngine;
+import dev.lumora.core.perf.RenderLimits;
+import dev.lumora.core.perf.ViewFrustum;
 import net.minecraft.block.entity.BlockEntity;
+import net.minecraft.block.entity.ChestBlockEntity;
+import net.minecraft.block.entity.MobSpawnerBlockEntity;
+import net.minecraft.block.entity.PistonBlockEntity;
 import net.minecraft.client.render.block.entity.BlockEntityRenderDispatcher;
 import net.minecraft.client.render.block.entity.BlockEntityRenderer;
 import net.minecraft.util.math.BlockPos;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
+import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 /**
- * Block entity culling: a block entity the occlusion culler found completely hidden behind opaque blocks is not drawn.
- * Block entities drawn regardless of where they are (the beacon beam: {@code forceTileEntityRender}) are never culled. The box covers the
- * block and generously around and above it (standing banners reach two blocks up).
+ * Block entity culling: a block entity that is outside the view (Minecraft only checks its 16x16x16 section), farther away
+ * than the limit for its kind or found completely hidden behind opaque blocks by the occlusion culler is not drawn. Block
+ * entities drawn regardless of where they are (the beacon beam: {@code forceTileEntityRender}) are never culled. The boxes
+ * cover the block and generously around and above it (standing banners reach two blocks up, a double chest is drawn by its
+ * western or northern half). Only the world comes through this method: items and menus use another one.
  */
 @Mixin(BlockEntityRenderDispatcher.class)
 public abstract class BlockEntityCullingMixin {
+    @Shadow
+    public double cameraX;
+    @Shadow
+    public double cameraY;
+    @Shadow
+    public double cameraZ;
+
     @Shadow
     public abstract <T extends BlockEntity> BlockEntityRenderer<T> getRenderer(BlockEntity blockEntity);
 
     @Inject(method = "renderEntity(Lnet/minecraft/block/entity/BlockEntity;FI)V", at = @At("HEAD"), cancellable = true)
     private void lumora$occlusion(BlockEntity blockEntity, float tickDelta, int breakStage, CallbackInfo ci) {
-        OcclusionCuller culler = Culling.active();
-        if (culler == null) {
+        // the distance Minecraft compares with its own limit right after this
+        if (RenderLimits.blockEntityDistances
+                && RenderLimits.tooFar(Culling.kind(blockEntity), blockEntity.getSquaredDistance(cameraX, cameraY, cameraZ))) {
+            ci.cancel();
             return;
         }
-        BlockEntityRenderer<BlockEntity> renderer = getRenderer(blockEntity);
-        if (renderer == null || renderer.rendersOutsideBoundingBox()) {
+        boolean view = PerformanceEngine.blockEntities && ViewFrustum.isSet();
+        OcclusionCuller culler = Culling.active();
+        if (!view && culler == null) {
             return;
         }
         BlockPos p = blockEntity.getPos();
         int x = p.getX();
         int y = p.getY();
         int z = p.getZ();
-        if (culler.hidden((Cullable) blockEntity, x - 0.5, y - 0.5, z - 0.5, x + 1.5, y + 2.5, z + 1.5)) {
+        if (view && !ViewFrustum.box(x - 1, y - 1, z - 1, x + 2, y + 3, z + 2)) {
+            // the entity in a spawner can be larger than the box (ender dragon)
+            if (!(blockEntity instanceof MobSpawnerBlockEntity) && lumora$inItsBlock(blockEntity)) {
+                ci.cancel();
+            }
+            return;
+        }
+        if (culler == null || !lumora$inItsBlock(blockEntity)) {
+            return;
+        }
+        double far = blockEntity instanceof ChestBlockEntity ? 2.0 : 1.5;
+        if (culler.hidden((Cullable) blockEntity, x - 0.5, y - 0.5, z - 0.5, x + far, y + 2.5, z + far)) {
             ci.cancel();
         }
+    }
+
+    /** Has a renderer that only draws around its block (a moving piston draws up to a block beside it, for two ticks). */
+    @Unique
+    private boolean lumora$inItsBlock(BlockEntity blockEntity) {
+        BlockEntityRenderer<BlockEntity> renderer = getRenderer(blockEntity);
+        return renderer != null && !renderer.rendersOutsideBoundingBox() && !(blockEntity instanceof PistonBlockEntity);
     }
 }

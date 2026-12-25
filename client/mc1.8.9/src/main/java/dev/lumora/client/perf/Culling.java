@@ -1,28 +1,37 @@
 package dev.lumora.client.perf;
 
 import dev.lumora.client.LumoraClient;
+import dev.lumora.core.perf.BlockEntityKind;
 import dev.lumora.core.perf.OcclusionCuller;
 import dev.lumora.core.perf.PerformanceEngine;
 import net.minecraft.block.BlockState;
+import net.minecraft.block.entity.BannerBlockEntity;
+import net.minecraft.block.entity.BlockEntity;
+import net.minecraft.block.entity.ChestBlockEntity;
+import net.minecraft.block.entity.EnderChestBlockEntity;
+import net.minecraft.block.entity.SignBlockEntity;
+import net.minecraft.block.entity.SkullBlockEntity;
 import net.minecraft.client.MinecraftClient;
+import net.minecraft.client.render.Camera;
 import net.minecraft.client.world.ClientWorld;
 import net.minecraft.entity.Entity;
 import net.minecraft.entity.mob.MobEntity;
 import net.minecraft.entity.player.PlayerEntity;
 import net.minecraft.entity.projectile.FishingBobberEntity;
+import net.minecraft.util.math.Vec3d;
 import net.minecraft.world.chunk.Chunk;
 import net.minecraft.world.chunk.ChunkSection;
 
 /**
  * Minecraft 1.8.9 side of the occlusion culler: the opaque full blocks of the client world (read on the culling
  * thread) and the rules for entities that are never culled because something of them can be seen through walls (name
- * tags, leashes, fishing lines, players). In third person the camera is behind the player, away from
- * the position the culler would test from: culling pauses there.
+ * tags, leashes, fishing lines). Tested from where the camera really is, in third person as well.
  */
 public final class Culling {
     private static OcclusionCuller culler;
     private static ClientWorld lastWorld;
-    private static boolean paused;
+    /** The player of whom only the name tag is drawn: marked right before the dispatcher draws it, valid for this one call. */
+    private static Entity nameOnly;
 
     private Culling() {
     }
@@ -33,30 +42,28 @@ public final class Culling {
         PerformanceEngine.culler(culler);
     }
 
-    /** The culler while entity culling is switched on (and the camera is the player's eyes), otherwise null. */
+    /** The culler while entity culling is switched on, otherwise null. */
     public static OcclusionCuller active() {
-        return PerformanceEngine.entityCulling && !paused ? culler : null;
+        return PerformanceEngine.entityCulling ? culler : null;
     }
 
     /** Start of a frame's entity pass (render thread): the camera entity and the frame's tick delta. */
     public static void frame(Entity camera, float tickDelta) {
+        nameOnly = null;
         OcclusionCuller c = culler;
         if (c == null || !PerformanceEngine.entityCulling || camera == null) {
             return;
         }
-        MinecraftClient mc = MinecraftClient.getInstance();
-        paused = mc.options.perspective != 0;
-        if (paused) {
-            return;
-        }
-        ClientWorld world = mc.world;
+        ClientWorld world = MinecraftClient.getInstance().world;
         if (world != lastWorld) {
             lastWorld = world;
             c.reset();
         }
-        double x = camera.prevTickX + (camera.x - camera.prevTickX) * tickDelta;
-        double y = camera.prevTickY + (camera.y - camera.prevTickY) * tickDelta + camera.getEyeHeight();
-        double z = camera.prevTickZ + (camera.z - camera.prevTickZ) * tickDelta;
+        // from the matrices of this frame: eye height, bobbing, third person (front, back, freelook) and sleeping included
+        Vec3d eye = Camera.getPosition();
+        double x = camera.prevTickX + (camera.x - camera.prevTickX) * tickDelta + eye.x;
+        double y = camera.prevTickY + (camera.y - camera.prevTickY) * tickDelta + eye.y;
+        double z = camera.prevTickZ + (camera.z - camera.prevTickZ) * tickDelta + eye.z;
         c.frame(x, y, z);
     }
 
@@ -70,8 +77,47 @@ public final class Culling {
 
     /** Entities that are always drawn: parts of them can be seen through walls or outside their box. */
     public static boolean neverCull(Entity entity) {
-        return entity instanceof PlayerEntity || entity instanceof FishingBobberEntity || entity.ignoreCameraFrustum
+        return entity instanceof PlayerEntity player && drawnWhole(player) || entity instanceof FishingBobberEntity || entity.ignoreCameraFrustum
                 || entity instanceof MobEntity m && m.isLeashed();
+    }
+
+    /**
+     * Players that are always drawn completely: all of them without the player optimization, otherwise the own one, the one
+     * looked through, sleeping ones (drawn away from their box) and those that ride or are ridden.
+     */
+    private static boolean drawnWhole(PlayerEntity player) {
+        MinecraftClient mc = MinecraftClient.getInstance();
+        return !PerformanceEngine.players || player == mc.player || player == mc.getCameraEntity() || player.isSleeping() || dev.lumora.core.cosmetics.Cosmetics.emoting(player.getUuid())
+                || player.vehicle != null || player.rider != null;
+    }
+
+    /** The player is hidden but the name shows: only the name tag is drawn by the draw call that follows. */
+    public static void nameOnly(Entity player) {
+        nameOnly = player;
+    }
+
+    /** Whether only the name tag of this entity is drawn now; the mark is used up. */
+    public static boolean takeNameOnly(Entity entity) {
+        if (nameOnly == null) {
+            return false;
+        }
+        boolean marked = nameOnly == entity;
+        nameOnly = null;
+        return marked;
+    }
+
+    /** Kind of a block entity whose view distance can be shortened, or null. */
+    public static BlockEntityKind kind(BlockEntity blockEntity) {
+        if (blockEntity instanceof SignBlockEntity) {
+            return BlockEntityKind.SIGN;
+        }
+        if (blockEntity instanceof ChestBlockEntity || blockEntity instanceof EnderChestBlockEntity) {
+            return BlockEntityKind.CHEST;
+        }
+        if (blockEntity instanceof SkullBlockEntity) {
+            return BlockEntityKind.HEAD;
+        }
+        return blockEntity instanceof BannerBlockEntity ? BlockEntityKind.BANNER : null;
     }
 
     /** Culling thread: the opaque full blocks of a section, or null if it is not loaded. */

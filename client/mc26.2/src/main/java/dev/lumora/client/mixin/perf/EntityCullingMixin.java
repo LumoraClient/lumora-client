@@ -3,10 +3,12 @@ package dev.lumora.client.mixin.perf;
 import dev.lumora.client.perf.Culling;
 import dev.lumora.core.perf.Cullable;
 import dev.lumora.core.perf.OcclusionCuller;
+import dev.lumora.core.perf.PerformanceEngine;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.culling.Frustum;
 import net.minecraft.client.renderer.entity.EntityRenderer;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.phys.AABB;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
@@ -19,6 +21,9 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
  * still skipped when the occlusion culler found it completely hidden behind opaque blocks. Uses the same box as
  * Minecraft's frustum check (culling box inflated by 0.5). Entities whose renderer opts out of culling, whose name tag
  * would show (name tags are visible through walls) or that {@link Culling#neverCull} names are always drawn.
+ * <p>
+ * Other players (own switch) are checked with a box one block larger (wings, capes, held items); if their name tag
+ * shows, only that is drawn ({@link NameOnlyExtractMixin}).
  */
 @Mixin(EntityRenderer.class)
 public abstract class EntityCullingMixin<T extends Entity> {
@@ -42,6 +47,22 @@ public abstract class EntityCullingMixin<T extends Entity> {
             return;
         }
         Minecraft mc = Minecraft.getInstance();
+        if (PerformanceEngine.players && entity instanceof Player p) {
+            Culling.nameOnly(null);
+            if (Culling.neverCullPlayer(p, mc)) {
+                return;
+            }
+            AABB b = getBoundingBoxForCulling(entity);
+            double r = Math.max(1.0, p.getScale());
+            if (culler.hidden((Cullable) entity, b.minX - r, b.minY - r, b.minZ - r, b.maxX + r, b.maxY + r, b.maxZ + r)) {
+                if (shouldShowName(entity, entity.distanceToSqr(camX, camY, camZ))) {
+                    Culling.nameOnly(p);
+                } else {
+                    cir.setReturnValue(false);
+                }
+            }
+            return;
+        }
         if (Culling.neverCull(entity, mc)) {
             return;
         }

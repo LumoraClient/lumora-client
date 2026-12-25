@@ -60,6 +60,8 @@ public final class SmokeTest {
     private String worldResult = "not run";
     /** Performance comparison instead of the menu screenshots and the world steps ({@code -Dlumora.perfBench=true}). */
     private PerfBench perfBench;
+    /** The same for particles, weather, block entities and players ({@code -Dlumora.perfBench=render}). */
+    private RenderBenchHost renderBench;
     private int worldStep;
     /** Ids of the addon menus still to be opened, and the open one. */
     private Deque<String> addonMenus;
@@ -155,6 +157,12 @@ public final class SmokeTest {
                         worldResult = "skipped: startup measurement";
                         phase = Phase.DONE;
                         finish(mc);
+                        return;
+                    }
+                    if ("render".equals(System.getProperty("lumora.perfBench"))) {
+                        renderBench = new RenderBenchHost(report.getFileName().toString().replace(".json", ""));
+                        phase = Phase.SHOTS;
+                        ticks = 0;
                         return;
                     }
                     if (Boolean.getBoolean("lumora.perfBench")) {
@@ -330,7 +338,15 @@ public final class SmokeTest {
                 worldStep = 0;
             }
             case IN_WORLD -> {
-                if (perfBench == null) {
+                if (renderBench != null) {
+                    renderBench.tick(mc);
+                    if (renderBench.done()) {
+                        worldResult = "PERF: " + renderBench.results();
+                        extraProblems.addAll(renderBench.problems());
+                        phase = Phase.DONE;
+                        finish(mc);
+                    }
+                } else if (perfBench == null) {
                     inWorld(mc);
                 } else {
                     perfBench.tick(mc);
@@ -634,6 +650,9 @@ public final class SmokeTest {
         data.put("inWorld", worldResult);
         if (perfBench != null) {
             data.put("perfBench", perfBench.results());
+        }
+        if (renderBench != null) {
+            data.put("perfBench", renderBench.results());
         }
         data.put("social", dev.lumora.core.social.SocialSmoke.result(ApiSmoke.core().social()));
         System.setProperty("lumora.diagnosticsDir", report.toAbsolutePath().getParent().toString());

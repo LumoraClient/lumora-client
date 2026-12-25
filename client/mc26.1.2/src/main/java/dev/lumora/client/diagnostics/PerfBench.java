@@ -93,7 +93,7 @@ final class PerfBench {
         px = p.getX();
         py = p.getY();
         pz = p.getZ();
-        for (String rule : new String[]{"doDaylightCycle false", "doWeatherCycle false", "doMobSpawning false"}) {
+        for (String rule : new String[]{"advance_time false", "advance_weather false", "spawn_mobs false"}) {
             command(mc, "gamerule " + rule);
         }
         command(mc, "time set noon");

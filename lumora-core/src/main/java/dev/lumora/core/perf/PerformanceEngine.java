@@ -20,6 +20,12 @@ public final class PerformanceEngine {
     public static volatile boolean frame;
     /** {@link Optimization#CLOUDS} active. */
     public static volatile boolean clouds;
+    /** {@link Optimization#PARTICLES} active. */
+    public static volatile boolean particles;
+    /** {@link Optimization#BLOCK_ENTITIES} active. */
+    public static volatile boolean blockEntities;
+    /** {@link Optimization#PLAYERS} active. It uses the culler: without {@link #entityCulling} it has no effect. */
+    public static volatile boolean players;
     /** {@link Optimization#STARTUP} active. */
     public static volatile boolean startup;
 
@@ -68,6 +74,9 @@ public final class PerformanceEngine {
             case SMART_HUD -> smartHud;
             case FRAME -> frame;
             case CLOUDS -> clouds;
+            case PARTICLES -> particles;
+            case BLOCK_ENTITIES -> blockEntities;
+            case PLAYERS -> players;
             case STARTUP -> startup;
         };
     }
@@ -79,6 +88,9 @@ public final class PerformanceEngine {
             case SMART_HUD -> smartHud = value;
             case FRAME -> frame = value;
             case CLOUDS -> clouds = value;
+            case PARTICLES -> particles = value;
+            case BLOCK_ENTITIES -> blockEntities = value;
+            case PLAYERS -> players = value;
             case STARTUP -> startup = value;
         }
     }

@@ -15,7 +15,8 @@ type CmdResult<T> = Result<T, UiError>;
 pub const BACKUP: &str = "options.txt.lumora-backup";
 pub const PRESETS: &[&str] = &["max_fps", "balanced", "quality"];
 
-/// The option values of a preset (keys as in options.txt).
+/// The option values of a preset (keys as in options.txt). Since 1.21.11 `graphicsMode` is gone: its parts have their own keys, and
+/// `graphicsPreset` must say "custom", as Minecraft writes it when they are changed one by one.
 fn values(preset: &str) -> &'static [(&'static str, &'static str)] {
     match preset {
         "max_fps" => &[
@@ -26,6 +27,12 @@ fn values(preset: &str) -> &'static [(&'static str, &'static str)] {
             ("particles", "2"),
             ("entityShadows", "false"),
             ("graphicsMode", "0"),
+            ("graphicsPreset", "\"custom\""),
+            ("cutoutLeaves", "false"),
+            ("improvedTransparency", "false"),
+            ("weatherRadius", "5"),
+            ("cloudRange", "32"),
+            ("maxAnisotropyBit", "1"),
             ("fancyGraphics", "false"),
             ("biomeBlendRadius", "0"),
             ("renderClouds", "\"false\""),
@@ -39,6 +46,12 @@ fn values(preset: &str) -> &'static [(&'static str, &'static str)] {
             ("particles", "1"),
             ("entityShadows", "true"),
             ("graphicsMode", "1"),
+            ("graphicsPreset", "\"custom\""),
+            ("cutoutLeaves", "true"),
+            ("improvedTransparency", "false"),
+            ("weatherRadius", "7"),
+            ("cloudRange", "64"),
+            ("maxAnisotropyBit", "1"),
             ("fancyGraphics", "true"),
             ("biomeBlendRadius", "2"),
             ("renderClouds", "\"fast\""),
@@ -52,6 +65,12 @@ fn values(preset: &str) -> &'static [(&'static str, &'static str)] {
             ("particles", "0"),
             ("entityShadows", "true"),
             ("graphicsMode", "1"),
+            ("graphicsPreset", "\"custom\""),
+            ("cutoutLeaves", "true"),
+            ("improvedTransparency", "false"),
+            ("weatherRadius", "10"),
+            ("cloudRange", "128"),
+            ("maxAnisotropyBit", "2"),
             ("fancyGraphics", "true"),
             ("biomeBlendRadius", "3"),
             ("renderClouds", "\"true\""),
@@ -233,5 +252,19 @@ mod tests {
         assert_eq!(std::fs::read_to_string(d.path().join("options.txt")).unwrap(), original, "the backup is the first original");
         assert!(!restore(d.path()).unwrap());
         assert!(apply(&d.path().join("missing"), "balanced").unwrap().is_empty());
+    }
+
+    /// 1.21.11 and newer: the parts of the former graphics mode.
+    #[test]
+    fn sets_the_new_graphics_keys() {
+        let d = tempfile::tempdir().unwrap();
+        let file = d.path().join("options.txt");
+        std::fs::write(&file, "graphicsPreset:\"fancy\"\ncutoutLeaves:true\nweatherRadius:10\ncloudRange:128\nimprovedTransparency:true\n").unwrap();
+        apply(d.path(), "max_fps").unwrap();
+        assert_eq!(
+            std::fs::read_to_string(&file).unwrap(),
+            "graphicsPreset:\"custom\"\ncutoutLeaves:false\nweatherRadius:5\ncloudRange:32\nimprovedTransparency:false\n"
+        );
+        assert_eq!(current(d.path()), Some("max_fps"));
     }
 }

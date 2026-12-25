@@ -289,7 +289,16 @@ final class McPlatform implements Platform {
     public java.util.Set<dev.lumora.core.perf.Optimization> optimizations() {
         return java.util.EnumSet.of(dev.lumora.core.perf.Optimization.ENTITY_CULLING, dev.lumora.core.perf.Optimization.RENDERING,
                 dev.lumora.core.perf.Optimization.SMART_HUD, dev.lumora.core.perf.Optimization.FRAME,
-                dev.lumora.core.perf.Optimization.STARTUP, dev.lumora.core.perf.Optimization.CLOUDS);
+                dev.lumora.core.perf.Optimization.STARTUP, dev.lumora.core.perf.Optimization.CLOUDS,
+                dev.lumora.core.perf.Optimization.PARTICLES,
+                dev.lumora.core.perf.Optimization.BLOCK_ENTITIES, dev.lumora.core.perf.Optimization.PLAYERS);
+    }
+
+    @Override
+    public java.util.Set<dev.lumora.core.perf.RenderLimit> renderLimits() {
+        return java.util.EnumSet.of(dev.lumora.core.perf.RenderLimit.PARTICLE_LIMIT, dev.lumora.core.perf.RenderLimit.PARTICLE_KINDS,
+                dev.lumora.core.perf.RenderLimit.WEATHER_RADIUS, dev.lumora.core.perf.RenderLimit.BLOCK_ENTITY_DISTANCE,
+                dev.lumora.core.perf.RenderLimit.SHADOW_DISTANCE);
     }
 
     @Override

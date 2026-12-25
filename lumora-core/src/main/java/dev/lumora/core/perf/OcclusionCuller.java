@@ -146,10 +146,10 @@ public final class OcclusionCuller {
 
     /**
      * Whether the target was completely hidden at its last check; also queues it for the next check. Targets near the
-     * camera or very far away are never hidden.
+     * camera or very far away are never hidden, and nothing is while a shader mod draws the shadows ({@link ShadowPass}).
      */
     public boolean hidden(Cullable target, double x0, double y0, double z0, double x1, double y1, double z1) {
-        if (failed) {
+        if (failed || ShadowPass.active()) {
             return false;
         }
         Batch b = writing;

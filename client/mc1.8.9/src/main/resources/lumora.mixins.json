@@ -67,7 +67,17 @@
     "perf.BlockEntityCullingMixin",
     "perf.LevelExtractFrameMixin",
     "perf.SectionDirtyMixin",
-    "perf.CloudListMixin"],
+    "perf.EntityIdLeakMixin",
+    "perf.CloudListMixin",
+    "perf.CullingCameraViewAccessor",
+    "perf.ViewFrustumEndMixin",
+    "perf.ParticleAccessor",
+    "perf.ParticleLightMixin",
+    "perf.ParticleManagerMixin",
+    "perf.WeatherMixin",
+    "perf.EntityRendererInvoker",
+    "perf.PlayerNameOnlyMixin",
+    "perf.ShadowDistanceMixin"],
   "injectors": {
     "defaultRequire": 1
   },

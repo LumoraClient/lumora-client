@@ -1,6 +1,7 @@
 package dev.lumora.client.perf;
 
 import dev.lumora.client.LumoraClient;
+import dev.lumora.core.perf.BlockEntityKind;
 import dev.lumora.core.perf.OcclusionCuller;
 import dev.lumora.core.perf.PerformanceEngine;
 import net.minecraft.client.Minecraft;
@@ -11,6 +12,13 @@ import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.entity.projectile.FishingHook;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.level.EmptyBlockGetter;
+import net.minecraft.world.level.block.entity.BannerBlockEntity;
+import net.minecraft.world.level.block.entity.BlockEntity;
+import net.minecraft.world.level.block.entity.ChestBlockEntity;
+import net.minecraft.world.level.block.entity.EnderChestBlockEntity;
+import net.minecraft.world.level.block.entity.ShulkerBoxBlockEntity;
+import net.minecraft.world.level.block.entity.SignBlockEntity;
+import net.minecraft.world.level.block.entity.SkullBlockEntity;
 import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.world.level.chunk.LevelChunkSection;
 import net.minecraft.world.level.chunk.status.ChunkStatus;
@@ -23,6 +31,12 @@ import net.minecraft.world.level.chunk.status.ChunkStatus;
 public final class Culling {
     private static OcclusionCuller culler;
     private static ClientLevel lastLevel;
+    /**
+     * The entity whose name tag is all that is drawn of it (a hidden player whose name shows), or null. Set by the
+     * visibility check right before the entity is drawn, cleared by the next check and at the end of the world part of the
+     * frame. Render thread only.
+     */
+    public static Entity nameOnly;
 
     private Culling() {
     }
@@ -65,6 +79,46 @@ public final class Culling {
         return entity instanceof Player || entity instanceof FishingHook
                 || entity instanceof Leashable l && l.getLeashHolder() != null
                 || mc.shouldEntityAppearGlowing(entity);
+    }
+
+    /**
+     * Players that are always drawn as a whole, also with "Players" on: the own one, those with something that reaches
+     * out of the checked box or shows through walls (glowing, elytra and its trail, riding, sleeping) and those whose body
+     * lies or spins outside their bounding box (dying, riptide, getting up after swimming).
+     */
+    public static boolean neverCullPlayer(Player p, Minecraft mc) {
+        return p == mc.player || p == mc.getCameraEntity()
+                || p.isFallFlying() || hasTrail((TrailOwner) p)
+                || p.isPassenger() || p.isVehicle() || p.isSleeping() || dev.lumora.core.cosmetics.Cosmetics.emoting(p.getUUID())
+                || p.deathTime > 0 || p.isAutoSpinAttack() || p.getSwimAmount(1f) > 0 && !p.isVisuallySwimming()
+                || mc.shouldEntityAppearGlowing(p);
+    }
+
+    /** Whether an elytra trail of the player can still be in the air (almost always answered without asking for the time). */
+    private static boolean hasTrail(TrailOwner p) {
+        long until = p.lumora$trailUntil();
+        if (until == 0) {
+            return false;
+        }
+        if (System.currentTimeMillis() < until) {
+            return true;
+        }
+        p.lumora$trailUntil(0);
+        return false;
+    }
+
+    /** Kind of a block entity whose view distance can be shortened, or null. */
+    public static BlockEntityKind kind(BlockEntity b) {
+        if (b instanceof ChestBlockEntity || b instanceof EnderChestBlockEntity || b instanceof ShulkerBoxBlockEntity) {
+            return BlockEntityKind.CHEST;
+        }
+        if (b instanceof SignBlockEntity) {
+            return BlockEntityKind.SIGN;
+        }
+        if (b instanceof SkullBlockEntity) {
+            return BlockEntityKind.HEAD;
+        }
+        return b instanceof BannerBlockEntity ? BlockEntityKind.BANNER : null;
     }
 
     /** Culling thread: the opaque full blocks of a section, or null if it is not loaded. */

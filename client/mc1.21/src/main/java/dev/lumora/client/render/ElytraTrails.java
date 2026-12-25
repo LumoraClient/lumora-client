@@ -4,6 +4,7 @@ import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.RenderType;
+import dev.lumora.client.perf.TrailOwner;
 import dev.lumora.core.extras.ElytraTrailsModule;
 import net.minecraft.client.Minecraft;
 import net.minecraft.util.Mth;
@@ -28,9 +29,14 @@ public final class ElytraTrails {
         Minecraft mc = Minecraft.getInstance();
         Vec3 cam = mc.gameRenderer.getMainCamera().getPosition();
         Vec3 v = p.getDeltaMovement();
-        return m.mesh(p.getId(), p == mc.player, p.isFallFlying(),
+        long now = System.currentTimeMillis();
+        ElytraTrailsModule.Mesh mesh = m.mesh(p.getId(), p == mc.player, p.isFallFlying(),
                 Mth.lerp(partial, p.xOld, p.getX()), Mth.lerp(partial, p.yOld, p.getY()), Mth.lerp(partial, p.zOld, p.getZ()),
-                p.getViewYRot(partial), p.getViewXRot(partial), v.x, v.y, v.z, cam.x, cam.y, cam.z, System.currentTimeMillis());
+                p.getViewYRot(partial), p.getViewXRot(partial), v.x, v.y, v.z, cam.x, cam.y, cam.z, now);
+        if (!mesh.isEmpty()) {
+            ((TrailOwner) p).lumora$trailUntil(now + TrailOwner.TRAIL_MILLIS); // not skipped while it has a trail
+        }
+        return mesh;
     }
 
     /** Adds the trails to the frame's translucent quads (POSITION_COLOR, both sides). */

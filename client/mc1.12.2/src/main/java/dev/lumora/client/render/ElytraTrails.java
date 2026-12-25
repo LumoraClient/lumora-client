@@ -1,6 +1,7 @@
 package dev.lumora.client.render;
 
 import com.mojang.blaze3d.platform.GlStateManager;
+import dev.lumora.client.perf.TrailOwner;
 import dev.lumora.core.extras.ElytraTrailsModule;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.render.BufferBuilder;
@@ -22,6 +23,7 @@ public final class ElytraTrails {
     public static void draw(LivingEntity e, double x, double y, double z, float tickDelta) {
         ElytraTrailsModule m = ElytraTrailsModule.active();
         if (m == null) {
+            trailing(e, false);
             return;
         }
         MinecraftClient mc = MinecraftClient.getInstance();
@@ -34,6 +36,7 @@ public final class ElytraTrails {
         ElytraTrailsModule.Mesh mesh = m.mesh(e.getEntityId(), e == mc.player, e.method_13055() /* isFallFlying */,
                 px, py, pz, yaw, pitch, e.velocityX, e.velocityY, e.velocityZ, px - x, py - y, pz - z,
                 System.currentTimeMillis());
+        trailing(e, !mesh.isEmpty());
         if (mesh.isEmpty()) {
             return;
         }
@@ -68,5 +71,12 @@ public final class ElytraTrails {
         GlStateManager.enableLighting();
         mc.gameRenderer.enableLightmap();
         GlStateManager.popMatrix();
+    }
+
+    /** For the player culling: a player with a trail is always drawn. */
+    private static void trailing(LivingEntity e, boolean trailing) {
+        if (e instanceof TrailOwner owner) {
+            owner.lumora$trailing(trailing);
+        }
     }
 }

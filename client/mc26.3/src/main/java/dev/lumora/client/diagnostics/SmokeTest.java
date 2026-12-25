@@ -63,6 +63,8 @@ public final class SmokeTest {
     private String worldResult = "not run";
     /** Performance comparison instead of the menu screenshots and the world steps ({@code -Dlumora.perfBench=true}). */
     private PerfBench perfBench;
+    /** The same for particles, weather, block entities and players ({@code -Dlumora.perfBench=render}). */
+    private RenderBenchHost renderBench;
     private int worldStep;
     /** Lumora's world loading screen was captured once. */
     private boolean loadingShot;
@@ -159,9 +161,15 @@ public final class SmokeTest {
                         finish(mc);
                         return;
                     }
-                    if (Boolean.getBoolean("lumora.perfBench")) {
+                    boolean render = "render".equals(System.getProperty("lumora.perfBench"));
+                    if (render || Boolean.getBoolean("lumora.perfBench")) {
                         // only the performance comparison: straight into the world
-                        perfBench = new PerfBench(report.getFileName().toString().replace(".json", ""));
+                        String prefix = report.getFileName().toString().replace(".json", "");
+                        if (render) {
+                            renderBench = new RenderBenchHost(mc, prefix);
+                        } else {
+                            perfBench = new PerfBench(prefix);
+                        }
                         phase = Phase.SHOTS;
                         ticks = 0;
                         return;
@@ -372,7 +380,15 @@ public final class SmokeTest {
                 worldStep = 0;
             }
             case IN_WORLD -> {
-                if (perfBench == null) {
+                if (renderBench != null) {
+                    renderBench.tick();
+                    if (renderBench.done()) {
+                        worldResult = "PERF: " + renderBench.bench().results();
+                        extraProblems.addAll(renderBench.bench().problems());
+                        phase = Phase.DONE;
+                        finish(mc);
+                    }
+                } else if (perfBench == null) {
                     inWorld(mc);
                 } else {
                     perfBench.tick(mc);
@@ -838,6 +854,9 @@ public final class SmokeTest {
         data.put("inWorld", worldResult);
         if (perfBench != null) {
             data.put("perfBench", perfBench.results());
+        }
+        if (renderBench != null) {
+            data.put("perfBench", renderBench.bench().results());
         }
         data.put("social", dev.lumora.core.social.SocialSmoke.result(ApiSmoke.core().social()));
         System.setProperty("lumora.diagnosticsDir", report.toAbsolutePath().getParent().toString());

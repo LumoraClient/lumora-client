@@ -1,7 +1,9 @@
 package dev.lumora.client.mixin;
 
 import com.mojang.blaze3d.vertex.PoseStack;
+import dev.lumora.client.perf.TrailOwner;
 import dev.lumora.client.render.ElytraTrails;
+import dev.lumora.core.extras.ElytraTrailsModule;
 import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.entity.LivingEntityRenderer;
 import net.minecraft.world.entity.LivingEntity;
@@ -19,7 +21,11 @@ public abstract class ElytraTrailMixin {
     private void lumora$elytraTrails(LivingEntity entity, float yaw, float partial, PoseStack pose, MultiBufferSource buffers,
                                      int light, CallbackInfo ci) {
         if (entity instanceof Player p) {
-            ElytraTrails.draw(ElytraTrails.mesh(p, partial), pose, buffers);
+            ElytraTrailsModule.Mesh mesh = ElytraTrails.mesh(p, partial);
+            if (!mesh.isEmpty()) {
+                ((TrailOwner) p).lumora$trailUntil(p.tickCount + TrailOwner.TRAIL_TICKS); // not culled while it is in the air
+            }
+            ElytraTrails.draw(mesh, pose, buffers);
         }
     }
 }

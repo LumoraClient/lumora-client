@@ -15,6 +15,12 @@ public enum Optimization {
     FRAME("frame"),
     /** The cloud geometry is not rebuilt when only its colour changed. */
     CLOUDS("clouds"),
+    /** Particles outside the view are not drawn, their light is looked up once per tick. */
+    PARTICLES("particles"),
+    /** Block entities outside the view are not drawn (Minecraft only checks their 16x16x16 section). */
+    BLOCK_ENTITIES("block_entities"),
+    /** Players completely hidden behind opaque blocks: only their name tag is drawn. */
+    PLAYERS("players"),
     /** Less work while the client starts. */
     STARTUP("startup");
 

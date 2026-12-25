@@ -4,6 +4,7 @@ import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import net.minecraft.client.renderer.SubmitNodeCollector;
 import net.minecraft.client.renderer.rendertype.RenderTypes;
+import dev.lumora.client.perf.TrailOwner;
 import dev.lumora.core.extras.ElytraTrailsModule;
 import net.minecraft.client.Minecraft;
 import net.minecraft.util.Mth;
@@ -21,6 +22,12 @@ public final class ElytraTrails {
 
     /** Trails of a player for this frame, relative to its interpolated position ({@code EMPTY} if none). */
     public static ElytraTrailsModule.Mesh mesh(Player p, float partial) {
+        ElytraTrailsModule.Mesh mesh = build(p, partial);
+        ((TrailOwner) p).lumora$trailing(!mesh.isEmpty()); // such a player is never culled
+        return mesh;
+    }
+
+    private static ElytraTrailsModule.Mesh build(Player p, float partial) {
         ElytraTrailsModule m = ElytraTrailsModule.active();
         if (m == null) {
             return ElytraTrailsModule.Mesh.EMPTY;
