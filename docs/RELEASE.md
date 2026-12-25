@@ -68,6 +68,12 @@ Die erzeugten EXEs sind **nicht signiert**. Windows SmartScreen warnt deshalb be
 
 ## Teststatus dieses Standes
 
+**0.4.5 (2026-12-25):**
+- **Inhalt:** Chat-Erweiterungen, Live-Log und ältere Logs im Launcher, aufgeräumte Navigation, Fehlerbehebungen. Siehe `CHANGELOG.md`. Client und Launcher, der Server braucht kein Update.
+- **Build:** `gradlew build :launcher:releaseDist` erfolgreich, `npm run check` ohne Fehler, `cargo test --workspace` 215 bestanden, 2 übersprungen.
+- **Kein Smoke-Test mit diesem Stand**, auf Wunsch weggelassen. Mit dem Chat-Stand davor liefen 10 Versionen. 1.18.2, 1.19.4, 1.20.4, 1.21.4, 1.21.8 und 1.21.11 wurden mit dem neuen Chat nie gestartet.
+- **Nicht im Spiel geprüft:** Namensschild an der Figur im Inventar. Die Auswahl älterer Logs ist nur durch einen Unit-Test geprüft.
+
 **0.4.4 (2026-12-25):**
 - **Inhalt:** Launcher meldet sich nach dem Ende der Sitzung selbst neu an, Addon-Store als eigener Bereich im Lumora Hub. Siehe `CHANGELOG.md`. Client und Launcher, der Server braucht kein Update.
 - **Build:** `gradlew build :launcher:releaseDist` erfolgreich, 767 Tests ohne Fehler. `npm run check` ohne Fehler, `cargo test --workspace` 205 bestanden, 2 übersprungen.

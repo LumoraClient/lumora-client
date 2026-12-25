@@ -1,6 +1,47 @@
 {
   "news": [
     {
+      "id": "lumora-chat-plus",
+      "date": "2026-12-25",
+      "author": "Lumora",
+      "version": "0.4.5",
+      "title": "Der Chat kann jetzt viel mehr",
+      "text": "Gespeicherter Verlauf, zusammengefasste Nachrichten, Link-Vorschau, Zeitstempel und AutoText: Version 0.4.5 erweitert das Modul „Chat“ und behebt mehrere Fehler.",
+      "image": "news-chat-tabs.png",
+      "body": [
+        { "p": "Jede Funktion lässt sich im Lumora Hub beim Modul „Chat“ einzeln einstellen und abschalten:" },
+        { "list": [
+          "Gespeicherter Verlauf: Beim nächsten Beitreten stehen die alten Nachrichten wieder da, getrennt nach Konto und Server. Der Verlauf liegt nur auf deinem PC.",
+          "Compact Chat: Gleiche Nachrichten hintereinander stehen nur einmal im Chat, mit einem Zähler.",
+          "Link-Vorschau: Zeig auf einen Link, und sein Bild erscheint neben der Maus. Zuerst nur bei bekannten Seiten, den Rest schaltest du selbst frei.",
+          "Zeitstempel: vor jeder Nachricht oder nur unter der Maus.",
+          "Befehle finden: Die Vorschläge verstehen auch Tippfehler (nicht in 1.8.9).",
+          "AutoText: Lege Nachrichten und Befehle auf Tasten."
+        ] },
+        { "p": "Behoben: Dein eigenes Namensschild stand auch an deiner Figur im Inventar. Dort ist es jetzt weg, in der Welt bleibt es." },
+        { "p": "Im Addon-Store findest du außerdem „Better Tablist“ für die Tab-Liste (Sortierung, Farben, Hervorhebungen, Ping und Aufbau) und BuildingUtilities 1.3.0: Der Block Replacer tauscht im Modus REPLACE jetzt auch die Holzsorte von Regalen und macht aus Zäunen Mauern und umgekehrt, wenn es die Form aus deinem Material nicht gibt." }
+      ]
+    },
+    {
+      "id": "lumora-live-log",
+      "date": "2026-12-25",
+      "author": "Lumora",
+      "version": "0.4.5",
+      "title": "Live-Log: sehen, was dein Spiel gerade macht",
+      "text": "Der Launcher zeigt jeden Schritt beim Starten und danach die Ausgabe des Spiels, für jede Instanz einzeln. Auch ältere Logs sind nur einen Klick entfernt.",
+      "image": "news-live-log.png",
+      "body": [
+        { "p": "Den Live-Log öffnest du unten über „Live-Log“, solange ein Spiel startet oder läuft, und als Reiter bei jeder Instanz:" },
+        { "list": [
+          "Alles im Blick: Fortschritt beim Start, Laufzeit und wo du gerade spielst.",
+          "Schnell gefunden: Suche und Filter für Warnungen und Fehler.",
+          "Ältere Logs: Wähle ein früheres Log der Instanz aus der Liste."
+        ] },
+        { "p": "Außerdem aufgeräumt: „Performance“ und „Builds“ sind jetzt Reiter in den Einstellungen, „Server“ ist ein Reiter unter „Entdecken“." },
+        { "p": "Behoben: Ein abgebrochener Start meldet keinen Fehler mehr, und ist schon ein Spiel offen, nennt die Meldung nicht mehr das falsche Profil. Wählst du als Datenordner den Ordner über deinem Lumora-Ordner, nimmt der Launcher den vorhandenen." }
+      ]
+    },
+    {
       "id": "lumora-new-launcher",
       "date": "2026-12-24",
       "author": "Lumora",

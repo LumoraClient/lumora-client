@@ -2,6 +2,11 @@
 
 ## Unveröffentlicht
 
+### LumoraVoice 1.1.1 (Addon-Store)
+- **Behoben:** Beim Wechsel auf einen anderen Server hinter derselben Adresse fragt Simple Voice Chat den neuen Server sofort nach seinem Schlüssel, statt erst nach dem Verbindungsabbruch.
+
+## 0.4.5 (2026-12-25)
+
 ### Client
 Das Modul „Chat“ kann viel mehr, und jede Funktion lässt sich einzeln abschalten. Alles gilt für 1.8.9 bis 26.3, wenn nichts anderes dabeisteht.
 - **Compact Chat:** Kommt dieselbe Nachricht direkt noch einmal, steht sie nur einmal im Chat, mit einem Zähler wie (2). Einstellbar sind die Zeitspanne (bis 2 Minuten), zehn Zähler-Formate, die Farbe des Zählers und ob auch zusammengefasst wird, wenn andere Nachrichten dazwischen standen.
@@ -24,9 +29,6 @@ Das Modul „Chat“ kann viel mehr, und jede Funktion lässt sich einzeln absch
 - **Ältere Logs:** Neben dem Live-Log wählst du frühere Logs einer Instanz aus, auch gepackte, mit derselben Suche und denselben Filtern.
 - **Behoben:** Ein abgebrochener Start meldet nicht mehr „Start fehlgeschlagen“. Läuft schon ein anderes Spiel, nennt die Meldung nicht mehr das falsche Profil, sondern sagt, wo du mehrere Instanzen erlaubst.
 - **Behoben:** Wählst du als Datenordner den Ordner über deinem Lumora-Ordner (z. B. „.minecraft“), nimmt der Launcher den vorhandenen Lumora-Ordner darin, statt daneben neu anzufangen.
-
-### LumoraVoice 1.1.1 (Addon-Store)
-- **Behoben:** Beim Wechsel auf einen anderen Server hinter derselben Adresse fragt Simple Voice Chat den neuen Server sofort nach seinem Schlüssel, statt erst nach dem Verbindungsabbruch.
 
 ## 0.4.4 (2026-12-25)
 

@@ -68,6 +68,7 @@ public final class SmokeTest {
     private boolean loadingShot;
     private String savedSwing;
     private int zoomPhase;
+    private int inventoryTicks;
     private Boolean labyVoiceBefore;
     private dev.lumora.core.RegistrationTracker nameTagPreview;
     private final List<String> extraProblems = new ArrayList<>();
@@ -438,6 +439,22 @@ public final class SmokeTest {
                 ticks = 0;
             } else if (zoomPhase == 3 && ticks >= 10) {
                 zoomPhase = 4;
+            }
+            return;
+        }
+        if (worldStep == modes.length && inventoryTicks < 40) {
+            // the own name tag in third person: over the player in the world, not at the figure in the inventory
+            if (++inventoryTicks == 1) {
+                ApiSmoke.core().addonManager().setWanted("lumora-nametags", true);
+                mc.options.setCameraType(net.minecraft.client.CameraType.THIRD_PERSON_FRONT);
+            } else if (inventoryTicks == 15) {
+                screenshot(mc, "own-tag");
+                mc.setScreen(new net.minecraft.client.gui.screens.inventory.InventoryScreen(mc.player));
+            } else if (inventoryTicks == 38) {
+                screenshot(mc, "own-tag-inventory");
+            } else if (inventoryTicks == 40) {
+                mc.options.setCameraType(net.minecraft.client.CameraType.FIRST_PERSON);
+                ApiSmoke.core().addonManager().setWanted("lumora-nametags", false);
             }
             return;
         }
