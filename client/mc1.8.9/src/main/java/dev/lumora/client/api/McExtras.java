@@ -404,14 +404,14 @@ final class McExtras implements GameExtras {
             hi++;
         }
         // messages of the same tick: the one that contains the line under the mouse
-        String part = lines.get(line).getText().asUnformattedString().replaceAll("\\s+", "");
+        String part = letters(lines.get(line).getText());
         net.minecraft.text.Text found = null;
         for (net.minecraft.client.gui.hud.ChatHudLine m : a.lumora$all()) {
             if (m.getCreationTick() == time) {
                 if (found == null) {
                     found = m.getText();
                 }
-                if (m.getText().asUnformattedString().replaceAll("\\s+", "").contains(part)) {
+                if (letters(m.getText()).contains(part)) {
                     found = m.getText();
                     break;
                 }
@@ -436,7 +436,79 @@ final class McExtras implements GameExtras {
                 commands.add(c.getValue());
             }
         }
-        return new ChatMessage(found.asUnformattedString(), insertions, commands, links, lo, hi);
+        return new ChatMessage(found.asUnformattedString(), insertions, commands, links, lo, hi, found);
+    }
+
+    /** Text without spaces and color codes (wrapped lines have their colors as codes, messages do not). */
+    private static String letters(net.minecraft.text.Text text) {
+        return net.minecraft.util.Formatting.strip(text.asUnformattedString()).replaceAll("\\s+", "");
+    }
+
+    @Override
+    public Object chatLine(int line) {
+        net.minecraft.client.gui.hud.ChatHud chat = chat();
+        List<net.minecraft.client.gui.hud.ChatHudLine> lines = chat == null ? List.of() : ((dev.lumora.client.mixin.ChatHudAccessor) chat).lumora$visible();
+        return line < 0 || line >= lines.size() ? null : lines.get(line).getText();
+    }
+
+    @Override
+    public void setChat(List<Object> messages, int[] ages) {
+        net.minecraft.client.gui.hud.ChatHud chat = chat();
+        if (chat == null) {
+            return;
+        }
+        List<net.minecraft.client.gui.hud.ChatHudLine> all = ((dev.lumora.client.mixin.ChatHudAccessor) chat).lumora$all();
+        all.clear();
+        int[] times = GameExtras.times(mc().inGameHud.getTicks(), ages);
+        for (int i = messages.size() - 1; i >= 0; i--) {
+            all.add(new net.minecraft.client.gui.hud.ChatHudLine(times[i], (net.minecraft.text.Text) messages.get(i), 0));
+        }
+        chat.reset();
+    }
+
+    /** The server reads at most 100 characters and disconnects the player for more; commandLength is the same. */
+    @Override
+    public int chatInputLength() {
+        return 100;
+    }
+
+    @Override
+    public void setChatInputLimit(int max) {
+        if (mc().currentScreen instanceof net.minecraft.client.gui.screen.ChatScreen s) {
+            var in = ((dev.lumora.client.mixin.ChatScreenAccessor) s).lumora$input();
+            String t = in.getText();
+            if (t.length() > max) {
+                int cursor = Math.min(max, in.getCursor());
+                in.setText(t.substring(0, max)); // setMaxLength would leave the cursor behind the end
+                in.setCursor(cursor);
+            }
+            in.setMaxLength(max);
+        }
+    }
+
+    @Override
+    public boolean submitChat() {
+        if (!(mc().currentScreen instanceof net.minecraft.client.gui.screen.ChatScreen s)) {
+            return false;
+        }
+        var a = (dev.lumora.client.mixin.ChatScreenAccessor) s;
+        String text = a.lumora$input().getText().trim();
+        if (!text.isEmpty()) {
+            s.sendMessage(text);
+        }
+        a.lumora$input().setText("");
+        a.lumora$historyPos(chat().getMessageHistory().size());
+        a.lumora$foundNames(false);
+        a.lumora$waiting(false);
+        chat().resetScroll();
+        return true;
+    }
+
+    @Override
+    public String worldId() {
+        var server = mc().getServer();
+        String folder = server == null ? null : server.getLevelName();
+        return folder == null ? "" : folder;
     }
 
     @Override
@@ -520,6 +592,16 @@ final class McExtras implements GameExtras {
             return false;
         }
         p.sendChatMessage("/" + command);
+        return true;
+    }
+
+    @Override
+    public boolean sendChat(String message) {
+        ClientPlayerEntity p = mc().player;
+        if (p == null) {
+            return false;
+        }
+        p.sendChatMessage(message);
         return true;
     }
 

@@ -360,6 +360,7 @@ public final class SettingsView implements AddonView {
         }
         ly += 2;
         accentLine(g, px, ly, pw);
+        ly = chips(g, left, right, ly, mx, my);
         contentTop = ly + (compact ? 6 : 8);
         contentBottom = py + ph - 8;
 
@@ -502,8 +503,45 @@ public final class SettingsView implements AddonView {
 
     // ---- rows
 
+    /** Sections of the settings (heading keys) from this many on get a bar to jump to them. */
+    static final int CHIPS_FROM = 6;
+    /** Where the sections start in the list, from the last frame. */
+    private final java.util.Map<String, Integer> sectionAt = new java.util.LinkedHashMap<>();
+
+    /** A bar with all sections of a long list; a click scrolls there. Returns the y below it. */
+    private int chips(HudGraphics g, int left, int right, int y, int mx, int my) {
+        if (sectionAt.size() < CHIPS_FROM || !search.isBlank() || "search".equals(focus)) {
+            return y;
+        }
+        String current = null;
+        for (var e : sectionAt.entrySet()) {
+            if (current == null || e.getValue() <= scrollTarget + 4) {
+                current = e.getKey();
+            }
+        }
+        int cx = left;
+        int cy = y + 6;
+        for (var e : sectionAt.entrySet()) {
+            String label = tr(e.getKey(), e.getKey());
+            int w = g.textWidth(label) + 8;
+            if (cx + w > right && cx > left) {
+                cx = left;
+                cy += 14;
+            }
+            boolean hover = HubView.in(mx, my, cx, cy, w, 12);
+            boolean on = e.getKey().equals(current);
+            g.roundedRect(cx, cy, w, 12, 4, on ? LumoraTheme.alpha(LumoraTheme.accent(), 0x90) : hover ? 0x30FFFFFF : 0x16FFFFFF);
+            g.text(label, cx + 4, cy + 2, on || hover ? TEXT : MUTED, false);
+            int at = e.getValue();
+            hit(cx, cy, w, 12, () -> scrollTarget = Math.max(0, Math.min(maxScroll, at)));
+            cx += w + 3;
+        }
+        return cy + 12;
+    }
+
     private int content(HudGraphics g, int x, int y, int w, int mx, int my) {
         int y0 = y;
+        sectionAt.clear();
         List<Object> items = items();
         if (panel != null && search.isBlank()) {
             boolean in = visible(my);
@@ -545,6 +583,7 @@ public final class SettingsView implements AddonView {
             if (item instanceof SubHeading sh) {
                 // section of the settings: bold label with a small accent mark, a faint line to the right
                 y += i == 0 ? 0 : 6;
+                sectionAt.put(sh.key(), y - y0);
                 String label = HubView.trim(g, "§l" + tr(sh.key(), sh.key()), w - 30);
                 g.roundedRect(x, y + 1, 2, 7, 1, LumoraTheme.accent());
                 g.text(label, x + 6, y, TEXT, false);

@@ -2,7 +2,9 @@ package dev.lumora.client.mixin;
 
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
+import org.spongepowered.asm.mixin.injection.Constant;
 import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.ModifyConstant;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 /**
@@ -22,6 +24,12 @@ public abstract class ChatInputMixin {
     @Inject(method = "removed", at = @At("HEAD"))
     private void lumora$closed(org.spongepowered.asm.mixin.injection.callback.CallbackInfo ci) {
         dev.lumora.core.extras.ChatModule.chatScrollReset();
+    }
+
+    /** Lumora chat module: room for a long command, also when the window is resized. */
+    @ModifyConstant(method = "init", constant = @Constant(intValue = 256))
+    private int lumora$field(int max) {
+        return dev.lumora.core.extras.ChatModule.fieldLimit(max);
     }
 
     @Inject(method = "handleMouse", at = @At("HEAD"), cancellable = true)

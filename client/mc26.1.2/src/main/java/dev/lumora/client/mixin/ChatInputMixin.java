@@ -1,8 +1,11 @@
 package dev.lumora.client.mixin;
 
 import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.injection.At;
+import org.spongepowered.asm.mixin.injection.Constant;
 import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.ModifyConstant;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 /**
@@ -11,6 +14,9 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
  */
 @Mixin(net.minecraft.client.gui.screens.ChatScreen.class)
 public abstract class ChatInputMixin {
+    @Shadow
+    protected String initial;
+
     @Inject(method = "keyPressed", at = @At("HEAD"), cancellable = true)
     private void lumora$key(net.minecraft.client.input.KeyEvent event, CallbackInfoReturnable<Boolean> cir) {
         if (dev.lumora.core.chat.ChatApi.screenKey(event.key())) {
@@ -22,6 +28,18 @@ public abstract class ChatInputMixin {
     @Inject(method = "removed", at = @At("HEAD"))
     private void lumora$closed(org.spongepowered.asm.mixin.injection.callback.CallbackInfo ci) {
         dev.lumora.core.extras.ChatModule.chatScrollReset();
+    }
+
+    /** Lumora chat module: commands longer than Minecraft's 256 characters where the server takes them. */
+    @Inject(method = "normalizeChatMessage", at = @At("RETURN"), cancellable = true)
+    private void lumora$long(String typed, CallbackInfoReturnable<String> cir) {
+        cir.setReturnValue(dev.lumora.core.extras.ChatModule.sentText(typed, cir.getReturnValue()));
+    }
+
+    /** A long command as draft, or after resizing the window, goes back into the field whole. */
+    @ModifyConstant(method = "init", constant = @Constant(intValue = 256))
+    private int lumora$fieldLimit(int max) {
+        return dev.lumora.core.extras.ChatModule.sendLimit(initial, max);
     }
 
     @Inject(method = "mouseScrolled", at = @At("HEAD"), cancellable = true)

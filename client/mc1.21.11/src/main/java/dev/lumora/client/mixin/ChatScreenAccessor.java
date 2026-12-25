@@ -11,6 +11,10 @@ public interface ChatScreenAccessor {
     @Accessor("input")
     EditBox lumora$input();
 
+    /** Position in the list of sent messages (arrow keys). */
+    @Accessor("historyPos")
+    void lumora$historyPos(int position);
+
     /** Runs the click event (or with shift the insertion) of a style, as a click on chat text does. */
     @org.spongepowered.asm.mixin.gen.Invoker("handleComponentClicked")
     boolean lumora$clicked(net.minecraft.network.chat.Style style, boolean insertion);

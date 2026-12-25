@@ -1,15 +1,16 @@
 package dev.lumora.client.mixin;
 
 import dev.lumora.core.extras.ChatModule;
-import net.minecraft.ChatFormatting;
 import net.minecraft.client.gui.components.ChatComponent;
 import net.minecraft.client.multiplayer.chat.GuiMessage;
+import net.minecraft.client.multiplayer.chat.GuiMessageSource;
+import net.minecraft.client.multiplayer.chat.GuiMessageTag;
 import net.minecraft.network.chat.Component;
-import net.minecraft.network.chat.MutableComponent;
-import net.minecraft.network.chat.TextColor;
+import net.minecraft.network.chat.MessageSignature;
 import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
+import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.ModifyVariable;
 import org.spongepowered.asm.mixin.injection.Constant;
@@ -20,8 +21,9 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 import java.util.List;
+import java.util.function.Predicate;
 
-/** Lumora chat module: timestamps, stacked messages, chat size, background, text shadow, fade time and history. */
+/** Lumora chat module: timestamps, counted repeats, empty messages, chat size, background, text shadow, fade time and history. */
 @Mixin(ChatComponent.class)
 public abstract class ChatMixin {
     @Shadow
@@ -29,37 +31,43 @@ public abstract class ChatMixin {
     private List<GuiMessage> allMessages;
 
     @Shadow
-    private void refreshTrimmedMessages() {
-        throw new AssertionError("mixin");
+    @Final
+    private List<GuiMessage.Line> trimmedMessages;
+
+    @Shadow
+    private Predicate<GuiMessage> visibleMessageFilter;
+
+    /** Player, server and client messages all come through here once; wrapping the list again does not. */
+    @ModifyVariable(method = "addMessage(Lnet/minecraft/network/chat/Component;Lnet/minecraft/network/chat/MessageSignature;Lnet/minecraft/client/multiplayer/chat/GuiMessageSource;Lnet/minecraft/client/multiplayer/chat/GuiMessageTag;)V", at = @At("HEAD"), argsOnly = true, ordinal = 0)
+    private Component lumora$chat(Component message, Component same, MessageSignature signature, GuiMessageSource source, GuiMessageTag tag) {
+        if (message == null || !visibleMessageFilter.test(new GuiMessage(0, message, signature, source, tag))) {
+            return message; // chat restricted (options, account): Minecraft leaves this message out
+        }
+        return (Component) ChatModule.incoming(message, message.getString(), this::lumora$remove);
     }
 
-    @ModifyVariable(method = "addMessage", at = @At("HEAD"), argsOnly = true, ordinal = 0)
-    private Component lumora$chat(Component message) {
-        // every message for addons (Lumora API 1.5), also while the chat module is off
-        dev.lumora.core.chat.ChatApi.received(message == null ? null : message.getString());
-        ChatModule c = ChatModule.active();
-        if (c == null || message == null) {
-            return dev.lumora.client.render.ChatEmojis.decorate(message);
+    /** "Hide empty messages". */
+    @Inject(method = "addMessage(Lnet/minecraft/network/chat/Component;Lnet/minecraft/network/chat/MessageSignature;Lnet/minecraft/client/multiplayer/chat/GuiMessageSource;Lnet/minecraft/client/multiplayer/chat/GuiMessageTag;)V", at = @At("HEAD"), cancellable = true)
+    private void lumora$hide(Component message, MessageSignature signature, GuiMessageSource source, GuiMessageTag tag, CallbackInfo ci) {
+        if (message != null && ChatModule.hidden(message.getString())) {
+            ci.cancel();
         }
-        ChatModule.Line line = c.onMessage(message.getString());
-        Component shown = lumora$decorated(c, message, line);
-        ChatModule.shown(shown, line.replacePrevious());
-        return shown;
     }
 
-    private Component lumora$decorated(ChatModule c, Component message, ChatModule.Line line) {
-        Component out = message;
-        if (line.replacePrevious() && !allMessages.isEmpty()) {
-            allMessages.remove(0); // newest first: the same message one line up
-            refreshTrimmedMessages();
-            out = message.copy().append(Component.literal(" (x" + line.count() + ")").withStyle(ChatFormatting.GRAY));
+    /** Takes out a line that the new one counts ("(2)"); {@code redraw}: Minecraft draws the chat itself. */
+    @Unique
+    private void lumora$remove(Object content, boolean redraw) {
+        for (int i = 0; i < allMessages.size(); i++) {
+            GuiMessage m = allMessages.get(i);
+            if (m.content() == content) {
+                allMessages.remove(i);
+                if (redraw) {
+                    // only its own lines go (wrapping a long history again would take too long)
+                    trimmedMessages.removeIf(l -> l.parent() == m);
+                }
+                return;
+            }
         }
-        if (line.timestamp() != null) {
-            int rgb = c.timestampColor() & 0xFFFFFF;
-            MutableComponent stamp = Component.literal(line.timestamp() + " ").withStyle(s -> s.withColor(TextColor.fromRgb(rgb)));
-            out = Component.empty().append(stamp).append(out);
-        }
-        return dev.lumora.client.render.ChatEmojis.decorate(out);
     }
 
     // --- Lumora chat module: size, background, text shadow, fade time, history

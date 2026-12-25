@@ -128,6 +128,7 @@ public final class LumoraCore implements Lumora {
         this.screenshots = new dev.lumora.core.hub.ScreenshotWatcher(this);
         this.launcherStatus = LauncherStatus.fromSystemProperty(platform::game, platform.minecraftVersion());
         this.hangWatchdog = HangWatchdog.fromSystemProperty(platform::gameDir, log);
+        dev.lumora.core.chat.ChatMigration.run(dir.resolve("addons.json"), dir.resolve("addons"), log);
         this.addons = new AddonManager(this, dir.resolve("addons.json"), dir.resolve("addons"));
         this.jarAddons = new dev.lumora.core.addon.JarAddonLoader(platform.addonsDir(), platform.addonParentLoader(), log);
         this.addonStore = dev.lumora.core.addon.AddonStore.create(this, notifications);

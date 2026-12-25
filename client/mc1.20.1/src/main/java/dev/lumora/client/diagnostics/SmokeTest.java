@@ -229,6 +229,11 @@ public final class SmokeTest {
                                 })
                                 .orElse(null)));
                     }
+                    // the longest settings page: bar with its sections
+                    pending.add(new Shot("settings-chat", parent -> ApiSmoke.core().addonManager().record("lumora-chat")
+                            .filter(r -> r.configuration() != null)
+                            .map(r -> (Screen) SettingsScreen.create(parent, "Chat", "", r.configuration().settings(), List.of(), null, false))
+                            .orElse(null)));
 
                     // crosshair editor above the crosshair settings, once per mode
                     for (String mode : new String[]{"shape", "preset", "custom"}) {
@@ -558,6 +563,18 @@ public final class SmokeTest {
                 ticks = 0;
             }
         } else if (worldStep == modes.length + 12) {
+            // chat module: repeats, saved history, click info, previews, suggestions, long commands
+            String shot = dev.lumora.core.extras.ChatChecks.tick(ticks, m -> mc.gui.getChat().addMessage((Component) m),
+                    f -> Component.literal(dev.lumora.core.extras.ChatChecks.pictureText()).withStyle(s -> s.withClickEvent(
+                            new net.minecraft.network.chat.ClickEvent(net.minecraft.network.chat.ClickEvent.Action.OPEN_FILE, f.getPath()))), extraProblems);
+            if (shot == null) {
+                mc.setScreen(null);
+                worldStep++;
+                ticks = 0;
+            } else if (!shot.isEmpty()) {
+                screenshot(mc, shot);
+            }
+        } else if (worldStep == modes.length + 13) {
             // module "Light Block Overlay": spawn positions found within the time budget, crosses then numbers
             if (ticks == 1) {
                 if (mc.player != null) {
@@ -580,7 +597,7 @@ public final class SmokeTest {
                 worldStep++;
                 ticks = 0;
             }
-        } else if (worldStep == modes.length + 13) {
+        } else if (worldStep == modes.length + 14) {
             tabList(mc);
         }
     }

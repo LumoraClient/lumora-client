@@ -2,7 +2,9 @@ package dev.lumora.client.mixin;
 
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
+import org.spongepowered.asm.mixin.injection.Constant;
 import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.ModifyConstant;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 /**
@@ -22,6 +24,18 @@ public abstract class ChatInputMixin {
     @Inject(method = "removed", at = @At("HEAD"))
     private void lumora$closed(org.spongepowered.asm.mixin.injection.callback.CallbackInfo ci) {
         dev.lumora.core.extras.ChatModule.chatScrollReset();
+    }
+
+    /** Lumora chat module: commands longer than Minecraft's 256 characters where the server takes them. */
+    @Inject(method = "normalizeChatMessage", at = @At("RETURN"), cancellable = true)
+    private void lumora$long(String typed, CallbackInfoReturnable<String> cir) {
+        cir.setReturnValue(dev.lumora.core.extras.ChatModule.sentText(typed, cir.getReturnValue()));
+    }
+
+    /** Lumora chat module: room for a long command, also when the window is resized while it is typed. */
+    @ModifyConstant(method = "init", constant = @Constant(intValue = 256))
+    private int lumora$field(int max) {
+        return dev.lumora.core.extras.ChatModule.fieldLimit(max);
     }
 
     @Inject(method = "mouseScrolled", at = @At("HEAD"), cancellable = true)

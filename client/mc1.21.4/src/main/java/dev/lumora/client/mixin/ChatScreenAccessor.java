@@ -10,4 +10,8 @@ import org.spongepowered.asm.mixin.gen.Accessor;
 public interface ChatScreenAccessor {
     @Accessor("input")
     EditBox lumora$input();
+
+    /** Position in the list of sent messages (arrow keys). */
+    @Accessor("historyPos")
+    void lumora$historyPos(int position);
 }

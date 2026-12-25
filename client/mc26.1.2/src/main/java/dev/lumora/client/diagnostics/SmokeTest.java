@@ -576,6 +576,42 @@ public final class SmokeTest {
                 ticks = 0;
             }
         } else if (worldStep == modes.length + 11) {
+            // chat module: messages, open chat, menu by right-click, then a smaller chat without background and shadow
+            if (ticks == 2) {
+                ChatSmoke.fill(mc);
+            } else if (ticks == 8) {
+                ChatSmoke.check(mc, extraProblems);
+                ChatSmoke.windowsCheck(extraProblems);
+            } else if (ticks == 10) {
+                screenshot(mc, "chat-menu");
+                ChatSmoke.look();
+            } else if (ticks == 13) {
+                screenshot(mc, "chat-look");
+                ChatSmoke.emoji(mc);
+            } else if (ticks == 20) {
+                ChatSmoke.emojiCheck(extraProblems);
+                screenshot(mc, "chat-emoji");
+            } else if (ticks == 21) {
+                ChatSmoke.wizard();
+            } else if (ticks == 34) {
+                screenshot(mc, "chat-tab-wizard");
+                ChatSmoke.reset(mc);
+                worldStep++;
+                ticks = 0;
+            }
+        } else if (worldStep == modes.length + 12) {
+            // chat module: repeats, saved history, click info, previews, suggestions, long commands
+            String shot = dev.lumora.core.extras.ChatChecks.tick(ticks, m -> mc.gui.getChat().addServerSystemMessage((net.minecraft.network.chat.Component) m),
+                    f -> net.minecraft.network.chat.Component.literal(dev.lumora.core.extras.ChatChecks.pictureText())
+                            .withStyle(s -> s.withClickEvent(new net.minecraft.network.chat.ClickEvent.OpenFile(f))), extraProblems);
+            if (shot == null) {
+                mc.setScreen(null);
+                worldStep++;
+                ticks = 0;
+            } else if (!shot.isEmpty()) {
+                screenshot(mc, shot);
+            }
+        } else if (worldStep == modes.length + 13) {
             tabList(mc);
         }
     }

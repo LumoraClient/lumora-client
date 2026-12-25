@@ -454,7 +454,7 @@ final class McExtras implements GameExtras {
             }
             return java.util.Optional.empty();
         }, net.minecraft.network.chat.Style.EMPTY);
-        return new ChatMessage(content.getString(), insertions, commands, links, lo, hi);
+        return new ChatMessage(content.getString(), insertions, commands, links, lo, hi, content);
     }
 
     @Override
@@ -463,6 +463,112 @@ final class McExtras implements GameExtras {
         if (chat != null) {
             chat.rescaleChat();
         }
+    }
+
+    @Override
+    public Object chatLine(int line) {
+        net.minecraft.client.gui.components.ChatComponent chat = chat();
+        List<GuiMessage.Line> lines = chat == null ? List.of() : ((dev.lumora.client.mixin.ChatComponentAccessor) chat).lumora$trimmed();
+        return line < 0 || line >= lines.size() ? null : lines.get(line).content();
+    }
+
+    @Override
+    public void setChat(List<Object> messages, int[] ages) {
+        net.minecraft.client.gui.components.ChatComponent chat = chat();
+        if (chat == null) {
+            return;
+        }
+        List<GuiMessage> all = ((dev.lumora.client.mixin.ChatComponentAccessor) chat).lumora$all();
+        all.clear();
+        int[] times = GameExtras.times(mc().gui.getGuiTicks(), ages);
+        for (int i = 0; i < times.length; i++) {
+            all.add(new GuiMessage(times[i], (net.minecraft.network.chat.Component) messages.get(i), null, null));
+        }
+        java.util.Collections.reverse(all); // newest first
+        chat.rescaleChat();
+    }
+
+    // --- longest texts the server takes (it disconnects the player for more)
+
+    /** The start of a version name of ViaFabricPlus: "1.8.x", "1.20.3-1.20.4", "26.1", "b1.7-b1.7.3" (a, b, c: before 1.0). */
+    private static final java.util.regex.Pattern SERVER_VERSION = java.util.regex.Pattern.compile("([abc])?(\\d+)\\.(\\d+)(?:\\.(\\d+))?");
+    private static final int COMMAND = 32_500;
+
+    /** {chat text, command with the slash}, asked again after a second (ViaFabricPlus is read by reflection). */
+    private int[] serverLimits;
+    private long serverLimitsTime;
+
+    private int[] serverLimits() {
+        long now = System.nanoTime();
+        if (serverLimits == null || now - serverLimitsTime > 1_000_000_000L) {
+            serverLimitsTime = now;
+            serverLimits = dev.lumora.client.integration.RuntimeInfo.viaFabricPlusLoaded()
+                    ? limitsOf(dev.lumora.client.integration.RuntimeInfo.vfpTargetVersion()) : new int[] {256, COMMAND};
+        }
+        return serverLimits;
+    }
+
+    /**
+     * Limits of a server ViaFabricPlus translates to: since 1.20.5 the command packets have Minecraft's normal text limit
+     * (32767; command suggestions 32500), before 256 characters, before 1.11 only 100. Unknown versions count as old.
+     */
+    private static int[] limitsOf(String version) {
+        java.util.regex.Matcher m = SERVER_VERSION.matcher(version == null ? "" : version);
+        if (!m.lookingAt()) {
+            return new int[] {256, 256};
+        }
+        int number = Integer.parseInt(m.group(2)) * 10_000 + Integer.parseInt(m.group(3)) * 100
+                + (m.group(4) == null ? 0 : Integer.parseInt(m.group(4)));
+        if (m.group(1) != null || number < 1_11_00) {
+            return new int[] {100, 100};
+        }
+        return new int[] {256, number < 1_20_05 ? 256 : COMMAND};
+    }
+
+    @Override
+    public int chatInputLength() {
+        return serverLimits()[0];
+    }
+
+    @Override
+    public int commandLength() {
+        return serverLimits()[1];
+    }
+
+    @Override
+    public void setChatInputLimit(int max) {
+        if (mc().screen instanceof net.minecraft.client.gui.screens.ChatScreen s) {
+            var in = ((dev.lumora.client.mixin.ChatScreenAccessor) s).lumora$input();
+            String t = in.getValue();
+            if (t.length() > max) {
+                int cursor = Math.min(max, in.getCursorPosition());
+                in.setValue(t.substring(0, max));
+                in.setCursorPosition(cursor);
+                in.setHighlightPos(cursor);
+            }
+            in.setMaxLength(max);
+        }
+    }
+
+    @Override
+    public boolean submitChat() {
+        if (!(mc().screen instanceof net.minecraft.client.gui.screens.ChatScreen s)) {
+            return false;
+        }
+        var a = (dev.lumora.client.mixin.ChatScreenAccessor) s;
+        s.handleChatInput(a.lumora$input().getValue(), true);
+        a.lumora$input().setValue("");
+        a.lumora$historyPos(mc().gui.getChat().getRecentChat().size());
+        mc().gui.getChat().resetChatScroll();
+        return true;
+    }
+
+    @Override
+    public String worldId() {
+        var server = mc().getSingleplayerServer();
+        java.nio.file.Path name = server == null ? null
+                : server.getWorldPath(net.minecraft.world.level.storage.LevelResource.ROOT).toAbsolutePath().normalize().getFileName();
+        return name == null ? "" : name.toString();
     }
 
     @Override
@@ -549,6 +655,16 @@ final class McExtras implements GameExtras {
             return false;
         }
         c.sendCommand(command);
+        return true;
+    }
+
+    @Override
+    public boolean sendChat(String message) {
+        net.minecraft.client.multiplayer.ClientPacketListener c = mc().getConnection();
+        if (c == null || mc().player == null) {
+            return false;
+        }
+        c.sendChat(message);
         return true;
     }
 

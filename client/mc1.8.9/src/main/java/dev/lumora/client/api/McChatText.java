@@ -3,6 +3,8 @@ package dev.lumora.client.api;
 import com.mojang.blaze3d.platform.GlStateManager;
 import dev.lumora.api.render.HudGraphics;
 import dev.lumora.client.compat.GuiGraphics;
+import dev.lumora.core.chat.ChatPiece;
+import dev.lumora.core.chat.text.ClickInfo;
 import dev.lumora.core.chat.windows.ChatText;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.gui.hud.ChatHud;
@@ -13,6 +15,7 @@ import net.minecraft.text.ClickEvent;
 import net.minecraft.text.LiteralText;
 import net.minecraft.text.Style;
 import net.minecraft.text.Text;
+import net.minecraft.util.Formatting;
 import net.minecraft.util.Identifier;
 
 import java.util.ArrayList;
@@ -75,6 +78,58 @@ final class McChatText implements ChatText {
     public boolean click(Object style, boolean shift) {
         return style instanceof Text t && mc().currentScreen != null
                 && ((dev.lumora.client.mixin.ScreenTextInvoker) mc().currentScreen).lumora$click(t);
+    }
+
+    @Override
+    public ClickInfo clickInfo(Object style) {
+        ClickEvent c = style instanceof Text t ? t.getStyle().getClickEvent() : null;
+        return c == null || c.getAction() == null ? null : new ClickInfo(ClickInfo.Kind.of(c.getAction().getName()), c.getValue());
+    }
+
+    @Override
+    public boolean hasHover(Object style) {
+        return style instanceof Text t && t.getStyle().getHoverEvent() != null;
+    }
+
+    @Override
+    public String plain(Object line) {
+        // wrapped lines carry their colors as codes in the text
+        return Formatting.strip(((Text) line).asUnformattedString());
+    }
+
+    @Override
+    public Object join(List<ChatPiece> before, Object message, List<ChatPiece> after) {
+        Text out = new LiteralText("");
+        before.forEach(p -> out.append(piece(p)));
+        if (message != null) {
+            out.append(((Text) message).copy()); // append changes the parent style of what it gets
+        }
+        after.forEach(p -> out.append(piece(p)));
+        return out;
+    }
+
+    private static Text piece(ChatPiece p) {
+        return new LiteralText(p.text()).setStyle(new Style().setFormatting(Formatting.byColorIndex(p.legacyColor())));
+    }
+
+    // decorate: no custom fonts in this version, :name: stays text
+
+    @Override
+    public String toJson(Object message) {
+        try {
+            return Text.Serializer.serialize((Text) message);
+        } catch (RuntimeException e) {
+            return null; // the plain text is saved as well
+        }
+    }
+
+    @Override
+    public Object fromJson(String json) {
+        try {
+            return Text.Serializer.deserialize(json);
+        } catch (RuntimeException e) {
+            return null;
+        }
     }
 
     @Override

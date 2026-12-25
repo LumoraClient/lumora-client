@@ -45,6 +45,8 @@
     "ChatMixin",
     "ChatHudAccessor",
     "ChatScreenAccessor",
+    "ChatPacketMixin",
+    "TabCompleterMixin",
     "TextFieldWidgetAccessor",
     "BlockOutlineMixin",
     "OffHandMixin",

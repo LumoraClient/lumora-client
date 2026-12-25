@@ -3,40 +3,67 @@ package dev.lumora.core.extras;
 import dev.lumora.api.addon.AddonContext;
 import dev.lumora.api.addon.LumoraAddon;
 import dev.lumora.api.config.BooleanSetting;
+import dev.lumora.api.config.ButtonSetting;
 import dev.lumora.api.config.ChoiceSetting;
 import dev.lumora.api.config.ColorSetting;
 import dev.lumora.api.config.IntegerSetting;
 import dev.lumora.api.config.SettingsGroup;
+import dev.lumora.api.config.TextSetting;
+import dev.lumora.api.event.client.ClientStoppingEvent;
+import dev.lumora.api.event.client.WorldJoinEvent;
+import dev.lumora.api.event.client.WorldLeaveEvent;
+import dev.lumora.api.game.ConnectionInfo;
 import dev.lumora.api.game.WorldAccess.TabEntry;
 import dev.lumora.api.i18n.Translations;
+import dev.lumora.api.input.Keys;
 import dev.lumora.api.render.HudGraphics;
+import dev.lumora.api.task.TaskScheduler;
 import dev.lumora.core.Platform;
+import dev.lumora.core.chat.ChatPiece;
+import dev.lumora.core.chat.autotext.AutoTextChat;
+import dev.lumora.core.chat.emoji.EmojiChat;
+import dev.lumora.core.chat.history.ChatHistory;
+import dev.lumora.core.chat.history.ChatSessions;
+import dev.lumora.core.chat.history.HistoryFile;
+import dev.lumora.core.chat.preview.HoverCard;
+import dev.lumora.core.chat.preview.LinkPreviews;
+import dev.lumora.core.chat.text.BlankMessages;
+import dev.lumora.core.chat.text.CounterFormat;
+import dev.lumora.core.chat.text.MessageStacker;
+import dev.lumora.core.chat.text.Timestamps;
+import dev.lumora.core.chat.windows.ChatEntry;
+import dev.lumora.core.chat.windows.ChatStore;
+import dev.lumora.core.chat.windows.ChatText;
 
-import java.time.LocalTime;
-import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
+import java.util.function.BiConsumer;
+import java.util.function.Function;
+import java.util.function.LongSupplier;
 import java.util.function.Supplier;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * Built-in module "Chat": timestamps, identical messages stacked into one line ("… (x3)"), a menu on every message
- * (copy the message, the sender's name or a link, reply privately), the chat window resized by dragging its edges,
- * background, text shadow, how long messages stay, a longer history and a sound when the own name is mentioned.
+ * Built-in module "Chat": repeated messages in one line with a counter, timestamps, a long history that is saved per
+ * account and server, previews of links, emojis, AutoText, tabs and windows, a menu on every message (copy, reply), size, look and
+ * a sound when the own name is mentioned. Every part can be switched off.
  * <p>
- * The version adapters call {@link #onMessage} before a line is added, read the static getters in Minecraft's chat
- * methods and pass the open chat screen to {@link #renderChatScreen} and {@link #chatClick}.
+ * The version adapters give every line to {@link #incoming} before Minecraft adds it, ask {@link #hidden} whether to leave
+ * it out, read the static getters in Minecraft's chat methods and pass the open chat screen to {@link #renderChatScreen}
+ * and {@link #chatClick}.
  */
 public final class ChatModule implements LumoraAddon {
     private static volatile ChatModule active;
     /** True while Minecraft draws the chat (versions that decide the text shadow outside the chat class). */
     private static boolean renderingChat;
 
+    private static final String K = "lumora.extras.chat.";
+    private static final int KP_ENTER = 335;
     static final Pattern NAME = Pattern.compile("\\.?[A-Za-z0-9_]{1,16}");
     private static final Pattern STAMP = Pattern.compile("^\\[\\d{1,2}:\\d{2}(?::\\d{2})?(?: [AP]M)?] ");
     private static final Pattern STACKED = Pattern.compile(" \\(x\\d+\\)$");
@@ -47,12 +74,44 @@ public final class ChatModule implements LumoraAddon {
     private static final Pattern PREFIXED = Pattern.compile(
             "^(?:\\[[^\\]]{0,24}]\\s*)*(?:[^A-Za-z0-9_\\s.]{1,3}\\s*)?(\\.?[A-Za-z0-9_]{3,16})\\s*(?::|»|>|\\||->)");
     private static final long MENTION_GAP_MS = 1000;
+    private static final int GREY = 0xAAAAAA;
+    /** Longest command in singleplayer (nothing on the way cuts it there). */
+    static final int LONG_COMMAND = 32_500;
+    /**
+     * Commands that send a signed chat message to other players: its text may have 256 characters in every version, a longer
+     * one would disconnect those who get it.
+     */
+    private static final Pattern MESSAGE_COMMAND = Pattern.compile(
+            "(?i)(?:^\\s*/|\\srun\\s+)\\s*(?:minecraft:)?(?:say|me|msg|tell|w|teammsg|tm)(?:\\s|$)");
+    /** How long "really delete?" waits for the second click. */
+    private static final long CONFIRM_MS = 4000;
 
     BooleanSetting timestamps;
+    ChoiceSetting timestampMode;
+    BooleanSetting onlyChange;
+    BooleanSetting seconds;
     ChoiceSetting format;
     ColorSetting timestampColor;
+    ChoiceSetting brackets;
+    TextSetting bracketOpen;
+    TextSetting bracketClose;
+    ColorSetting bracketColor;
     BooleanSetting stack;
+    BooleanSetting stackConsecutive;
+    IntegerSetting stackSeconds;
+    ChoiceSetting stackFormat;
+    ColorSetting stackColor;
+    BooleanSetting hideBlank;
     IntegerSetting history;
+    BooleanSetting saveHistory;
+    BooleanSetting restoreHistory;
+    BooleanSetting sessionLine;
+    BooleanSetting clickInfo;
+    BooleanSetting linkPreview;
+    BooleanSetting linkAllSites;
+    BooleanSetting shiftEnter;
+    BooleanSetting longCommands;
+    BooleanSetting fuzzy;
     BooleanSetting customSize;
     IntegerSetting width;
     IntegerSetting heightOpen;
@@ -76,8 +135,16 @@ public final class ChatModule implements LumoraAddon {
     /** Lumora's chat windows and tabs (null before the module is initialized). */
     dev.lumora.core.chat.windows.ChatWindows windows;
 
-    private final Stacker stacker = new Stacker();
-    private final Supplier<LocalTime> clock;
+    private final MessageStacker stacker = new MessageStacker();
+    private final LongSupplier clock;
+    private final EmojiChat emoji = new EmojiChat();
+    private final AutoTextChat autoText;
+    /** The timestamp shown last ("only when the time changes"). */
+    private String lastStamp;
+    private ChatSessions sessions;
+    private LinkPreviews previews;
+    final HoverCard hoverCard = new HoverCard(new HoverHost());
+    private TaskScheduler tasks;
     private final Platform platform;
     final ChatOverlay overlay = new ChatOverlay(this);
     private Translations translations;
@@ -86,60 +153,108 @@ public final class ChatModule implements LumoraAddon {
     private long lastMention;
 
     public ChatModule() {
-        this(null, LocalTime::now);
+        this(null, System::currentTimeMillis);
     }
 
     public ChatModule(Platform platform) {
-        this(platform, LocalTime::now);
+        this(platform, System::currentTimeMillis);
     }
 
-    ChatModule(Supplier<LocalTime> clock) {
-        this(null, clock);
-    }
-
-    ChatModule(Platform platform, Supplier<LocalTime> clock) {
+    ChatModule(Platform platform, LongSupplier clock) {
         this.platform = platform;
         this.clock = clock;
+        autoText = new AutoTextChat(platform, () -> peekKey);
     }
 
     public static ChatModule active() {
         return active;
     }
 
-    /** What the adapter does with an incoming line. */
-    public record Line(String timestamp, int count, boolean replacePrevious) {
-    }
-
     @Override
     public void onInitialize(AddonContext context) {
         translations = context.translations();
         SettingsGroup s = context.configuration().settings();
-        String k = "lumora.extras.chat.";
-        timestamps = s.toggle("timestamps", true).name(k + "timestamps").section(k + "section.messages");
-        format = s.selection("format", "24h", "24h", "24h_seconds", "12h").name(k + "format").requires(timestamps);
+        String k = K;
+        hideBlank = s.toggle("hide_blank", true).name(k + "hide_blank").description(k + "hide_blank.description")
+                .section(k + "section.messages");
+        menu = s.toggle("menu", true).name(k + "menu").description(k + "menu.description");
+
+        stack = s.toggle("stack", true).name(k + "stack").description(k + "stack.description").section(k + "section.stack");
+        stackConsecutive = s.toggle("stack_consecutive", true).name(k + "stack_consecutive")
+                .description(k + "stack_consecutive.description").requires(stack);
+        stackSeconds = s.slider("stack_seconds", 60, 5, 120).step(5).unit(" s").name(k + "stack_seconds")
+                .description(k + "stack_seconds.description").requires(stack);
+        stackFormat = s.dropdown("stack_format", CounterFormat.ROUND.id(), CounterFormat.ids()).name(k + "stack_format").requires(stack);
+        stackColor = s.color("stack_color", 0xFFAAAAAA, false).name(k + "stack_color").requires(stack);
+
+        timestamps = s.toggle("timestamps", true).name(k + "timestamps").section(k + "section.timestamps");
+        seconds = s.toggle("seconds", false).name(k + "seconds").requires(timestamps);
+        onlyChange = s.toggle("only_change", false).name(k + "only_change").description(k + "only_change.description")
+                .visibleWhen(() -> timestamps.get() && !timestampMode.get().equals("hover"));
+        timestampMode = s.selection("timestamp_mode", "always", "always", "hover").name(k + "timestamp_mode")
+                .description(k + "timestamp_mode.description").requires(timestamps);
+        format = s.selection("format", "24h", "24h", "12h").name(k + "format").requires(timestamps);
         timestampColor = s.color("timestamp_color", 0xFF8D9BB8, false).name(k + "timestamp_color").requires(timestamps);
-        stack = s.toggle("stack", true).name(k + "stack");
-        history = s.slider("history", 500, 100, 5000).step(100).name(k + "history").description(k + "history.description");
-        keepOnLeave = s.toggle("keep_on_leave", true).name(k + "keep_on_leave").description(k + "keep_on_leave.description");
+        brackets = s.dropdown("brackets", "square", "square", "round", "angle", "curly", "none", "custom").name(k + "brackets")
+                .requires(timestamps);
+        bracketOpen = s.text("bracket_open", "[", 8).name(k + "bracket_open").visibleWhen(this::customBrackets);
+        bracketClose = s.text("bracket_close", "]", 8).name(k + "bracket_close").visibleWhen(this::customBrackets);
+        bracketColor = s.color("bracket_color", 0xFF8D9BB8, false).name(k + "bracket_color")
+                .visibleWhen(() -> timestamps.get() && !brackets.get().equals("none"));
+
+        keepOnLeave = s.toggle("keep_on_leave", true).name(k + "keep_on_leave").description(k + "keep_on_leave.description")
+                .section(k + "section.history");
+        saveHistory = s.toggle("save_history", true).name(k + "save_history").description(k + "save_history.description");
+        restoreHistory = s.toggle("restore_history", true).name(k + "restore_history").description(k + "restore_history.description")
+                .requires(saveHistory);
+        sessionLine = s.toggle("session_line", true).name(k + "session_line").description(k + "session_line.description");
+        history = s.slider("history", 2048, 128, 16384).step(128).name(k + "history").description(k + "history.description");
+        deleteButton(s, "history_delete", () -> {
+            if (sessions == null || !sessions.deleteCurrent()) {
+                return "history_delete.none";
+            }
+            return "history_delete.done";
+        });
+        deleteButton(s, "history_delete_all", () -> {
+            if (sessions != null) {
+                sessions.deleteAll();
+            }
+            return "history_delete.done";
+        });
+
+        clickInfo = s.toggle("click_info", true).name(k + "click_info").description(k + "click_info.description")
+                .section(k + "section.links");
+        linkPreview = s.toggle("link_preview", true).name(k + "link_preview").description(k + "link_preview.description");
+        linkAllSites = s.toggle("link_all_sites", false).name(k + "link_all_sites").description(k + "link_all_sites.description")
+                .requires(linkPreview);
+
+        shiftEnter = s.toggle("shift_enter", true).name(k + "shift_enter").description(k + "shift_enter.description")
+                .section(k + "section.input");
+        longCommands = s.toggle("long_commands", true).name(k + "long_commands").description(k + "long_commands.description");
+        fuzzy = s.toggle("fuzzy_commands", true).name(k + "fuzzy_commands").description(k + "fuzzy_commands.description")
+                .visibleWhen(this::hasFuzzy);
+
+        autoText.settings(context, k + "section.autotext");
+        emoji.settings(context, k + "section.emoji");
 
         background = s.toggle("background", true).name(k + "background").section(k + "section.look");
-        backgroundOpacity = s.slider("background_opacity", 50, 0, 100).step(5).unit("%").name(k + "background_opacity")
-                .requires(background);
         textShadow = s.toggle("text_shadow", true).name(k + "text_shadow");
         heads = s.toggle("heads", true).name(k + "heads").description(k + "heads.description");
         fade = s.toggle("fade", true).name(k + "fade").description(k + "fade.description");
-        fadeSeconds = s.slider("fade_seconds", 10, 2, 120).unit(" s").name(k + "fade_seconds").requires(fade);
         smooth = s.toggle("smooth", true).name(k + "smooth").description(k + "smooth.description");
+        backgroundOpacity = s.slider("background_opacity", 50, 0, 100).step(5).unit("%").name(k + "background_opacity")
+                .requires(background);
+        fadeSeconds = s.slider("fade_seconds", 10, 2, 120).unit(" s").name(k + "fade_seconds").requires(fade);
         smoothMs = s.slider("smooth_ms", 150, 50, 500).step(25).unit(" ms").name(k + "smooth_ms").requires(smooth);
 
         windowsOn = s.toggle("windows", true).name(k + "windows").description(k + "windows.description")
                 .section(k + "section.window");
+        resize = s.toggle("resize", true).name(k + "resize").description(k + "resize.description");
         customSize = s.toggle("custom_size", false).name(k + "custom_size").description(k + "custom_size.description");
         width = s.slider("width", 320, 40, 1000).step(5).unit(" px").name(k + "width").requires(customSize);
         heightOpen = s.slider("height_open", 180, 20, 800).step(5).unit(" px").name(k + "height_open").requires(customSize);
         heightClosed = s.slider("height_closed", 90, 20, 800).step(5).unit(" px").name(k + "height_closed")
                 .description(k + "height_closed.description").requires(customSize);
-        resize = s.toggle("resize", true).name(k + "resize").description(k + "resize.description");
         s.button("size_reset", () -> {
             customSize.set(false);
             width.reset();
@@ -148,20 +263,60 @@ public final class ChatModule implements LumoraAddon {
             refreshChat();
         }).name(k + "size_reset");
 
-        menu = s.toggle("menu", true).name(k + "menu").description(k + "menu.description").section(k + "section.extras");
         mention = s.toggle("mention_sound", true).name(k + "mention_sound").description(k + "mention_sound.description")
                 .section(k + "section.sounds");
         mentionVolume = s.slider("mention_volume", 70, 5, 100).step(5).unit("%").name(k + "mention_volume").requires(mention);
 
         width.onChange(v -> refreshChat());
         customSize.onChange(v -> refreshChat());
-        windowsOn.onChange(v -> refreshChat());
+        windowsOn.onChange(v -> {
+            showInMinecraft();
+            refreshChat();
+        });
 
         java.nio.file.Path config = platform == null ? null : platform.configDir();
         dev.lumora.core.chat.windows.ChatLayout layout = new dev.lumora.core.chat.windows.ChatLayout(
                 config == null ? null : config.resolve("lumora").resolve("chat-tabs.json"));
         layout.load();
         windows = new dev.lumora.core.chat.windows.ChatWindows(new WindowsHost(), layout);
+        tasks = context.tasks();
+        previews = new LinkPreviews(new PreviewTextures(), () -> platform == null || platform.gameDir() == null ? null
+                : platform.gameDir().resolve("screenshots"), m -> { });
+        if (config != null) {
+            sessions = new ChatSessions(new SessionHost(), new ChatHistory(config.resolve("lumora").resolve("chat-history"),
+                    context.logger()::warn));
+        }
+    }
+
+    private boolean customBrackets() {
+        return timestamps.get() && brackets.get().equals("custom");
+    }
+
+    /** Command suggestions of the game exist from 1.13 on; 1.12.2 completes with Tab, 1.8.9 is left as it is. */
+    private boolean hasFuzzy() {
+        return platform == null || !platform.minecraftVersion().startsWith("1.8");
+    }
+
+    /** A button that deletes on the second click; {@code action} returns the key of the text to show afterwards. */
+    private void deleteButton(SettingsGroup s, String key, Supplier<String> action) {
+        long[] asked = {0};
+        ButtonSetting[] b = new ButtonSetting[1];
+        b[0] = s.button(key, () -> {
+            long now = System.currentTimeMillis();
+            if (now - asked[0] > CONFIRM_MS) {
+                asked[0] = now;
+                b[0].label(K + "history_delete.confirm");
+                tasks.delay((int) (CONFIRM_MS / 50), () -> {
+                    if (System.currentTimeMillis() - asked[0] >= CONFIRM_MS - 100) {
+                        b[0].label(null);
+                    }
+                });
+                return;
+            }
+            asked[0] = 0;
+            b[0].label(K + action.get());
+            tasks.delay(40, () -> b[0].label(null));
+        }).name(K + key).description(K + key + ".description");
     }
 
     @Override
@@ -171,12 +326,54 @@ public final class ChatModule implements LumoraAddon {
         peekKey = context.keybinds().register("peek", "lumora.extras.chat.peek", dev.lumora.api.input.Keys.Z, () -> {
         });
         active = this;
+        lastStamp = null;
+        autoText.enable(context); // its button is left of the emojis
+        emoji.enable(context);
+        context.events().subscribe(WorldJoinEvent.class, e -> joined());
+        context.events().subscribe(WorldLeaveEvent.class, e -> {
+            if (sessions != null) {
+                sessions.left(clock.getAsLong());
+            }
+        });
+        context.events().subscribe(ClientStoppingEvent.class, e -> {
+            if (sessions != null) {
+                sessions.close();
+            }
+        });
+        if (platform != null && platform.game().inWorld()) {
+            joined(); // switched on while playing
+        }
         refreshChat();
+    }
+
+    /** On a server or in a world: its saved messages come back. */
+    private void joined() {
+        stacker.reset();
+        lastStamp = null;
+        if (sessions == null || platform == null) {
+            return;
+        }
+        ConnectionInfo c = platform.game().connection();
+        String id = "";
+        if (c.kind() == ConnectionInfo.Kind.MULTIPLAYER) {
+            id = ChatHistory.serverKey(c.address());
+        } else if (c.kind() == ConnectionInfo.Kind.SINGLEPLAYER) {
+            String world = platform.extras().worldId();
+            id = world == null || world.isBlank() ? "" : "world:" + world;
+        }
+        sessions.joined(id, clock.getAsLong());
     }
 
     @Override
     public void onDisable(AddonContext context) {
         active = null;
+        autoText.disable();
+        emoji.disable();
+        previews.clear();
+        if (sessions != null) {
+            sessions.left(clock.getAsLong());
+            sessions.close();
+        }
         refreshChat();
     }
 
@@ -192,18 +389,100 @@ public final class ChatModule implements LumoraAddon {
 
     // --- incoming messages
 
+    /** Whether Minecraft leaves this message out ("Hide empty messages"); only looks, so it may be asked more than once. */
+    public static boolean hidden(String plain) {
+        ChatModule m = active;
+        return m != null && m.hideBlank.get() && BlankMessages.isBlank(plain);
+    }
+
     /**
-     * @param plain the message as plain text (before Lumora's own decorations)
-     * @return timestamp text or null, how often the same line came in a row, and whether the previous line has to be
-     *         replaced by this one
+     * A message Minecraft is about to add to its chat.
+     *
+     * @param message Minecraft's message object
+     * @param plain   its plain text
+     * @param remove  takes the line with the given message object (compared by identity) out of Minecraft's list, because
+     *                the new line counts it ("(2)"); with {@code true} the lines on screen have to be built again
+     * @return the message to add instead, with timestamp, counter and emojis
      */
-    public synchronized Line onMessage(String plain) {
-        messages++;
-        int count = stack.get() ? stacker.add(plain) : 1;
-        if (count == 1) {
-            checkMention(plain);
+    public static Object incoming(Object message, String plain, BiConsumer<Object, Boolean> remove) {
+        if (message == null) {
+            return null;
         }
-        return new Line(timestamps.get() ? timestamp() : null, count, count > 1);
+        // every message for addons (Lumora API 1.5), also while the chat module is off
+        dev.lumora.core.chat.ChatApi.received(plain);
+        ChatModule m = active;
+        ChatText text = m == null || m.platform == null ? dev.lumora.core.chat.ChatApi.chatText() : m.platform.extras().chatText();
+        if (text == null) {
+            return message;
+        }
+        return m == null ? text.decorate(message) : hidden(plain) ? message : m.add(text, message, plain, remove);
+    }
+
+    private synchronized Object add(ChatText text, Object message, String plain, BiConsumer<Object, Boolean> remove) {
+        messages++;
+        long now = clock.getAsLong();
+        boolean newest = stacker.isNewest(plain);
+        MessageStacker.Seen seen = null;
+        if (stack.get()) {
+            seen = stacker.add(plain, now, stackSeconds.get() * 1000L, stackConsecutive.get());
+        } else {
+            stacker.reset();
+        }
+        boolean again = seen != null && seen.count() > 1;
+        if (again) {
+            if (newest) {
+                lastStamp = seen.stampBefore;
+            } else {
+                seen.stampBefore = lastStamp; // it moves down: another timestamp is above it now
+            }
+            if (seen.shown != null && remove != null) {
+                remove.accept(seen.shown, !drawsChat());
+            }
+        } else {
+            checkMention(plain);
+            if (seen != null) {
+                seen.stampBefore = lastStamp;
+            }
+        }
+        String[] stamp = {lastStamp};
+        Object shown = dress(text, message, now, seen == null ? 1 : seen.count(), stamp);
+        lastStamp = stamp[0];
+        long replaces = again ? seen.entry : -1;
+        ChatEntry e = windows == null ? null : windows.received(shown, message, plain, replaces, now);
+        if (seen != null) {
+            seen.shown = shown;
+            seen.entry = e == null ? -1 : e.id();
+        }
+        if (sessions != null) {
+            sessions.received(e, message, replaces, seen == null ? 1 : seen.count());
+        }
+        return shown;
+    }
+
+    /** The message as it is shown; {@code lastStamp[0]} is the timestamp above it and becomes its own. */
+    private Object dress(ChatText text, Object message, long time, int count, String[] lastStamp) {
+        List<ChatPiece> before = List.of();
+        if (timestamps.get() && timestampMode.get().equals("always")) {
+            String t = timestamp(time);
+            if (!onlyChange.get() || !t.equals(lastStamp[0])) {
+                before = Timestamps.pieces(t, Timestamps.brackets(brackets.get(), bracketOpen.get(), bracketClose.get()),
+                        timestampColor.argb(), bracketColor.argb());
+            }
+            lastStamp[0] = t;
+        }
+        List<ChatPiece> after = count > 1
+                ? List.of(new ChatPiece(" " + CounterFormat.byId(stackFormat.get()).text(count), stackColor.argb())) : List.of();
+        Object decorated = text.decorate(message);
+        return before.isEmpty() && after.isEmpty() ? decorated : text.join(before, decorated, after);
+    }
+
+    /** The time a message came in, for the mouse over it; null if the message shows it itself. */
+    String hoverTime(ChatEntry e) {
+        if (!timestamps.get() || e.session() || timestampMode.get().equals("always") && !onlyChange.get()) {
+            return null;
+        }
+        return Timestamps.withDate(Timestamps.local(e.time()), Timestamps.local(clock.getAsLong()).toLocalDate(),
+                format.get().equals("12h"), seconds.get());
     }
 
     private void checkMention(String plain) {
@@ -227,17 +506,8 @@ public final class ChatModule implements LumoraAddon {
         return sender == null || !sender.equalsIgnoreCase(own);
     }
 
-    public int timestampColor() {
-        return timestampColor.argb();
-    }
-
-    String timestamp() {
-        DateTimeFormatter f = switch (format.get()) {
-            case "24h_seconds" -> DateTimeFormatter.ofPattern("HH:mm:ss");
-            case "12h" -> DateTimeFormatter.ofPattern("h:mm a", Locale.ENGLISH);
-            default -> DateTimeFormatter.ofPattern("HH:mm");
-        };
-        return "[" + clock.get().format(f) + "]";
+    String timestamp(long time) {
+        return Timestamps.time(Timestamps.local(time), format.get().equals("12h"), seconds.get());
     }
 
     // --- read by the chat mixins (every frame, so cheap)
@@ -293,16 +563,118 @@ public final class ChatModule implements LumoraAddon {
         return (int) Math.min(Integer.MAX_VALUE / 2, fadeTicks((double) vanilla));
     }
 
-    /** Messages kept in the chat history (Minecraft: 100). */
+    /**
+     * Messages kept in Minecraft's own list (Minecraft: 100). While Lumora draws the chat its own list has the long
+     * history and Minecraft's stays short.
+     */
     public static int history(int vanilla) {
         ChatModule m = active;
-        return m == null ? vanilla : Math.max(vanilla, m.history.get());
+        return m == null || drawsChat() ? vanilla : Math.max(vanilla, m.history.get());
+    }
+
+    // --- typing
+
+    /** Whether command suggestions also find names with gaps and typos. */
+    public static boolean fuzzyCommands() {
+        ChatModule m = active;
+        return m != null && m.fuzzy.get();
+    }
+
+    /** Longest text to send for {@code typed}: Minecraft's {@code vanilla} limit, more for commands where that works. */
+    public static int sendLimit(String typed, int vanilla) {
+        ChatModule m = active;
+        if (m == null || m.platform == null || !m.longCommands.get() || typed == null || !typed.stripLeading().startsWith("/")
+                || MESSAGE_COMMAND.matcher(typed).find()) {
+            return vanilla;
+        }
+        return Math.max(vanilla, m.platform.game().connection().kind() == ConnectionInfo.Kind.SINGLEPLAYER ? LONG_COMMAND
+                : m.platform.extras().commandLength());
+    }
+
+    /**
+     * What is sent for {@code typed}.
+     *
+     * @param vanilla what Minecraft would send: the spaces tidied up and cut to its limit
+     */
+    public static String sentText(String typed, String vanilla) {
+        if (typed == null || vanilla == null || typed.length() <= vanilla.length()) {
+            return vanilla;
+        }
+        String whole = typed.strip().replaceAll("\\s+", " ");
+        int limit = sendLimit(whole, vanilla.length());
+        return whole.length() <= vanilla.length() || limit <= vanilla.length() ? vanilla
+                : whole.substring(0, Math.min(whole.length(), limit));
+    }
+
+    /** Sends a message or a command (with its slash) as if typed into the chat: spaces tidied up, cut to what is allowed. */
+    public static boolean send(GameExtras x, String typed) {
+        String whole = typed.strip().replaceAll("\\s+", " ");
+        String text = sentText(whole, whole.substring(0, Math.min(whole.length(), x.chatInputLength())));
+        if (text.isEmpty() || text.equals("/")) {
+            return false;
+        }
+        return text.startsWith("/") ? x.sendCommand(text.substring(1)) : x.sendChat(text);
+    }
+
+    /** Every frame of the open chat: how much fits into the text field. */
+    private void inputLimit() {
+        GameExtras x = platform.extras();
+        GameExtras.ChatInput in = x.chatInput();
+        if (in != null) {
+            // a short text leaves room for a long command (pasting, arrow up to a sent one); too long texts are cut at once
+            String t = in.text() == null ? "" : in.text();
+            x.setChatInputLimit(sendLimit(t.length() < x.chatInputLength() ? "/" : t, x.chatInputLength()));
+        }
+    }
+
+    /** Length of the text field while Minecraft builds the chat screen (also after resizing the window). */
+    public static int fieldLimit(int vanilla) {
+        return sendLimit("/", vanilla);
     }
 
     // --- open chat screen
 
+    /** Smoke test: where the mouse is in the open chat, null for the real mouse. */
+    private static int[] pointer;
+
+    static void pointAt(int[] at) {
+        pointer = at;
+    }
+
+    GameExtras extras() {
+        return platform == null ? null : platform.extras();
+    }
+
+    dev.lumora.core.chat.windows.ChatWindows chatWindows() {
+        return windows;
+    }
+
+    AutoTextChat autoText() {
+        return autoText;
+    }
+
+    LinkPreviews linkPreviews() {
+        return previews;
+    }
+
+    java.nio.file.Path gameDir() {
+        return platform.gameDir();
+    }
+
+    /** Smoke test: as if the player had left a minute ago and joined again now. */
+    void rejoin() {
+        windows.clear();
+        sessions.clearedOnLeaving();
+        sessions.left(clock.getAsLong() - 60_000);
+        joined();
+    }
+
     /** Draws the resize frame, the message highlight and the menu on top of the open chat (GUI pixels). */
     public static void renderChatScreen(HudGraphics g, int mouseX, int mouseY) {
+        if (pointer != null) {
+            mouseX = pointer[0];
+            mouseY = pointer[1];
+        }
         ChatModule m = active;
         if (m != null && m.platform != null) {
             if (drawsChat()) {
@@ -310,6 +682,7 @@ public final class ChatModule implements LumoraAddon {
             } else {
                 m.overlay.render(g, m.platform.extras(), mouseX, mouseY, System.currentTimeMillis());
             }
+            m.inputLimit();
         }
         // buttons and panels at the chat input (Lumora API 1.9), also while the chat module is off
         dev.lumora.core.chat.ChatApi.renderScreen(g, mouseX, mouseY);
@@ -351,16 +724,26 @@ public final class ChatModule implements LumoraAddon {
         }
     }
 
-    /**
-     * A message Minecraft shows in its chat (after Lumora's timestamp and "(x2)"); the windows keep their own list.
-     *
-     * @param component Minecraft's message object
-     */
-    public static void shown(Object component, boolean replacePrevious) {
-        ChatModule m = active;
-        if (m != null && m.windows != null && m.platform != null && m.platform.extras().chatText() != null) {
-            m.windows.received(component, replacePrevious);
+    /** Minecraft's own list gets the messages of Lumora's when Minecraft draws the chat. */
+    private void showInMinecraft() {
+        if (platform == null || windows == null || active != this || drawsChat()) {
+            return;
         }
+        List<ChatEntry> all = windows.store().all().stream().filter(e -> e.component() != null).toList();
+        long now = clock.getAsLong();
+        platform.extras().setChat(all.stream().<Object>map(ChatEntry::component).toList(),
+                all.stream().mapToInt(e -> (int) Math.max(0, Math.min(1_000_000, (now - e.time()) / 50))).toArray());
+    }
+
+    /** The entry of the chat windows for a line of Minecraft's list, or null. */
+    ChatEntry entry(Object component) {
+        List<ChatEntry> all = windows == null || component == null ? List.of() : windows.store().all();
+        for (int i = all.size() - 1; i >= 0; i--) {
+            if (all.get(i).component() == component) {
+                return all.get(i);
+            }
+        }
+        return null;
     }
 
     /**
@@ -379,6 +762,15 @@ public final class ChatModule implements LumoraAddon {
         if (m.windows != null) {
             m.windows.clear();
         }
+        m.stacker.reset();
+        m.lastStamp = null;
+        if (m.sessions != null) {
+            if (leaving) {
+                m.sessions.clearedOnLeaving();
+            } else {
+                m.sessions.clearedByPlayer(m.clock.getAsLong());
+            }
+        }
         return false;
     }
 
@@ -395,9 +787,142 @@ public final class ChatModule implements LumoraAddon {
         return drawsChat() && active.windows.scroll(x, y, amount);
     }
 
-    /** Page up / down in the open chat; true if the windows scrolled. */
+    /** Shift + Enter (send and stay) and page up / down in the open chat; true if Lumora used the key. */
     public static boolean screenKey(int key) {
+        ChatModule m = active;
+        if (m != null && m.platform != null && (key == Keys.ENTER || key == KP_ENTER) && m.shiftEnter.get() && m.shiftDown()
+                && m.platform.extras().submitChat()) {
+            chatScrollReset();
+            return true;
+        }
         return drawsChat() && active.windows.key(key);
+    }
+
+    boolean shiftDown() {
+        return platform != null && (platform.keys().isDown(Keys.LEFT_SHIFT) || platform.keys().isDown(Keys.RIGHT_SHIFT));
+    }
+
+    // --- parts of the module
+
+    private final class PreviewTextures implements LinkPreviews.Textures {
+        @Override
+        public boolean upload(String path, int width, int height, int[] argb) {
+            return platform != null && platform.uploadTexture(path, width, height, argb);
+        }
+
+        @Override
+        public void release(String path) {
+            if (platform != null) {
+                platform.releaseTexture(path);
+            }
+        }
+    }
+
+    private final class HoverHost implements HoverCard.Host {
+        @Override
+        public boolean showAction() {
+            return clickInfo.get();
+        }
+
+        @Override
+        public boolean showPreview() {
+            return linkPreview.get();
+        }
+
+        @Override
+        public boolean allSites() {
+            return linkAllSites.get();
+        }
+
+        @Override
+        public LinkPreviews previews() {
+            return previews;
+        }
+
+        @Override
+        public String tr(String key, Object... args) {
+            return ChatModule.this.tr(key, args);
+        }
+    }
+
+    private final class SessionHost implements ChatSessions.Host {
+        @Override
+        public boolean save() {
+            return saveHistory.get();
+        }
+
+        @Override
+        public boolean restore() {
+            return restoreHistory.get();
+        }
+
+        @Override
+        public boolean sessionLine() {
+            return sessionLine.get();
+        }
+
+        @Override
+        public int limit() {
+            return history.get();
+        }
+
+        @Override
+        public ChatStore store() {
+            return windows.store();
+        }
+
+        @Override
+        public String account() {
+            return platform.session().map(a -> a.uuid() == null || a.uuid().isBlank() ? a.name() : a.uuid()).orElseGet(ChatModule.this::ownName);
+        }
+
+        private ChatText text() {
+            return platform.extras().chatText();
+        }
+
+        @Override
+        public String json(Object message) {
+            ChatText t = text();
+            return t == null ? null : t.toJson(message);
+        }
+
+        @Override
+        public Function<HistoryFile.Line, Object> rebuild() {
+            ChatText t = text();
+            String[] stamp = {null};
+            return l -> {
+                if (t == null) {
+                    return null;
+                }
+                Object message = l.json() == null ? null : t.fromJson(l.json());
+                if (message == null) {
+                    message = t.join(List.of(new ChatPiece(l.plain(), 0xFFFFFF)), null, List.of()); // saved by another version
+                }
+                return message == null ? null : dress(t, message, l.time(), l.count(), stamp);
+            };
+        }
+
+        @Override
+        public Object sessionComponent(long time) {
+            ChatText t = text();
+            return t == null ? null : t.join(List.of(new ChatPiece("--- " + sessionText(time) + " ---", GREY)), null, List.of());
+        }
+
+        @Override
+        public String sessionText(long time) {
+            return Timestamps.date(Timestamps.local(time)) + " " + timestamp(time);
+        }
+
+        @Override
+        public void onClientThread(Runnable task) {
+            tasks.onClientThread(task);
+        }
+
+        @Override
+        public void changed() {
+            stacker.reset();
+            showInMinecraft();
+        }
     }
 
     /** What the chat module gives its windows. */
@@ -552,8 +1077,17 @@ public final class ChatModule implements LumoraAddon {
 
         @Override
         public boolean shiftDown() {
-            return platform != null && (platform.keys().isDown(dev.lumora.api.input.Keys.LEFT_SHIFT)
-                    || platform.keys().isDown(dev.lumora.api.input.Keys.RIGHT_SHIFT));
+            return ChatModule.this.shiftDown();
+        }
+
+        @Override
+        public String hoverTime(ChatEntry e) {
+            return ChatModule.this.hoverTime(e);
+        }
+
+        @Override
+        public HoverCard hoverCard() {
+            return hoverCard;
         }
 
         @Override
@@ -589,7 +1123,7 @@ public final class ChatModule implements LumoraAddon {
     }
 
     String tr(String key, Object... args) {
-        return translations == null ? key : translations.translate("lumora.extras.chat." + key, args);
+        return translations == null ? key : translations.translate(K + key, args);
     }
 
     void copy(String text) {
@@ -750,27 +1284,5 @@ public final class ChatModule implements LumoraAddon {
 
     private static boolean nameChar(char c) {
         return c == '_' || c >= '0' && c <= '9' || c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z';
-    }
-
-    /** Counts identical lines in a row; blank lines never stack. */
-    static final class Stacker {
-        private String last;
-        private int count;
-
-        int add(String plain) {
-            String p = plain == null ? "" : plain.strip();
-            if (!p.isEmpty() && p.equals(last)) {
-                count++;
-            } else {
-                last = p;
-                count = 1;
-            }
-            return count;
-        }
-
-        void reset() {
-            last = null;
-            count = 0;
-        }
     }
 }

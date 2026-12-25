@@ -259,9 +259,13 @@ public interface GameExtras {
      * @param links      URLs of its click events
      * @param firstLine  index of its lowest (newest) wrapped line
      * @param lastLine   index of its highest wrapped line
+     * @param component  Minecraft's message object itself, null if unknown
      */
     record ChatMessage(String text, List<String> insertions, List<String> commands, List<String> links, int firstLine,
-                       int lastLine) {
+                       int lastLine, Object component) {
+        public ChatMessage(String text, List<String> insertions, List<String> commands, List<String> links, int firstLine, int lastLine) {
+            this(text, insertions, commands, links, firstLine, lastLine, null);
+        }
     }
 
     /** Chat window position and size; null if there is no chat (module "Chat"). */
@@ -272,6 +276,64 @@ public interface GameExtras {
     /** The message a wrapped chat line belongs to (0 = newest line); null if there is none. */
     default ChatMessage chatMessage(int line) {
         return null;
+    }
+
+    /** The wrapped chat line itself (0 = newest) for {@link dev.lumora.core.chat.windows.ChatText#styleAt}; null if there is none. */
+    default Object chatLine(int line) {
+        return null;
+    }
+
+    /**
+     * Replaces everything in Minecraft's own chat list by {@code messages} (oldest first) without Lumora's hooks seeing
+     * them as new.
+     *
+     * @param ages how long ago each came in, in ticks: the closed chat only shows those of the last seconds
+     */
+    default void setChat(List<Object> messages, int[] ages) {
+    }
+
+    /**
+     * Minecraft's tick for each of these ages (oldest first): never later than {@code now} and no tick twice, because the
+     * wrapped lines of two messages are told apart by it.
+     */
+    static int[] times(int now, int[] ages) {
+        int[] out = new int[ages.length];
+        int next = now;
+        for (int i = ages.length - 1; i >= 0; i--) {
+            out[i] = Math.min(next, now - Math.max(0, ages[i]));
+            next = out[i] - 1;
+        }
+        return out;
+    }
+
+    /** Longest chat text this version lets the player type (Minecraft's own limit). */
+    default int chatInputLength() {
+        return 256;
+    }
+
+    /**
+     * Longest command (with the slash) that reaches the server the player is on; servers disconnect players who send
+     * more. Singleplayer has no such limit.
+     */
+    default int commandLength() {
+        return chatInputLength();
+    }
+
+    /** Lets the open chat's text field take up to {@code max} characters; called every frame. */
+    default void setChatInputLimit(int max) {
+    }
+
+    /**
+     * Sends what is typed in the open chat like the Enter key (also into the list of sent messages), then empties the
+     * field and leaves the chat open; false without an open chat.
+     */
+    default boolean submitChat() {
+        return false;
+    }
+
+    /** A name for the open singleplayer world that stays the same (its folder), "" if there is none. */
+    default String worldId() {
+        return "";
     }
 
     /** Chat text, heads and options for Lumora's chat windows; null if this version has none (Minecraft's chat stays). */
@@ -329,6 +391,11 @@ public interface GameExtras {
      * player menu); false if not connected to a world.
      */
     default boolean sendCommand(String command) {
+        return false;
+    }
+
+    /** Sends {@code message} (no command) as if typed into the chat (AutoText); false if not connected to a world. */
+    default boolean sendChat(String message) {
         return false;
     }
 

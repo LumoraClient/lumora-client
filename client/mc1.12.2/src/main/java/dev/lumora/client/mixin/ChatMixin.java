@@ -3,13 +3,13 @@ package dev.lumora.client.mixin;
 import dev.lumora.core.extras.ChatModule;
 import net.minecraft.client.gui.hud.ChatHud;
 import net.minecraft.client.gui.hud.ChatHudLine;
-import net.minecraft.text.LiteralText;
-import net.minecraft.text.Style;
+import net.minecraft.client.util.Texts;
 import net.minecraft.text.Text;
-import net.minecraft.util.Formatting;
+import net.minecraft.util.math.MathHelper;
 import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
+import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.ModifyVariable;
 import org.spongepowered.asm.mixin.injection.Constant;
@@ -17,16 +17,37 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.ModifyArg;
 import org.spongepowered.asm.mixin.injection.ModifyConstant;
 import org.spongepowered.asm.mixin.injection.Redirect;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 
-/** Lumora chat module: timestamps (grey, legacy chat has no RGB) and identical messages stacked into one line, chat size, background, text shadow, fade time and history. */
+/** Lumora chat module: timestamps, counted repeats, empty messages, chat size, background, text shadow, fade time and history. */
 @Mixin(ChatHud.class)
 public abstract class ChatMixin {
     @Shadow
     @Final
     private List<ChatHudLine> messages;
+
+    @Shadow
+    @Final
+    private List<ChatHudLine> visibleMessages;
+
+    @Shadow
+    @Final
+    private net.minecraft.client.MinecraftClient client;
+
+    /** Entries of Lumora's chat windows for messages with an id. */
+    @Unique
+    private final Map<Integer, Long> lumora$byId = new HashMap<>();
+
+    @Shadow
+    public abstract int getWidth();
+
+    @Shadow
+    public abstract float getChatScale();
 
     @Shadow
     public void reset() {
@@ -35,29 +56,63 @@ public abstract class ChatMixin {
 
     @ModifyVariable(method = "addMessage(Lnet/minecraft/text/Text;)V", at = @At("HEAD"), argsOnly = true, ordinal = 0)
     private Text lumora$chat(Text message) {
-        // every message for addons (Lumora API 1.5), also while the chat module is off
-        dev.lumora.core.chat.ChatApi.received(message == null ? null : message.asUnformattedString());
-        ChatModule c = ChatModule.active();
-        if (c == null || message == null) {
-            return message;
-        }
-        ChatModule.Line line = c.onMessage(message.asUnformattedString());
-        Text shown = lumora$decorated(c, message, line);
-        ChatModule.shown(shown, line.replacePrevious());
-        return shown;
+        return message == null ? null : (Text) ChatModule.incoming(message, message.asUnformattedString(), this::lumora$remove);
     }
 
-    private Text lumora$decorated(ChatModule c, Text message, ChatModule.Line line) {
-        Text out = message;
-        if (line.replacePrevious() && !messages.isEmpty()) {
-            messages.remove(0); // newest first: the same message one line up
-            reset();
-            out = message.copy().append(new LiteralText(" (x" + line.count() + ")").setStyle(new Style().setFormatting(Formatting.GRAY)));
+    /** "Hide empty messages". */
+    @Inject(method = "addMessage(Lnet/minecraft/text/Text;)V", at = @At("HEAD"), cancellable = true)
+    private void lumora$hide(Text message, CallbackInfo ci) {
+        if (message != null && ChatModule.hidden(message.asUnformattedString())) {
+            ci.cancel();
         }
-        if (line.timestamp() != null) {
-            out = new LiteralText("").append(new LiteralText(line.timestamp() + " ").setStyle(new Style().setFormatting(Formatting.GRAY))).append(out);
+    }
+
+    /** Takes out a line that the new one counts ("(2)"); {@code redraw}: Minecraft draws the chat itself. */
+    @Unique
+    private void lumora$remove(Object content, boolean redraw) {
+        for (int i = 0; i < messages.size(); i++) {
+            if (messages.get(i).getText() != content) {
+                continue;
+            }
+            ChatHudLine line = messages.remove(i); // newest first
+            if (redraw && !(i == 0 && lumora$removeNewest(line))) {
+                reset();
+            }
+            return;
         }
-        return out;
+    }
+
+    /**
+     * Takes the newest message off the screen without wrapping a long history again. The wrapped lines have no link to
+     * their message, so they are counted by wrapping it once more; false if they do not fit together.
+     */
+    @Unique
+    private boolean lumora$removeNewest(ChatHudLine message) {
+        int n = Texts.wrapLines(message.getText(), MathHelper.floor((float) getWidth() / getChatScale()), client.textRenderer, false, false).size();
+        if (n > visibleMessages.size()) {
+            return false;
+        }
+        List<ChatHudLine> own = visibleMessages.subList(0, n);
+        for (ChatHudLine line : own) {
+            if (line.getCreationTick() != message.getCreationTick() || line.getId() != message.getId()) {
+                return false;
+            }
+        }
+        own.clear();
+        return true;
+    }
+
+    /**
+     * Messages with an id replace the one before (the list of Tab completions); they do not come through the method above,
+     * so Lumora's chat windows get them here. Nothing is counted, stamped or saved.
+     */
+    @Inject(method = "addMessage(Lnet/minecraft/text/Text;I)V", at = @At("HEAD"))
+    private void lumora$withId(Text message, int id, CallbackInfo ci) {
+        if (id != 0 && message != null && ChatModule.drawsChat()) {
+            long before = lumora$byId.getOrDefault(id, -1L);
+            lumora$byId.put(id, ChatModule.windows().store().add(message, message.asUnformattedString(), null, null,
+                    System.currentTimeMillis(), before, Integer.MAX_VALUE).id());
+        }
     }
 
     // --- Lumora chat module: size, background, text shadow, fade time, history

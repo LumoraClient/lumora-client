@@ -1,7 +1,6 @@
 package dev.lumora.core.chat.emoji;
 
 import dev.lumora.api.addon.AddonContext;
-import dev.lumora.api.addon.LumoraAddon;
 import dev.lumora.api.chat.ChatIcons;
 import dev.lumora.api.chat.ChatInputButton;
 import dev.lumora.api.config.BooleanSetting;
@@ -15,19 +14,22 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * Built-in module "Emoji Chat": {@code :name:} in chat messages becomes the emoji (Twemoji, from Minecraft 1.16.5 on;
- * 1.8.9 and 1.12.2 have no custom fonts and keep the text), an emoji button at the chat input opens a picker, and
- * typing {@code :jo} suggests matching emojis. Written on the Lumora API 1.9 like any addon ({@code chat().addIcons},
- * {@code addInputButton}, {@code insertText}); only the suggestions are a core layer. Idea after the LabyMod addon
- * "EmojiChat" and LabyMod's chat input buttons; own code, see THIRD_PARTY_NOTICES.
+ * The emojis of the chat module: {@code :name:} in chat messages becomes the emoji (Twemoji, from Minecraft 1.16.5 on;
+ * 1.8.9 and 1.12.2 have no custom fonts and keep the text), an emoji button at the chat input opens a picker, and typing
+ * {@code :jo} suggests matching emojis. Uses the Lumora API 1.9 like any addon ({@code chat().addIcons},
+ * {@code addInputButton}, {@code insertText}); only the suggestions are a core layer. A module of its own until 0.4.4
+ * ({@link dev.lumora.core.chat.ChatMigration} takes over its settings). Idea after the LabyMod addon "EmojiChat" and
+ * LabyMod's chat input buttons; own code, see THIRD_PARTY_NOTICES.
  */
-public final class EmojiChatModule implements LumoraAddon {
-    public static final String ID = "lumora-emojichat";
+public final class EmojiChat {
+    /** Addon id of the module this was until 0.4.4. */
+    public static final String OLD_ID = "lumora-emojichat";
     static final int MAX_RECENT = 27;
     static final String K = "lumora.emojichat.";
 
     private EmojiRegistry registry;
     private Translations translations;
+    BooleanSetting on;
     BooleanSetting inline;
     BooleanSetting button;
     BooleanSetting suggestions;
@@ -35,42 +37,41 @@ public final class EmojiChatModule implements LumoraAddon {
     TextSetting recent;
     private Runnable removeLayer;
 
-    public EmojiChatModule() {
+    public EmojiChat() {
     }
 
     /** With a ready registry (tests). */
-    EmojiChatModule(EmojiRegistry registry) {
+    EmojiChat(EmojiRegistry registry) {
         this.registry = registry;
     }
 
-    @Override
-    public void onInitialize(AddonContext context) {
+    /** Adds the emoji settings to those of the chat module. */
+    public void settings(AddonContext context, String section) {
         translations = context.translations();
         SettingsGroup s = context.configuration().settings();
-        inline = s.toggle("inline", true).name(K + "setting.inline").description(K + "setting.inline.description")
-                .section(K + "section.general");
-        button = s.toggle("button", true).name(K + "setting.button").description(K + "setting.button.description");
-        suggestions = s.toggle("suggestions", true).name(K + "setting.suggestions")
-                .description(K + "setting.suggestions.description");
-        columns = s.slider("columns", 9, 6, 12).name(K + "setting.columns").section(K + "section.picker").requires(button);
+        on = s.toggle("emoji", true).name(K + "setting.on").description(K + "setting.on.description").section(section);
+        inline = s.toggle("emoji_inline", true).name(K + "setting.inline").description(K + "setting.inline.description").requires(on);
+        button = s.toggle("emoji_button", true).name(K + "setting.button").description(K + "setting.button.description").requires(on);
+        suggestions = s.toggle("emoji_suggestions", true).name(K + "setting.suggestions")
+                .description(K + "setting.suggestions.description").requires(on);
+        columns = s.slider("emoji_columns", 9, 6, 12).name(K + "setting.columns").visibleWhen(() -> on.get() && button.get());
         // recently used emojis, newest first (not shown)
-        recent = s.text("recent", "", 600).name(K + "setting.recent");
+        recent = s.text("emoji_recent", "", 600).name(K + "setting.recent");
         recent.visibleWhen(() -> false);
     }
 
-    @Override
-    public void onEnable(AddonContext context) {
+    public void enable(AddonContext context) {
         if (registry == null) {
             try {
                 registry = EmojiRegistry.load();
             } catch (java.io.IOException | RuntimeException e) {
-                context.logger().warn("Emoji Chat: emojis could not be loaded", e);
+                context.logger().warn("Emojis could not be loaded", e);
                 return;
             }
         }
         EmojiRegistry r = registry;
         context.chat().addIcons(name -> {
-            if (!inline.get()) {
+            if (!on.get() || !inline.get()) {
                 return null;
             }
             EmojiRegistry.Emoji e = r.byName(name);
@@ -88,17 +89,16 @@ public final class EmojiChatModule implements LumoraAddon {
                     context.chat().insertText(e.shortcode());
                     remember(e);
                 }, this::tr, columns.get()))
-                .visibleWhen(button::get)
+                .visibleWhen(() -> on.get() && button.get())
                 .build());
         ChatApi api = ChatApi.current();
         if (api != null) {
             removeLayer = api.addLayer(new EmojiSuggestions(r, api::input, api::replaceBeforeCursor, this::remember,
-                    suggestions::get));
+                    () -> on.get() && suggestions.get()));
         }
     }
 
-    @Override
-    public void onDisable(AddonContext context) {
+    public void disable() {
         if (removeLayer != null) {
             removeLayer.run();
             removeLayer = null;

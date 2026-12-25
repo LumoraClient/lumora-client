@@ -1,5 +1,22 @@
 # Änderungen
 
+## Unveröffentlicht
+
+### Client
+Das Modul „Chat“ kann viel mehr, und jede Funktion lässt sich einzeln abschalten. Alles gilt für 1.8.9 bis 26.3, wenn nichts anderes dabeisteht.
+- **Compact Chat:** Kommt dieselbe Nachricht direkt noch einmal, steht sie nur einmal im Chat, mit einem Zähler wie (2). Einstellbar sind die Zeitspanne (bis 2 Minuten), zehn Zähler-Formate, die Farbe des Zählers und ob auch zusammengefasst wird, wenn andere Nachrichten dazwischen standen.
+- **Gespeicherter Verlauf:** Der Chat behält bis zu 16.384 Nachrichten (Minecraft: 100, voreingestellt sind 2.048) und speichert sie getrennt nach Minecraft-Konto und Server. Beim nächsten Beitreten stehen sie wieder da, eine Linie mit Datum und Uhrzeit trennt die Sitzungen. Der Verlauf liegt nur auf deinem PC. Zwei Knöpfe in den Einstellungen löschen den Verlauf des aktuellen Servers oder alle.
+- **Link-Vorschau:** Zeigst du im offenen Chat auf einen Link, erscheint sein Bild neben der Maus, auch von Webseiten mit Vorschaubild und von deinen eigenen Screenshots. Umschalt zeigt es in voller Größe. Weil die Webseite beim Laden deine IP-Adresse sieht, geht das zuerst nur bei bekannten Seiten wie Imgur, YouTube oder GitHub. „Für alle Webseiten“ schaltet den Rest frei.
+- **Zeitstempel:** Vor jeder Nachricht oder nur unter der Maus, 24 oder 12 Stunden, auf Wunsch mit Sekunden, mit eigenen Klammern und Farben, und auf Wunsch nur, wenn sich die Uhrzeit ändert.
+- **Klick-Ziel vorher sehen:** Neben der Maus steht, welchen Link ein Text öffnet oder welchen Befehl er ausführt, bevor du klickst.
+- **Umschalt+Eingabe** sendet, ohne den Chat zu schließen.
+- **Lange Befehle:** Befehle dürfen länger sein als das Eingabefeld von Minecraft. Auf Servern geht das ab 1.20.5. Ältere Versionen erlauben Servern nur 256 Zeichen (1.8.9: 100), dort geht es nur im Einzelspieler. Nachrichten-Befehle wie /msg und /say bleiben beim Limit von Minecraft.
+- **Unscharfe Befehlssuche:** Die Vorschläge finden Befehle auch mit Tippfehlern oder Lücken, zum Beispiel findet /gamemdoe den Befehl /gamemode. Nicht in 1.8.9; in 1.12.2 mit der Tab-Taste.
+- **Leere Nachrichten** blendet der Chat von selbst aus.
+- **AutoText:** Lege Nachrichten und Befehle auf Tasten, zum Beispiel Num 1 = /gamemode 1 oder K = „Hallo Freund“. Ein Knopf unten rechts im Chat, links neben den Emojis, öffnet die Liste. Es gehen auch Kombinationen aus bis zu drei Tasten oder ein Eintrag im Spielermenü (mittlere Maustaste), und {name} wird zum Namen des Spielers. Pro AutoText einstellbar: sofort senden oder nur ins Chatfeld schreiben, und ob er nur auf einem Server gilt.
+- **Emoji Chat steckt jetzt im Modul „Chat“** und ist kein eigenes Modul mehr. Deine bisherigen Einstellungen dafür bleiben erhalten.
+- **Einstellungen neu sortiert:** Der Chat hat jetzt Abschnitte wie „Compact Chat“, „Zeitstempel“ und „Verlauf“. Bei langen Einstellungen springt eine Leiste oben direkt zum Abschnitt.
+
 ## 0.4.4 (2026-12-25)
 
 ### Launcher

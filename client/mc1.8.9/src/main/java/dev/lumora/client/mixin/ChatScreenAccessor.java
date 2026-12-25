@@ -10,4 +10,16 @@ import org.spongepowered.asm.mixin.gen.Accessor;
 public interface ChatScreenAccessor {
     @Accessor("chatField")
     TextFieldWidget lumora$input();
+
+    /** Position in the list of sent messages (arrow keys). */
+    @Accessor("messageHistorySize")
+    void lumora$historyPos(int position);
+
+    /** Tab goes through the names found. */
+    @Accessor("foundNames")
+    void lumora$foundNames(boolean found);
+
+    /** Waits for the server's answer to Tab. */
+    @Accessor("waiting")
+    void lumora$waiting(boolean waiting);
 }

@@ -451,7 +451,7 @@ final class McExtras implements GameExtras {
             }
             return java.util.Optional.empty();
         }, net.minecraft.network.chat.Style.EMPTY);
-        return new ChatMessage(content.getString(), insertions, commands, links, lo, hi);
+        return new ChatMessage(content.getString(), insertions, commands, links, lo, hi, content);
     }
 
     @Override
@@ -460,6 +460,67 @@ final class McExtras implements GameExtras {
         if (chat != null) {
             chat.rescaleChat();
         }
+    }
+
+    @Override
+    public Object chatLine(int line) {
+        net.minecraft.client.gui.components.ChatComponent chat = chat();
+        List<GuiMessage.Line> lines = chat == null ? List.of() : ((dev.lumora.client.mixin.ChatComponentAccessor) chat).lumora$trimmed();
+        return line < 0 || line >= lines.size() ? null : lines.get(line).content();
+    }
+
+    @Override
+    public void setChat(List<Object> messages, int[] ages) {
+        net.minecraft.client.gui.components.ChatComponent chat = chat();
+        if (chat == null) {
+            return;
+        }
+        List<GuiMessage> all = ((dev.lumora.client.mixin.ChatComponentAccessor) chat).lumora$all();
+        all.clear();
+        int[] times = GameExtras.times(mc().gui.getGuiTicks(), ages);
+        for (int i = 0; i < times.length; i++) {
+            all.add(new GuiMessage(times[i], (net.minecraft.network.chat.Component) messages.get(i), null, null));
+        }
+        java.util.Collections.reverse(all); // newest first
+        chat.rescaleChat();
+    }
+
+    // chatInputLength and commandLength: 256 up to 1.20.4 (the server reads at most 256 characters of a command)
+
+    @Override
+    public void setChatInputLimit(int max) {
+        if (mc().screen instanceof net.minecraft.client.gui.screens.ChatScreen s) {
+            var in = ((dev.lumora.client.mixin.ChatScreenAccessor) s).lumora$input();
+            String t = in.getValue();
+            if (t.length() > max) {
+                int cursor = Math.min(max, in.getCursorPosition());
+                in.setValue(t.substring(0, max));
+                in.setCursorPosition(cursor);
+                in.setHighlightPos(cursor);
+            }
+            in.setMaxLength(max);
+        }
+    }
+
+    @Override
+    public boolean submitChat() {
+        if (!(mc().screen instanceof net.minecraft.client.gui.screens.ChatScreen s)) {
+            return false;
+        }
+        var a = (dev.lumora.client.mixin.ChatScreenAccessor) s;
+        s.handleChatInput(a.lumora$input().getValue(), true);
+        a.lumora$input().setValue("");
+        a.lumora$historyPos(mc().gui.getChat().getRecentChat().size());
+        mc().gui.getChat().resetChatScroll();
+        return true;
+    }
+
+    @Override
+    public String worldId() {
+        var server = mc().getSingleplayerServer();
+        java.nio.file.Path name = server == null ? null
+                : server.getWorldPath(net.minecraft.world.level.storage.LevelResource.ROOT).toAbsolutePath().normalize().getFileName();
+        return name == null ? "" : name.toString();
     }
 
     @Override
@@ -547,6 +608,16 @@ final class McExtras implements GameExtras {
             return false;
         }
         c.sendCommand(command);
+        return true;
+    }
+
+    @Override
+    public boolean sendChat(String message) {
+        net.minecraft.client.multiplayer.ClientPacketListener c = mc().getConnection();
+        if (c == null || mc().player == null) {
+            return false;
+        }
+        c.sendChat(message);
         return true;
     }
 

@@ -124,9 +124,11 @@ class ChatWindowsTest {
         final List<String> heads = new ArrayList<>();
         final List<Object> clicked = new ArrayList<>();
         final List<String> online = new ArrayList<>();
+        int wraps;
 
         @Override
         public List<Object> wrap(Object message, int width) {
+            wraps++;
             String s = (String) message;
             int per = Math.max(1, width / 6);
             List<Object> out = new ArrayList<>();
@@ -186,6 +188,7 @@ class ChatWindowsTest {
         int height = 90;
         boolean custom;
         boolean smooth;
+        int history = 500;
 
         @Override public ChatText text() { return text; }
         @Override public String own() { return "Me"; }
@@ -203,7 +206,7 @@ class ChatWindowsTest {
         @Override public int smoothMs() { return 150; }
         @Override public double backgroundOpacity(double vanilla) { return vanilla; }
         @Override public boolean textShadow() { return true; }
-        @Override public int history() { return 500; }
+        @Override public int history() { return history; }
         @Override public boolean heads() { return true; }
         @Override public boolean resize() { return true; }
         @Override public boolean menu() { return true; }
@@ -413,5 +416,112 @@ class ChatWindowsTest {
         assertEquals(0, steve.unread);
         assertEquals(2, w.view(steve).size());
         assertEquals(2, w.view(layout.mainTab()).size(), "kept in the main chat too");
+    }
+
+    // --- long history and sessions
+
+    private static ChatEntry old(long id, String text) {
+        return ChatEntry.message(id, text, text, null, null, 0);
+    }
+
+    @Test
+    void openingAVeryLongChatWrapsOnlyALittlePerFrame() {
+        FakeHost host = new FakeHost();
+        host.history = 16384;
+        ChatWindows w = new ChatWindows(host, new ChatLayout(null));
+        List<ChatEntry> saved = new ArrayList<>();
+        for (int i = 1; i <= 16384; i++) {
+            saved.add(old(i, i % 2 == 0 ? "short" : "a message that needs two lines")); // 18 characters per line
+        }
+        w.store().restore(saved, w.store().nextId(), 16384);
+        frame(w, new FakeGraphics(), false, 0, 0);
+        assertEquals(0, host.text.wraps, "closed: all faded out long ago");
+        int frames = 0;
+        int before;
+        do {
+            before = host.text.wraps;
+            frame(w, new FakeGraphics(), true, 0, 0);
+            int now = host.text.wraps - before;
+            assertTrue(now <= 300, "wrapped in one frame: " + now);
+            frames++;
+        } while (host.text.wraps > before && frames < 1000);
+        assertEquals(16384, host.text.wraps, "every message once");
+        for (int i = 0; i < 4000; i++) {
+            w.scroll(20, 200, 1);
+        }
+        frame(w, new FakeGraphics(), true, 0, 0);
+        assertEquals(16384 / 2 * 3 - 10, w.layout().main().scroll, "up to the first message, ten lines on screen");
+        assertTrue(host.text.drawn.get(host.text.drawn.size() - 1).startsWith("a message"));
+
+        // a new message does not start all over
+        before = host.text.wraps;
+        w.received("new", false);
+        frame(w, new FakeGraphics(), true, 0, 0);
+        assertTrue(host.text.wraps - before <= 1);
+    }
+
+    @Test
+    void theSessionLineIsOnlyInTheOpenChatAndNoMessage() {
+        FakeHost host = new FakeHost();
+        ChatWindows w = new ChatWindows(host, new ChatLayout(null));
+        long from = w.store().nextId();
+        long now = System.currentTimeMillis();
+        w.store().restore(List.of(ChatEntry.message(1, "before", "before", null, null, now), ChatEntry.session(2, "s", "04.03.2026 18:05", now)),
+                from, 100);
+        w.received("after", false);
+        FakeGraphics closed = new FakeGraphics();
+        frame(w, closed, false, 0, 0);
+        assertFalse(closed.texts.contains("04.03.2026 18:05"));
+        assertEquals(List.of("after", "before"), host.text.drawn, "no gap for it either");
+
+        FakeGraphics open = new FakeGraphics();
+        frame(w, open, true, 0, 0);
+        assertTrue(open.texts.contains("04.03.2026 18:05"));
+        ChatWindows.Box b = w.box(w.layout().main(), host.text.options(), true, 400, 300);
+        int x = b.x() + 40;
+        assertFalse(w.click(x, b.bottom() - 9 - 4, 0), "the second line from below: nothing to click");
+        assertFalse(w.click(x, b.bottom() - 9 - 4, 1), "and no menu");
+        assertNull(w.menu);
+        assertTrue(w.click(x, b.bottom() - 2 * 9 - 4, 1), "the message above it has one");
+        assertNotNull(w.menu);
+
+        FakeGraphics peek = new FakeGraphics();
+        w.render(peek, 400, 300, false, true, now + 60_000);
+        assertTrue(peek.texts.contains("04.03.2026 18:05"), "the peek key shows the chat like the open one");
+    }
+
+    @Test
+    void tabsHaveSessionLinesOnlyBetweenTheirMessages() {
+        FakeHost host = new FakeHost();
+        ChatLayout layout = new ChatLayout(null);
+        ChatWindows w = new ChatWindows(host, layout);
+        ChatTab tab = new ChatTab(layout.newTabId(), "Votes", new ChatRule(ChatRule.Kind.CONTAINS, "vote"));
+        layout.add(tab, layout.main(), 0, 0, 0, 0);
+        w.store().restore(List.of(old(1, "hi"), ChatEntry.session(2, "s", "first", 0), old(3, "vote 1"), ChatEntry.session(4, "s", "second", 0),
+                old(5, "hello"), ChatEntry.session(6, "s", "third", 0)), w.store().nextId(), 100);
+        w.received("vote 2", false);
+        assertEquals(List.of("vote 1", "third", "vote 2"), w.view(tab).stream().map(ChatEntry::clean).toList(),
+                "not above the first message, not two in a row");
+        assertEquals(7, w.view(layout.mainTab()).size());
+        assertEquals(1, layout.mainTab().unread, "restored messages are not new");
+    }
+
+    @Test
+    void aRepeatedMessageMovesInEveryTabAndIsNotCountedAgain() {
+        FakeHost host = new FakeHost();
+        ChatLayout layout = new ChatLayout(null);
+        ChatWindows w = new ChatWindows(host, layout);
+        ChatTab tab = new ChatTab(layout.newTabId(), "Votes", new ChatRule(ChatRule.Kind.CONTAINS, "vote"));
+        tab.sound = true;
+        layout.add(tab, layout.main(), 0, 0, 0, 0);
+        layout.main().select(layout.mainTab());
+        ChatEntry first = w.received("vote", "vote", "vote", -1, 1);
+        w.received("hi", "hi", "hi", -1, 2);
+        w.view(tab);
+        w.received("vote (2)", "vote", "vote", first.id(), 3);
+        assertEquals(List.of("vote (2)"), w.view(tab).stream().map(e -> e.component().toString()).toList());
+        assertEquals(List.of("hi", "vote (2)"), w.view(layout.mainTab()).stream().map(e -> e.component().toString()).toList());
+        assertEquals(1, tab.unread);
+        assertEquals(1, host.sounds);
     }
 }

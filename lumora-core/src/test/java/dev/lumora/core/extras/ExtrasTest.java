@@ -9,7 +9,6 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 import java.nio.file.Path;
-import java.time.LocalTime;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -45,6 +44,7 @@ class ExtrasTest {
         assertEquals(AddonState.ENABLED, s.get("lumora-info"));
         assertEquals(AddonState.ENABLED, s.get("lumora-chat"));
         assertEquals(AddonState.ENABLED, s.get("lumora-tab"));
+        assertFalse(s.containsKey("lumora-emojichat"), "part of the chat module now");
         for (String off : Extras.OFF_BY_DEFAULT) {
             assertTrue(s.get(off) != AddonState.ENABLED, off + " starts off");
         }
@@ -272,32 +272,6 @@ class ExtrasTest {
         }
         assertTrue(pts.contains("5,0") && pts.contains("0,5") && pts.contains("-5,0") && pts.contains("0,-5"));
         assertFalse(pts.contains("0,0"));
-    }
-
-    @Test
-    void chatStacksAndStamps() {
-        ChatModule.Stacker s = new ChatModule.Stacker();
-        assertEquals(1, s.add("Hallo"));
-        assertEquals(2, s.add("Hallo"));
-        assertEquals(3, s.add(" Hallo "));
-        assertEquals(1, s.add("Tschüss"));
-        assertEquals(1, s.add(""));
-        assertEquals(1, s.add(""), "blank lines never stack");
-        core = new LumoraCore(new FakePlatform(dir));
-        core.loadAddons(List.of());
-        ChatModule chat = ChatModule.active();
-        ChatModule fixed = new ChatModule(() -> LocalTime.of(9, 5, 7));
-        fixed.format = chat.format;
-        assertEquals("[09:05]", fixed.timestamp());
-        chat.format.set("24h_seconds");
-        assertEquals("[09:05:07]", fixed.timestamp());
-        chat.format.set("12h");
-        assertEquals("[9:05 AM]", fixed.timestamp());
-        ChatModule.Line first = chat.onMessage("GG");
-        ChatModule.Line second = chat.onMessage("GG");
-        assertFalse(first.replacePrevious());
-        assertTrue(second.replacePrevious());
-        assertEquals(2, second.count());
     }
 
     @Test

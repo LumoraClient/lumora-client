@@ -79,7 +79,6 @@ public final class HubView implements AddonView {
             Map.entry("lumora-elytratrails", new String[]{WidgetCategory.PLAYER, "elytratrails"}),
             Map.entry("lumora-statusbars", new String[]{WidgetCategory.PLAYER, "hotbar"}),
             Map.entry("lumora-armor", new String[]{WidgetCategory.COMBAT, "armor"}),
-            Map.entry("lumora-emojichat", new String[]{WidgetCategory.SERVER, "emojichat"}),
             Map.entry("lumora-freelook", new String[]{WidgetCategory.PLAYER, "freelook"}),
             Map.entry("lumora-lightoverlay", new String[]{WidgetCategory.WORLD, "lightoverlay"}),
             Map.entry("lumora-offhand", new String[]{WidgetCategory.PLAYER, "offhand"}),

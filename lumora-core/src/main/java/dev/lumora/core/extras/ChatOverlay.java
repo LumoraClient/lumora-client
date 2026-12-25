@@ -1,6 +1,10 @@
 package dev.lumora.core.extras;
 
 import dev.lumora.api.render.HudGraphics;
+import dev.lumora.core.chat.preview.LinkAt;
+import dev.lumora.core.chat.text.ClickInfo;
+import dev.lumora.core.chat.windows.ChatEntry;
+import dev.lumora.core.chat.windows.ChatText;
 import dev.lumora.core.extras.GameExtras.ChatMessage;
 import dev.lumora.core.extras.GameExtras.ChatView;
 import dev.lumora.core.theme.LumoraTheme;
@@ -162,8 +166,8 @@ final class ChatOverlay {
             drawFrame(g, v, edge);
         }
         buttonLine = -1;
-        if (drag == Edge.NONE && edge == Edge.NONE && menu == null && module.menu.get()) {
-            drawHover(g, x, v, mx, my);
+        if (drag == Edge.NONE && edge == Edge.NONE && menu == null) {
+            drawHover(g, x, v, mx, my, now);
         }
         if (menu != null) {
             drawMenu(g, v, mx, my);
@@ -220,17 +224,26 @@ final class ChatOverlay {
         }
     }
 
-    private void drawHover(HudGraphics g, GameExtras x, ChatView v, int mx, int my) {
+    private void drawHover(HudGraphics g, GameExtras x, ChatView v, int mx, int my, long now) {
         int line = lineAt(v, mx, my);
-        if (line < 0) {
-            return;
-        }
-        ChatMessage msg = message(x, v, line);
+        ChatMessage msg = line < 0 ? null : message(x, v, line);
+        drawCard(g, x, v, mx, my, msg, line, now);
         if (msg == null) {
             return;
         }
         int lo = Math.max(msg.firstLine(), v.scroll());
         int hi = Math.min(msg.lastLine(), v.scroll() + v.rows() - 1);
+        ChatEntry entry = module.entry(msg.component());
+        String time = entry == null ? null : module.hoverTime(entry);
+        if (lo <= hi && time != null) {
+            int tw = g.textWidth(time) + 6;
+            int ty = rowTop(v, hi - v.scroll());
+            g.roundedRect(v.right() - tw - 1, ty, tw, 9, 2, 0xE0101018);
+            g.text(time, v.right() - tw + 2, ty + 1, 0xFFA8B3C7, false);
+        }
+        if (!module.menu.get()) {
+            return;
+        }
         if (lo <= hi) {
             g.fill(v.left(), rowTop(v, hi - v.scroll()), v.right(), rowBottom(v, lo - v.scroll()), 0x26FFFFFF);
         }
@@ -251,6 +264,30 @@ final class ChatOverlay {
         buttonX = bx;
         buttonY = by;
         buttonH = bh;
+    }
+
+    /** What a click on the text under the mouse does and the picture behind a link. */
+    private void drawCard(HudGraphics g, GameExtras x, ChatView v, int mx, int my, ChatMessage msg, int line, long now) {
+        ChatText text = x.chatText();
+        Object l = msg == null || text == null || mx > v.right() ? null : x.chatLine(line);
+        ClickInfo info = null;
+        boolean clickable = false;
+        boolean tooltip = false;
+        if (l != null) {
+            // Minecraft's chat text starts 4 (scaled) pixels right of the screen's edge
+            int at = (int) ((mx - 4 * v.scale()) / v.scale());
+            Object style = at < 0 ? null : text.styleAt(l, at);
+            if (style != null) {
+                info = text.clickInfo(style);
+                tooltip = text.hasHover(style);
+                clickable = info != null;
+            }
+            if (info == null) {
+                String link = LinkAt.find(text.plain(l), at, g::textWidth, ChatModule.clean(msg.text()));
+                info = link == null ? null : new ClickInfo(ClickInfo.Kind.OPEN_URL, link);
+            }
+        }
+        module.hoverCard.render(g, v.guiWidth(), v.guiHeight(), mx, my, info, clickable, tooltip, module.shiftDown(), now);
     }
 
     private void drawMenu(HudGraphics g, ChatView v, int mx, int my) {
@@ -328,8 +365,9 @@ final class ChatOverlay {
     }
 
     List<Item> items(GameExtras x, ChatMessage msg) {
-        String text = ChatModule.clean(msg.text());
-        String sender = ChatModule.sender(msg.text(), msg.insertions(), msg.commands(), module.tabNames());
+        ChatEntry entry = module.entry(msg.component());
+        String text = entry == null ? ChatModule.clean(msg.text()) : entry.clean();
+        String sender = ChatModule.sender(text, msg.insertions(), msg.commands(), module.tabNames());
         List<String> links = ChatModule.links(text, msg.links());
         List<Item> items = new ArrayList<>();
         items.add(new Item(module.tr("menu.copy"), () -> copied(text)));
@@ -372,7 +410,7 @@ final class ChatOverlay {
                 if (cached != null) {
                     // emoji glyphs back to their :name: (copying, reply, sender)
                     cached = new ChatMessage(dev.lumora.core.chat.ChatApi.restore(cached.text()), cached.insertions(),
-                            cached.commands(), cached.links(), cached.firstLine(), cached.lastLine());
+                            cached.commands(), cached.links(), cached.firstLine(), cached.lastLine(), cached.component());
                 }
             } catch (RuntimeException e) {
                 cached = null;

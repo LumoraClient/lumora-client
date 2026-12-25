@@ -51,6 +51,8 @@
     "ScoreboardMixin",
     "TabPingMixin",
     "ChatInputMixin",
+    "ChatPacketMixin",
+    "CommandSuggestionsMixin",
     "FreelookMouseMixin",
     "FreelookCameraMixin",
     "ChatMixin",

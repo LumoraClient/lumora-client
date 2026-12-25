@@ -3,6 +3,9 @@ package dev.lumora.core.chat.windows;
 import dev.lumora.api.input.Keys;
 import dev.lumora.api.render.HudGraphics;
 import dev.lumora.api.screen.AddonView;
+import dev.lumora.core.chat.preview.HoverCard;
+import dev.lumora.core.chat.preview.LinkAt;
+import dev.lumora.core.chat.text.ClickInfo;
 import dev.lumora.core.theme.LumoraTheme;
 
 import java.util.ArrayList;
@@ -106,6 +109,16 @@ public final class ChatWindows {
 
         String clipboard();
 
+        /** The time shown for the message under the mouse, null for none. */
+        default String hoverTime(ChatEntry entry) {
+            return null;
+        }
+
+        /** The card with link preview and click action, null for none. */
+        default HoverCard hoverCard() {
+            return null;
+        }
+
         /** Entries of addons for the message menu (Lumora API 1.5). */
         List<MenuEntry> addonEntries(String text, String sender, List<String> links);
     }
@@ -138,6 +151,10 @@ public final class ChatWindows {
 
     private static final class Wrapped {
         int width = -1;
+        /** Lines of all messages of the shown tab once every one is wrapped, and what it was counted for. */
+        int total = -1;
+        List<ChatEntry> totalOf;
+        int totalVersion;
         final Map<Long, List<Object>> lines = new HashMap<>();
     }
 
@@ -147,8 +164,16 @@ public final class ChatWindows {
     private final ChatLayout layout;
     private final ChatStore store = new ChatStore();
     private final Map<ChatWindow, Wrapped> wrapped = new IdentityHashMap<>();
-    private final Map<ChatTab, List<ChatEntry>> views = new IdentityHashMap<>();
-    private int viewsStore = -1;
+    private static final class View {
+        final List<ChatEntry> entries = new ArrayList<>();
+        long newest = Long.MIN_VALUE;
+    }
+
+    /** Messages wrapped per frame only to count their lines (the ones on screen are always wrapped). */
+    private static final int WRAP_BUDGET = 250;
+
+    private final Map<ChatTab, View> views = new IdentityHashMap<>();
+    private int viewsStructure = -1;
     private int viewsLayout = -1;
     private String viewsOwn = "";
 
@@ -216,17 +241,33 @@ public final class ChatWindows {
      */
     public void received(Object component, boolean replacePrevious) {
         ChatText text = host.text();
-        if (text == null || component == null) {
-            return;
+        if (text != null && component != null) {
+            List<ChatEntry> all = store.all();
+            received(component, component, null, replacePrevious && !all.isEmpty() ? all.get(all.size() - 1).id() : -1, System.currentTimeMillis());
         }
-        ChatText.Parts parts = text.parts(component);
-        String plain = dev.lumora.core.chat.ChatApi.restore(parts.text());
-        String clean = dev.lumora.core.extras.ChatModule.clean(plain);
-        String sender = dev.lumora.core.extras.ChatModule.sender(plain, parts.insertions(), parts.commands(), host.online());
+    }
+
+    /**
+     * A message Minecraft added to its chat.
+     *
+     * @param component the message as Minecraft draws it (with Lumora's timestamp and "(2)")
+     * @param raw       the message without them
+     * @param plain     its plain text, null to read it from {@code raw}
+     * @param replaces  id of the entry it takes the place of (the same message again), -1 for none
+     * @return its entry, or null if this version cannot read chat text
+     */
+    public ChatEntry received(Object component, Object raw, String plain, long replaces, long now) {
+        ChatText text = host.text();
+        if (text == null || component == null) {
+            return null;
+        }
+        ChatText.Parts parts = text.parts(raw);
+        String clean = plain == null ? dev.lumora.core.extras.ChatModule.clean(dev.lumora.core.chat.ChatApi.restore(parts.text())) : plain.strip();
+        String sender = dev.lumora.core.extras.ChatModule.sender(clean, parts.insertions(), parts.commands(), host.online());
         Object head = sender == null ? null : text.head(sender);
-        ChatEntry e = store.add(component, clean, sender, head, System.currentTimeMillis(), replacePrevious, host.history());
-        if (replacePrevious) {
-            return; // counted and announced the first time
+        ChatEntry e = store.add(component, clean, sender, head, now, replaces, host.history());
+        if (replaces >= 0) {
+            return e; // counted and announced the first time
         }
         String own = host.own();
         boolean sound = false;
@@ -245,6 +286,7 @@ public final class ChatWindows {
         if (sound) {
             host.tabSound();
         }
+        return e;
     }
 
     public void clear() {
@@ -260,25 +302,53 @@ public final class ChatWindows {
     /** The messages of a tab, oldest first. */
     List<ChatEntry> view(ChatTab tab) {
         String own = host.own();
-        if (viewsStore != store.version() || viewsLayout != layout.version() || !viewsOwn.equals(own)) {
+        if (viewsStructure != store.structure() || viewsLayout != layout.version() || !viewsOwn.equals(own)) {
             views.clear();
-            viewsStore = store.version();
+            viewsStructure = store.structure();
             viewsLayout = layout.version();
             viewsOwn = own;
         }
-        return views.computeIfAbsent(tab, t -> {
-            List<ChatEntry> out = new ArrayList<>();
-            for (ChatEntry e : store.all()) {
-                if (layout.shows(t, e, own)) {
-                    out.add(e);
+        View v = views.computeIfAbsent(tab, t -> new View());
+        List<ChatEntry> all = store.all();
+        if (all.isEmpty()) {
+            v.entries.clear();
+            return v.entries;
+        }
+        // only what came since the last look is checked: at the end new messages, at the start the oldest went
+        long oldest = all.get(0).id();
+        int gone = 0;
+        while (gone < v.entries.size() && v.entries.get(gone).id() < oldest) {
+            gone++;
+        }
+        if (gone > 0) {
+            v.entries.subList(0, gone).clear();
+        }
+        int from = all.size();
+        while (from > 0 && all.get(from - 1).id() > v.newest) {
+            from--;
+        }
+        for (ChatEntry e : all.subList(from, all.size())) {
+            if (e.session()) {
+                // never above the first message of a tab, never two in a row
+                if (!v.entries.isEmpty()) {
+                    if (v.entries.get(v.entries.size() - 1).session()) {
+                        v.entries.remove(v.entries.size() - 1);
+                    }
+                    v.entries.add(e);
                 }
+            } else if (layout.shows(tab, e, own)) {
+                v.entries.add(e);
             }
-            return out;
-        });
+            v.newest = e.id();
+        }
+        return v.entries;
     }
 
     /** The tabs that highlight a message, first one wins. */
     private int highlight(ChatEntry e) {
+        if (e.session()) {
+            return 0;
+        }
         String own = host.own();
         for (ChatWindow w : layout.windows) {
             for (ChatTab t : w.tabs) {
@@ -382,6 +452,7 @@ public final class ChatWindows {
         int key = wrapW * 2 + (heads ? 1 : 0);
         if (cache.width != key || cache.lines.size() > store.size() * 2 + 50) {
             cache.lines.clear();
+            cache.total = -1;
             cache.width = key;
         }
         List<ChatEntry> entries = view(tab);
@@ -390,9 +461,7 @@ public final class ChatWindows {
         // rows bottom-up: (entry, line, first line of the entry)
         int total = 0;
         if (focused) {
-            for (ChatEntry e : entries) {
-                total += lines(text, cache, e, wrapW, heads).size();
-            }
+            total = totalLines(text, cache, entries, wrapW, heads);
             w.scroll = clamp(w.scroll, 0, Math.max(0, total - rows));
         }
         int skip = focused ? w.scroll : 0;
@@ -400,7 +469,7 @@ public final class ChatWindows {
         ChatEntry newest = null;
         float slide = 0;
         float newestAlpha = 1f;
-        if (skip == 0 && host.smooth() && !entries.isEmpty()) {
+        if (skip == 0 && host.smooth() && !entries.isEmpty() && !entries.get(entries.size() - 1).session()) {
             ChatEntry last = entries.get(entries.size() - 1);
             double p = (double) (now - last.time()) / Math.max(1, host.smoothMs());
             if (p < 1) {
@@ -421,10 +490,25 @@ public final class ChatWindows {
         }
         int row = 0;
         int seen = 0;
+        int skipBudget = WRAP_BUDGET;
         outer:
         for (int i = entries.size() - 1; i >= 0; i--) {
             ChatEntry e = entries.get(i);
             float alpha = 1f;
+            if (e.session()) {
+                if (!full) {
+                    continue; // only in the open chat
+                }
+                if (seen++ < skip) {
+                    continue;
+                }
+                if (row >= rows) {
+                    break;
+                }
+                drawSession(g, e, localW, -row * lh, lh, textOffset, bg * 0.9);
+                row++;
+                continue;
+            }
             if (!full) {
                 long age = now - e.time();
                 double t = fadeMs == Long.MAX_VALUE ? 0 : (double) age / fadeMs;
@@ -436,6 +520,10 @@ public final class ChatWindows {
             }
             if (e == newest) {
                 alpha *= newestAlpha;
+            }
+            if (seen + 1 < skip && !cache.lines.containsKey(e.id()) && --skipBudget < 0) {
+                seen++; // far below what is shown: counts as one line until totalLines wrapped it
+                continue;
             }
             List<Object> ls = lines(text, cache, e, wrapW, heads);
             boolean head = heads && e.head() != null;
@@ -487,6 +575,49 @@ public final class ChatWindows {
             drawBar(g, w, b);
             drawEdges(g, w, b);
         }
+    }
+
+    /** The line between two sessions: date and time in the middle of a thin line. */
+    private static void drawSession(HudGraphics g, ChatEntry e, int width, int bottom, int lh, int textOffset, double bg) {
+        g.fill(0, bottom - lh, width, bottom, alphaBlack(bg));
+        int tw = g.textWidth(e.clean());
+        int x = Math.max(PAD, (width - tw) / 2);
+        int y = bottom - lh + lh / 2;
+        int c = LumoraTheme.alpha(LumoraTheme.accent(), 0xA0);
+        if (x - PAD - 4 > PAD) {
+            g.fill(PAD, y, x - 4, y + 1, c);
+            g.fill(x + tw + 4, y, width - PAD - 3, y + 1, c);
+        }
+        g.text(e.clean(), x, bottom - textOffset, MUTED, false);
+    }
+
+    /**
+     * Lines of all messages of a tab. With a long history only some more messages are wrapped per frame; the others count
+     * as one line until then, so opening the chat never stalls.
+     */
+    private int totalLines(ChatText text, Wrapped cache, List<ChatEntry> entries, int wrapW, boolean heads) {
+        if (cache.total >= 0 && cache.totalOf == entries && cache.totalVersion == store.version()) {
+            return cache.total;
+        }
+        int total = 0;
+        int budget = WRAP_BUDGET;
+        for (int i = entries.size() - 1; i >= 0; i--) {
+            ChatEntry e = entries.get(i);
+            if (e.session()) {
+                total++;
+                continue;
+            }
+            List<Object> l = cache.lines.get(e.id());
+            if (l == null && budget > 0) {
+                budget--;
+                l = lines(text, cache, e, wrapW, heads);
+            }
+            total += l == null ? 1 : l.size();
+        }
+        cache.total = budget > 0 ? total : -1;
+        cache.totalOf = entries;
+        cache.totalVersion = store.version();
+        return total;
     }
 
     private List<Object> lines(ChatText text, Wrapped cache, ChatEntry e, int wrapW, boolean heads) {
@@ -741,7 +872,7 @@ public final class ChatWindows {
             }
         }
         dotsHit = null;
-        if (menu == null && !dragging() && host.menu()) {
+        if (menu == null && !dragging()) {
             drawHover(g, mx, my);
         }
         if (menu != null) {
@@ -749,11 +880,26 @@ public final class ChatWindows {
         } else if (!dragging()) {
             Hit h = hitAt(mx, my);
             ChatText text = host.text();
-            if (h != null && text != null) {
-                Object style = text.styleAt(h.line(), (int) ((mx - h.textX()) / h.scale()));
+            HoverCard card = host.hoverCard();
+            ClickInfo info = null;
+            boolean clickable = false;
+            boolean tooltip = false;
+            if (h != null && text != null && mx < h.x1()) {
+                int x = (int) ((mx - h.textX()) / h.scale());
+                Object style = text.styleAt(h.line(), x);
                 if (style != null) {
                     text.hover(g, style, mx, my);
+                    tooltip = text.hasHover(style);
+                    info = text.clickInfo(style);
+                    clickable = info != null;
                 }
+                if (info == null) {
+                    String link = LinkAt.find(text.plain(h.line()), x, g::textWidth, h.entry().clean());
+                    info = link == null ? null : new ClickInfo(ClickInfo.Kind.OPEN_URL, link);
+                }
+            }
+            if (card != null) {
+                card.render(g, screenW, screenH, mx, my, info, clickable, tooltip, host.shiftDown(), now);
             }
         }
         if (flash != null && now < flashUntil) {
@@ -762,6 +908,16 @@ public final class ChatWindows {
             g.card(fx, flashY, fw, 12, 3, PopupMenu.BG, LumoraTheme.alpha(0xFF7CE38B, 0xC0));
             g.text(flash, fx + 4, flashY + 2, 0xFF7CE38B, false);
         }
+    }
+
+    /** Smoke test: a point on the message with this text, null if it is not on screen. */
+    public int[] where(String text) {
+        for (Hit h : hits) {
+            if (h.entry().clean().contains(text)) {
+                return new int[] {h.textX() + (int) (80 * h.scale()), (h.y0() + h.y1()) / 2};
+            }
+        }
+        return null;
     }
 
     private Hit hitAt(double mx, double my) {
@@ -796,7 +952,18 @@ public final class ChatWindows {
                 hi = Math.max(hi, o.y1());
             }
         }
-        g.fill(h.x0(), lo, h.x1(), hi, 0x26FFFFFF);
+        String time = host.hoverTime(h.entry());
+        if (host.menu() || time != null) {
+            g.fill(h.x0(), lo, h.x1(), hi, 0x26FFFFFF);
+        }
+        if (time != null) {
+            int tw = g.textWidth(time) + 6;
+            g.roundedRect(h.x1() - tw - 4, lo, tw, Math.max(9, h.y1() - h.y0()), 2, 0xE0101018);
+            g.text(time, h.x1() - tw - 1, lo + Math.max(1, (h.y1() - h.y0() - 7) / 2), MUTED, false);
+        }
+        if (!host.menu()) {
+            return;
+        }
         int by = h.y0();
         int bh = Math.max(9, h.y1() - h.y0());
         int bx = h.x1() + 4;

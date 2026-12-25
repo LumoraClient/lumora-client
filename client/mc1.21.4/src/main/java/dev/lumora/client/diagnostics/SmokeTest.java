@@ -536,7 +536,19 @@ public final class SmokeTest {
                 worldStep++;
                 ticks = 0;
             }
-        } else if (worldStep == modes.length + 11 && ticks >= 5) {
+        } else if (worldStep == modes.length + 11) {
+            // chat module: repeats, saved history, click info, previews, suggestions, long commands
+            String shot = dev.lumora.core.extras.ChatChecks.tick(ticks, m -> mc.gui.getChat().addMessage((Component) m),
+                    f -> Component.literal(dev.lumora.core.extras.ChatChecks.pictureText()).withStyle(s -> s.withClickEvent(
+                            new net.minecraft.network.chat.ClickEvent(net.minecraft.network.chat.ClickEvent.Action.OPEN_FILE, f.getPath()))), extraProblems);
+            if (shot == null) {
+                mc.setScreen(null);
+                worldStep++;
+                ticks = 0;
+            } else if (!shot.isEmpty()) {
+                screenshot(mc, shot);
+            }
+        } else if (worldStep == modes.length + 12 && ticks >= 5) {
             phase = Phase.DONE;
             finish(mc);
         }

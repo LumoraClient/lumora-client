@@ -24,7 +24,7 @@ Freunden oder niemandem; `SocialInfo.sharedStatus(uuid)` liest die Zeile eines a
 **API 1.9.0** brachte Knöpfe und Fenster an der Chat-Eingabe (`Chat.addInputButton` mit
 `ChatInputButton` und `ChatPanel`), Icons in Chatnachrichten für `:name:` (`Chat.addIcons` → `ChatIcons`) und Text in die
 Chat-Eingabe (`Chat.insertText`, `input()`, `closePanel()`) – Lumoras Gegenstück zu LabyMods Chat-Eingabe-Knöpfen und
-`IconComponent`. Das eingebaute Modul *Emoji Chat* nutzt genau diese API. Addons für 1.0 bis 1.8 laden unverändert weiter.
+`IconComponent`. Die Emojis des eingebauten Moduls *Chat* nutzen genau diese API. Addons für 1.0 bis 1.8 laden unverändert weiter.
 
 **API 1.8.0** brachte Texturen, die ein Addon zur Laufzeit aus Pixeln macht
 (`AddonContext.textures()` → `DynamicTextures.upload(name, w, h, argb)`), etwa ein Album-Cover, in allen

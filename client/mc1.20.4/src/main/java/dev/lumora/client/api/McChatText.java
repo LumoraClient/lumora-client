@@ -1,6 +1,8 @@
 package dev.lumora.client.api;
 
 import dev.lumora.api.render.HudGraphics;
+import dev.lumora.core.chat.ChatPiece;
+import dev.lumora.core.chat.text.ClickInfo;
 import dev.lumora.core.chat.windows.ChatText;
 import dev.lumora.core.extras.GameExtras;
 import net.minecraft.client.Minecraft;
@@ -10,8 +12,11 @@ import net.minecraft.client.gui.components.ComponentRenderUtils;
 import net.minecraft.client.gui.components.PlayerFaceRenderer;
 import net.minecraft.client.gui.screens.ChatScreen;
 import net.minecraft.client.multiplayer.PlayerInfo;
+import net.minecraft.network.chat.ClickEvent;
 import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.MutableComponent;
 import net.minecraft.network.chat.Style;
+import net.minecraft.network.chat.TextColor;
 import net.minecraft.util.FormattedCharSequence;
 import net.minecraft.world.entity.player.ChatVisiblity;
 
@@ -59,6 +64,65 @@ final class McChatText implements ChatText {
     public boolean click(Object style, boolean shift) {
         // Minecraft's own handling: click events, with shift the insertion
         return style instanceof Style s && mc().screen instanceof ChatScreen screen && screen.handleComponentClicked(s);
+    }
+
+    @Override
+    public ClickInfo clickInfo(Object style) {
+        ClickEvent c = style instanceof Style s ? s.getClickEvent() : null;
+        return c == null ? null : new ClickInfo(ClickInfo.Kind.of(c.getAction().getSerializedName()), c.getValue());
+    }
+
+    @Override
+    public boolean hasHover(Object style) {
+        return style instanceof Style s && s.getHoverEvent() != null;
+    }
+
+    @Override
+    public String plain(Object line) {
+        StringBuilder b = new StringBuilder();
+        ((FormattedCharSequence) line).accept((index, style, codePoint) -> {
+            b.appendCodePoint(codePoint);
+            return true;
+        });
+        return b.toString();
+    }
+
+    @Override
+    public Object join(List<ChatPiece> before, Object message, List<ChatPiece> after) {
+        MutableComponent out = Component.empty();
+        before.forEach(p -> out.append(piece(p)));
+        if (message != null) {
+            out.append((Component) message);
+        }
+        after.forEach(p -> out.append(piece(p)));
+        return out;
+    }
+
+    private static Component piece(ChatPiece p) {
+        return Component.literal(p.text()).withStyle(s -> s.withColor(TextColor.fromRgb(p.rgb())));
+    }
+
+    @Override
+    public Object decorate(Object message) {
+        return dev.lumora.client.render.ChatEmojis.decorate((Component) message);
+    }
+
+    @Override
+    public String toJson(Object message) {
+        try {
+            return Component.Serializer.toJson((Component) message);
+        } catch (RuntimeException e) {
+            return null; // the plain text is saved as well
+        }
+    }
+
+    @Override
+    public Object fromJson(String json) {
+        try {
+            return Component.Serializer.fromJson(json);
+        } catch (RuntimeException e) {
+            return null;
+        }
     }
 
     @Override

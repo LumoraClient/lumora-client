@@ -493,9 +493,36 @@ public final class SmokeTest {
                 worldStep++;
                 ticks = 0;
             }
-        } else if (worldStep == modes.length + 6 && ticks >= 5) {
+        } else if (worldStep == modes.length + 6) {
+            // chat module: repeats, saved history, click info, previews, long commands
+            String shot = dev.lumora.core.extras.ChatChecks.tick(ticks, m -> mc.inGameHud.getChatHud().addMessage((net.minecraft.text.Text) m),
+                    f -> new net.minecraft.text.LiteralText(dev.lumora.core.extras.ChatChecks.pictureText()).setStyle(new net.minecraft.text.Style()
+                            .setClickEvent(new net.minecraft.text.ClickEvent(net.minecraft.text.ClickEvent.Action.OPEN_FILE, f.getPath()))), extraProblems);
+            tabCompletion(mc);
+            if (shot == null) {
+                mc.setScreen(null);
+                worldStep++;
+                ticks = 0;
+            } else if (!shot.isEmpty()) {
+                screenshot(mc, shot);
+            }
+        } else if (worldStep == modes.length + 7 && ticks >= 5) {
             phase = Phase.DONE;
             finish(mc);
+        }
+    }
+
+    /** Within the chat checks: Tab after a mistyped command that needs no permission (the test world has no cheats). */
+    private void tabCompletion(MinecraftClient mc) {
+        if (!(mc.currentScreen instanceof net.minecraft.client.gui.screen.ChatScreen s)) {
+            return;
+        }
+        var x = ApiSmoke.core().platform().extras();
+        if (ticks == 47) {
+            x.setChatInput("/hlep", 5);
+            ((dev.lumora.client.mixin.ChatScreenAccessor) s).lumora$press('\t', org.lwjgl.input.Keyboard.KEY_TAB);
+        } else if (ticks == 56 && !x.chatInput().text().equals("/help")) {
+            extraProblems.add("chat: Tab did not turn /hlep into /help: " + x.chatInput().text());
         }
     }
 

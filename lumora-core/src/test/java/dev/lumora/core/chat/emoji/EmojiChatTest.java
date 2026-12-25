@@ -3,14 +3,21 @@ package dev.lumora.core.chat.emoji;
 import com.google.gson.Gson;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
+import dev.lumora.api.config.BooleanSetting;
+import dev.lumora.api.config.SettingsGroup;
 import dev.lumora.api.input.Keys;
 import dev.lumora.core.FakeGraphics;
+import dev.lumora.core.FakePlatform;
+import dev.lumora.core.LumoraCore;
+import dev.lumora.core.chat.ChatApi;
 import dev.lumora.core.extras.GameExtras;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
@@ -23,7 +30,7 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/** Module "Emoji Chat": the emoji assets, the picker and the suggestions while typing. */
+/** The emojis of the chat module: the emoji assets, the picker and the suggestions while typing. */
 class EmojiChatTest {
     static final EmojiRegistry REGISTRY = load();
 
@@ -167,7 +174,7 @@ class EmojiChatTest {
 
     @Test
     void recentlyUsedKeepsTheNewestFirstWithoutDuplicates() {
-        EmojiChatModule m = new EmojiChatModule(REGISTRY);
+        EmojiChat m = new EmojiChat(REGISTRY);
         m.recent = new dev.lumora.api.config.TextSetting("recent", "", 600);
         m.remember(REGISTRY.byName("joy"));
         m.remember(REGISTRY.byName("smile"));
@@ -176,6 +183,35 @@ class EmojiChatTest {
         for (EmojiRegistry.Emoji e : REGISTRY.all().subList(0, 40)) {
             m.remember(e);
         }
-        assertEquals(EmojiChatModule.MAX_RECENT, m.recentEmojis().size());
+        assertEquals(EmojiChat.MAX_RECENT, m.recentEmojis().size());
+    }
+
+    /** Whether ":smile:" in a message becomes a picture. */
+    private static boolean pictures() {
+        List<ChatApi.Segment> parts = ChatApi.split("hi :smile:");
+        return parts != null && REGISTRY.byName("smile").glyph().equals(parts.get(1).icon().glyph());
+    }
+
+    @Test
+    void theEmojisArePartOfTheChatModule(@TempDir Path dir) {
+        FakePlatform p = new FakePlatform(dir);
+        LumoraCore core = new LumoraCore(p);
+        core.loadAddons(List.of());
+        try {
+            assertTrue(core.addons().stream().noneMatch(a -> a.id().equals(EmojiChat.OLD_ID)), "no module of its own any more");
+            SettingsGroup s = core.addonManager().record("lumora-chat").orElseThrow().configuration().settings();
+            for (String key : List.of("emoji", "emoji_inline", "emoji_button", "emoji_suggestions", "emoji_columns", "emoji_recent")) {
+                assertTrue(s.get(key).isPresent(), key);
+            }
+            assertTrue(pictures(), "on from the start");
+            BooleanSetting inline = (BooleanSetting) s.get("emoji_inline").orElseThrow();
+            inline.set(false);
+            assertFalse(pictures(), "only the pictures in messages are off");
+            inline.set(true);
+            ((BooleanSetting) s.get("emoji").orElseThrow()).set(false);
+            assertFalse(pictures(), "all emojis off");
+        } finally {
+            core.stopping();
+        }
     }
 }

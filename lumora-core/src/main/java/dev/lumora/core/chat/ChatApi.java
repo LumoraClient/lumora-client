@@ -378,6 +378,14 @@ public final class ChatApi {
         return false;
     }
 
+    /** A window opened from a panel closes: the panel is still there when the chat shows again. */
+    public static void keepPanel() {
+        ChatApi c = current;
+        if (c != null) {
+            c.lastFrame = System.currentTimeMillis();
+        }
+    }
+
     /** Whether a panel is open right now (smoke tests). */
     public static boolean panelOpen() {
         ChatApi c = current;
@@ -434,6 +442,12 @@ public final class ChatApi {
     /** The open chat input (text and cursor), or null. */
     public GameExtras.ChatInput input() {
         return extras().chatInput();
+    }
+
+    /** Minecraft's chat text of this version, or null (also while the chat module is off). */
+    public static dev.lumora.core.chat.windows.ChatText chatText() {
+        ChatApi c = current;
+        return c == null ? null : c.extras().chatText();
     }
 
     /** The client's chat API, or null before the core started. */

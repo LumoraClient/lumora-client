@@ -25,6 +25,44 @@ public interface ChatText {
     /** Runs the click event or the shift-click insertion of a style in the open chat; true if there was one. */
     boolean click(Object style, boolean shift);
 
+    /** What a click on text with this style does; null if nothing. */
+    default dev.lumora.core.chat.text.ClickInfo clickInfo(Object style) {
+        return null;
+    }
+
+    /** Whether {@link #hover} shows something for this style. */
+    default boolean hasHover(Object style) {
+        return false;
+    }
+
+    /** The plain text of a wrapped line, "" if unknown (links that are only text). */
+    default String plain(Object line) {
+        return "";
+    }
+
+    /**
+     * A new message: {@code before}, then {@code message} with its own colors, clicks and hover texts, then
+     * {@code after}. {@code message} may be null (only the pieces). The given message is not changed.
+     */
+    default Object join(List<dev.lumora.core.chat.ChatPiece> before, Object message, List<dev.lumora.core.chat.ChatPiece> after) {
+        return message;
+    }
+
+    /** The message with every known {@code :name:} as emoji (versions with custom fonts); else the same message. */
+    default Object decorate(Object message) {
+        return message;
+    }
+
+    /** The message as Minecraft's JSON for the saved history, or null. Also called on a background thread. */
+    default String toJson(Object message) {
+        return null;
+    }
+
+    /** A message from {@link #toJson}, or null if this version cannot read it. Also called on a background thread. */
+    default Object fromJson(String json) {
+        return null;
+    }
+
     /** The skin of a player of the tab list, for the head in front of the message; null if the player is not there. */
     Object head(String name);
 

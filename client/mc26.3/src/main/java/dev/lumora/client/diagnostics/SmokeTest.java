@@ -687,6 +687,18 @@ public final class SmokeTest {
                 ticks = 0;
             }
         } else if (worldStep == modes.length + 13) {
+            // chat module: repeats, saved history, click info, previews, suggestions, long commands
+            String shot = dev.lumora.core.extras.ChatChecks.tick(ticks, m -> mc.gui.hud.getChat().addServerSystemMessage((net.minecraft.network.chat.Component) m),
+                    f -> net.minecraft.network.chat.Component.literal(dev.lumora.core.extras.ChatChecks.pictureText())
+                            .withStyle(s -> s.withClickEvent(new net.minecraft.network.chat.ClickEvent.OpenFile(f))), extraProblems);
+            if (shot == null) {
+                mc.gui.setScreen(null);
+                worldStep++;
+                ticks = 0;
+            } else if (!shot.isEmpty()) {
+                screenshot(mc, shot);
+            }
+        } else if (worldStep == modes.length + 14) {
             // player menu: panel with the player card, Lumora's and test entries; then the category's own list
             if (ticks == 2) {
                 PlayerMenuSmoke.prepare(mc);
@@ -704,7 +716,7 @@ public final class SmokeTest {
                 worldStep++;
                 ticks = 0;
             }
-        } else if (worldStep == modes.length + 14) {
+        } else if (worldStep == modes.length + 15) {
             // module "Off Hand": both hands, without the shield, without the off hand, then both empty arms
             if (ticks == 1) {
                 OffHandSmoke.start(mc);
@@ -727,7 +739,7 @@ public final class SmokeTest {
                 worldStep++;
                 ticks = 0;
             }
-        } else if (worldStep == modes.length + 15) {
+        } else if (worldStep == modes.length + 16) {
             // module "Cosmetics & Emotes": worn cosmetics from behind and in front, two emotes, menu, wheel, emote menu
             if (ticks == 1) {
                 if (!CosmeticsSmoke.start(mc, extraProblems)) {
@@ -767,7 +779,7 @@ public final class SmokeTest {
                 worldStep++;
                 ticks = 0;
             }
-        } else if (worldStep == modes.length + 16 && ticks >= 5) {
+        } else if (worldStep == modes.length + 17 && ticks >= 5) {
             phase = Phase.DONE;
             finish(mc);
         }

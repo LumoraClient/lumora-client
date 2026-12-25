@@ -13,7 +13,6 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 import java.nio.file.Path;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 
@@ -28,36 +27,6 @@ class ChatModuleTest {
     Path dir;
     private LumoraCore core;
 
-    /** A chat as a version adapter reports it: 30 one-line messages, 320 x 180 px, bottom at y 230. */
-    static final class Chat implements GameExtras {
-        ChatView view = new ChatView(0, 332, 230, 9.0, 20, 0, 30, 320, 180, 1.0, 480, 270);
-        final List<ChatMessage> messages = new ArrayList<>();
-        boolean leftDown;
-        int refreshed;
-        String input = "";
-
-        @Override public ChatView chatView() { return view; }
-        @Override public ChatMessage chatMessage(int line) { return line < messages.size() ? messages.get(line) : null; }
-        @Override public void refreshChat() { refreshed++; }
-        @Override public void setChatInput(String text) { input = text; }
-        @Override public boolean mouseLeftDown() { return leftDown; }
-        @Override public List<Effect> effects() { return List.of(); }
-        @Override public int count(String itemId) { return 0; }
-        @Override public String heldItemId() { return ""; }
-        @Override public String heldItemName() { return ""; }
-        @Override public long dayTime() { return 0; }
-        @Override public List<String> resourcePacks() { return List.of(); }
-        @Override public int targetEntityId() { return -1; }
-        @Override public int hurtTime(int entityId) { return -1; }
-        @Override public int ownHurtTime() { return 0; }
-        @Override public double gamma() { return 0.5; }
-        @Override public void setGamma(double value) { }
-        @Override public int sprintKey() { return -1; }
-        @Override public int sneakKey() { return -1; }
-        @Override public void holdSprint(boolean down) { }
-        @Override public void holdSneak(boolean down) { }
-    }
-
     private static ChatMessage message(String text, int line) {
         return new ChatMessage(text, List.of(), List.of(), List.of(), line, line);
     }
@@ -70,7 +39,7 @@ class ChatModuleTest {
         return m;
     }
 
-    private FakePlatform platform(Chat chat) {
+    private FakePlatform platform(FakeChatGame chat) {
         FakePlatform p = new FakePlatform(dir);
         p.extras = chat;
         p.inWorld = true;
@@ -120,7 +89,7 @@ class ChatModuleTest {
 
     @Test
     void theMixinsReadSizeLookAndHistory() {
-        ChatModule m = load(platform(new Chat()));
+        ChatModule m = load(platform(new FakeChatGame()));
         assertEquals(-1, ChatModule.width(), "Minecraft's size until the player changes it");
         assertEquals(-1, ChatModule.height(true));
         m.customSize.set(true);
@@ -137,7 +106,10 @@ class ChatModuleTest {
         assertEquals(600, ChatModule.fadeTicks(200));
         m.fade.set(false);
         assertTrue(ChatModule.fadeTicks(200.0) > 1.0e8, "stays forever");
-        assertEquals(500, ChatModule.history(100));
+        assertEquals(2048, ChatModule.history(100), "a long history by default");
+        assertEquals(4000, ChatModule.history(4000), "never shorter than Minecraft's (another mod)");
+        m.history.set(1_000_000);
+        assertEquals(16384, ChatModule.history(100), "the most the setting allows");
         assertTrue(ChatModule.textShadow(true));
         m.textShadow.set(false);
         assertTrue(ChatModule.textShadow(true), "other text keeps its shadow");
@@ -148,7 +120,7 @@ class ChatModuleTest {
 
     @Test
     void edgesAndLinesUnderTheMouse() {
-        ChatView v = new Chat().view;
+        ChatView v = new FakeChatGame().view;
         assertEquals(50, v.top());
         assertEquals(Edge.WIDTH, ChatOverlay.edgeAt(v, 333, 100));
         assertEquals(Edge.HEIGHT, ChatOverlay.edgeAt(v, 100, 51));
@@ -176,7 +148,7 @@ class ChatModuleTest {
 
     @Test
     void draggingTheEdgeResizesTheChat() {
-        Chat chat = new Chat();
+        FakeChatGame chat = new FakeChatGame();
         FakePlatform p = platform(chat);
         ChatModule m = load(p);
         HudGraphics g = new FakeGraphics();
@@ -199,7 +171,7 @@ class ChatModuleTest {
 
     @Test
     void theMenuCopiesTheMessageTheNameOrTheLinkAndReplies() {
-        Chat chat = new Chat();
+        FakeChatGame chat = new FakeChatGame();
         FakePlatform p = platform(chat);
         chat.messages.add(message("[14:05] <Steve> look at https://example.com/a", 0));
         chat.messages.add(message("Server restarting", 1));
@@ -222,6 +194,8 @@ class ChatModuleTest {
         items.get(3).action().run();
         assertEquals("https://example.com/a", p.clipboard);
 
+        assertEquals(4, m.overlay.items(chat, message("[14:05:09] <Steve> https://example.com/a (x3)", 0)).size(),
+                "neither the seconds nor the counter hide the sender");
         assertEquals(1, m.overlay.items(chat, chat.messages.get(1)).size(), "no sender, no link: only copy");
         assertEquals(2, m.overlay.items(chat, message("<Alex> my own message", 0)).size(), "no reply to oneself");
 

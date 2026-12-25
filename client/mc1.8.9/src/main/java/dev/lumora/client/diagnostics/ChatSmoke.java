@@ -120,7 +120,7 @@ final class ChatSmoke {
         setting("text_shadow", "true");
         mc.inGameHud.getChatHud().addMessage(new net.minecraft.text.LiteralText("Emoji-Test :smile: :+1: :heart: :joy: um 12:30"));
         ApiSmoke.core().platform().extras().setChatInput("gg :jo", 6);
-        dev.lumora.core.chat.ChatApi.press("lumora-emojichat", "emojis");
+        dev.lumora.core.chat.ChatApi.press("lumora-chat", "emojis");
     }
 
     /** The codes became emoji glyphs (versions with custom fonts) or stayed text (1.8.9, 1.12.2); the picker is open. */
