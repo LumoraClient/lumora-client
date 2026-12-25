@@ -68,6 +68,14 @@ Die erzeugten EXEs sind **nicht signiert**. Windows SmartScreen warnt deshalb be
 
 ## Teststatus dieses Standes
 
+**0.4.3 (2026-12-25):**
+- **Inhalt:** Lumora-Ränge im Spiel und im Launcher, siehe `CHANGELOG.md`. Client und Launcher, der Server mit den Rängen läuft schon.
+- **Build:** `gradlew build :launcher:releaseDist` erfolgreich, 766 Tests ohne Fehler. `npm run check` ohne Fehler, `cargo test --workspace` 202 bestanden, 2 übersprungen.
+- **Smoke-Test** mit dem Launcher 0.4.3 (stumm, Test-Home): 1.8.9, 1.20.1, 26.1.2 und 26.3 bestanden. Die übrigen Versionen für diesen Stand nicht gestartet.
+- **Ränge im Bild geprüft** gegen einen lokalen Testserver: Tab-Liste in 1.8.9 und 1.20.1, Namensschild in 26.3, Freundesliste in 1.8.9 und 26.3, im Launcher die Seiten Social und Konto (Vorschau mit erfundenen Spielern).
+- **Nicht im Spiel gesehen:** die Zeile „Rang“ im Spielermenü und die Ränge in „Better Tablist“ (nur Unit-Tests).
+- **Release-Dateien:** `sha256sum -c` ohne Fehler, `lumora-launcher.exe --version` meldet 0.4.3. Ein echtes Selbst-Update von 0.4.0 auf 0.4.3 ist vor der Freigabe nicht geprüft.
+
 **0.4.2 (2026-12-25):**
 - **Inhalt:** Platz für die Ping-Zahl in Minecrafts Tab-Liste, siehe `CHANGELOG.md`. Nur der Client, der Launcher bleibt 0.4.0: ein Production-Build, kein neues Setup.
 - **Build:** `gradlew build` erfolgreich, 761 Tests ohne Fehler.
