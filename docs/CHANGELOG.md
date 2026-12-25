@@ -1,6 +1,6 @@
 # Änderungen
 
-## Unveröffentlicht
+## 0.4.2 (2026-12-25)
 
 ### Client
 - **Behoben:** In der normalen Tab-Liste verdeckte die Ping-Zahl das Ende der längsten Zeile. Die Liste hält jetzt genug Platz dafür frei, in allen Versionen von 1.8.9 bis 26.3.

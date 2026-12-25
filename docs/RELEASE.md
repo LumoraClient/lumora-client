@@ -68,6 +68,12 @@ Die erzeugten EXEs sind **nicht signiert**. Windows SmartScreen warnt deshalb be
 
 ## Teststatus dieses Standes
 
+**0.4.2 (2026-12-25):**
+- **Inhalt:** Platz für die Ping-Zahl in Minecrafts Tab-Liste, siehe `CHANGELOG.md`. Nur der Client, der Launcher bleibt 0.4.0: ein Production-Build, kein neues Setup.
+- **Build:** `gradlew build` erfolgreich, 761 Tests ohne Fehler.
+- **Smoke-Test** mit dem Launcher 0.4.0 (stumm, Test-Home): 1.8.9, 1.20.1, 26.1.2 und 26.3 bestanden. Die übrigen 12 Versionen für diesen Stand nicht gestartet.
+- **Fix im Bild geprüft** in 1.8.9, 1.20.1 und 26.1.2 mit langen Zeilen und dreistelligem Ping. In allen 16 Versionen hat Minecrafts Zeichenmethode genau eine passende Stelle (Bytecode geprüft).
+
 **0.4.1 (2026-12-24):**
 - **Inhalt:** API 1.15 (kurze Texte von Addons in Tab-Liste und Freundesliste, Zeilen mehrerer Addons am Namensschild). Siehe `CHANGELOG.md`. Nur der Client: Der Launcher ist seit 0.4.0 unverändert, es gibt deshalb nur einen Production-Build und kein neues Setup.
 - **Build:** `gradlew build` erfolgreich, 760 Tests ohne Fehler.
