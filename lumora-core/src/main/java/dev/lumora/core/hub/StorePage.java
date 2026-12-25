@@ -48,10 +48,10 @@ final class StorePage {
         this.platform = platform;
     }
 
-    /** Label of the tab, with the number of updates. */
-    String tab() {
-        int updates = store.snapshot().updates();
-        return title() + (updates > 0 ? " §e" + updates : "");
+    /** Number in the sidebar: the updates (yellow) or else all addons of the store, none until it is loaded. */
+    String badge() {
+        AddonStore.Snapshot s = store.snapshot();
+        return s.updates() > 0 ? "§e" + s.updates() : s.loaded() ? String.valueOf(s.items().size()) : null;
     }
 
     String title() {

@@ -665,12 +665,14 @@ public final class HubView implements AddonView {
         sideRight = x + w;
         sideTop = by + (compact ? 25 : 34);
         sideBottom = y + h - bottomH - 4;
-        // the sections of the hub: addons (modules and addons, categories as tabs), friends, cosmetics, emotes
+        // the sections of the hub: addons (modules and addons, categories as tabs), addon store, friends, cosmetics, emotes
         sideMax = 0;
         sideScroll = 0;
         int iy = sideTop;
         sideItem(g, x + 8, iy, w - 16, ih, "all", "Addons", String.valueOf(cards.size()),
-                page == Page.MODULES || page == Page.ADDONS || page == Page.STORE, mx, my, true, () -> open(Page.MODULES));
+                page == Page.MODULES || page == Page.ADDONS, mx, my, true, () -> open(Page.MODULES));
+        iy += ih + gap;
+        sideItem(g, x + 8, iy, w - 16, ih, "store", store.title(), store.badge(), page == Page.STORE, mx, my, true, () -> open(Page.STORE));
         iy += ih + gap;
         sideItem(g, x + 8, iy, w - 16, ih, "heart_full", t("Freunde", "Friends"), friendsBadge(), false, mx, my, true, host::openFriends);
         iy += ih + gap;
@@ -712,10 +714,16 @@ public final class HubView implements AddonView {
         }
         int gy = y + (h - HubGlyphs.SIZE) / 2;
         HubGlyphs.draw(g, glyph, x + 6, gy, selected ? LumoraTheme.accentHover() : hover ? TEXT : DIM);
-        g.text(label, x + 20, y + (h - 8) / 2, selected || hover ? TEXT : MUTED, false);
+        // narrow windows: a long name keeps its place, the dot or the number goes; a yellow number (updates) then colors the name
+        int end = x + 20 + g.textWidth(label) + 2;
+        boolean number = badge != null && end <= x + w - 5 - g.textWidth(badge);
+        boolean notice = !selected && !number && badge != null && badge.startsWith("§e");
+        g.text(notice ? "§e" + label : label, x + 20, y + (h - 8) / 2, selected || hover ? TEXT : MUTED, false);
         if (selected) {
-            g.roundedRect(x + w - 9, y + h / 2 - 2, 4, 4, 2, accent);
-        } else if (badge != null) {
+            if (end <= x + w - 9) {
+                g.roundedRect(x + w - 9, y + h / 2 - 2, 4, 4, 2, accent);
+            }
+        } else if (number) {
             g.rightText(badge, x + w - 5, y + (h - 8) / 2, DIM, false);
         }
         if (clickable) {
@@ -759,7 +767,7 @@ public final class HubView implements AddonView {
     }
 
     /**
-     * The tabs of the Addons page: all, favorites and the categories, then the addon library and the addon store.
+     * The tabs of the Addons page: all, favorites and the categories, then the addon library.
      * Returns the height used.
      */
     private int categoryTabs(HudGraphics g, int x, int y, int w, List<Card> cards, int mx, int my) {
@@ -796,14 +804,6 @@ public final class HubView implements AddonView {
             open(Page.ADDONS);
             libraryScannedAt = 0; // read the folder again
         });
-        cx += tw + 4;
-        String shop = store.tab();
-        tw = g.textWidth(shop) + HubGlyphs.SIZE + 14;
-        if (cx + tw > x + w && cx > x) {
-            cx = x;
-            cy += h + 4;
-        }
-        tab(g, cx, cy, tw, h, "store", shop, page == Page.STORE, mx, my, () -> open(Page.STORE));
         return cy + h - y;
     }
 
@@ -865,7 +865,7 @@ public final class HubView implements AddonView {
         int ly = ty + titleH + (compact ? 8 : 12);
         accentLine(g, x, ly, w);
         contentTop = ly + (compact ? 8 : 10);
-        if (page == Page.MODULES || page == Page.ADDONS || page == Page.STORE) {
+        if (page == Page.MODULES || page == Page.ADDONS) {
             contentTop += categoryTabs(g, left, contentTop, right - left, cards, mx, my) + (compact ? 6 : 8);
         }
         contentBottom = y + h - (compact ? 6 : 10);

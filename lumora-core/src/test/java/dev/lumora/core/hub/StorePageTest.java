@@ -173,7 +173,42 @@ class StorePageTest {
                 s.snapshot().items().subList(0, 3).stream().map(AddonStore.Item::id).toList());
         HubView view = view(s);
         HubView.select(0);
-        assertTrue(shows(draw(view, 854, 480, 0, 0), "Addon store §e2"), "the tab counts the updates");
+        List<Drawn> hub = draw(view, 854, 480, 0, 0);
+        Drawn entry = entry(hub, "Addon store");
+        assertTrue(hub.stream().anyMatch(d -> d.text().equals("§e2") && d.y() == entry.y()), "the sidebar counts the updates");
+    }
+
+    /** An entry of the sidebar. */
+    private static Drawn entry(List<Drawn> drawn, String label) {
+        List<Drawn> found = drawn.stream().filter(d -> !d.content() && d.text().replace("§e", "").equals(label)).toList();
+        assertEquals(1, found.size(), label + " is there once: " + found);
+        return found.get(0);
+    }
+
+    @Test
+    void theStoreIsItsOwnSectionRightBelowAddons() throws Exception {
+        HubView view = view(everyState());
+        for (int[] size : SIZES) {
+            String where = size[0] + "x" + size[1];
+            HubView.select(0);
+            List<Drawn> hub = draw(view, size[0], size[1], 0, 0);
+            Drawn addons = entry(hub, "Addons");
+            Drawn store = entry(hub, "Addon store");
+            Drawn friends = entry(hub, "Friends");
+            Drawn general = hub.stream().filter(d -> d.text().contains("New profile")).findFirst().orElseThrow();
+            assertEquals(addons.x(), store.x(), where);
+            assertEquals(store.y() - addons.y(), friends.y() - store.y(), where + ": directly between Addons and Friends");
+            assertTrue(store.text().startsWith("§e") || hub.stream().anyMatch(d -> d.text().equals("§e2") && d.y() == store.y()),
+                    where + ": the updates are seen, as a number or as a yellow name");
+            assertTrue(entry(hub, "Emotes").y() + 8 < general.y(), where + ": all sections fit");
+            for (Drawn d : hub) {
+                assertTrue(d == store || d.y() != store.y() || d.x() >= store.x() + store.w() || d.x() + d.w() <= store.x(), where + ": over the name: " + d);
+            }
+            assertTrue(view.mouseClicked(store.x() + 2, store.y() + 4, 0), where);
+            List<Drawn> page = draw(view, size[0], size[1], 0, 0);
+            assertTrue(shows(page, "§lAddon store"), where + ": opened");
+            assertFalse(shows(page, "Library"), where + ": without the tabs of the Addons page");
+        }
     }
 
     @Test

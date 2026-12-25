@@ -1,7 +1,7 @@
 # Addon-Store
 
 Addons, die Lumora veröffentlicht, liegen auf dem Lumora-Server. Im Spiel erscheinen sie im Lumora-Hub unter
-**Addons → Addon-Store**: ansehen, installieren, aktualisieren, entfernen. Ein Addon läuft nach dem nächsten Start des Spiels.
+**Addon-Store** (links, direkt unter „Addons“): ansehen, installieren, aktualisieren, entfernen. Ein Addon läuft nach dem nächsten Start des Spiels.
 Die Bibliothek (eigene JARs aus dem Ordner `addons/`) bleibt daneben bestehen.
 
 ## Ein Addon veröffentlichen

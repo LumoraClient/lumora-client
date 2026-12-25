@@ -5,6 +5,9 @@
 ### Launcher
 - **Behoben:** War der Launcher länger als eine Stunde offen oder startete der Lumora-Server neu, ließen sich Snapshots nicht mehr laden („not allowed for this account“). Der Launcher meldet sich jetzt von selbst neu an.
 
+### Client
+- **Addon-Store als eigener Bereich:** Im Lumora Hub steht der Addon-Store jetzt links direkt unter „Addons“ statt als Reiter auf der Addons-Seite. Die Zahl daneben zeigt, wie viele Addons es gibt, oder in Gelb, wie viele Updates bereitstehen. Ist für die Zahl kein Platz, wird bei Updates der Name gelb.
+
 ## 0.4.3 (2026-12-25)
 
 ### Client
