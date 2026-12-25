@@ -78,7 +78,8 @@
     const img = new Image();
     img.onload = () => {
       dragon = img;
-      draw();
+      // the page may be gone by then
+      if (box) draw();
     };
     img.src = dragonUrl;
     const ro = new ResizeObserver(() => draw());

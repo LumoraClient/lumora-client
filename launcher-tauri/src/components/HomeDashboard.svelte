@@ -81,7 +81,7 @@
       { icon: "refresh", text: t("versions.repair"), action: () => onplay(i.key, null, true) },
       page("gear", "settings.title", "settings"),
       "separator",
-      page("terminal", "settings.debug.logs.title", "logs"),
+      page("terminal", "livelog.title", "logs"),
       page("pulse", "settings.debug.diag.title", "diagnostics"),
       page("alert", "nav.crashes", "crashes"),
       page("chart", "nav.performance", "performance"),

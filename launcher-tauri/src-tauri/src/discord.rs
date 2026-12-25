@@ -69,6 +69,17 @@ impl GameStatus {
     }
 }
 
+/// Where the player of a running game is, in words; none for games that do not report it.
+pub(crate) fn place(status_file: &Path) -> Option<String> {
+    let s = GameStatus::read(status_file)?;
+    Some(match s.state.as_str() {
+        "menu" => t("presence.menu", &[]),
+        "singleplayer" => t("presence.singleplayer", &[]),
+        _ if s.server.is_empty() => t("presence.multiplayer", &[]),
+        _ => t("presence.discord.on_server", &[&s.server]),
+    })
+}
+
 fn game_activity(g: &RunningGame, status: Option<&GameStatus>, show_server: bool) -> Activity {
     let started = g.started / 1000;
     let Some(s) = status else {

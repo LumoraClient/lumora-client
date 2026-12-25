@@ -15,20 +15,27 @@
   import MessageDialog from "../components/MessageDialog.svelte";
   import InputDialog from "../components/InputDialog.svelte";
   import StoragePanel from "../components/StoragePanel.svelte";
+  import BuildsPage from "./BuildsPage.svelte";
+  import PerformancePage from "./PerformancePage.svelte";
 
   let {
     category: initial = "general",
     onnavigate,
     onchanged,
+    onplay,
   }: {
     category?: string;
     /** Opens another page (logs, diagnostics, crashes). */
     onnavigate: (page: string) => void;
     /** A setting changed that other parts of the window show (look, Quick Play, instances). */
     onchanged: (key: string) => void;
+    /** Starts the selected instance (builds). */
+    onplay: () => void;
   } = $props();
 
-  const CATEGORIES = ["general", "appearance", "game", "storage", "chat", "integrations", "debug"];
+  const CATEGORIES = ["general", "appearance", "game", "performance", "storage", "builds", "chat", "integrations", "debug"];
+  /** Tabs with a page of their own; the search leads there. */
+  const PAGES = ["performance", "builds"];
   const MIN_MEMORY_MB = 1024;
   const MAX_MEMORY_MB = 65536;
   const REPOSITORY = "LumoraClient/lumora-client";
@@ -344,6 +351,9 @@
       { id: "jvm", cat: "game", icon: "terminal", title: t("settings.game.jvm.title"), desc: t("settings.game.jvm.desc"), adv: true },
       { id: "env", cat: "game", icon: "terminal", title: t("settings.game.env.title"), desc: t("settings.game.env.desc"), adv: true },
       { id: "java", cat: "game", icon: "chip", title: t("settings.game.java.title"), desc: t("settings.game.java.desc"), adv: true },
+      // tabs of their own: found by the search
+      { id: "open_performance", cat: "performance", icon: "chart", title: t("nav.performance"), desc: t("settings.performance.desc"), adv: false },
+      { id: "open_builds", cat: "builds", icon: "archive", title: t("nav.builds"), desc: t("builds.subtitle"), adv: false },
       // Speicher
       { id: "usage", cat: "storage", icon: "harddrive", title: t("settings.storage.usage.title"), desc: t("settings.storage.usage.desc"), adv: false, wide: true },
       { id: "cache", cat: "storage", icon: "harddrive", title: t("settings.storage.cache.title"), desc: t("settings.storage.cache.desc"), adv: false },
@@ -440,6 +450,11 @@
   </div>
   <div class="line"></div>
 
+  {#if q === "" && PAGES.includes(category)}
+    <div class="embedded">
+      {#if category === "performance"}<PerformancePage />{:else}<BuildsPage {onplay} />{/if}
+    </div>
+  {:else}
   <div class="list">
     {#if s && v}
       {#each groups as g, gi (g.cat)}
@@ -485,6 +500,7 @@
       {/if}
     {/if}
   </div>
+  {/if}
 </div>
 
 {#snippet control(id: string)}
@@ -523,7 +539,7 @@
           {/each}
         </div>
         <span class="hint">{switching && builds.state?.loading ? t("builds.loading", builds.state.loading[1]) : `Lumora ${builds.label}`}</span>
-        <button onclick={() => onnavigate("builds")}>{t("builds.open")}</button>
+        <button onclick={() => openCategory("builds")}>{t("builds.open")}</button>
       </div>
     {:else if id === "channel"}
       <div class="segmented">
@@ -694,6 +710,8 @@
           {cfState ? cfState.text : s.curseforge ? t("settings.integrations.curseforge.state_on") : t("settings.integrations.curseforge.state_off")}
         </div>
       </div>
+    {:else if id === "open_performance" || id === "open_builds"}
+      <button onclick={() => openCategory(id.slice(5))}>{t("common.open")}</button>
     {:else if id === "logs"}
       <div class="row">
         <button onclick={() => onnavigate("logs")}>{t("settings.debug.logs.view")}</button>
@@ -794,11 +812,21 @@
   .tabs.searching :global(.tab) {
     opacity: 0.85;
   }
+  /* all tabs in one row in the smallest window */
+  @media (max-width: 1290px) {
+    .tabs :global(.tab) {
+      padding: 0 11px;
+    }
+  }
   .line {
     height: 1px;
     margin: 16px 0 20px;
     background: var(--border);
     flex: none;
+  }
+  .embedded {
+    flex: 1;
+    min-height: 0;
   }
   .list {
     flex: 1;

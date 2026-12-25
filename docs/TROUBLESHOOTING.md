@@ -1,7 +1,9 @@
 # Fehlerbehebung
 
 Erste Anlaufstellen:
-- Launcher-Reiter **Diagnose** → *Systemprüfung*, *Log-Ordner öffnen*, *Spiel-Diagnose öffnen*
+- **Live-Log** im Launcher (Knopf unten, solange ein Spiel startet oder läuft; Reiter „Live-Log“ der Instanz; Einstellungen › Fehlersuche):
+  zeigt jeden Startschritt und die Spielausgabe, filterbar nach Warnungen und Fehlern
+- Launcher, Einstellungen › Fehlersuche › **Diagnose** → *Systemprüfung*, *Log-Ordner öffnen*, *Spiel-Diagnose öffnen*
 - `%APPDATA%\LumoraClient\logs\launcher-tauri.log` (Launcher)
 - `%APPDATA%\LumoraClient\instances\<profil>\logs\lumora-game-output.log` und `latest.log` (Spiel)
 - `%APPDATA%\LumoraClient\instances\<profil>\crash-reports\` (Absturzberichte)

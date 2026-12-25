@@ -1,5 +1,5 @@
 <script lang="ts">
-  // Performance (PerformancePage.java): system at a glance, graphics profiles for the selected instance's
+  // Performance, a tab of the settings (PerformancePage.java): system at a glance, graphics profiles for the selected instance's
   // options.txt and the Java/memory settings that matter for FPS.
   import { t, te, tf } from "../lib/i18n";
   import { play } from "../lib/play.svelte";
@@ -121,8 +121,7 @@
 </script>
 
 <div class="page">
-  <div class="page-title">{t("nav.performance")}</div>
-  <div class="page-subtitle">{t("perf.subtitle", selected?.minecraftVersion ?? "", selected?.name ?? "")}</div>
+  <div class="page-subtitle top">{t("perf.subtitle", selected?.minecraftVersion ?? "", selected?.name ?? "")}</div>
 
   <div class="content">
     <div class="tiles">
@@ -209,6 +208,10 @@
     flex-direction: column;
     height: 100%;
     min-height: 0;
+  }
+
+  .top {
+    margin-top: 0;
   }
 
   .content {

@@ -1,9 +1,7 @@
-// Diagnose, Logs and Abstürze: the commands of src-tauri/src/diagnostics.rs.
+// Diagnose and Abstürze: the commands of src-tauri/src/diagnostics.rs.
 import { invoke } from "@tauri-apps/api/core";
 
 export type CheckItem = { name: string; status: "ok" | "warn" | "fail"; detail: string };
-
-export type LogChunk = { next: number; lines: string[]; reset: boolean; file: string };
 
 export type Suspect = {
   modId: string;
@@ -40,7 +38,6 @@ export type Fix = {
 export type Diagnosis = { key: string; what: string; why: string; steps: string[]; evidence: string; fix: Fix };
 
 export const diagnostics = {
-  logsSince: (from: number) => invoke<LogChunk>("logs_since", { from }),
   check: () => invoke<{ items: CheckItem[] }>("diagnostics_check"),
   open: (which: "logs" | "game" | "diagnostics") => invoke<void>("diagnostics_open", { which }),
   crashInstances: () => invoke<CrashInstance[]>("crash_instances"),

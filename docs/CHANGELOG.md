@@ -17,6 +17,10 @@ Das Modul „Chat“ kann viel mehr, und jede Funktion lässt sich einzeln absch
 - **Emoji Chat steckt jetzt im Modul „Chat“** und ist kein eigenes Modul mehr. Deine bisherigen Einstellungen dafür bleiben erhalten.
 - **Einstellungen neu sortiert:** Der Chat hat jetzt Abschnitte wie „Compact Chat“, „Zeitstempel“ und „Verlauf“. Bei langen Einstellungen springt eine Leiste oben direkt zum Abschnitt.
 
+### Launcher
+- **Live-Log:** Der Launcher zeigt jetzt live, was gerade passiert: jeden Schritt beim Starten mit Fortschritt und danach die Ausgabe des Spiels. Jede Instanz hat ihr eigenes Log, auch wenn mehrere gleichzeitig laufen. Oben steht, wo du gerade bist (z. B. „Im Hauptmenü“), dazu Laufzeit und „Beenden“. Das Log lässt sich durchsuchen, nach Warnungen und Fehlern filtern und kopieren. Du findest es über den Knopf „Live-Log“ unten, solange ein Spiel startet oder läuft, als Reiter bei jeder Instanz und unter Einstellungen › Fehlersuche.
+- **Aufgeräumte Navigation:** „Performance“ und „Builds“ sind jetzt Reiter in den Einstellungen, „Server“ ist ein Reiter unter „Entdecken“ neben Mods, Modpacks und den anderen. Am Funktionsumfang ändert sich nichts.
+
 ## 0.4.4 (2026-12-25)
 
 ### Launcher

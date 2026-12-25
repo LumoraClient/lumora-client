@@ -1,10 +1,8 @@
-//! Diagnose, Logs and Abstürze (stage 5), ported from the Java launcher's `diagnosticsPage`, `logsPage`, `SystemCheck`
-//! and `CrashPage`: the system check, the live log (launcher log lines plus the masked game output, kept in memory
-//! like the Java launcher's log area) and the commands of the crash page.
+//! Diagnose and Abstürze (stage 5), ported from the Java launcher's `diagnosticsPage`, `SystemCheck` and `CrashPage`: the
+//! system check and the commands of the crash page. The logs are in `livelog`.
 
-use std::collections::{HashSet, VecDeque};
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
-use std::sync::{LazyLock, Mutex};
 
 use serde::Serialize;
 use tauri::{AppHandle, State};
@@ -16,65 +14,6 @@ use crate::i18n::t;
 use crate::{AppState, UiError};
 
 type CmdResult<T> = Result<T, UiError>;
-
-// ------------------------------------------------------------------------------------------------ live log
-
-const MAX_LINES: usize = 5000;
-
-struct Buffer {
-    /// Number of the first line in `lines`.
-    first: u64,
-    lines: VecDeque<String>,
-}
-
-static BUFFER: LazyLock<Mutex<Buffer>> = LazyLock::new(|| Mutex::new(Buffer { first: 0, lines: VecDeque::new() }));
-
-/// Adds a line to the live log (launcher log lines are already formatted, game lines are already masked).
-pub fn push_line(line: String) {
-    let mut b = BUFFER.lock().unwrap_or_else(|e| e.into_inner());
-    b.lines.push_back(line);
-    while b.lines.len() > MAX_LINES {
-        b.lines.pop_front();
-        b.first += 1;
-    }
-}
-
-/// Log target of the launcher log that feeds the live log.
-pub fn log_target() -> tauri_plugin_log::Target {
-    let dispatch = tauri_plugin_log::fern::Dispatch::new().chain(tauri_plugin_log::fern::Output::call(|record| push_line(record.args().to_string())));
-    tauri_plugin_log::Target::new(tauri_plugin_log::TargetKind::Dispatch(dispatch))
-}
-
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct LogChunk {
-    /// Pass back as `from` for the next lines.
-    next: u64,
-    lines: Vec<String>,
-    /// The lines before `from` are gone (more than 5000 new lines): the view starts over.
-    reset: bool,
-    file: String,
-}
-
-/// The live log lines from number `from` on (0 = everything still kept).
-#[tauri::command]
-pub fn logs_since(state: State<'_, AppState>, from: u64) -> LogChunk {
-    let b = BUFFER.lock().unwrap_or_else(|e| e.into_inner());
-    let end = b.first + b.lines.len() as u64;
-    let reset = from < b.first || from > end;
-    let start = if reset { b.first } else { from };
-    LogChunk {
-        next: end,
-        lines: b.lines.iter().skip((start - b.first) as usize).cloned().collect(),
-        reset,
-        file: launcher_log(&state).display().to_string(),
-    }
-}
-
-/// The launcher's log file (logs/launcher-tauri.log of the launcher folder).
-fn launcher_log(state: &AppState) -> PathBuf {
-    state.paths.logs().join("launcher-tauri.log")
-}
 
 // ------------------------------------------------------------------------------------------------ system check
 
@@ -253,7 +192,7 @@ pub fn diagnostics_open(state: State<'_, AppState>, which: String) -> CmdResult<
     open_dir(&dir)
 }
 
-fn open_dir(dir: &Path) -> CmdResult<()> {
+pub(crate) fn open_dir(dir: &Path) -> CmdResult<()> {
     std::fs::create_dir_all(dir).map_err(GameError::from)?;
     tauri_plugin_opener::open_path(dir, None::<&str>).map_err(|e| {
         log::warn!("Open folder failed: {e}");
@@ -338,7 +277,7 @@ pub async fn crash_zip(app: AppHandle, state: State<'_, AppState>, instance: Str
     }
     let Some(out) = dialog.blocking_save_file().and_then(|p| p.into_path().ok()) else { return Ok(None) };
     let (_, paths) = state.game.config();
-    let log = launcher_log(&state);
+    let log = crate::livelog::launcher_log(&state);
     let root = paths.root().to_path_buf();
     let out2 = out.clone();
     tauri::async_runtime::spawn_blocking(move || {

@@ -13,7 +13,8 @@ lumora-launcher.exe (Rust, Tauri 2; Quellcode: launcher-tauri/)
      ├─ social/         Lumora Social (WebSocket)
      ├─ legacy.rs       einmalige Übernahme der Daten des Java-Launchers, Entfernen seiner Programmdateien
      ├─ updater.rs      signiertes Selbst-Update
-     ├─ builds.rs       welcher Lumora-Build startet, Seite „Builds“ (Bibliothek crates/lumora-builds, docs/BUILD_UPDATES.md)
+     ├─ builds.rs       welcher Lumora-Build startet, Einstellungen › Builds (Bibliothek crates/lumora-builds, docs/BUILD_UPDATES.md)
+     ├─ livelog.rs      Live-Log: Startschritte und Spielausgabe je Start, nur im Speicher (Minecrafts log4j-XML wird lesbar)
      └─ cli.rs          --smoke-test, --install-only, --version
 
 Minecraft-Prozess (separater Prozess, Mojang-Java 25 für 26.x, sonst 21)

@@ -19,6 +19,7 @@ mod i18n;
 mod instance_lock;
 mod legacy;
 mod library;
+mod livelog;
 mod nbt;
 mod pack;
 mod pack_commands;
@@ -556,7 +557,7 @@ pub fn run() {
                     file_name: Some("launcher-tauri".into()),
                 }))
                 .target(tauri_plugin_log::Target::new(tauri_plugin_log::TargetKind::Stdout))
-                .target(diagnostics::log_target())
+                .target(livelog::log_target())
                 .timezone_strategy(tauri_plugin_log::TimezoneStrategy::UseLocal)
                 .level(log::LevelFilter::Info)
                 .build(),
@@ -712,7 +713,8 @@ pub fn run() {
             updater::launcher_update_install,
             updater::component_updates_check,
             updater::component_updates_apply,
-            diagnostics::logs_since,
+            livelog::live_log,
+            livelog::live_log_folder,
             diagnostics::diagnostics_check,
             diagnostics::diagnostics_open,
             diagnostics::crash_instances,

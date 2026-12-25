@@ -1,5 +1,5 @@
 <script lang="ts">
-  // Server page (ServersPage.java): well-known public servers and the player's own, ranked by the players online right
+  // Servers, a tab of "Entdecken" (ServersPage.java): well-known public servers and the player's own, ranked by the players online right
   // now. Everything live comes from the servers themselves; the curve and the weekly trend are this launcher's own
   // measurements, the ratings the player's own.
   import { onMount } from "svelte";
@@ -105,11 +105,6 @@
 {/snippet}
 
 <div class="page">
-  <div>
-    <div class="page-title">{t("nav.servers")}</div>
-    <div class="page-subtitle">{t("servers.subtitle")}</div>
-  </div>
-
   <div class="bar">
     <label class="search">
       <Icon kind="search" size={16} color="var(--muted)" />
@@ -224,9 +219,10 @@
   .page {
     display: flex;
     flex-direction: column;
+    flex: 1;
     gap: 14px;
-    height: 100%;
     min-height: 0;
+    margin-top: 14px;
   }
 
   .bar {

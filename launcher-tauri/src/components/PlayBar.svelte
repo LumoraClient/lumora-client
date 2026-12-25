@@ -18,6 +18,7 @@
     onsignin,
     onpicker,
     onplay,
+    onlog,
   }: {
     accounts: AccountList;
     showPlay: boolean;
@@ -26,6 +27,7 @@
     onsignin: () => void;
     onpicker: (anchor: HTMLElement) => void;
     onplay: () => void;
+    onlog: () => void;
   } = $props();
 
   let active = $derived(accounts.accounts.find((a) => a.uuid === accounts.active) ?? null);
@@ -67,6 +69,9 @@
       </div>
     {/if}
   </div>
+  {#if play.busy || running}
+    <button class="log" onclick={onlog}><Icon kind="terminal" size={15} />{t("livelog.title")}</button>
+  {/if}
   {#if showPlay}
     <div class="right">
       <button
@@ -192,6 +197,14 @@
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
+  }
+
+  .log {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    gap: 8px;
+    height: 40px;
   }
 
   .stop {

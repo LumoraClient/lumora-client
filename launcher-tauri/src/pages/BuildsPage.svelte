@@ -1,5 +1,5 @@
 <script lang="ts">
-  // Lumora builds: released versions (Production) for everyone, development builds (Snapshot) for those the server
+  // Lumora builds, a tab of the settings: released versions (Production) for everyone, development builds (Snapshot) for those the server
   // lets see them. Several stay installed side by side; the default one starts with "Play".
   import { onMount } from "svelte";
   import { language, t, te } from "../lib/i18n";
@@ -75,10 +75,7 @@
 
 <div class="page">
   <div class="top">
-    <div class="titles">
-      <div class="page-title">{t("nav.builds")}</div>
-      <div class="page-subtitle">{t("builds.subtitle")}</div>
-    </div>
+    <div class="page-subtitle titles">{t("builds.subtitle")}</div>
     <button class="with-icon" disabled={builds.refreshing} onclick={refresh}><Icon kind="refresh" size={16} />{t("common.refresh")}</button>
   </div>
 
@@ -219,6 +216,10 @@
   .name {
     flex: 1;
     min-width: 0;
+  }
+
+  .titles {
+    margin-top: 0;
   }
 
   .with-icon {

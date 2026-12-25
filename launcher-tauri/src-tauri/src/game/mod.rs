@@ -690,7 +690,13 @@ impl Game {
             *slot = Some(cancel.clone());
         }
         let id = key.to_string();
-        let result = self.play_inner(key, repair, quick_play, emit.clone(), session, cancel).await;
+        // every step also goes to the live log of this start
+        let log = crate::livelog::begin(key);
+        let emit: Emit = Arc::new(move |e| {
+            crate::livelog::event(log, &e);
+            emit(e);
+        });
+        let result = self.play_inner(key, repair, quick_play, emit.clone(), session, cancel, log).await;
         *self.preparing.lock().unwrap_or_else(|e| e.into_inner()) = None;
         if let Err(e) = &result {
             log::warn!("Start of {id} failed: {e}");
@@ -700,7 +706,7 @@ impl Game {
     }
 
     #[allow(clippy::too_many_arguments)]
-    async fn play_inner<F, Fut>(&self, id: &str, repair: bool, quick_play: Option<launch::QuickPlay>, emit: Emit, session: F, cancel: CancellationToken) -> GResult<u32>
+    async fn play_inner<F, Fut>(&self, id: &str, repair: bool, quick_play: Option<launch::QuickPlay>, emit: Emit, session: F, cancel: CancellationToken, log: u64) -> GResult<u32>
     where
         F: FnOnce() -> Fut,
         Fut: Future<Output = GResult<Identity>>,
@@ -840,7 +846,7 @@ impl Game {
             launch::redact_command(&cmd, &identity.access_token)
         );
         let redactor = Arc::new(process::Redactor::new(vec![identity.access_token.clone()]));
-        // the masked game output also goes to the live log (Logs page), as in the Java launcher
+        // the masked game output also goes to the live log
         // and server joins go to the connection history (Konto › Verlauf)
         let (player, instance_key) = (identity.username.clone(), id.to_string());
         let on_line: Arc<dyn Fn(String) + Send + Sync> = Arc::new(move |line| {
@@ -849,7 +855,7 @@ impl Game {
                     h.record_server(&server, &player, &instance_key);
                 }
             }
-            crate::diagnostics::push_line(format!("[game] {line}"));
+            crate::livelog::output(log, &line);
         });
         let started = process::start(&cmd, &layout.game_dir, &slot, &config.environment(), redactor, on_line)?;
         drop(cmd);

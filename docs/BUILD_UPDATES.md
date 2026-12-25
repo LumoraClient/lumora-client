@@ -178,7 +178,7 @@ hoch und meldet den Build an.
 | 1 | Alter Launcher entfernt, Übernahme seiner Daten, neuer Launcher ist die einzige Basis | fertig |
 | 2 | Bibliothek `lumora-builds`: Manifest, Speicher, Downloads, Builds, Kanäle, Rollback von Hand | fertig |
 | 3 | Backend: Migration, Rollen, Release-API | fertig, seit 23.12.2026 auf dem Server |
-| 4 | Launcher: Seite „Builds“, Spielstart mit gewähltem Build, getrennte Snapshot-Einstellungen | fertig |
+| 4 | Launcher: „Builds“ (Reiter in den Einstellungen), Spielstart mit gewähltem Build, getrennte Snapshot-Einstellungen | fertig |
 | 5 | Veröffentlichungsskript und Abnahmetest gegen einen lokalen Server | fertig |
 | 6 | Aufräumen, Wiederherstellung, Fehlstarts, Datenformat und Sicherungen | fertig |
 | 7 | GitHub Actions (Job `snapshot`), Einrichtung auf dem Server | eingerichtet und eingeschaltet am 23.12.2026 |

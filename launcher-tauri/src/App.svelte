@@ -20,9 +20,7 @@
   import HomePage from "./pages/HomePage.svelte";
   import AccountPage from "./pages/AccountPage.svelte";
   import LibraryPage from "./pages/LibraryPage.svelte";
-  import PerformancePage from "./pages/PerformancePage.svelte";
   import NewsPage from "./pages/NewsPage.svelte";
-  import ServersPage from "./pages/ServersPage.svelte";
   import ArticleView from "./components/ArticleView.svelte";
   import SocialPage from "./pages/SocialPage.svelte";
   import { news } from "./lib/news.svelte";
@@ -30,7 +28,6 @@
   import { launcherUpdate } from "./lib/launcherUpdate.svelte";
   import InstancesPage from "./pages/InstancesPage.svelte";
   import DiscoverPage from "./pages/DiscoverPage.svelte";
-  import BuildsPage from "./pages/BuildsPage.svelte";
   import { builds } from "./lib/builds.svelte";
   import SettingsPage from "./pages/SettingsPage.svelte";
   import CrashesPage from "./pages/CrashesPage.svelte";
@@ -47,19 +44,18 @@
     { kind: "item", id: "home", label: t("nav.home_page"), icon: "home" },
     { kind: "item", id: "instances", label: t("nav.instances"), icon: "cube" },
     { kind: "item", id: "browser", label: t("nav.browser"), icon: "compass" },
-    { kind: "item", id: "performance", label: t("nav.performance"), icon: "chart" },
     { kind: "item", id: "library", label: t("nav.library"), icon: "puzzle" },
-    { kind: "item", id: "builds", label: t("nav.builds"), icon: "archive" },
     { kind: "item", id: "account", label: t("nav.account"), icon: "user" },
     { kind: "item", id: "settings", label: t("nav.settings"), icon: "gear" },
     { kind: "separator" },
     { kind: "item", id: "social", label: t("nav.social"), icon: "users" },
-    { kind: "item", id: "servers", label: t("nav.servers"), icon: "globe" },
     { kind: "glue" },
     { kind: "item", id: "news", label: t("nav.news"), icon: "bell" },
     { kind: "item", id: "crashes", label: t("nav.crashes"), icon: "alert" },
   ];
-  // logs and diagnostics are not on the rail: the settings page opens them
+  /** Pages that are a tab of another one: that page and its tab. */
+  const TABS: Record<string, [string, string]> = { performance: ["settings", "performance"], builds: ["settings", "builds"], servers: ["browser", "servers"] };
+  // logs and diagnostics are not on the rail: the settings page and the play bar open them
   const READY = new Set(["home", "library", "performance", "builds", "news", "social", "servers", "instances", "browser", "account", "settings", "crashes", "logs", "diagnostics"]);
 
   /** Items of the ported pages; a separator only when both of its groups have an item. */
@@ -85,6 +81,8 @@
   );
 
   let page = $state("home");
+  /** Tab the page opens on, null for its first one. */
+  let tab = $state<string | null>(null);
   let fade = $state(0);
   let accounts = $state<AccountList>({ active: null, accounts: [] });
   let status = $state<string | null>(null);
@@ -94,7 +92,7 @@
   function show(id: string) {
     news.close();
     if (id === "news") news.markSeen();
-    page = id;
+    [page, tab] = TABS[id] ?? [id, null];
     fade++;
   }
 
@@ -402,23 +400,17 @@
               oncreate={() => (creating = true)}
               ondiscover={showDiscover} />
           {:else if page === "browser"}
-            <DiscoverPage request={discover} />
+            <DiscoverPage request={discover} servers={tab === "servers"} onjoin={joinListed} />
           {:else if page === "account"}
             <AccountPage {accounts} onchange={accountsChanged} onsignin={() => (signingIn = true)} onjoin={joinServer} />
           {:else if page === "settings"}
-            <SettingsPage onnavigate={(p) => READY.has(p) && show(p)} onchanged={settingChanged} />
+            <SettingsPage category={tab ?? undefined} onplay={() => startPlay()} onnavigate={(p) => READY.has(p) && show(p)} onchanged={settingChanged} />
           {:else if page === "library"}
             <LibraryPage onquickplay={quickStart} />
-          {:else if page === "performance"}
-            <PerformancePage />
-          {:else if page === "builds"}
-            <BuildsPage onplay={() => startPlay()} />
           {:else if page === "news"}
             <NewsPage />
           {:else if page === "social"}
             <SocialPage onsignin={() => (signingIn = true)} onjoin={joinFriend} />
-          {:else if page === "servers"}
-            <ServersPage onjoin={joinListed} />
           {:else if page === "crashes"}
             <CrashesPage
               onplay={playCrashed}
@@ -440,7 +432,8 @@
       onaccount={() => show("account")}
       onsignin={() => (signingIn = true)}
       onpicker={(a) => togglePicker(a, true)}
-      onplay={() => startPlay()} />
+      onplay={() => startPlay()}
+      onlog={() => show("logs")} />
   </div>
 </div>
 

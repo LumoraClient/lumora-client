@@ -3,7 +3,7 @@
   // recent searches, modes (best hits, popular, trend, new, updated, favourites, for you), list / grid / compact view
   // with card size, filters on the left (platform, loader, version, environment, open source, categories), result
   // cards with pick boxes for installing several at once, favourites star and install button, pages of 24. A card
-  // opens the project page. Modpacks follow with their own installation (stage 4c).
+  // opens the project page. Modpacks have their own installation. The last tab is the server list.
   import { onDestroy, onMount } from "svelte";
   import {
     categoryLabel,
@@ -32,10 +32,19 @@
   import ProjectView from "../components/ProjectView.svelte";
   import { importFlow } from "../lib/importFlow.svelte";
   import RemoteIcon from "../components/RemoteIcon.svelte";
+  import ServersPage from "./ServersPage.svelte";
 
   let {
     request = null,
-  }: { request?: { type: ProjectType; instance: string | null; project: { platform: string; id: string } | null; stamp: number } | null } = $props();
+    servers = false,
+    onjoin,
+  }: {
+    request?: { type: ProjectType; instance: string | null; project: { platform: string; id: string } | null; stamp: number } | null;
+    /** Opens on the server list. */
+    servers?: boolean;
+    /** Joins a server of the list. */
+    onjoin: (address: string) => void;
+  } = $props();
 
   const PAGE = 24;
   const TYPES: ProjectType[] = ["mod", "modpack", "resourcepack", "shader", "datapack"];
@@ -43,6 +52,10 @@
   let settings = $state<ContentSettings | null>(null);
   let instances = $state<ContentInstance[]>([]);
   let type = $state<ProjectType>("mod");
+  // svelte-ignore state_referenced_locally
+  let serverList = $state(servers);
+  /** The content was searched at least once (not when the page opened on the server list). */
+  let searched = false;
   let targetKey = $state<string | null>(null);
   let target = $derived(instances.find((i) => i.key === (targetKey ?? play.instanceId)) ?? instances[0] ?? null);
   let onlyCompatible = $state(true);
@@ -98,6 +111,7 @@
   }
 
   async function reload() {
+    searched = true;
     const gen = ++generation;
     loading = true;
     failure = null;
@@ -152,6 +166,10 @@
   }
 
   function chooseType(tp: ProjectType) {
+    const back = serverList;
+    serverList = false;
+    // back from the servers: results and choice are still there
+    if (back && tp === type && searched) return;
     type = tp;
     picked = [];
     categories = [];
@@ -217,6 +235,7 @@
       type = request.type;
       targetKey = request.instance;
     }
+    if (serverList) return;
     await reloadInstances();
     loadCategories();
     reload();
@@ -248,15 +267,16 @@
 {:else}
   <div class="page">
     <div class="page-title">{t("nav.browser")}</div>
-    <div class="page-subtitle">{t("discover.subtitle")}</div>
+    <div class="page-subtitle">{t(serverList ? "servers.subtitle" : "discover.subtitle")}</div>
 
     <div class="bar first">
       <div class="segmented">
         {#each TYPES as tp (tp)}
-          <button class:on={type === tp} onclick={() => chooseType(tp)}>{t(`discover.type.${tp}`)}</button>
+          <button class:on={!serverList && type === tp} onclick={() => chooseType(tp)}>{t(`discover.type.${tp}`)}</button>
         {/each}
+        <button class:on={serverList} onclick={() => (serverList = true)}>{t("nav.servers")}</button>
       </div>
-      <div class="right" class:hidden={pack}>
+      <div class="right" class:hidden={pack || serverList}>
         <span class="for">{t("discover.for")}</span>
         <select
           class="target"
@@ -273,6 +293,9 @@
       </div>
     </div>
 
+    {#if serverList}
+      <ServersPage {onjoin} />
+    {:else}
     <div class="bar">
       <div class="left">
         <div class="search">
@@ -516,6 +539,7 @@
         {/if}
       </div>
     </div>
+    {/if}
   </div>
 {/if}
 

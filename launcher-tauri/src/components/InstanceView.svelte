@@ -2,13 +2,14 @@
   // The page of one instance, as the Swing launcher's InstanceView: header with icon, name, loader chip, summary and
   // last start, the play / open folder / more buttons, then its settings. Built-in versions choose their game folder;
   // own instances set name, icon, loader version, Java, memory, window and JVM arguments. Nothing here touches another
-  // instance. Tabs "Inhalte" (mods, packs, shaders, updates, worlds) and "Einstellungen".
+  // instance. Tabs "Inhalte" (mods, packs, shaders, updates, worlds), "Einstellungen" and "Live-Log".
   import { onMount } from "svelte";
   import { api, type FolderChoice, type InstanceInfo, type LoaderVersion } from "../lib/api";
   import { t, te } from "../lib/i18n";
   import { brighter, kindColor, lastPlayed, modded, summary } from "../lib/instanceUi";
   import type { ProjectType } from "../lib/content";
   import ContentTab from "./ContentTab.svelte";
+  import LiveLog from "./LiveLog.svelte";
   import ContextMenu, { type MenuEntry } from "./ContextMenu.svelte";
   import TabBar from "./TabBar.svelte";
   import BackupsDialog from "./BackupsDialog.svelte";
@@ -198,7 +199,7 @@
   ]);
 </script>
 
-<div class="view">
+<div class="view" class:fill={tab === "log"}>
   <button class="borderless back" onclick={onback}>{t("instance.back")}</button>
 
   <div class="head">
@@ -233,12 +234,15 @@
     tabs={[
       { id: "content", label: t("instance.tab.content") },
       { id: "settings", label: t("instance.tab.settings") },
+      { id: "log", label: t("livelog.title") },
     ]}
     selected={tab}
     onselect={(id) => (tab = id)} />
 
   {#if tab === "content"}
     {#key instance.key + ":" + generation}<ContentTab {instance} {ondiscover} />{/key}
+  {:else if tab === "log"}
+    {#key instance.key}<LiveLog instance={instance.key} />{/key}
   {:else}
   <div class="body">
     {#if instance.builtIn}
@@ -354,6 +358,9 @@
     flex-direction: column;
     gap: 14px;
     min-height: 0;
+  }
+  .view.fill {
+    height: 100%;
   }
   .back {
     align-self: flex-start;
