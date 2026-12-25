@@ -368,7 +368,7 @@ pub fn prune_cache(cache: &Path, max_bytes: u64) -> u64 {
 }
 
 /// Minecraft's archived logs ("2026-11-14-1.log.gz"); latest.log and debug.log stay.
-fn archived_log(name: &str) -> bool {
+pub(crate) fn archived_log(name: &str) -> bool {
     static RE: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| regex::Regex::new(r"^\d{4}-\d{2}-\d{2}-\d+\.log(\.gz)?$").expect("valid regex"));
     RE.is_match(name)
 }

@@ -326,9 +326,40 @@ pub fn data_paths(bootstrap: &LauncherPaths, config: &mut Config) -> LauncherPat
     LauncherPaths::new(config.install_dir().unwrap_or_else(|| root.to_path_buf()))
 }
 
+/// The data folder meant by the folder the player picked: an existing Lumora folder inside of it (`.minecraft` or the
+/// folder above was picked) instead of starting anew next to it.
+pub fn picked_data_dir(picked: PathBuf) -> PathBuf {
+    let is_data = |d: &Path| ["instances", "custom-instances", "libraries"].iter().any(|n| d.join(n).is_dir());
+    let inside = picked.join(APP_DIR_NAME);
+    // Minecraft's own folder has "libraries" too
+    let minecraft = picked.join("launcher_profiles.json").is_file() || picked.file_name().is_some_and(|n| n == ".minecraft");
+    if is_data(&inside) && (minecraft || !is_data(&picked)) {
+        inside
+    } else {
+        picked
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn finds_the_lumora_folder_inside_the_picked_one() {
+        let d = tempfile::tempdir().unwrap();
+        let mc = d.path().join(".minecraft");
+        let lumora = mc.join(APP_DIR_NAME);
+        std::fs::create_dir_all(mc.join("libraries")).unwrap();
+        std::fs::create_dir_all(&lumora).unwrap();
+        assert_eq!(picked_data_dir(mc.clone()), mc, "an empty folder is no Lumora folder");
+        std::fs::create_dir_all(lumora.join("instances")).unwrap();
+        assert_eq!(picked_data_dir(mc), lumora);
+        assert_eq!(picked_data_dir(lumora.clone()), lumora);
+        assert_eq!(picked_data_dir(d.path().to_path_buf()), d.path(), "only directly inside");
+        // a Lumora folder that has another one inside stays what was picked
+        std::fs::create_dir_all(lumora.join(APP_DIR_NAME).join("instances")).unwrap();
+        assert_eq!(picked_data_dir(lumora.clone()), lumora);
+    }
 
     #[test]
     fn keeps_unknown_fields_and_reads_defaults() {

@@ -102,11 +102,13 @@ class PlayState {
   /** Starts the selected instance (or `key`). */
   async start(repair = false, quickPlay: QuickPlay | null = null, key: string | null = null) {
     const instanceId = key ?? this.instanceId;
+    const before = this.last;
     try {
       await api.playStart(instanceId, repair, quickPlay);
     } catch (e) {
       // the failure normally arrives as a "failed" event; errors before the start (e.g. a start already running) not
-      if (this.last?.state !== "failed" && isUiError(e)) {
+      const told = this.last !== before && (this.last?.state === "failed" || this.last?.state === "cancelled");
+      if (!told && isUiError(e)) {
         this.last = {
           instanceId,
           state: "failed",

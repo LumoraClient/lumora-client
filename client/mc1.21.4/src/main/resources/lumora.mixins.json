@@ -29,6 +29,7 @@
     "NameTagIconMixin",
     "NameTagBesideMixin",
     "NameTagOwnMixin",
+    "NameTagMenuMixin",
     "PlayerNameTagMixin",
     "TabListIconMixin",
     "TabListRenderMixin",

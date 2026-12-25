@@ -38,7 +38,17 @@ export interface LogChunk {
   file: string | null;
 }
 
+/** A log file of an earlier run. */
+export interface OldLog {
+  name: string;
+  /** Epoch ms of its last line. */
+  written: number;
+}
+
 export const livelog = {
   read: (session: number, from: number) => invoke<LogChunk>("live_log", { session, from }),
+  older: (instance: string) => invoke<OldLog[]>("old_logs", { instance }),
+  readOlder: (instance: string, name: string) => invoke<LogLine[]>("old_log", { instance, name }),
+  openOlder: (instance: string) => invoke<void>("old_logs_folder", { instance }),
   openFolder: (session: number) => invoke<void>("live_log_folder", { session }),
 };

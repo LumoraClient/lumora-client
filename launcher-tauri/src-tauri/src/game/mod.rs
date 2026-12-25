@@ -696,9 +696,13 @@ impl Game {
             crate::livelog::event(log, &e);
             emit(e);
         });
-        let result = self.play_inner(key, repair, quick_play, emit.clone(), session, cancel, log).await;
+        let result = self.play_inner(key, repair, quick_play, emit.clone(), session, cancel.clone(), log).await;
         *self.preparing.lock().unwrap_or_else(|e| e.into_inner()) = None;
-        if let Err(e) = &result {
+        if result.is_err() && cancel.is_cancelled() {
+            // the player's own decision is no failed start
+            log::info!("Start of {id} cancelled");
+            emit(PlayEvent { instance_id: id, state: "cancelled", stage: t("content.cancelled", &[]), ..Default::default() });
+        } else if let Err(e) = &result {
             log::warn!("Start of {id} failed: {e}");
             emit(PlayEvent { instance_id: id, state: "failed", error: Some((e.key.to_string(), e.args.clone())), ..Default::default() });
         }
@@ -715,7 +719,7 @@ impl Game {
         let inst = self.instances(&paths);
         let Some(instance) = inst.find(id) else { error::bail!("Unknown instance {id}") };
         if !self.running().is_empty() && !config.multiple_instances() {
-            return Err(GameError::new("play.error.already_running", &[&id]));
+            return Err(GameError::new("play.already_running", &[]));
         }
         let event = |state: &'static str, stage: String| PlayEvent { instance_id: id.to_string(), state, stage, fraction: -1.0, ..Default::default() };
         emit(event("preparing", t("play.status.checking", &[])));
@@ -765,7 +769,7 @@ impl Game {
             }
         };
 
-        let slot = process::lock(&prepared.layout.game_dir, id, config.multiple_instances())?;
+        let slot = process::lock(&prepared.layout.game_dir, config.multiple_instances())?;
         if let Err(e) = launch::apply_graphics_backend(&prepared.layout.game_dir, &prepared.minecraft_version, &config.graphics_backend()) {
             log::warn!("Could not set the graphics backend: {e}");
         }

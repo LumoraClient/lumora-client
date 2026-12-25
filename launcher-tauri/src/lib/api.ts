@@ -137,7 +137,7 @@ export interface RunningGame {
 /** Progress of a start and the state of a running game (event `play`). */
 export interface PlayEvent {
   instanceId: string;
-  state: "preparing" | "signing_in" | "launching" | "running" | "exited" | "failed";
+  state: "preparing" | "signing_in" | "launching" | "running" | "exited" | "failed" | "cancelled";
   stage: string;
   fraction: number;
   detail: string;

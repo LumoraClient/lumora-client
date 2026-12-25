@@ -7,7 +7,7 @@ plugins {
 }
 
 /** Version of the addon: raise it for every release in the store. 1.0.0 was built into the client (0.3.106 to 0.3.107). */
-val voiceVersion = "1.1.0"
+val voiceVersion = "1.1.1"
 
 base {
     archivesName.set("lumora-voice")

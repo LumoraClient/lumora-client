@@ -4,6 +4,7 @@
 //! lines here.
 
 use std::collections::VecDeque;
+use std::io::{BufRead, BufReader, Read};
 use std::path::{Path, PathBuf};
 use std::sync::{LazyLock, Mutex, MutexGuard};
 
@@ -144,7 +145,7 @@ impl Live {
         if e.output_log.is_some() {
             s.file.clone_from(&e.output_log);
         }
-        if matches!(e.state, "exited" | "failed") {
+        if matches!(e.state, "exited" | "failed" | "cancelled") {
             s.ended = Some(now);
         }
     }
@@ -383,6 +384,85 @@ pub fn live_log_folder(state: State<'_, AppState>, session: u64) -> Result<(), U
     crate::diagnostics::open_dir(&dir)
 }
 
+// ------------------------------------------------------------------------------------------------ older logs
+
+/// Older logs offered per instance, the newest first.
+const MAX_OLD: usize = 200;
+/// Unpacked bytes read of one: the end of a longer log is not shown.
+const MAX_OLD_BYTES: u64 = 256 * 1024 * 1024;
+
+/// A log file Minecraft wrote in an earlier run.
+#[derive(Serialize)]
+pub struct OldLog {
+    name: String,
+    /// Epoch milliseconds of the last line.
+    written: i64,
+}
+
+fn old_name(name: &str) -> bool {
+    name == "latest.log" || crate::storage::archived_log(name)
+}
+
+fn list_old(logs: &Path) -> Vec<OldLog> {
+    let Ok(files) = std::fs::read_dir(logs) else { return Vec::new() };
+    let mut out: Vec<OldLog> = files
+        .flatten()
+        .filter_map(|f| {
+            let name = f.file_name().into_string().ok().filter(|n| old_name(n))?;
+            let meta = f.metadata().ok().filter(|m| m.is_file() && m.len() > 0)?;
+            let written = meta.modified().ok()?.duration_since(std::time::UNIX_EPOCH).ok()?.as_millis() as i64;
+            Some(OldLog { name, written })
+        })
+        .collect();
+    out.sort_by(|a, b| b.written.cmp(&a.written));
+    out.truncate(MAX_OLD);
+    out
+}
+
+/// The last lines of an older log, tokens masked like in the live log.
+fn read_old(logs: &Path, name: &str) -> std::io::Result<Vec<Line>> {
+    if !old_name(name) {
+        return Err(std::io::ErrorKind::InvalidInput.into());
+    }
+    let file = std::fs::File::open(logs.join(name))?;
+    let raw: Box<dyn Read> = if name.ends_with(".gz") { Box::new(flate2::read::MultiGzDecoder::new(file)) } else { Box::new(file) };
+    let mut raw = BufReader::new(raw.take(MAX_OLD_BYTES));
+    let mut last: VecDeque<Vec<u8>> = VecDeque::new();
+    let mut line = Vec::new();
+    // a file cut off in the middle shows what is there
+    while raw.read_until(b'\n', &mut line).or_else(|e| if last.is_empty() { Err(e) } else { Ok(0) })? > 0 {
+        last.push_back(line);
+        // the buffer of a line that leaves is used again
+        line = if last.len() > MAX_LINES { last.pop_front().unwrap_or_default() } else { Vec::new() };
+        line.clear();
+    }
+    let redactor = crate::game::process::Redactor::new(Vec::new());
+    let (mut out, mut parser) = (Vec::with_capacity(last.len()), Parser::default());
+    for line in last {
+        parser.feed(redactor.redact(String::from_utf8_lossy(&line).trim_end()).as_str(), "", &mut |l| out.push(l));
+    }
+    Ok(out)
+}
+
+/// The older logs of an instance.
+#[tauri::command(async)]
+pub fn old_logs(state: State<'_, AppState>, instance: String) -> Result<Vec<OldLog>, UiError> {
+    Ok(list_old(&state.game.instance_game_dir(&instance)?.join("logs")))
+}
+
+/// Opens the folder with them.
+#[tauri::command(async)]
+pub fn old_logs_folder(state: State<'_, AppState>, instance: String) -> Result<(), UiError> {
+    crate::diagnostics::open_dir(&state.game.instance_game_dir(&instance)?.join("logs"))
+}
+
+/// One of them.
+#[tauri::command(async)]
+pub fn old_log(state: State<'_, AppState>, instance: String, name: String) -> Result<Vec<Line>, UiError> {
+    let logs = state.game.instance_game_dir(&instance)?.join("logs");
+    Ok(read_old(&logs, &name).map_err(GameError::from)?)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -505,10 +585,39 @@ mod tests {
     fn a_failed_start_says_why() {
         let mut l = Live::default();
         let id = l.begin("x", 1);
-        l.event(id, &PlayEvent { state: "failed", error: Some(("play.error.already_running".into(), vec!["x".into()])), ..Default::default() }, 2, "t");
+        l.event(id, &PlayEvent { state: "failed", error: Some(("error.plain".into(), vec!["x".into()])), ..Default::default() }, 2, "t");
         let e = l.entry(id).unwrap();
         assert_eq!(e.session.ended, Some(2));
         assert!(e.buffer.lines[0].0 == ERROR && e.buffer.lines[0].1.contains('x'));
+        let id = l.begin("x", 3);
+        l.event(id, &PlayEvent { state: "cancelled", stage: "Cancelled.".into(), ..Default::default() }, 4, "t");
+        let e = l.entry(id).unwrap();
+        assert_eq!((e.session.ended, e.buffer.lines[0].0), (Some(4), STEP), "no error: the player wanted it");
+    }
+
+    #[test]
+    fn older_logs_of_an_instance() {
+        use std::io::Write;
+        let d = tempfile::tempdir().unwrap();
+        assert!(list_old(d.path()).is_empty());
+        for n in ["latest.log", "debug.log", "2026-12-01-1.log", "options.txt"] {
+            std::fs::write(d.path().join(n), "[12:00:00] [main/WARN]: old\n\tat a.B\n").unwrap();
+        }
+        let mut gz = flate2::write::GzEncoder::new(std::fs::File::create(d.path().join("2026-12-02-1.log.gz")).unwrap(), Default::default());
+        for i in 0..MAX_LINES + 10 {
+            writeln!(gz, "[12:00:00] [main/INFO]: line {i} --accessToken secretsecret").unwrap();
+        }
+        gz.finish().unwrap();
+        let mut names: Vec<String> = list_old(d.path()).into_iter().map(|l| l.name).collect();
+        names.sort();
+        assert_eq!(names, ["2026-12-01-1.log", "2026-12-02-1.log.gz", "latest.log"]);
+        let lines = read_old(d.path(), "2026-12-02-1.log.gz").unwrap();
+        assert_eq!(lines.len(), MAX_LINES);
+        assert_eq!(lines[0], line(INFO, "[12:00:00] [main/INFO]: line 10 --accessToken <redacted>"));
+        assert_eq!(read_old(d.path(), "latest.log").unwrap()[1], line(WARN, "    at a.B"));
+        for bad in ["../latest.log", "debug.log", "options.txt", "2026-12-09-1.log"] {
+            assert!(read_old(d.path(), bad).is_err(), "{bad}");
+        }
     }
 
     #[test]

@@ -26,6 +26,7 @@
     "MinecraftReloadMixin",
     "NameTagBesideMixin",
     "NameTagOwnMixin",
+    "NameTagMenuMixin",
     "PlayerNameTagMixin",
     "TabListIconMixin",
     "TabListRenderMixin",

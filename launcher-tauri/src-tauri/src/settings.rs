@@ -303,6 +303,7 @@ pub async fn settings_pick_folder(app: AppHandle, state: State<'_, AppState>, wh
     let Some(dir) = picked.and_then(|p| p.into_path().ok()) else { return Ok(None) };
     let dir = std::path::absolute(&dir).unwrap_or(dir);
     if which == "data" {
+        let dir = crate::game::config::picked_data_dir(dir);
         let default = state.game.bootstrap().root().to_path_buf();
         config.set("installDir", (dir != default).then(|| dir.display().to_string()));
     } else {

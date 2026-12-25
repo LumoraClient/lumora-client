@@ -625,6 +625,43 @@ class VoiceClientTest {
         assertTrue(client.connected(), "the others go on meanwhile");
     }
 
+    private long requests() { return platform.sent.stream().filter(id -> id.equals("voicechat:request_secret")).count(); }
+
+    @Test void anotherServerBehindTheSameAddressIsAskedForItsKeyAtOnce() throws Exception {
+        platform.serverChannels.add("voicechat:request_secret");
+        config.enabled = true; config.allServices = false; config.service = VoiceConfig.Service.SIMPLE_VOICE_CHAT; inWorld();
+        platform.server = Optional.of(new VoicePlatform.Server("play.example.net", "127.0.0.1"));
+        client();
+        ticks(VoiceClient.CONNECT_DELAY_TICKS);
+        try (var first = new java.net.DatagramSocket(0, java.net.InetAddress.getLoopbackAddress());
+             var second = new java.net.DatagramSocket(0, java.net.InetAddress.getLoopbackAddress())) {
+            second.setSoTimeout(5000);
+            secret(first.getLocalPort(), 1, self);
+            platform.sent.clear();
+            client.worldChanged();
+            ticks(VoiceClient.CONNECT_DELAY_TICKS - 1);
+            assertEquals(0, requests(), "its channels are not known yet");
+            ticks(200);
+            assertEquals(1, requests(), "once per change");
+            secret(second.getLocalPort(), 2, self);
+            var packet = new java.net.DatagramPacket(new byte[2048], 2048);
+            second.receive(packet);
+            assertTrue(packet.getLength() > 0, "talks to the voice server of the new one");
+        }
+    }
+
+    @Test void aFailureOnTheOldServerDoesNotDelayTheNewOne() {
+        everywhere();
+        ticks(VoiceClient.CONNECT_DELAY_TICKS);
+        simple.ended = true;
+        client.tick();
+        platform.sent.clear();
+        client.worldChanged();
+        ticks(VoiceClient.CONNECT_DELAY_TICKS + 1);
+        assertEquals(1, requests(), "without the pause of five seconds");
+        assertTrue(client.connected(), "the others go on");
+    }
+
     @Test void keyActionsSaveAndNotifyListeners() {
         client();
         int[] calls = {0};

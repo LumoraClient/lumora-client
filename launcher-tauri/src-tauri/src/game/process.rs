@@ -33,8 +33,8 @@ impl Slot {
     }
 }
 
-/// Locks the first free slot of the game folder.
-pub fn lock(game_dir: &Path, instance_id: &str, multiple: bool) -> GResult<Slot> {
+/// Locks the first free slot of the game folder. Several instances can share the folder, so the error names none.
+pub fn lock(game_dir: &Path, multiple: bool) -> GResult<Slot> {
     std::fs::create_dir_all(game_dir)?;
     for n in 1..=if multiple { MAX_SLOTS } else { 1 } {
         let name = if n == 1 { ".lumora-running.lock".to_string() } else { format!(".lumora-running-{n}.lock") };
@@ -43,7 +43,7 @@ pub fn lock(game_dir: &Path, instance_id: &str, multiple: bool) -> GResult<Slot>
             return Ok(Slot { number: n, _file: f });
         }
     }
-    Err(GameError::new("play.error.already_running", &[&instance_id]))
+    Err(if multiple { GameError::new("play.error.too_many", &[&MAX_SLOTS]) } else { GameError::new("play.already_running", &[]) })
 }
 
 /// Masks the access token and anything that looks like a token in a line of game output.
@@ -240,13 +240,17 @@ mod tests {
     #[test]
     fn slots_exclude_each_other() {
         let d = tempfile::tempdir().unwrap();
-        let a = lock(d.path(), "x", false).unwrap();
-        assert_eq!(lock(d.path(), "x", false).unwrap_err().key, "play.error.already_running");
-        let b = lock(d.path(), "x", true).unwrap();
+        let a = lock(d.path(), false).unwrap();
+        assert_eq!(lock(d.path(), false).unwrap_err().key, "play.already_running");
+        let b = lock(d.path(), true).unwrap();
         assert_eq!((a.number, b.number), (1, 2));
         assert_eq!(b.suffix(), "-2");
         drop(a);
-        assert_eq!(lock(d.path(), "x", false).unwrap().number, 1);
+        assert_eq!(lock(d.path(), false).unwrap().number, 1);
+        let all: Vec<Slot> = (0..MAX_SLOTS - 1).map(|_| lock(d.path(), true).unwrap()).collect();
+        assert_eq!(all.len() as u32 + 1, MAX_SLOTS);
+        let e = lock(d.path(), true).unwrap_err();
+        assert_eq!((e.key, e.args), ("play.error.too_many", vec![MAX_SLOTS.to_string()]));
     }
 
     /// A game that ignores the request to end, with a helper that does the same: both are gone after the grace time,

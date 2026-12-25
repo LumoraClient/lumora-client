@@ -37,6 +37,7 @@
     "NameTagIconMixin",
     "NameTagBesideMixin",
     "NameTagOwnMixin",
+    "NameTagMenuMixin",
     "TabListIconMixin",
     "TabListRenderMixin",
     "PlayerTabOverlayAccessor",

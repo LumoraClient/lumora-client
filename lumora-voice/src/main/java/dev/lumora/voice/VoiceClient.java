@@ -94,6 +94,8 @@ public final class VoiceClient implements AutoCloseable {
     private final Map<String, Long> lastReports = new HashMap<>();
     private String server = "";
     private int connectTicks;
+    /** Ticks until another world of the same address is looked at ({@link #worldChanged}); 0 = nothing to do. */
+    private int switchTicks;
     private boolean latched, lastEnabled, lastConnected;
     private volatile List<Nearby> nearby = List.of();
     private volatile String pausedFor;
@@ -224,7 +226,7 @@ public final class VoiceClient implements AutoCloseable {
         tabNames = null;
         var current = platform.server();
         String address = current.map(VoicePlatform.Server::address).orElse("");
-        if (!address.equals(server)) { disconnect(); server = address; connectTicks = 0; forgetSimple(); if (address.isEmpty()) plasmoRequested = false; audio.testing(false); }
+        if (!address.equals(server)) { disconnect(); server = address; connectTicks = switchTicks = 0; forgetSimple(); if (address.isEmpty()) plasmoRequested = false; audio.testing(false); }
         var activation = activation();
         audio.configure(config.audioSettings(activation));
         if (config.enabled != lastEnabled) { lastEnabled = config.enabled; disconnect(); connectTicks = 0; }
@@ -234,6 +236,7 @@ public final class VoiceClient implements AutoCloseable {
         // wait 1.5 s: by then the server has announced its plugin channels
         else if (connectTicks < CONNECT_DELAY_TICKS && ++connectTicks < CONNECT_DELAY_TICKS) { if (status == STATUS_OFF || connectTicks == 1) status = new VoiceText("lumoravoice.status.connecting", chosenService().label()); }
         else { status = VoiceText.NONE; connect(current.get()); }
+        if (switchTicks > 0 && --switchTicks == 0 && config.enabled && multiplayer) serverSwitched();
         watchPrivacy();
         if (plasmo.net() instanceof PlasmoVoiceConnection p && plasmoChannel != null) {
             p.flush(plasmoChannel::send);
@@ -263,6 +266,23 @@ public final class VoiceClient implements AutoCloseable {
         boolean connected = connected();
         for (var link : links) if (link.justConnected()) sendState(link);
         if (connected != lastConnected) { if (connected) notifySound(); lastConnected = connected; }
+    }
+
+    /**
+     * You entered a world or another dimension without leaving the address: behind a proxy this can be another server with
+     * its own voice chat. Its plugin channels are known a moment later, so {@link #serverSwitched} follows then.
+     */
+    public void worldChanged() { if (!server.isEmpty() && connectTicks >= CONNECT_DELAY_TICKS) switchTicks = CONNECT_DELAY_TICKS; }
+
+    /**
+     * Asks for the key of the server you are on now. The one that already knows you ignores it, a new one answers with its
+     * key, and the connection to the old voice server is replaced at once instead of after its timeout. What failed on the
+     * old server is tried again without the rest of its pause.
+     */
+    private void serverSwitched() {
+        svcUnanswered = 0;
+        for (var link : links) link.retryNow();
+        if (svcInit != null && wanted(svc) && offered(svc)) svcChannel.requestSecret();
     }
 
     /** The services your voice goes to: all connected ones, or only those in which you are in a private group or channel. */

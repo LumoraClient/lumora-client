@@ -1,5 +1,6 @@
 package dev.lumora.client.mixin;
 
+import dev.lumora.client.render.CosmeticsRender;
 import dev.lumora.core.extras.NameTagsModule;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.render.entity.EntityRenderDispatcher;
@@ -21,7 +22,8 @@ public abstract class NameTagOwnMixin {
     private Entity lumora$ownNameTag(EntityRenderDispatcher dispatcher) {
         Entity camera = dispatcher.field_11098;
         MinecraftClient mc = MinecraftClient.getInstance();
-        if (camera != null && camera == mc.player && NameTagsModule.showOwn() && mc.options.perspective != 0) {
+        if (camera != null && camera == mc.player && NameTagsModule.showOwn() && !CosmeticsRender.preview
+                && mc.options.perspective != 0) {
             return null;
         }
         return camera;

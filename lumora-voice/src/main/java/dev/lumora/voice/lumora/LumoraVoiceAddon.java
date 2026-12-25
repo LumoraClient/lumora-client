@@ -5,6 +5,8 @@ import dev.lumora.api.addon.LumoraAddon;
 import dev.lumora.api.chat.ChatMenuEntry;
 import dev.lumora.api.event.client.ClientStoppingEvent;
 import dev.lumora.api.event.client.ClientTickEvent;
+import dev.lumora.api.event.client.PlayerChangedEvent;
+import dev.lumora.api.event.client.WorldJoinEvent;
 import dev.lumora.api.input.Keybind;
 import dev.lumora.api.input.Keys;
 import dev.lumora.api.render.NameTags;
@@ -95,6 +97,8 @@ public final class LumoraVoiceAddon implements LumoraAddon {
             voice.tick();
             widget.update(game.inWorld());
         });
+        context.events().subscribe(WorldJoinEvent.class, e -> voice.worldChanged());
+        context.events().subscribe(PlayerChangedEvent.class, e -> voice.worldChanged());
         context.events().subscribe(ClientStoppingEvent.class, e -> voice.close());
         context.logger().info("LumoraVoice " + version + " on Minecraft " + context.lumora().minecraftVersion() + " enabled. The microphone opens only when requested.");
     }

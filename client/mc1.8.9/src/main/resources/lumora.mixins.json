@@ -23,6 +23,7 @@
     "OptionSliderWidgetSkinMixin",
     "NameTagIconMixin",
     "NameTagOwnMixin",
+    "NameTagMenuMixin",
     "TabListIconMixin",
     "TabListRenderMixin",
     "PlayerListHudAccessor",

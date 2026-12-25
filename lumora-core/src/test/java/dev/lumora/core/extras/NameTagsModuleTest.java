@@ -39,6 +39,16 @@ class NameTagsModuleTest {
     }
 
     @Test
+    void theFigureInTheInventoryHasNoTag() {
+        module.settings(new SettingsGroup("test."));
+        module.setActiveForTest(true);
+        NameTagsModule.menu(true);
+        assertFalse(NameTagsModule.showOwn());
+        NameTagsModule.menu(false);
+        assertTrue(NameTagsModule.showOwn(), "the world around the inventory keeps it");
+    }
+
+    @Test
     void backgroundColorOrNoneButPartsWithoutBoxStayWithout() {
         module.settings(new SettingsGroup("test."));
         module.setActiveForTest(true);

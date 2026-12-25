@@ -16,10 +16,17 @@ Das Modul „Chat“ kann viel mehr, und jede Funktion lässt sich einzeln absch
 - **AutoText:** Lege Nachrichten und Befehle auf Tasten, zum Beispiel Num 1 = /gamemode 1 oder K = „Hallo Freund“. Ein Knopf unten rechts im Chat, links neben den Emojis, öffnet die Liste. Es gehen auch Kombinationen aus bis zu drei Tasten oder ein Eintrag im Spielermenü (mittlere Maustaste), und {name} wird zum Namen des Spielers. Pro AutoText einstellbar: sofort senden oder nur ins Chatfeld schreiben, und ob er nur auf einem Server gilt.
 - **Emoji Chat steckt jetzt im Modul „Chat“** und ist kein eigenes Modul mehr. Deine bisherigen Einstellungen dafür bleiben erhalten.
 - **Einstellungen neu sortiert:** Der Chat hat jetzt Abschnitte wie „Compact Chat“, „Zeitstempel“ und „Verlauf“. Bei langen Einstellungen springt eine Leiste oben direkt zum Abschnitt.
+- **Behoben:** Mit „Eigenes Namensschild zeigen“ stand dein Namensschild in der Third-Person-Ansicht auch an deiner Figur im Inventar und in der Cosmetics-Vorschau. Dort ist es jetzt weg, in der Welt bleibt es.
 
 ### Launcher
 - **Live-Log:** Der Launcher zeigt jetzt live, was gerade passiert: jeden Schritt beim Starten mit Fortschritt und danach die Ausgabe des Spiels. Jede Instanz hat ihr eigenes Log, auch wenn mehrere gleichzeitig laufen. Oben steht, wo du gerade bist (z. B. „Im Hauptmenü“), dazu Laufzeit und „Beenden“. Das Log lässt sich durchsuchen, nach Warnungen und Fehlern filtern und kopieren. Du findest es über den Knopf „Live-Log“ unten, solange ein Spiel startet oder läuft, als Reiter bei jeder Instanz und unter Einstellungen › Fehlersuche.
 - **Aufgeräumte Navigation:** „Performance“ und „Builds“ sind jetzt Reiter in den Einstellungen, „Server“ ist ein Reiter unter „Entdecken“ neben Mods, Modpacks und den anderen. Am Funktionsumfang ändert sich nichts.
+- **Ältere Logs:** Neben dem Live-Log wählst du frühere Logs einer Instanz aus, auch gepackte, mit derselben Suche und denselben Filtern.
+- **Behoben:** Ein abgebrochener Start meldet nicht mehr „Start fehlgeschlagen“. Läuft schon ein anderes Spiel, nennt die Meldung nicht mehr das falsche Profil, sondern sagt, wo du mehrere Instanzen erlaubst.
+- **Behoben:** Wählst du als Datenordner den Ordner über deinem Lumora-Ordner (z. B. „.minecraft“), nimmt der Launcher den vorhandenen Lumora-Ordner darin, statt daneben neu anzufangen.
+
+### LumoraVoice 1.1.1 (Addon-Store)
+- **Behoben:** Beim Wechsel auf einen anderen Server hinter derselben Adresse fragt Simple Voice Chat den neuen Server sofort nach seinem Schlüssel, statt erst nach dem Verbindungsabbruch.
 
 ## 0.4.4 (2026-12-25)
 

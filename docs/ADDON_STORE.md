@@ -38,7 +38,7 @@ bleibt hier in `lumora-voice/`. Für eine neue Version `voiceVersion` in `lumora
 
 ```bash
 ./gradlew :lumora-voice:build
-node launcher-tauri/scripts/addons.mjs publish lumora-voice/build/libs/lumora-voice-1.1.0.jar --notes "…"
+node launcher-tauri/scripts/addons.mjs publish lumora-voice/build/libs/lumora-voice-1.1.1.jar --notes "…"
 ```
 
 - Die Einstellungen liegen weiter in `config/lumoravoice.json` der Instanz. Wer den eingebauten Sprachchat hatte, behält sie,

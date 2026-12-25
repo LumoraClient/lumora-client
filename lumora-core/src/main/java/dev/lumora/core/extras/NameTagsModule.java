@@ -22,6 +22,9 @@ public final class NameTagsModule implements LumoraAddon {
 
     private static volatile NameTagsModule active;
 
+    /** The figure of a menu is being drawn (render thread only). */
+    private static boolean menu;
+
     BooleanSetting own;
     BooleanSetting textShadow;
     BooleanSetting background;
@@ -60,10 +63,15 @@ public final class NameTagsModule implements LumoraAddon {
         return active;
     }
 
-    /** Whether the own name tag shows (third person only; the adapters check the camera). */
+    /** The version adapters: {@code true} while Minecraft draws the player in the inventory. */
+    public static void menu(boolean drawing) {
+        menu = drawing;
+    }
+
+    /** Whether the own name tag shows (third person only; the adapters check the camera), never in the inventory. */
     public static boolean showOwn() {
         NameTagsModule m = active;
-        return m != null && m.own.get();
+        return m != null && !menu && m.own.get();
     }
 
     /**

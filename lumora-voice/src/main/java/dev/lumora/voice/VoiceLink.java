@@ -75,6 +75,9 @@ final class VoiceLink {
         return waitTicks <= 0 || --waitTicks <= 0;
     }
 
+    /** Another server may have what the last one had not: the next {@link #tend} starts without the rest of the pause. */
+    void retryNow() { if (net == null && answerTicks == 0) waitTicks = failures = 0; }
+
     private void failed() { waitTicks = RETRY_SECONDS[Math.min(failures++, RETRY_SECONDS.length - 1)] * 20; }
 
     /** Whether an earlier attempt failed. */

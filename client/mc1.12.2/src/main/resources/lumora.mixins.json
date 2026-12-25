@@ -26,6 +26,7 @@
     "RecipeJarFileSystemMixin",
     "NameTagIconMixin",
     "NameTagOwnMixin",
+    "NameTagMenuMixin",
     "NameTagBesideMixin",
     "TabListIconMixin",
     "TabListRenderMixin",

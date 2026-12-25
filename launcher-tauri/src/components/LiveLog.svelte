@@ -5,7 +5,7 @@
   import { onMount, tick, untrack } from "svelte";
   import { api } from "../lib/api";
   import { language, t, te } from "../lib/i18n";
-  import { ERROR, LAUNCHER, livelog, WARN, type LogLine, type LogSession } from "../lib/livelog";
+  import { ERROR, LAUNCHER, livelog, WARN, type LogLine, type LogSession, type OldLog } from "../lib/livelog";
   import { play } from "../lib/play.svelte";
   import Icon from "./Icon.svelte";
   import MessageDialog from "./MessageDialog.svelte";
@@ -46,6 +46,9 @@
   let copied = $state(false);
   let failure = $state<{ title: string; text: string } | null>(null);
   let box = $state<HTMLDivElement>();
+  let older = $state.raw<OldLog[]>([]);
+  /** File name of the older log shown instead of a live one. */
+  let old = $state("");
 
   let all: LogLine[] = [];
   let next = 0;
@@ -56,6 +59,8 @@
   let round = 0;
 
   const session = $derived(sessions.find((s) => s.id === current) ?? null);
+  /** Whose older logs are offered. */
+  const owner = $derived(instance ?? session?.instance ?? null);
   const active = (s: LogSession) => s.ended === null;
   const name = (s: LogSession) => play.instances.find((i) => i.key === s.instance)?.name ?? s.instance;
   const needle = $derived(query.trim().toLowerCase());
@@ -68,14 +73,15 @@
     const mine = ++round;
     if (!document.hidden) {
       try {
-        const c = await livelog.read(current ?? NONE, next);
+        const c = await livelog.read(old ? NONE : (current ?? NONE), next);
         if (!alive || mine !== round) return;
         now = Date.now();
         const list = instance === null ? c.sessions : c.sessions.filter((s) => s.instance === instance);
-        const wanted = choose(list);
+        // who reads an older log is not taken away from it
+        const wanted = old ? current : choose(list);
         sessions = list;
         if (wanted !== current) return open(wanted);
-        if (current !== null) {
+        if (current !== null && !old) {
           file = c.file;
           next = c.next;
           if (c.reset || c.lines.length) append(c.lines, c.reset);
@@ -99,12 +105,46 @@
   }
 
   function open(id: number | null) {
+    old = "";
     current = id;
     next = 0;
     file = null;
     follow = true;
     append([], true);
     poll();
+  }
+
+  // ---- older logs
+
+  // the list is read again when a run has ended
+  $effect(() => {
+    const key = owner;
+    void session?.ended;
+    if (!key) return void (older = []);
+    livelog.older(key).then(
+      (list) => key === owner && (older = list),
+      () => key === owner && (older = []),
+    );
+  });
+
+  async function openOld(name: string) {
+    if (!name) return open(current);
+    if (!owner) return;
+    const mine = ++round;
+    clearTimeout(timer);
+    old = name;
+    follow = true;
+    append([], true);
+    try {
+      const lines = await livelog.readOlder(owner, name);
+      if (!alive || old !== name) return;
+      append(lines, true);
+    } catch (e) {
+      if (!alive || old !== name) return;
+      failure = { title: t("livelog.older"), text: te(e) };
+      return open(current);
+    }
+    if (mine === round) poll();
   }
 
   // ---- the lines as blocks
@@ -174,11 +214,13 @@
   }
 
   function folder() {
-    livelog.openFolder(current ?? LAUNCHER).catch((e) => (failure = { title: t("common.open_folder"), text: te(e) }));
+    const opened = old && owner ? livelog.openOlder(owner) : livelog.openFolder(current ?? LAUNCHER);
+    opened.catch((e) => (failure = { title: t("common.open_folder"), text: te(e) }));
   }
 
   // ---- texts
 
+  const date = (ms: number) => new Date(ms).toLocaleString(language.replace("_", "-"), { dateStyle: "medium", timeStyle: "short" });
   const time = (ms: number) => new Date(ms).toLocaleTimeString(language.replace("_", "-"), { hour: "2-digit", minute: "2-digit" });
 
   function duration(s: LogSession): string {
@@ -198,6 +240,7 @@
   function doing(s: LogSession): string {
     if (s.state === "running") return s.place ?? t("livelog.state.running");
     if (s.state === "failed") return t("play.failed");
+    if (s.state === "cancelled") return s.stage;
     if (s.state === "exited" && !s.exitCode) return t("livelog.state.ended");
     return s.detail && s.detail !== s.stage ? `${s.stage}  ·  ${s.detail}` : s.stage;
   }
@@ -216,20 +259,30 @@
 </script>
 
 <div class="live">
-  {#if instance === null || sessions.length > 1}
+  {#if instance === null || sessions.length > 1 || older.length}
+    <div class="sources">
+    {#if instance === null || sessions.length > 1 || (old && sessions.length)}
     <div class="segmented" role="group" aria-label={t("livelog.title")}>
       {#each sessions as s (s.id)}
-        <button class="source" class:on={s.id === current} aria-pressed={s.id === current} onclick={() => open(s.id)}>
+        <button class="source" class:on={!old && s.id === current} aria-pressed={!old && s.id === current} onclick={() => open(s.id)}>
           <span class="dot {tone(s)}"></span>{instance === null ? name(s) : ""}<span class="when">{time(s.started)}</span>
         </button>
       {/each}
       {#if instance === null}
-        <button class="source" class:on={current === LAUNCHER} aria-pressed={current === LAUNCHER} onclick={() => open(LAUNCHER)}>{t("livelog.launcher")}</button>
+        <button class="source" class:on={!old && current === LAUNCHER} aria-pressed={!old && current === LAUNCHER} onclick={() => open(LAUNCHER)}>{t("livelog.launcher")}</button>
       {/if}
+    </div>
+    {/if}
+    {#if older.length}
+      <select value={old} aria-label={t("livelog.older")} onchange={(e) => openOld(e.currentTarget.value)}>
+        <option value="">{t("livelog.older")}</option>
+        {#each older as o (o.name)}<option value={o.name}>{date(o.written)}</option>{/each}
+      </select>
+    {/if}
     </div>
   {/if}
 
-  {#if session}
+  {#if session && !old}
     <div class="card now">
       <span class="dot {tone(session)}"></span>
       <div class="text">
@@ -251,7 +304,7 @@
     </div>
   {/if}
 
-  {#if current === null}
+  {#if current === null && !old}
     <div class="card empty">
       <Icon kind="terminal" size={22} color="var(--muted)" />
       <div class="muted">{t("livelog.none")}</div>
@@ -271,7 +324,7 @@
       </div>
       <span class="grow"></span>
       <button class="with-icon" onclick={copy}><Icon kind={copied ? "check" : "copy"} size={14} />{t(copied ? "livelog.copied" : "livelog.copy")}</button>
-      <button class="with-icon" title={file ?? ""} onclick={folder}><Icon kind="folder" size={14} />{t("livelog.folder")}</button>
+      <button class="with-icon" title={old || (file ?? "")} onclick={folder}><Icon kind="folder" size={14} />{t("livelog.folder")}</button>
     </div>
 
     <div class="card log">
@@ -305,6 +358,18 @@
     flex-direction: column;
     gap: 12px;
     min-height: 0;
+  }
+
+  .sources {
+    display: flex;
+    flex: none;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .sources select {
+    max-width: 220px;
   }
 
   .source {
