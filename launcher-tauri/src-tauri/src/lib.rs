@@ -572,6 +572,7 @@ pub fn run() {
             legacy::remove_program(&launcher_dir);
             discord::start(app.handle());
             social::apply(app.handle());
+            builds::stay_signed_in(app.handle());
             Ok(())
         })
         .on_window_event(|window, event| {

@@ -229,6 +229,10 @@ node launcher-tauri/scripts/builds.mjs launcher --notes notes.md --token-file <a
 node launcher-tauri/scripts/builds.mjs launcher-status 0.4.0 active --token-file <admin-token>
 ```
 
-Den GitHub-Release braucht es weiterhin: Launcher bis 0.3.107 kennen nur ihn, und die Release-Seite ist der Weg von Hand. Eine
+**Vorabversion zum Testen:** `lumora.version` mit Zusatz, zum Beispiel `0.4.4-beta.1`, `gradlew :launcher:releaseDist` und dann `builds.mjs launcher
+--prerelease`. Sie bekommt nur, wer in den Einstellungen den Update-Kanal „Vorabversion“ gewählt hat. Ein GitHub-Release ist dafür
+nicht nötig.
+
+Den GitHub-Release braucht es für offizielle Versionen weiterhin: Launcher bis 0.3.107 kennen nur ihn, und die Release-Seite ist der Weg von Hand. Eine
 fehlerhafte Version an beiden Orten zurückziehen: `launcher-status 0.4.0 withdrawn` und den GitHub-Release als Entwurf setzen.
 Solange der Server noch eine andere Version kennt, entscheidet er allein.

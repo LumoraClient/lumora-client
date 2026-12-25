@@ -363,3 +363,79 @@ async fn clean_up_keeps_what_is_still_needed() {
     assert_eq!(m.update(P, &all(), &from(&api)).await.unwrap(), None);
     assert!(m.channel(P).active.is_none());
 }
+
+/// Snapshots for the session "new" only, production builds for everyone; sessions that ended are refused everywhere.
+async fn sessions() -> (Server, Arc<ReleaseApi>) {
+    let s = Server::start().await;
+    let answer = |r: &Request| {
+        let session = r.headers.get("authorization").map(|v| v.to_str().unwrap().to_string());
+        let snapshot = r.url.query() == Some("channel=snapshot") || r.url.path().contains("snapshot");
+        match session.as_deref() {
+            Some("Bearer new") => ResponseTemplate::new(200),
+            Some("Bearer user") if snapshot => ResponseTemplate::new(403),
+            None if !snapshot => ResponseTemplate::new(200),
+            _ => ResponseTemplate::new(401),
+        }
+        .set_body_json(json!({"builds": []}))
+    };
+    Mock::given(method("GET")).and(path("/api/v1/builds")).respond_with(answer).mount(&s.http).await;
+    let api = Arc::new(s.api());
+    api.set_token(Some("old".into()));
+    (s, api)
+}
+
+/// Signs in with the next of `tokens` whenever the session ended; returns how often that happened.
+fn renew_with(api: &Arc<ReleaseApi>, tokens: &'static [Option<&'static str>]) -> Arc<Mutex<usize>> {
+    let (count, weak) = (Arc::new(Mutex::new(0)), Arc::downgrade(api));
+    let n = count.clone();
+    api.on_session_end(move || {
+        let (n, api) = (n.clone(), weak.upgrade().unwrap());
+        Box::pin(async move {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+            let i = *n.lock().unwrap();
+            *n.lock().unwrap() = i + 1;
+            if let Some(t) = tokens[i.min(tokens.len() - 1)] {
+                api.set_token(Some(t.into()));
+            }
+        })
+    });
+    count
+}
+
+#[tokio::test]
+async fn an_ended_session_is_renewed_once_for_all_requests() {
+    let (_s, api) = sessions().await;
+    let renewed = renew_with(&api, &[Some("new")]);
+    // production needs no session: nobody has to sign in again for it
+    api.builds(P).await.unwrap();
+    assert_eq!(*renewed.lock().unwrap(), 0);
+    let (a, b, c) = tokio::join!(api.builds(Channel::Snapshot), api.builds(Channel::Snapshot), api.builds(Channel::Snapshot));
+    assert!(a.is_ok() && b.is_ok() && c.is_ok());
+    assert_eq!(*renewed.lock().unwrap(), 1);
+    // the next session ends as well
+    api.set_token(Some("old again".into()));
+    api.builds(Channel::Snapshot).await.unwrap();
+    assert_eq!(*renewed.lock().unwrap(), 2);
+}
+
+#[tokio::test]
+async fn a_failed_renewal_is_tried_again_with_the_next_request() {
+    let (_s, api) = sessions().await;
+    let renewed = renew_with(&api, &[None, Some("also ended"), Some("new")]);
+    for n in 1..=2 {
+        assert!(matches!(api.builds(Channel::Snapshot).await, Err(Error::NotAllowed)));
+        assert_eq!(*renewed.lock().unwrap(), n, "one try per request");
+    }
+    api.builds(Channel::Snapshot).await.unwrap();
+}
+
+#[tokio::test]
+async fn without_the_permission_or_an_account_nobody_signs_in_again() {
+    let (_s, api) = sessions().await;
+    let renewed = renew_with(&api, &[Some("new")]);
+    api.set_token(Some("user".into()));
+    assert!(matches!(api.builds(Channel::Snapshot).await, Err(Error::NotAllowed)));
+    api.set_token(None);
+    assert!(matches!(api.builds(Channel::Snapshot).await, Err(Error::NotAllowed)));
+    assert_eq!(*renewed.lock().unwrap(), 0);
+}

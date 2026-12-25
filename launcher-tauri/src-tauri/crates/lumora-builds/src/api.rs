@@ -1,9 +1,10 @@
 //! Client of the release API (`/api/v1`). What the account may see is decided by the server alone.
 
-use std::sync::RwLock;
+use std::sync::{OnceLock, RwLock};
 use std::time::Duration;
 
 use base64::Engine;
+use futures_util::future::BoxFuture;
 use reqwest::header::RANGE;
 use serde::{Deserialize, Serialize};
 use url::Url;
@@ -67,10 +68,25 @@ struct SignedManifest {
     signature: String,
 }
 
+/// Signs the same account in again, with [`ReleaseApi::challenge`] and [`ReleaseApi::sign_in`].
+type Renew = Box<dyn Fn() -> BoxFuture<'static, ()> + Send + Sync>;
+
+/// The session of the signed-in account. The server ends it after an hour, and when it restarts.
+#[derive(Clone, PartialEq)]
+enum Session {
+    None,
+    Active(String),
+    /// Refused by the server: what needs a permission has to sign in again.
+    Ended,
+}
+
 pub struct ReleaseApi {
     http: reqwest::Client,
     base: Url,
-    token: RwLock<Option<String>>,
+    session: RwLock<Session>,
+    renew: OnceLock<Renew>,
+    /// Several downloads may notice the end of the session at once; only one of them signs in.
+    renewing: tokio::sync::Mutex<()>,
 }
 
 impl ReleaseApi {
@@ -81,30 +97,65 @@ impl ReleaseApi {
         if !(base.scheme() == "https" || (base.scheme() == "http" && local)) || !base.path().ends_with('/') {
             return Err(Error::Network("the release server needs an https address ending with /".into()));
         }
-        Ok(Self { http, base, token: RwLock::new(None) })
+        Ok(Self { http, base, session: RwLock::new(Session::None), renew: OnceLock::new(), renewing: tokio::sync::Mutex::default() })
     }
 
     /// The short-lived session of the signed-in account; none: only what everyone may see.
     pub fn set_token(&self, token: Option<String>) {
-        *self.token.write().unwrap_or_else(|e| e.into_inner()) = token;
+        *self.session.write().unwrap_or_else(|e| e.into_inner()) = token.map_or(Session::None, Session::Active);
+    }
+
+    /// How to sign in again when the session ended. Only the first call counts.
+    pub fn on_session_end(&self, renew: impl Fn() -> BoxFuture<'static, ()> + Send + Sync + 'static) {
+        let _ = self.renew.set(Box::new(renew));
+    }
+
+    fn session(&self) -> Session {
+        self.session.read().unwrap_or_else(|e| e.into_inner()).clone()
+    }
+
+    /// Whether there is a session again after it ended.
+    async fn renewed(&self) -> bool {
+        let Some(renew) = self.renew.get() else { return false };
+        let _one = self.renewing.lock().await;
+        if self.session() == Session::Ended {
+            renew().await;
+        }
+        matches!(self.session(), Session::Active(_))
     }
 
     async fn get(&self, path: &str, from: u64) -> Result<reqwest::Response> {
         let url = self.base.join(path).map_err(|e| Error::Network(e.to_string()))?;
+        let mut tried = false;
         loop {
-            let token = self.token.read().unwrap_or_else(|e| e.into_inner()).clone();
+            let session = self.session();
             let mut r = self.http.get(url.clone());
-            if let Some(t) = &token {
+            if let Session::Active(t) = &session {
                 r = r.bearer_auth(t);
             }
             if from > 0 {
                 r = r.header(RANGE, format!("bytes={from}-"));
             }
             let res = send(r).await?;
-            if res.status().as_u16() == 401 && token.is_some() {
-                // the session ended: what everyone may see still works without it
-                self.set_token(None);
-                continue;
+            if res.status().as_u16() == 401 {
+                match session {
+                    // what everyone may see still works without a session
+                    Session::Active(_) => {
+                        let mut now = self.session.write().unwrap_or_else(|e| e.into_inner());
+                        // another request may have signed in again meanwhile
+                        if *now == session {
+                            *now = Session::Ended;
+                        }
+                        continue;
+                    }
+                    Session::Ended if !tried => {
+                        tried = true;
+                        if self.renewed().await {
+                            continue;
+                        }
+                    }
+                    _ => {}
+                }
             }
             return check(res);
         }

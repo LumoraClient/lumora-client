@@ -18,6 +18,7 @@ use crate::game::error::{GResult, GameError};
 use crate::game::hashing::Expected;
 use crate::game::install::Report;
 use crate::i18n::t;
+use crate::accounts::Account;
 use crate::{AppState, UiError};
 
 pub const API: &str = "https://lumora.jardateien.de/api/v1/";
@@ -379,6 +380,27 @@ async fn sign_in(app: &AppHandle) {
     }
     *lock(&b.access) = None;
     b.api.set_token(None);
+    log_in(app, account).await;
+}
+
+/// The release server ends a session after an hour and when it restarts: signs in again as soon as something needs it.
+pub fn stay_signed_in(app: &AppHandle) {
+    let handle = app.clone();
+    app.state::<AppState>().game.builds().api.on_session_end(move || {
+        let app = handle.clone();
+        Box::pin(async move {
+            let list = app.state::<AppState>().accounts.list();
+            if let Some(account) = list.accounts.into_iter().find(|a| Some(&a.uuid) == list.active.as_ref()) {
+                log::info!("The session at the release server ended, signing in again");
+                log_in(&app, account).await;
+            }
+        })
+    });
+}
+
+async fn log_in(app: &AppHandle, account: Account) {
+    let state = app.state::<AppState>();
+    let b = state.game.builds();
     // a join of Lumora Social at the same moment replaces ours at Mojang: a second try is enough then
     for attempt in 1..=2 {
         let id = match b.api.challenge(&account.username).await {
