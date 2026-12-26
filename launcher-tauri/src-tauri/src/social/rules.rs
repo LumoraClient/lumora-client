@@ -146,8 +146,9 @@ mod tests {
         assert_eq!((color(0xF5B342), color(1)), (0xF5B342, 0x18B4CC));
         assert!(id("ab12", 24) && !id("AB", 24) && !id("", 24));
         assert_eq!(dm("b", "a"), dm("a", "b"));
-        assert!(server_id(&"0f".repeat(21)) && server_id(&"0f".repeat(32)));
-        assert!(!server_id(&"0".repeat(41)) && !server_id(&"0".repeat(65)) && !server_id(&"0F".repeat(32)) && !server_id(&"-".repeat(42)));
+        assert!(server_id(&"0f".repeat(20)));
+        assert!(!server_id(&"f0".repeat(20)), "could be the hash of a Minecraft server");
+        assert!(!server_id(&"0".repeat(39)) && !server_id(&"0f".repeat(32)) && !server_id(&"0F".repeat(20)) && !server_id(""));
         assert_eq!((group_id("g:x1"), group_id("dm:a:b"), group_id("g:")), (Some("x1"), None, None));
     }
 }
