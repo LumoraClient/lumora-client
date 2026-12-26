@@ -13,7 +13,9 @@ public enum CosmeticCategory {
     HATS,
     ACCESSORIES,
     EFFECTS,
-    COMPANIONS;
+    COMPANIONS,
+    /** Symbols and titles at the player's name (no model). */
+    NAMES;
 
     public String id() {
         return name().toLowerCase(Locale.ROOT);

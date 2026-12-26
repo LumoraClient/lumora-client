@@ -5,6 +5,7 @@ import dev.lumora.client.anim.SwingAnimation;
 import dev.lumora.client.gui.LumoraHubScreen;
 import dev.lumora.client.gui.LumoraFont;
 import dev.lumora.client.gui.SettingsScreen;
+import dev.lumora.core.cosmetics.CosmeticsCheck;
 import net.minecraft.network.chat.Component;
 import dev.lumora.client.hud.HudEditorScreen;
 import dev.lumora.client.zoom.LumoraZoom;
@@ -66,6 +67,8 @@ public final class SmokeTest {
     /** The same for particles, weather, block entities and players ({@code -Dlumora.perfBench=render}). */
     private RenderBenchHost renderBench;
     private int worldStep;
+    /** The cosmetics check runs ({@link CosmeticsSmoke}). */
+    private boolean cosmetics;
     /** Lumora's world loading screen was captured once. */
     private boolean loadingShot;
     private String savedSwing;
@@ -296,6 +299,9 @@ public final class SmokeTest {
                         LumoraFont.apply(mc, false);
                         return null;
                     }, 160));
+                    if (CosmeticsCheck.ONLY) {
+                        pending.clear();
+                    }
                     phase = Phase.SHOTS;
                     ticks = 0;
                 }
@@ -378,6 +384,9 @@ public final class SmokeTest {
                 phase = Phase.IN_WORLD;
                 ticks = 0;
                 worldStep = 0;
+                if (CosmeticsCheck.ONLY) {
+                    startCosmetics(mc);
+                }
             }
             case IN_WORLD -> {
                 if (renderBench != null) {
@@ -477,6 +486,14 @@ public final class SmokeTest {
             worldResult = "failed: player disappeared";
             phase = Phase.DONE;
             finish(mc);
+            return;
+        }
+        if (cosmetics) {
+            // module "Cosmetics & Emotes", the last step of every version
+            if (CosmeticsSmoke.step(mc, ticks, extraProblems, name -> screenshot(mc, name))) {
+                phase = Phase.DONE;
+                finish(mc);
+            }
             return;
         }
         if (worldStep < modes.length) {
@@ -772,49 +789,8 @@ public final class SmokeTest {
                 worldStep++;
                 ticks = 0;
             }
-        } else if (worldStep == modes.length + 16) {
-            // module "Cosmetics & Emotes": worn cosmetics from behind and in front, two emotes, menu, wheel, emote menu
-            if (ticks == 1) {
-                if (!CosmeticsSmoke.start(mc, extraProblems)) {
-                    worldStep++;
-                    ticks = 0;
-                }
-            } else if (ticks == 12) {
-                screenshot(mc, "cosmetics-back");
-                CosmeticsSmoke.front(mc);
-                CosmeticsSmoke.options();
-            } else if (ticks == 18) {
-                screenshot(mc, "cosmetics-front");
-                CosmeticsSmoke.checkDrawn(extraProblems);
-                CosmeticsSmoke.emote("wave", extraProblems);
-            } else if (ticks == 27) {
-                CosmeticsSmoke.checkPosed(extraProblems);
-                screenshot(mc, "emote-wave");
-                CosmeticsSmoke.emote("sit", extraProblems);
-            } else if (ticks == 40) {
-                screenshot(mc, "emote-sit");
-                CosmeticsSmoke.openMenu(extraProblems);
-            } else if (ticks == 52) {
-                screenshot(mc, "cosmetics-menu");
-                CosmeticsSmoke.openWheel(mc);
-            } else if (ticks == 60) {
-                screenshot(mc, "emote-wheel");
-                CosmeticsSmoke.openEmotes(mc);
-            } else if (ticks == 70) {
-                screenshot(mc, "emote-menu");
-                CosmeticsSmoke.openWheelEditor(mc);
-            } else if (ticks == 78) {
-                screenshot(mc, "emote-wheel-edit");
-                CosmeticsSmoke.openPicker(mc);
-            } else if (ticks == 86) {
-                screenshot(mc, "emote-picker");
-                CosmeticsSmoke.finish(mc, extraProblems);
-                worldStep++;
-                ticks = 0;
-            }
-        } else if (worldStep == modes.length + 17 && ticks >= 5) {
-            phase = Phase.DONE;
-            finish(mc);
+        } else if (worldStep == modes.length + 16 && ticks >= 5) {
+            startCosmetics(mc);
         }
     }
 
@@ -827,6 +803,20 @@ public final class SmokeTest {
         } catch (ReflectiveOperationException | RuntimeException e) {
             return true; // cannot tell: no false alarm
         }
+    }
+
+    /** Free space and a level view for the cosmetics check, which ends the smoke test. */
+    private void startCosmetics(Minecraft mc) {
+        if (mc.player != null) {
+            mc.player.setXRot(0f);
+            mc.player.xRotO = 0f;
+        }
+        PerfBench.command(mc, "execute at @p run fill ~-6 ~ ~-6 ~6 ~3 ~6 air");
+        if (CosmeticsCheck.ONLY) {
+            worldResult = "PASSED: demo world, cosmetics only";
+        }
+        cosmetics = true;
+        ticks = 0;
     }
 
     private void screenshot(Minecraft mc, String name) {

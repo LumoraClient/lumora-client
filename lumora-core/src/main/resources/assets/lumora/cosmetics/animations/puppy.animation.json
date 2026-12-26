@@ -1,0 +1,41 @@
+{
+	"format_version": "1.8.0",
+	"animations": {
+		"animation.lumora.puppy.idle": {
+			"loop": true,
+			"animation_length": 4,
+			"bones": {
+				"pup_tail": {
+					"rotation": [0, "math.sin(query.anim_time * 720) * 28", 0]
+				},
+				"pup_head": {
+					"rotation": ["math.sin(query.anim_time * 90) * 5", "math.sin(query.anim_time * 45) * 25", "math.max(0, math.sin(query.anim_time * 90 + 60)) * 12"]
+				}
+			}
+		},
+		"animation.lumora.puppy.walk": {
+			"loop": true,
+			"animation_length": 0.5,
+			"bones": {
+				"pup": {
+					"position": [0, "math.abs(math.sin(query.anim_time * 720)) * 1.2", 0]
+				},
+				"pup_tail": {
+					"rotation": [20, "math.sin(query.anim_time * 1440) * 18", 0]
+				},
+				"pup_leg_a": {
+					"rotation": ["math.sin(query.anim_time * 720) * 40", 0, 0]
+				},
+				"pup_leg_b": {
+					"rotation": ["-math.sin(query.anim_time * 720) * 40", 0, 0]
+				},
+				"pup_leg_c": {
+					"rotation": ["-math.sin(query.anim_time * 720) * 40", 0, 0]
+				},
+				"pup_leg_d": {
+					"rotation": ["math.sin(query.anim_time * 720) * 40", 0, 0]
+				}
+			}
+		}
+	}
+}

@@ -32,6 +32,11 @@ final class PreviewPanel {
     }
 
     void draw(HudGraphics g, UiHost host, int x, int y, int w, int h, int mx, int my) {
+        draw(g, host, x, y, w, h, 0, 1, mx, my);
+    }
+
+    /** {@code headroom}: free strip above the player (its name); {@code scale}: size at zoom 1, below 1 leaves room for hats. */
+    void draw(HudGraphics g, UiHost host, int x, int y, int w, int h, int headroom, float scale, int mx, int my) {
         this.x = x;
         this.y = y;
         this.w = w;
@@ -39,7 +44,7 @@ final class PreviewPanel {
         g.card(x, y, w, h, 6, 0xFF0E1219, Ui.BORDER);
         // floor shadow
         g.fill(x + w / 2 - w / 4, y + h - 22, x + w / 2 + w / 4, y + h - 20, 0x40000000);
-        boolean drawn = host.drawPreview(g, x + 2, y + 2, w - 4, h - 16, yaw, pitch, zoom);
+        boolean drawn = host.drawPreview(g, x + 2, y + 2 + headroom, w - 4, h - 16 - headroom, yaw, pitch, zoom * scale);
         if (!drawn) {
             int ty = y + h / 2 - 12;
             for (String line : Ui.wrap(g, host.tr("lumora.cosmetics.preview.no_world"), w - 16, 4)) {

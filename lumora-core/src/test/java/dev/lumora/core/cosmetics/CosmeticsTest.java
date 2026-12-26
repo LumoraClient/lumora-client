@@ -229,7 +229,7 @@ class CosmeticsTest {
         // every cosmetic builds a mesh in every player state
         PlayerInput in = new PlayerInput();
         Cosmetics cos = new Cosmetics(r, new CosmeticsState(null));
-        List<String> all = r.cosmetics().stream().map(CosmeticDefinition::id).toList();
+        List<String> all = r.cosmetics().stream().filter(d -> d.nameStyle() == null).map(CosmeticDefinition::id).toList();
         for (String state : List.of("idle", "walk", "air", "sneak")) {
             in.reset();
             in.self = true;
@@ -423,10 +423,108 @@ class CosmeticsTest {
         // variants of the start set exist as textures
         for (CosmeticDefinition d : r.cosmetics()) {
             for (CosmeticDefinition.Variant v : d.variants()) {
+                if (d.nameStyle() != null) {
+                    assertNotNull(NameStyle.Color.of(v.id(), null), d.id() + ": " + v.id() + " is no chat colour");
+                    continue;
+                }
                 String path = "/assets/" + v.texture().replace("lumora:", "lumora/");
                 assertNotNull(CosmeticsTest.class.getResourceAsStream(path), path);
             }
         }
+    }
+
+    /** Every place has something built in, and one of each can be worn at the same time, by oneself and by others. */
+    @Test
+    void everySlotCanBeFilledAtOnce() {
+        CosmeticRegistry r = new CosmeticRegistry(null);
+        r.loadBuiltIn();
+        Cosmetics c = new Cosmetics(r, new CosmeticsState(null));
+        for (CosmeticSlot s : CosmeticSlot.values()) {
+            CosmeticDefinition d = r.cosmetics().stream().filter(x -> x.slot().equals(s.id())).findFirst().orElse(null);
+            assertNotNull(d, "nothing for " + s);
+            c.equip(d);
+        }
+        int slots = CosmeticSlot.values().length;
+        assertEquals(slots, c.state().equipped().size(), "no place pushes out another");
+        for (CosmeticDefinition d : r.cosmetics()) {
+            assertNotNull(CosmeticSlot.of(d.slot()), d.id() + " has an unknown place " + d.slot());
+        }
+        PlayerInput in = new PlayerInput();
+        in.self = true;
+        in.id = UUID.randomUUID();
+        assertEquals(slots - 2, c.frame(in).count(), "all but name tag and title are drawn at the model");
+        // the whole outfit survives the server's rules and shows on another client
+        CosmeticsSync sync = new CosmeticsSync(c, () -> null, () -> null);
+        com.google.gson.JsonArray sent = dev.lumora.social.Rules.cosmetics(sync.ownLoadout());
+        assertEquals(slots, sent.size());
+        Cosmetics viewer = new Cosmetics(r, new CosmeticsState(null));
+        CosmeticsSync viewerSync = new CosmeticsSync(viewer, () -> null, () -> null);
+        viewer.remote(viewerSync);
+        UUID other = UUID.fromString("0f8fad5b-d9cb-469f-a165-70867728950e");
+        viewerSync.loadout("0f8fad5bd9cb469fa16570867728950e", sent);
+        in.reset();
+        in.id = other;
+        assertEquals(slots - 2, viewer.frame(in).count());
+        assertEquals(2, viewer.names(other).size());
+        assertTrue(viewerSync.anyNames());
+        viewer.options(true, false, true, true);
+        assertTrue(viewer.names(other).isEmpty(), "cosmetics of others are hidden, names too");
+    }
+
+    /** The in-game check wears something at every place. */
+    @Test
+    void inGameCheckCoversEverySlot() {
+        CosmeticRegistry r = new CosmeticRegistry(null);
+        r.loadBuiltIn();
+        assertEquals(java.util.Arrays.stream(CosmeticSlot.values()).map(CosmeticSlot::id).sorted().toList(),
+                CosmeticsCheck.WEAR.stream().map(id -> r.cosmetic(id).slot()).sorted().toList());
+    }
+
+    @Test
+    void slotNamesAndAliases() {
+        assertEquals(CosmeticSlot.HEAD, CosmeticSlot.of("head_top"));
+        assertEquals(CosmeticSlot.SHOULDER_PET, CosmeticSlot.of("shoulder"));
+        assertEquals(CosmeticSlot.PARTICLES, CosmeticSlot.of("trail"));
+        assertNull(CosmeticSlot.of("my_own"));
+        assertEquals("my_own", CosmeticSlot.normalize("my_own"));
+    }
+
+    @Test
+    void symbolAndTitleAtTheName(@TempDir Path dir) throws Exception {
+        Path mine = Files.createDirectories(dir.resolve("cosmetics/my_title"));
+        Files.writeString(mine.resolve("cosmetic.json"), "{\"title\": \"\u00a74Chef\u00a7l\", \"color\": \"red\"}");
+        List<String> warnings = new ArrayList<>();
+        CosmeticRegistry r = new CosmeticRegistry(warnings::add);
+        r.loadBuiltIn();
+        r.loadCustom(dir);
+        assertEquals(List.of(), warnings);
+        Cosmetics c = new Cosmetics(r, new CosmeticsState(null));
+        CosmeticNames names = new CosmeticNames(c, key -> key.endsWith("title_legend") ? "Legende" : key);
+        dev.lumora.core.render.NameTagRegistry tags = new dev.lumora.core.render.NameTagRegistry(null);
+        assertFalse(tags.active());
+        dev.lumora.api.Registration reg = tags.registerFallback(names);
+        assertTrue(tags.active());
+        UUID me = UUID.randomUUID();
+        c.self(me);
+        assertTrue(tags.icon(me, dev.lumora.api.render.NameTags.Place.WORLD).isEmpty());
+        c.equip(r.cosmetic("tag_star"));
+        c.equip(r.cosmetic("title_legend"));
+        c.state().setOptions("title_legend", CosmeticsState.Options.DEFAULT.withVariant("cyan"));
+        assertEquals("\u2605", tags.icon(me, dev.lumora.api.render.NameTags.Place.WORLD).orElseThrow().glyph());
+        assertEquals("\u2605 Legende", tags.icon(me, dev.lumora.api.render.NameTags.Place.TAB_LIST).orElseThrow().glyph());
+        assertEquals("\u00a7bLegende", tags.lines(me).orElseThrow().above());
+        assertTrue(tags.lines(UUID.randomUUID()).isEmpty(), "only the own name");
+        // an own title replaces it: formatting codes are taken out, and it is not sent
+        c.equip(r.cosmetic("custom:my_title"));
+        assertEquals("\u00a7c4Chefl", tags.lines(me).orElseThrow().above());
+        assertEquals(1, new CosmeticsSync(c, () -> null, () -> null).ownLoadout().size());
+        // only a title and a symbol: nothing to draw at the model
+        PlayerInput in = new PlayerInput();
+        in.self = true;
+        in.id = me;
+        assertNull(c.frame(in));
+        reg.unregister();
+        assertFalse(tags.active());
     }
 
     private static void sleep(long ms) {

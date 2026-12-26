@@ -43,6 +43,10 @@ public final class Cosmetics {
     public record Worn(String id, CosmeticsState.Options options) {
     }
 
+    /** A worn cosmetic with its definition. */
+    public record WornDefinition(CosmeticDefinition definition, CosmeticsState.Options options) {
+    }
+
     /** Cosmetics and emotes of other players (from the sync), none by default. Read on the render thread. */
     public interface RemoteSource {
         RemoteSource NONE = new RemoteSource() {
@@ -78,7 +82,9 @@ public final class Cosmetics {
     private final PlayerAnimState self = new PlayerAnimState();
     private final PlayerAnimState preview = new PlayerAnimState();
     private final Map<UUID, PlayerAnimState> others = new HashMap<>();
-    private List<CosmeticDefinition> equipped = List.of();
+    private volatile List<CosmeticDefinition> equipped = List.of();
+    /** The own player, as the account says or as it was last drawn. */
+    private volatile UUID selfId;
     private final Set<String> previewSet = new LinkedHashSet<>();
     private List<CosmeticDefinition> previewDefs = List.of();
     private boolean showOwn = true;
@@ -138,6 +144,54 @@ public final class Cosmetics {
         this.showOthers = showOthers;
         this.animate = animate;
         this.stopOnMove = stopOnMove;
+    }
+
+    /** The own player's id: its name in the world and the tab list shows the own name cosmetics. */
+    public void self(UUID id) {
+        if (id != null) {
+            selfId = id;
+        }
+    }
+
+    UUID self() {
+        return selfId;
+    }
+
+    /** Symbol and title cosmetics of {@code player} (own or synced), empty if there are none or they are hidden. */
+    public List<WornDefinition> names(UUID player) {
+        if (player == null) {
+            return List.of();
+        }
+        List<WornDefinition> out = null;
+        if (player.equals(selfId)) {
+            if (!showOwn) {
+                return List.of();
+            }
+            for (CosmeticDefinition d : equipped) {
+                if (d.nameStyle() != null) {
+                    out = out == null ? new ArrayList<>(2) : out;
+                    out.add(new WornDefinition(d, state.options(d.id())));
+                }
+            }
+        } else if (showOthers) {
+            for (Worn w : remote.loadout(player)) {
+                CosmeticDefinition d = registry.cosmetic(w.id());
+                if (d != null && d.nameStyle() != null && !d.custom()) {
+                    out = out == null ? new ArrayList<>(2) : out;
+                    out.add(new WornDefinition(d, w.options() == null ? CosmeticsState.Options.DEFAULT : w.options()));
+                }
+            }
+        }
+        return out == null ? List.of() : out;
+    }
+
+    /** What the preview shows, with the chosen options. */
+    public List<WornDefinition> previewWorn() {
+        List<WornDefinition> out = new ArrayList<>();
+        for (CosmeticDefinition d : previewDefs) {
+            out.add(new WornDefinition(d, state.options(d.id())));
+        }
+        return out;
     }
 
     public int frames() {
@@ -317,6 +371,7 @@ public final class Cosmetics {
             }
         } else if (in.self) {
             st = self;
+            self(in.id);
             if (showOwn) {
                 for (CosmeticDefinition d : equipped) {
                     defsBuf.add(d);
@@ -379,6 +434,9 @@ public final class Cosmetics {
         boolean emoting = st.emote.current() != null;
         for (int i = 0; i < defsBuf.size(); i++) {
             CosmeticDefinition d = defsBuf.get(i);
+            if (d.model() == null) {
+                continue; // symbols and titles: drawn with the name (CosmeticNames)
+            }
             CosmeticsState.Options opts = optsBuf.get(i);
             String texture = texture(d, opts);
             if (texture == null) {

@@ -9,6 +9,7 @@ import dev.lumora.client.hud.HudEditorScreen;
 import dev.lumora.client.zoom.LumoraZoom;
 import dev.lumora.client.gui.LumoraTitleScreen;
 import dev.lumora.client.perf.FrameStats;
+import dev.lumora.core.cosmetics.CosmeticsCheck;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.gui.screen.GameMenuScreen;
 import net.minecraft.client.gui.screen.Screen;
@@ -63,6 +64,8 @@ public final class SmokeTest {
     /** The same for particles, weather, block entities and players ({@code -Dlumora.perfBench=render}). */
     private RenderBenchHost renderBench;
     private int worldStep;
+    /** The cosmetics check runs ({@link CosmeticsSmoke}). */
+    private boolean cosmetics;
     /** Lumora's world loading screen was captured once. */
     private boolean loadingShot;
     private String savedSwing;
@@ -264,6 +267,9 @@ public final class SmokeTest {
                             return s;
                         }, 140));
                     }
+                    if (CosmeticsCheck.ONLY) {
+                        pending.clear();
+                    }
                     phase = Phase.SHOTS;
                     ticks = 0;
                 }
@@ -331,6 +337,9 @@ public final class SmokeTest {
                 phase = Phase.IN_WORLD;
                 ticks = 0;
                 worldStep = 0;
+                if (CosmeticsCheck.ONLY) {
+                    startCosmetics(mc);
+                }
             }
             case IN_WORLD -> {
                 if (renderBench != null) {
@@ -402,6 +411,14 @@ public final class SmokeTest {
             worldResult = "failed: player disappeared";
             phase = Phase.DONE;
             finish(mc);
+            return;
+        }
+        if (cosmetics) {
+            // module "Cosmetics & Emotes", the last step of every version
+            if (CosmeticsSmoke.step(mc, ticks, extraProblems, name -> screenshot(mc, name))) {
+                phase = Phase.DONE;
+                finish(mc);
+            }
             return;
         }
         if (worldStep < modes.length) {
@@ -540,8 +557,7 @@ public final class SmokeTest {
                 screenshot(mc, shot);
             }
         } else if (worldStep == modes.length + 7 && ticks >= 5) {
-            phase = Phase.DONE;
-            finish(mc);
+            startCosmetics(mc);
         }
     }
 
@@ -557,6 +573,20 @@ public final class SmokeTest {
         } else if (ticks == 56 && !x.chatInput().text().equals("/help")) {
             extraProblems.add("chat: Tab did not turn /hlep into /help: " + x.chatInput().text());
         }
+    }
+
+    /** Free space and a level view for the cosmetics check, which ends the smoke test. */
+    private void startCosmetics(MinecraftClient mc) {
+        if (mc.player != null) {
+            mc.player.pitch = 0f;
+            mc.player.prevPitch = 0f;
+        }
+        PerfBench.command(mc, "execute @p ~ ~ ~ fill ~-6 ~ ~-6 ~6 ~3 ~6 air");
+        if (CosmeticsCheck.ONLY) {
+            worldResult = "PASSED: demo world, cosmetics only";
+        }
+        cosmetics = true;
+        ticks = 0;
     }
 
     private void screenshot(MinecraftClient mc, String name) {

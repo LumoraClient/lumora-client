@@ -14,6 +14,13 @@ Das Modul „Performance“ spart jetzt auch bei Partikeln, Funktionsblöcken un
 - **Behoben (1.8.9 und 1.12.2):** Lag ein Stapel oder ein benutztes Werkzeug in der Lumora-Hotbar, konnte eine andere Anzeige (z. B. FPS) als graues Kästchen ohne Text erscheinen.
 - **Behoben (1.8.9 und 1.12.2):** Ein alter Fehler von Minecraft behielt jeden Spieler, den du gesehen hast, bis zum Verlassen der Welt im Arbeitsspeicher. Lumora räumt sie jetzt auf, sobald sie weg sind.
 
+**Cosmetics & Emotes**
+- **29 Plätze:** Jeder Platz am Spieler lässt sich belegen, alle gleichzeitig: Kopf, Gesicht, Augen, Ohren, Stirn, über und hinter dem Kopf, Hals, Schultern, Brust, Rücken, Flügel, Umhang, Taille, Hüfte, Arme, Hände, Beine, Füße, Schuhe, um den Spieler, Boden, Aura, Partikel, Haustier, Schultertier, schwebender Begleiter, Namensschild und Titel.
+- **Neue Cosmetics:** Stirnjuwel, Sonnenkranz, Schulterplatten, Amulett, Gürtel, Hüfttasche, Armschienen, Handschuhe, Knieschützer, Sneaker, Flügelfesseln, Runenkreis, Underglow und ein Welpe, fast alle in mehreren Farben.
+- **Symbole und Titel:** Ein Symbol hinter dem Namen und ein Titel darüber, beides auch in der Tab-Liste. Hat ein Addon schon ein Symbol am Namen, geht das vor; Titel und Addon-Texte stehen nebeneinander.
+- **Menü:** Die Seitenleiste zeigt alle Plätze. Ein Klick zeigt, was dort passt, ein Punkt heißt belegt, ein Rechtsklick legt es ab. Name und Titel stehen in der Vorschau über der Figur.
+- **Eigene Titel und Symbole:** Eine kleine Datei genügt, ohne Modell und Textur (siehe docs/COSMETICS.md). Nur du siehst sie.
+
 ### Launcher
 - **Grafik-Profile:** Sie setzen in den neuen Minecraft-Versionen (ab 1.21.11) jetzt auch Laub, Transparenz, Wetter-Radius, Wolken-Entfernung und Texturfilter.
 

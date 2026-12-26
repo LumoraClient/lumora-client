@@ -31,20 +31,28 @@ public final class NameTagRegistry {
     /** Core decorators for the icon before the name (not part of the addon API). */
     private final CopyOnWriteArrayList<NameTags.Decorator> leading = new CopyOnWriteArrayList<>();
 
+    /** Core decorators asked after those of the addons (symbols and titles of the cosmetics). */
+    private final CopyOnWriteArrayList<Entry> fallback = new CopyOnWriteArrayList<>();
+
     public NameTagRegistry(CoreLogger log) {
         this.log = log;
     }
 
     /** Whether any decorator is registered (lets the mixins skip all work otherwise). */
     public boolean active() {
-        return !entries.isEmpty() || !leading.isEmpty();
+        return !entries.isEmpty() || !leading.isEmpty() || !fallback.isEmpty();
     }
 
     public Optional<NameTags.Icon> icon(UUID player, NameTags.Place place) {
         if (player == null || place == NameTags.Place.FRIENDS) { // the friends list has notes only
             return Optional.empty();
         }
-        for (Entry e : entries) {
+        Optional<NameTags.Icon> found = icon(entries, player, place);
+        return found.isPresent() ? found : icon(fallback, player, place);
+    }
+
+    private Optional<NameTags.Icon> icon(CopyOnWriteArrayList<Entry> from, UUID player, NameTags.Place place) {
+        for (Entry e : from) {
             if (broken.contains(e.decorator)) {
                 continue;
             }
@@ -99,16 +107,33 @@ public final class NameTagRegistry {
         });
     }
 
+    /** Registers a core decorator: its icon shows only where no addon has one, its lines come after those of the addons. */
+    public Registration registerFallback(NameTags.Decorator decorator) {
+        if (decorator == null) {
+            throw new IllegalArgumentException("decorator");
+        }
+        Entry entry = new Entry("lumora", decorator);
+        fallback.add(entry);
+        return RegistrationTracker.of(() -> {
+            fallback.remove(entry);
+            broken.remove(decorator);
+        });
+    }
+
     /**
      * Lines above and below the name tag of {@code player} (API 1.7). The lines of several decorators are joined in the
-     * order they were registered; those of a single one are passed on as they are.
+     * order they were registered, those of the core last; those of a single one are passed on as they are.
      */
     public Optional<NameTags.Lines> lines(UUID player) {
         if (player == null) {
             return Optional.empty();
         }
-        Optional<NameTags.Lines> all = Optional.empty();
-        for (Entry e : entries) {
+        return lines(fallback, player, lines(entries, player, Optional.empty()));
+    }
+
+    private Optional<NameTags.Lines> lines(CopyOnWriteArrayList<Entry> from, UUID player, Optional<NameTags.Lines> before) {
+        Optional<NameTags.Lines> all = before;
+        for (Entry e : from) {
             if (broken.contains(e.decorator)) {
                 continue;
             }

@@ -28,7 +28,7 @@ public final class Rules {
     /** Players asked for in one status lookup. */
     public static final int STATUS_LOOKUP_MAX = 100;
     /** Cosmetics a player shows at once, players one client watches, players one emote reaches. */
-    public static final int COSMETICS_MAX = 16;
+    public static final int COSMETICS_MAX = 32;
     public static final int COSMETICS_WATCH_MAX = 128;
     public static final int EMOTE_TARGETS_MAX = 64;
     /** Players asked for in one Lumora-badge lookup (the tab list). */

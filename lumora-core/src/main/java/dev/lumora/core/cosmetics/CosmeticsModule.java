@@ -38,6 +38,11 @@ public final class CosmeticsModule implements LumoraAddon {
 
     private final Platform platform;
     private final java.util.function.Supplier<dev.lumora.core.social.LumoraSocial> social;
+    private final java.util.function.Supplier<dev.lumora.core.render.NameTagRegistry> nameTags;
+    private CosmeticNames names;
+    /** The name decorator, registered only while someone wears a symbol or title. */
+    private dev.lumora.api.Registration nameRegistration;
+    private int nameTicks;
     BooleanSetting showOwn;
     BooleanSetting showOthers;
     dev.lumora.api.config.ChoiceSetting visibility;
@@ -63,7 +68,13 @@ public final class CosmeticsModule implements LumoraAddon {
     }
 
     public CosmeticsModule(Platform platform, java.util.function.Supplier<dev.lumora.core.social.LumoraSocial> social) {
+        this(platform, social, () -> null);
+    }
+
+    public CosmeticsModule(Platform platform, java.util.function.Supplier<dev.lumora.core.social.LumoraSocial> social,
+                           java.util.function.Supplier<dev.lumora.core.render.NameTagRegistry> nameTags) {
         this.platform = platform;
+        this.nameTags = nameTags == null ? () -> null : nameTags;
         this.social = social == null ? () -> null : social;
     }
 
@@ -114,6 +125,7 @@ public final class CosmeticsModule implements LumoraAddon {
         }
         state.fillEmptySlots(wheel);
         cosmetics = new Cosmetics(registry, state);
+        names = new CosmeticNames(cosmetics, key -> translations.translate(key));
         cosmetics.uploader((key, w, h, argb) -> {
             String path = "cosmetics/custom/" + key;
             return platform != null && platform.uploadTexture(path, w, h, argb) ? "lumora:" + path : null;
@@ -157,6 +169,10 @@ public final class CosmeticsModule implements LumoraAddon {
     @Override
     public void onDisable(AddonContext context) {
         active = null;
+        if (nameRegistration != null) {
+            nameRegistration.unregister();
+            nameRegistration = null;
+        }
         cosmetics.stopEmote();
         cosmetics.reset();
         restoreCamera();
@@ -172,6 +188,10 @@ public final class CosmeticsModule implements LumoraAddon {
         }
     }
 
+    dev.lumora.core.render.NameTagRegistry nameTags() {
+        return nameTags.get();
+    }
+
     private GameExtras extras() {
         return platform.extras();
     }
@@ -182,6 +202,7 @@ public final class CosmeticsModule implements LumoraAddon {
             return;
         }
         sync.tick();
+        updateNames();
         GameExtras x = extras();
         boolean emoting = cosmetics.currentEmote() != null;
         if (emoting && emoteCamera.get() && previousPerspective < 0 && x.perspective() == 0) {
@@ -189,6 +210,23 @@ public final class CosmeticsModule implements LumoraAddon {
             x.setPerspective(1);
         } else if (!emoting && previousPerspective >= 0) {
             restoreCamera();
+        }
+    }
+
+    /** Every half second: registers the name decorator while a symbol or title is to be drawn, removes it otherwise. */
+    private void updateNames() {
+        if (++nameTicks < 10) {
+            return;
+        }
+        nameTicks = 0;
+        platform.session().ifPresent(s -> cosmetics.self(CosmeticsSync.uuid(s.uuid())));
+        dev.lumora.core.render.NameTagRegistry registry = nameTags.get();
+        boolean need = registry != null && (cosmetics.equippedDefinitions().stream().anyMatch(d -> d.nameStyle() != null) || sync.anyNames());
+        if (need && nameRegistration == null) {
+            nameRegistration = registry.registerFallback(names);
+        } else if (!need && nameRegistration != null) {
+            nameRegistration.unregister();
+            nameRegistration = null;
         }
     }
 
@@ -237,6 +275,11 @@ public final class CosmeticsModule implements LumoraAddon {
             @Override
             public boolean drawPreview(dev.lumora.api.render.HudGraphics g, int x, int y, int w, int h, float yaw, float pitch, float zoom) {
                 return platform != null && extras().drawPlayerPreview(g, x, y, w, h, yaw, pitch, zoom);
+            }
+
+            @Override
+            public CosmeticNames.Look previewName() {
+                return names.look(cosmetics.previewWorn());
             }
 
             @Override

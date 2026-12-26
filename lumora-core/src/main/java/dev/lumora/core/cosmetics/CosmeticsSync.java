@@ -30,7 +30,7 @@ import java.util.function.Supplier;
 public final class CosmeticsSync implements Cosmetics.RemoteSource, SocialClient.CosmeticsListener {
     /** Players further away do not get an emote (blocks). */
     static final double EMOTE_RANGE = 48;
-    /** Nearest players watched at most. */
+    /** Nearest players watched at most; the rest up to the server's limit is filled from the tab list (titles). */
     static final int WATCH_LIMIT = 64;
     static final long WATCH_MIN_MS = 2000;
 
@@ -149,6 +149,18 @@ public final class CosmeticsSync implements Cosmetics.RemoteSource, SocialClient
                 }
             }
         }
+        if (w != null) {
+            for (WorldAccess.TabEntry p : w.tabList()) {
+                if (near.size() >= Rules.COSMETICS_WATCH_MAX) {
+                    break;
+                }
+                // NPCs of servers use other UUID versions: no real players
+                String u = p.id() == null || p.id().version() != 4 ? null : Rules.uuid(p.id().toString());
+                if (u != null) {
+                    near.add(u);
+                }
+            }
+        }
         long now = System.currentTimeMillis();
         if (near.equals(watched) || now - lastWatch < WATCH_MIN_MS) {
             return;
@@ -196,6 +208,19 @@ public final class CosmeticsSync implements Cosmetics.RemoteSource, SocialClient
         loadouts.clear();
         emotes.clear();
         watched = null;
+    }
+
+    /** Whether a player with data wears a symbol or title (the name tags are only asked then). */
+    public boolean anyNames() {
+        for (List<Cosmetics.Worn> l : loadouts.values()) {
+            for (Cosmetics.Worn w : l) {
+                CosmeticDefinition d = cosmetics.registry().cosmetic(w.id());
+                if (d != null && d.nameStyle() != null) {
+                    return true;
+                }
+            }
+        }
+        return false;
     }
 
     /** Players with data (diagnostics). */

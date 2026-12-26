@@ -1,0 +1,78 @@
+{
+	"format_version": "1.12.0",
+	"minecraft:geometry": [
+		{
+			"description": {
+				"identifier": "geometry.lumora.puppy",
+				"texture_width": 64,
+				"texture_height": 16
+			},
+			"bones": [
+				{
+					"name": "pup",
+					"pivot": [-14, 0, 0]
+				},
+				{
+					"name": "pup_body",
+					"parent": "pup",
+					"pivot": [-14, 4, 0],
+					"cubes": [
+						{"origin": [-16, 2.5, -3], "size": [4, 4, 7], "uv": [0, 0]},
+						{"origin": [-16, 5, -3.2], "size": [4, 1, 2], "inflate": 0.2, "uv": [22, 0]}
+					]
+				},
+				{
+					"name": "pup_head",
+					"parent": "pup_body",
+					"pivot": [-14, 7, -3],
+					"cubes": [
+						{"origin": [-16.5, 5.5, -7], "size": [5, 4, 4], "uv": [34, 0]},
+						{"origin": [-15.5, 5.5, -9], "size": [3, 2, 2], "uv": [52, 0]},
+						{"origin": [-17.4, 6.5, -5.5], "size": [1, 3, 2], "uv": [0, 11]},
+						{"origin": [-11.6, 6.5, -5.5], "size": [1, 3, 2], "uv": [6, 11]}
+					]
+				},
+				{
+					"name": "pup_tail",
+					"parent": "pup_body",
+					"pivot": [-14, 6, 4],
+					"cubes": [
+						{"origin": [-14.5, 5.5, 3.5], "size": [1, 1, 4], "pivot": [-14, 6, 4], "rotation": [-35, 0, 0], "uv": [12, 11]}
+					]
+				},
+				{
+					"name": "pup_leg_a",
+					"parent": "pup",
+					"pivot": [-15.5, 3, -2],
+					"cubes": [
+						{"origin": [-16, 0, -2.5], "size": [1, 3, 1], "inflate": 0.1, "uv": [22, 11]}
+					]
+				},
+				{
+					"name": "pup_leg_b",
+					"parent": "pup",
+					"pivot": [-12.5, 3, -2],
+					"cubes": [
+						{"origin": [-13, 0, -2.5], "size": [1, 3, 1], "inflate": 0.1, "uv": [26, 11]}
+					]
+				},
+				{
+					"name": "pup_leg_c",
+					"parent": "pup",
+					"pivot": [-15.5, 3, 3],
+					"cubes": [
+						{"origin": [-16, 0, 2.5], "size": [1, 3, 1], "inflate": 0.1, "uv": [30, 11]}
+					]
+				},
+				{
+					"name": "pup_leg_d",
+					"parent": "pup",
+					"pivot": [-12.5, 3, 3],
+					"cubes": [
+						{"origin": [-13, 0, 2.5], "size": [1, 3, 1], "inflate": 0.1, "uv": [34, 11]}
+					]
+				}
+			]
+		}
+	]
+}

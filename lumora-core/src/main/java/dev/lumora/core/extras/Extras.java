@@ -112,7 +112,7 @@ public final class Extras {
                 AddonCandidate.of(LumoraCore.builtInDescriptor(dev.lumora.core.cosmetics.CosmeticsModule.ID, "Cosmetics & Emotes",
                         "Wings, capes, hats, accessories, effects and companions on your player, emotes with menu and wheel (only you see them)",
                         dev.lumora.core.cosmetics.CosmeticsModule.class),
-                        () -> new dev.lumora.core.cosmetics.CosmeticsModule(platform, social)),
+                        () -> new dev.lumora.core.cosmetics.CosmeticsModule(platform, social, nameTags)),
                 AddonCandidate.of(LumoraCore.builtInDescriptor(dev.lumora.core.social.LumoraBadgeModule.ID, "Lumora Badge",
                         "A Lumora star in front of the names of players who play with Lumora, above their heads and in the tab list, and the symbol of their Lumora rank",
                         dev.lumora.core.social.LumoraBadgeModule.class),

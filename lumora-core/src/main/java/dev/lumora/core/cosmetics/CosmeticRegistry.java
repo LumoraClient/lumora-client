@@ -31,6 +31,7 @@ import java.util.function.Consumer;
  * {@code .animation.json} file and a {@code cosmetic.json} with name, category, slot, attach point, animations;</li>
  * <li>{@code config/lumora/emotes/*.animation.json}: every animation in it becomes an emote (category "special").</li>
  * </ul>
+ * A {@code cosmetic.json} with {@code "symbol"} or {@code "title"} needs no model: it decorates the player's name.
  * New content needs only these files, no code. Broken files are skipped with a warning.
  */
 public final class CosmeticRegistry {
@@ -115,19 +116,27 @@ public final class CosmeticRegistry {
                     String id = str(o, "id", null);
                     String modelName = str(o, "model", id);
                     String modelText = files.apply(BASE + "models/" + modelName + ".geo.json");
+                    NameStyle style = nameStyle(o);
+                    if (id != null && style != null) {
+                        register(new CosmeticDefinition(id, "lumora.cosmetics.item." + id, "lumora.cosmetics.item." + id + ".description",
+                                true, CosmeticCategory.NAMES, str(o, "type", ""), nameSlot(o, style), Rarity.of(str(o, "rarity", null)),
+                                !o.has("unlocked") || o.get("unlocked").getAsBoolean(), null, null, null, 0, 0, Map.of(), null,
+                                RenderMode.CUTOUT, 0, false, variants(o, null), style));
+                        continue;
+                    }
                     if (id == null || modelText == null) {
                         warn.accept("cosmetic without id or model: " + o);
                         continue;
                     }
-                    AttachPoint attach = AttachPoint.of(str(o, "attach", "root"), AttachPoint.ROOT);
+                    AttachPoint attach = attach(o);
                     GeoModel model = GeoModel.parse(modelText, attach);
                     Map<String, Animation> available = o.has("animationFile") ? anim.apply(str(o, "animationFile", id)) : Map.of();
                     register(new CosmeticDefinition(id, "lumora.cosmetics.item." + id, "lumora.cosmetics.item." + id + ".description",
-                            true, CosmeticCategory.of(str(o, "category", null)), str(o, "type", ""), str(o, "slot", id),
+                            true, CosmeticCategory.of(str(o, "category", null)), str(o, "type", ""), CosmeticSlot.normalize(str(o, "slot", id)),
                             Rarity.of(str(o, "rarity", null)), !o.has("unlocked") || o.get("unlocked").getAsBoolean(), model,
                             "lumora:textures/cosmetics/" + str(o, "texture", id) + ".png", null, 0, 0,
                             stateAnimations(o, available, id), overlay(o, available, id), RenderMode.of(str(o, "render", null)),
-                            o.has("previewYaw") ? o.get("previewYaw").getAsFloat() : 0, false, variants(o, str(o, "texture", id))));
+                            o.has("previewYaw") ? o.get("previewYaw").getAsFloat() : 0, false, variants(o, str(o, "texture", id)), null));
                 } catch (RuntimeException e) {
                     warn.accept("cosmetic skipped: " + e.getMessage());
                 }
@@ -164,10 +173,41 @@ public final class CosmeticRegistry {
                     continue;
                 }
                 String file = out.isEmpty() ? texture : texture + "_" + v;
-                out.add(new CosmeticDefinition.Variant(v, "lumora.cosmetics.variant." + v, "lumora:textures/cosmetics/" + file + ".png"));
+                out.add(new CosmeticDefinition.Variant(v, "lumora.cosmetics.variant." + v,
+                        texture == null ? null : "lumora:textures/cosmetics/" + file + ".png"));
             }
         }
         return List.copyOf(out);
+    }
+
+    /** The attach point named in {@code o}, else the one of its slot, else the root. */
+    private static AttachPoint attach(JsonObject o) {
+        CosmeticSlot slot = CosmeticSlot.of(str(o, "slot", null));
+        return AttachPoint.of(str(o, "attach", null), slot == null ? AttachPoint.ROOT : slot.attach);
+    }
+
+    /**
+     * Symbol ({@code "symbol": "★"}) or title ({@code "title": "text"}, or {@code true} for the cosmetic's name) at the
+     * player's name, {@code null} if {@code o} has neither.
+     */
+    private static NameStyle nameStyle(JsonObject o) {
+        String symbol = NameStyle.clean(str(o, "symbol", null), NameStyle.MAX_SYMBOL);
+        boolean isTitle = false;
+        String text = null;
+        if (o.has("title") && o.get("title").isJsonPrimitive()) {
+            if (o.get("title").getAsJsonPrimitive().isBoolean()) {
+                isTitle = o.get("title").getAsBoolean();
+            } else {
+                text = NameStyle.clean(o.get("title").getAsString(), NameStyle.MAX_TITLE);
+                isTitle = text != null;
+            }
+        }
+        return symbol == null && !isTitle ? null
+                : new NameStyle(symbol, isTitle, text, NameStyle.Color.of(str(o, "color", ""), NameStyle.Color.WHITE));
+    }
+
+    private static String nameSlot(JsonObject o, NameStyle style) {
+        return CosmeticSlot.normalize(str(o, "slot", (style.title() ? CosmeticSlot.TITLE : CosmeticSlot.NAME_TAG).id()));
     }
 
     private Map<String, Animation> stateAnimations(JsonObject o, Map<String, Animation> available, String id) {
@@ -253,14 +293,22 @@ public final class CosmeticRegistry {
         if (Files.isRegularFile(meta)) {
             o = Json.parse(read(meta)).getAsJsonObject();
         }
+        String folder = dir.getFileName().toString();
+        String id = "custom:" + safe(str(o, "id", folder));
+        NameStyle style = nameStyle(o);
+        if (style != null) {
+            register(new CosmeticDefinition(id, str(o, "name", style.text() != null ? style.text() : pretty(folder)),
+                    str(o, "description", ""), false, CosmeticCategory.NAMES, str(o, "type", ""), nameSlot(o, style),
+                    Rarity.of(str(o, "rarity", null)), true, null, null, null, 0, 0, Map.of(), null, RenderMode.CUTOUT, 0, true,
+                    List.of(), style));
+            return;
+        }
         Path model = file(dir, str(o, "model", null), ".geo.json");
         Path texture = file(dir, str(o, "texture", null), ".png");
         if (model == null || texture == null) {
             throw new IOException("needs a .geo.json model and a .png texture");
         }
-        String folder = dir.getFileName().toString();
-        String id = "custom:" + safe(str(o, "id", folder));
-        AttachPoint attach = AttachPoint.of(str(o, "attach", "root"), AttachPoint.ROOT);
+        AttachPoint attach = attach(o);
         GeoModel geo = GeoModel.parse(read(model), attach);
         int[] size = new int[2];
         int[] pixels = pixels(texture, size);
@@ -274,9 +322,9 @@ public final class CosmeticRegistry {
             states = Map.of("idle", available.values().iterator().next()); // one animation file, no mapping: always play it
         }
         register(new CosmeticDefinition(id, str(o, "name", pretty(folder)), str(o, "description", ""), false,
-                CosmeticCategory.of(str(o, "category", null)), str(o, "type", ""), str(o, "slot", id), Rarity.of(str(o, "rarity", null)),
+                CosmeticCategory.of(str(o, "category", null)), str(o, "type", ""), CosmeticSlot.normalize(str(o, "slot", id)), Rarity.of(str(o, "rarity", null)),
                 true, geo, null, pixels, size[0], size[1], states, overlay(o, available, id), RenderMode.of(str(o, "render", null)),
-                o.has("previewYaw") ? o.get("previewYaw").getAsFloat() : 0, true, List.of()));
+                o.has("previewYaw") ? o.get("previewYaw").getAsFloat() : 0, true, List.of(), null));
     }
 
     private static Path file(Path dir, String named, String suffix) throws IOException {

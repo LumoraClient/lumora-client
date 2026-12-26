@@ -17,6 +17,11 @@ public interface UiHost {
     /** Draws the own player as preview; {@code false} outside a world or where the version cannot. */
     boolean drawPreview(HudGraphics g, int x, int y, int width, int height, float yaw, float pitch, float zoom);
 
+    /** Symbol and title of the cosmetics tried in the menu, {@code null} if there are none. */
+    default dev.lumora.core.cosmetics.CosmeticNames.Look previewName() {
+        return null;
+    }
+
     /** {@code true} while playing in a world (emotes can be played). */
     boolean inWorld();
 

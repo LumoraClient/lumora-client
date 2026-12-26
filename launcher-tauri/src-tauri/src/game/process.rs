@@ -261,7 +261,7 @@ mod tests {
         let d = tempfile::tempdir().unwrap();
         let mut other = std::process::Command::new("/bin/sleep").arg("60").spawn().unwrap();
         let run = |script: &str| {
-            let slot = lock(d.path(), "x", true).unwrap();
+            let slot = lock(d.path(), true).unwrap();
             let (tx, rx) = std::sync::mpsc::channel();
             let command = ["/bin/sh", "-c", script].map(String::from);
             let started = start(&command, d.path(), &slot, &Default::default(), Arc::new(Redactor::new(vec![])), Arc::new(move |l| drop(tx.send(l)))).unwrap();

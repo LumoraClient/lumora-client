@@ -35,6 +35,26 @@ Vorschau, angelegtes Cosmetic und für andere Spieler.
 Einstellungen: eigene Cosmetics zeigen, Cosmetics anderer Spieler zeigen, Sichtbar für, animierte Cosmetics, Emote beim Laufen beenden, Kamera beim Emote nach
 hinten (dritte Person, danach zurück), Plätze im Emote-Rad. Gespeichert in `config/lumora/cosmetics.json`.
 
+## Plätze
+
+Jeder Platz trägt ein Cosmetic, alle 29 lassen sich gleichzeitig belegen. In der Seitenleiste des Menüs stehen sie unter
+„Plätze“: Ein Klick zeigt, was dort passt, ein Punkt heißt belegt, ein Rechtsklick legt es ab. „Emotes & Posen“ am Ende
+öffnet das Emote-Menü.
+
+| Bereich | `slot` |
+|---|---|
+| Kopf | `head` (früher `head_top`), `face`, `eyes`, `ears`, `forehead`, `above_head`, `behind_head` |
+| Oberkörper | `neck`, `shoulders`, `chest`, `back`, `wings`, `cape`, `waist`, `hip` |
+| Arme und Beine | `arms`, `hands`, `legs`, `feet`, `shoes` |
+| Umgebung | `around`, `ground` (auch `underglow`), `aura`, `particles` (früher `trail`) |
+| Begleiter | `pet` (am Boden), `shoulder_pet` (früher `shoulder`), `companion` (schwebend) |
+| Name | `name_tag` (Symbol hinter dem Namen), `title` (über dem Namen, in der Tabliste dahinter) |
+
+**Name:** Symbole und Titel laufen über das Namensschild-Register des Kerns, in allen Versionen ohne eigenen Code. Symbole
+von Addons gehen vor, ihre Zeilen stehen neben dem Titel. Das eigene Namensschild zeigt Minecraft nur mit dem Modul
+„Name Tags“ (F5), in der Tabliste steht der Titel immer. Dafür fragt der Client auch die Spieler der Tabliste ab (mit denen in der Nähe
+höchstens 128).
+
 ## Technik
 
 - **GeckoLib:** GeckoLib ist eine Fabric-, NeoForge- und Forge-Mod mit Minecraft-Klassen im Kern und eigenen Branches
@@ -87,7 +107,7 @@ Ordner `config/lumora/cosmetics/<name>/` (Minecraft-Ordner der Instanz):
   "name": "Bommelmütze",
   "description": "Warm und weich",
   "category": "hats",
-  "slot": "head_top",
+  "slot": "head",
   "rarity": "rare",
   "attach": "head",
   "render": "cutout",
@@ -99,15 +119,19 @@ Ordner `config/lumora/cosmetics/<name>/` (Minecraft-Ordner der Instanz):
 
 - **Modell:** im normalen Spieler-Rig bauen (Kopf-Pivot `[0, 24, 0]`, Arme `[±5, 22, 0]`, Beine `[±1.9, 12, 0]`).
   Oberste Bones mit dem Namen eines Körperteils (`head`, `body`, `right_arm`, `left_arm`, `right_leg`, `left_leg`,
-  auch `bipedHead`, `armorBody` …) hängen an diesem Teil. Alle anderen hängen an `attach` (Standard `root`: dreht
-  nur mit dem Körper).
-- **category:** `wings`, `capes`, `hats`, `accessories`, `effects`, `companions`. **slot:** ein Cosmetic pro Platz
-  (z. B. zwei Hüte mit `head_top` schließen sich aus). **rarity:** `common` … `legendary`. **render:** `cutout`,
+  auch `bipedHead`, `armorBody` …) hängen an diesem Teil. Alle anderen hängen an `attach` (Standard: der Körperteil
+  des Platzes, sonst `root`: dreht nur mit dem Körper). Für Arme und Beine beide Seiten als eigene Bones anlegen.
+- **category:** `wings`, `capes`, `hats`, `accessories`, `effects`, `companions`, `names`. **slot:** ein Cosmetic pro Platz
+  (Tabelle oben; ein anderes Wort ist ein eigener Platz, den die Seitenleiste nicht auflistet). **rarity:** `common` … `legendary`. **render:** `cutout`,
   `translucent`, `emissive` (leuchtet).
 - **Animationen je Zustand:** `idle`, `walk`, `run`, `sneak`, `jump`, `fall`, `air`, `fly` (Elytra), `swim`, `emote`
   (während der eigene Spieler ein Emote spielt). Fehlt einer, gilt die Kette `run → walk → idle`,
   `jump/fall/fly → air → idle`. `overlay` läuft immer zusätzlich (additiv). Ohne `cosmetic.json` und mit nur einer
   Animationsdatei spielt deren erste Animation immer.
+
+- **Eigener Titel oder eigenes Symbol:** nur eine `cosmetic.json`, ohne Modell und Textur, z. B.
+  `{"title": "Chef", "color": "red"}` oder `{"symbol": "★", "color": "gold"}`. Titel bis 24 Zeichen, Symbol bis 2.
+  Farben: `white`, `gold`, `yellow`, `red`, `green`, `cyan`, `blue`, `purple`, `pink`. Nur du siehst sie.
 
 ## Eigene Emotes
 
@@ -141,7 +165,7 @@ gezeichnet.
 
 | Nachricht | Inhalt |
 |---|---|
-| `cosmetics.set` | eigene Ausrüstung: bis zu 16 Einträge `{id, variant?, offset?: [x, y, z]}` und `scope` (`all`, `friends`, `none`). Nur eingebaute Cosmetics, eigene Dateien bleiben lokal. Nach jeder Anmeldung erneut gesendet. Der Server hält sie nur, solange die Verbindung steht. |
+| `cosmetics.set` | eigene Ausrüstung: bis zu 32 Einträge (Server vor diesem Stand: 16) `{id, variant?, offset?: [x, y, z]}` und `scope` (`all`, `friends`, `none`). Nur eingebaute Cosmetics, eigene Dateien bleiben lokal. Nach jeder Anmeldung erneut gesendet. Der Server hält sie nur, solange die Verbindung steht. |
 | `cosmetics.watch` | die Spieler in der Nähe (bis zu 128 UUIDs, nur wenn sich die Liste ändert, höchstens alle 2 s). Antwort: deren sichtbare Ausrüstung. Spätere Änderungen schiebt der Server als `cosmetics` `{uuid, loadout}`. |
 | `emote.play` / `emote.stop` | Start oder Ende des eigenen Emotes an die Spieler im Umkreis von 48 Blöcken (bis zu 64). Der Server leitet als `emote` `{uuid, id}` an deren Spielsitzungen weiter, die es sehen dürfen, und speichert nichts. |
 

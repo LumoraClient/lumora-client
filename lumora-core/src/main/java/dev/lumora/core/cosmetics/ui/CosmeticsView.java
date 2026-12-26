@@ -5,6 +5,8 @@ import dev.lumora.api.render.HudGraphics;
 import dev.lumora.api.screen.AddonView;
 import dev.lumora.core.cosmetics.CosmeticCategory;
 import dev.lumora.core.cosmetics.CosmeticDefinition;
+import dev.lumora.core.cosmetics.CosmeticNames;
+import dev.lumora.core.cosmetics.CosmeticSlot;
 import dev.lumora.core.cosmetics.Cosmetics;
 import dev.lumora.core.cosmetics.Rarity;
 
@@ -14,7 +16,7 @@ import java.util.Locale;
 import java.util.Set;
 
 /**
- * The cosmetics menu: categories, search, rarity filter, favourites, the list of cosmetics as cards and the live
+ * The cosmetics menu: categories, the places on the player (with a dot where something is worn; right click takes it off), search, rarity filter, favourites, the list of cosmetics as cards and the live
  * preview on the right. Clicking a card adds it to (or removes it from) the preview, so combinations can be tried
  * without wearing anything; "Equip" wears the selected one, "Apply" wears the whole tried combination.
  */
@@ -29,6 +31,13 @@ public final class CosmeticsView implements AddonView {
     private final PreviewPanel preview = new PreviewPanel();
     private final Ui.TextBox search = new Ui.TextBox(32);
     private CosmeticCategory category;
+    private CosmeticSlot slot;
+    private int sideScroll;
+    private int maxSideScroll;
+    private int sideX;
+    private int sideY;
+    private int sideW;
+    private int sideH;
     private boolean favoritesOnly;
     private boolean equippedOnly;
     private Rarity rarity;
@@ -60,12 +69,21 @@ public final class CosmeticsView implements AddonView {
         return d.translated() ? host.tr(d.description()) : d.description();
     }
 
+    /** The name of the place a cosmetic takes, its category for a place of its own. */
+    private String place(CosmeticDefinition d) {
+        CosmeticSlot s = CosmeticSlot.of(d.slot());
+        return s == null ? tr("category." + d.category().id()) : tr("slot." + s.id());
+    }
+
     List<CosmeticDefinition> visible() {
         String q = search.get().trim().toLowerCase(Locale.ROOT);
         Set<String> equipped = cosmetics.state().equipped();
         List<CosmeticDefinition> out = new ArrayList<>();
         for (CosmeticDefinition d : cosmetics.registry().cosmetics()) {
             if (category != null && d.category() != category) {
+                continue;
+            }
+            if (slot != null && !d.slot().equals(slot.id())) {
                 continue;
             }
             if (rarity != null && d.rarity() != rarity) {
@@ -78,6 +96,7 @@ public final class CosmeticsView implements AddonView {
                 continue;
             }
             if (!q.isEmpty() && !name(host, d).toLowerCase(Locale.ROOT).contains(q) && !d.id().toLowerCase(Locale.ROOT).contains(q)
+                    && !place(d).toLowerCase(Locale.ROOT).contains(q)
                     && !host.tr(K + "category." + d.category().id()).toLowerCase(Locale.ROOT).contains(q)) {
                 continue;
             }
@@ -128,9 +147,17 @@ public final class CosmeticsView implements AddonView {
         // right: preview + info
         int px = x0 + pw - pv - 6;
         int infoH = Math.min(118, bodyH / 2);
-        int optH = selected == null ? 0 : selected.variants().isEmpty() ? 22 : 40;
+        int optH = selected == null ? 0 : selected.nameStyle() != null ? (selected.variants().isEmpty() ? 0 : 22)
+                : selected.variants().isEmpty() ? 22 : 40;
         int previewH = bodyH - infoH - 4 - (optH > 0 ? optH + 4 : 0);
-        preview.draw(g, host, px, top, pv, previewH, mx, my);
+        // the name stands above the player, not on its head (and not behind the model, as 1.8.9 would draw it)
+        CosmeticNames.Look look = host.previewName();
+        int headroom = look == null ? 0 : 4 + (look.title() == null ? 1 : 2) * (g.lineHeight() + 1);
+        preview.draw(g, host, px, top, pv, previewH, headroom, 0.85f, mx, my);
+        previewName(g, look, px, top, pv);
+        for (int[] s : sliders) {
+            s[2] = 0; // drawn below only for cosmetics with a model
+        }
         if (optH > 0) {
             options(g, px, top + previewH + 4, pv, optH, mx, my);
         }
@@ -138,36 +165,127 @@ public final class CosmeticsView implements AddonView {
         variantList(g, height, mx, my);
     }
 
+    /** Title and symbol of the tried cosmetics at the top of the preview, as the name tag shows them. */
+    private void previewName(HudGraphics g, CosmeticNames.Look l, int x, int y, int w) {
+        if (l == null) {
+            return;
+        }
+        int ty = y + 5;
+        if (l.title() != null) {
+            g.centeredText(Ui.fit(g, l.title(), w - 12), x + w / 2, ty, 0xFF000000 | l.titleColor().rgb, false);
+            ty += g.lineHeight() + 1;
+        }
+        String name = tr("preview.name");
+        int nw = g.textWidth(name);
+        g.text(name, x + (w - nw) / 2, ty, Ui.TEXT, false);
+        if (l.symbol() != null) {
+            g.text(l.symbol(), x + (w + nw) / 2 + 4, ty, 0xFF000000 | l.symbolColor().rgb, false);
+        }
+    }
+
+    /** One line of the sidebar; {@code y} counts from the top of the unscrolled list. Lines not fully visible are left out. */
+    private boolean sideRow(int y, int h) {
+        return y - sideScroll >= 0 && y - sideScroll + h <= sideH;
+    }
+
     private void sidebar(HudGraphics g, int x, int y, int w, int h, int mx, int my) {
         int row = 16;
-        Ui.chip(g, regions, x, y, w, row, tr("category.all"), category == null && !favoritesOnly && !equippedOnly, mx, my, () -> {
-            category = null;
-            favoritesOnly = false;
-            equippedOnly = false;
-            scroll = 0;
-        });
-        int yy = y + row + 2;
-        for (CosmeticCategory c : CosmeticCategory.values()) {
-            CosmeticCategory cat = c;
-            Ui.chip(g, regions, x, yy, w, row, tr("category." + c.id()), category == c, mx, my, () -> {
-                category = category == cat ? null : cat;
+        int line = row + 2;
+        sideX = x;
+        sideY = y;
+        sideW = w;
+        sideH = h;
+        int filters = (CosmeticCategory.values().length + 3) * line;
+        maxSideScroll = Math.max(0, filters + 10 + 14 + (CosmeticSlot.values().length + 1) * line - h);
+        sideScroll = Math.max(0, Math.min(sideScroll, maxSideScroll));
+        int at = 0;
+        if (sideRow(at, row)) {
+            Ui.chip(g, regions, x, y + at - sideScroll, w, row, tr("category.all"),
+                    category == null && slot == null && !favoritesOnly && !equippedOnly, mx, my, () -> {
+                category = null;
+                slot = null;
+                favoritesOnly = false;
+                equippedOnly = false;
                 scroll = 0;
             });
-            yy += row + 2;
         }
-        yy += 4;
-        g.fill(x + 4, yy, x + w - 4, yy + 1, Ui.BORDER);
-        yy += 6;
-        Ui.chip(g, regions, x, yy, w, row, "★ " + tr("filter.favorites"), favoritesOnly, mx, my, () -> {
-            favoritesOnly = !favoritesOnly;
+        at += line;
+        for (CosmeticCategory cat : CosmeticCategory.values()) {
+            if (sideRow(at, row)) {
+                Ui.chip(g, regions, x, y + at - sideScroll, w, row, tr("category." + cat.id()), category == cat, mx, my, () -> {
+                    category = category == cat ? null : cat;
+                    slot = null;
+                    scroll = 0;
+                });
+            }
+            at += line;
+        }
+        if (sideRow(at, row)) {
+            Ui.chip(g, regions, x, y + at - sideScroll, w, row, "★ " + tr("filter.favorites"), favoritesOnly, mx, my, () -> {
+                favoritesOnly = !favoritesOnly;
+                scroll = 0;
+            });
+        }
+        at += line;
+        if (sideRow(at, row)) {
+            Ui.chip(g, regions, x, y + at - sideScroll, w, row, "✔ " + tr("filter.equipped", cosmetics.state().equipped().size()),
+                    equippedOnly, mx, my, () -> {
+                equippedOnly = !equippedOnly;
+                scroll = 0;
+            });
+        }
+        at += line + 4;
+        if (sideRow(at, 1)) {
+            g.fill(x + 4, y + at - sideScroll, x + w - 4, y + at - sideScroll + 1, Ui.BORDER);
+        }
+        at += 6;
+        if (sideRow(at, 14)) {
+            g.text(Ui.fit(g, tr("slots"), w - 10), x + 7, y + at - sideScroll + 3, Ui.DIM, false);
+        }
+        at += 14;
+        for (CosmeticSlot s : CosmeticSlot.values()) {
+            if (sideRow(at, row)) {
+                slotRow(g, s, x, y + at - sideScroll, w, row, mx, my);
+            }
+            at += line;
+        }
+        if (sideRow(at, row)) {
+            Ui.chip(g, regions, x, y + at - sideScroll, w, row, tr("slot.emotes") + " ›", false, mx, my, () -> {
+                host.close(this);
+                host.show(new EmotesView(cosmetics, host));
+            });
+        }
+        if (maxSideScroll > 0) {
+            int barH = Math.max(12, h * h / (h + maxSideScroll));
+            int barY = y + (h - barH) * sideScroll / maxSideScroll;
+            g.fill(x + w + 1, barY, x + w + 3, barY + barH, Ui.BORDER);
+        }
+    }
+
+    /** A place: click shows what fits there, right click takes off what is worn there. */
+    private void slotRow(HudGraphics g, CosmeticSlot s, int x, int y, int w, int h, int mx, int my) {
+        CosmeticDefinition worn = null;
+        for (CosmeticDefinition d : cosmetics.equippedDefinitions()) {
+            if (d.slot().equals(s.id())) {
+                worn = d;
+            }
+        }
+        Runnable show = () -> {
+            slot = slot == s ? null : s;
+            category = null;
             scroll = 0;
-        });
-        yy += row + 2;
-        int count = cosmetics.state().equipped().size();
-        Ui.chip(g, regions, x, yy, w, row, "✔ " + tr("filter.equipped", count), equippedOnly, mx, my, () -> {
-            equippedOnly = !equippedOnly;
-            scroll = 0;
-        });
+        };
+        Ui.chip(g, regions, x, y, w - (worn == null ? 0 : 10), h, tr("slot." + s.id()), slot == s, mx, my, show);
+        if (worn != null) {
+            g.fill(x + w - 8, y + h / 2 - 2, x + w - 4, y + h / 2 + 2, worn.rarity().color);
+            String id = worn.id();
+            regions.add(x, y, w, h, show, () -> {
+                cosmetics.unequip(id);
+                Set<String> next = cosmetics.previewSet();
+                next.remove(id);
+                cosmetics.setPreview(next);
+            });
+        }
     }
 
     private void cycleRarity() {
@@ -217,7 +335,7 @@ public final class CosmeticsView implements AddonView {
         g.card(x, y, w, CARD_H, 5, hot ? Ui.ROW_HOVER : Ui.CARD, sel ? Ui.ACCENT : inPreview ? Ui.ACCENT_DIM : Ui.BORDER);
         g.fill(x + 1, y + 4, x + 3, y + CARD_H - 4, d.rarity().color);
         g.text(Ui.fit(g, name(host, d), w - 22), x + 8, y + 6, Ui.TEXT, false);
-        String kind = host.tr(K + "category." + d.category().id());
+        String kind = place(d);
         if (d.animated()) {
             kind += " · " + tr("animated");
         }
@@ -272,6 +390,9 @@ public final class CosmeticsView implements AddonView {
             }
             variantField = new int[] {bx, ry, bw, 14, idx};
             ry += 18;
+        }
+        if (d.nameStyle() != null) {
+            return; // nothing to move
         }
         g.text(tr("option.offset"), x + 6, ry + 4, Ui.MUTED, false);
         int sx = x + 6 + labelW;
@@ -481,6 +602,10 @@ public final class CosmeticsView implements AddonView {
             return true;
         }
         if (preview.scroll(x, y, delta)) {
+            return true;
+        }
+        if (x >= sideX && x < sideX + sideW + 4 && y >= sideY && y < sideY + sideH) {
+            sideScroll = Math.max(0, Math.min(maxSideScroll, sideScroll - (int) Math.signum(delta) * 36));
             return true;
         }
         if (x >= gridX && x < gridX + gridW && y >= gridY && y < gridY + gridH) {

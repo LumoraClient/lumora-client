@@ -1,0 +1,26 @@
+{
+	"format_version": "1.12.0",
+	"minecraft:geometry": [
+		{
+			"description": {
+				"identifier": "geometry.lumora.sun_wreath",
+				"texture_width": 64,
+				"texture_height": 32
+			},
+			"bones": [
+				{
+					"name": "head",
+					"pivot": [0, 24, 0]
+				},
+				{
+					"name": "wreath",
+					"parent": "head",
+					"pivot": [0, 28, 6.5],
+					"cubes": [
+						{"origin": [-10, 18, 6], "size": [20, 20, 1], "inflate": -0.3, "uv": [0, 0]}
+					]
+				}
+			]
+		}
+	]
+}
