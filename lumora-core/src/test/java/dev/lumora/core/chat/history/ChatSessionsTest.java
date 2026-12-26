@@ -97,6 +97,11 @@ class ChatSessionsTest {
     private Client restart() {
         client.sessions.left(0);
         client.sessions.close();
+        // ids start at the clock: two game starts are never in the same millisecond, two of a fast test can be
+        long started = System.currentTimeMillis();
+        while (System.currentTimeMillis() == started) {
+            Thread.onSpinWait();
+        }
         client = new Client();
         return client;
     }
