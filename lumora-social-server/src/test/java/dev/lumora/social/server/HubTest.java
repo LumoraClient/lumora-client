@@ -94,8 +94,10 @@ class HubTest {
 
     @AfterEach
     void stop() {
-        server.close();
-        hub.shutdown();
+        if (server != null) { // not every test needs one
+            server.close();
+            hub.shutdown();
+        }
     }
 
     @Test
