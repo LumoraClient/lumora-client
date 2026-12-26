@@ -68,6 +68,12 @@ Die erzeugten EXEs sind **nicht signiert**. Windows SmartScreen warnt deshalb be
 
 ## Teststatus dieses Standes
 
+**0.4.6 (2026-12-26):**
+- **Inhalt:** Cosmetics (30 Plätze, animierte Namen, Haustiere mit eigener Bewegung, neue Flügel und Hüte), Performance (Partikel, Funktionsblöcke, Spieler, Grenzen), Fehlerbehebungen. Siehe `CHANGELOG.md`. Client und Launcher; der Social-Server auf dem Lumora-Server kennt die 32 Cosmetics pro Spieler schon.
+- **Build:** `gradlew :launcher:releaseDist` erfolgreich. Alle Unit-Tests (Client, Server, Launcher) liefen auf GitHub unter Linux und Windows ohne Fehler, auf dem Release-Rechner auf Wunsch nicht noch einmal.
+- **Kein Smoke-Test mit diesem Stand**, auf Wunsch weggelassen. Animierte Namen, freilaufende Haustiere und die neuen Flügel und Hüte wurden noch nie im Spiel gestartet. Der erste Teil der Cosmetics lief in 26.3 auf einem älteren Stand.
+- **Performance-Teil:** Messszene in 12 Versionen und Stresstest in 1.8.9, 1.12.2 und 26.3 ohne Absturz, aber mit einem früheren Stand. 1.21.8, 1.21.11, 26.1.2 und 26.2 wurden damit nie gestartet.
+
 **0.4.5 (2026-12-25):**
 - **Inhalt:** Chat-Erweiterungen, Live-Log und ältere Logs im Launcher, aufgeräumte Navigation, Fehlerbehebungen. Siehe `CHANGELOG.md`. Client und Launcher, der Server braucht kein Update.
 - **Build:** `gradlew build :launcher:releaseDist` erfolgreich, `npm run check` ohne Fehler, `cargo test --workspace` 215 bestanden, 2 übersprungen.

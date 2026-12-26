@@ -1,6 +1,45 @@
 {
   "news": [
     {
+      "id": "lumora-animated-names",
+      "date": "2026-12-26",
+      "author": "Lumora",
+      "version": "0.4.6",
+      "title": "Animierte Namen, Haustiere und viele neue Cosmetics",
+      "text": "Dein Name leuchtet, glitcht oder brennt, dein Haustier läuft dir selbst nach, und jeder Platz an deinem Spieler lässt sich belegen: Version 0.4.6 baut „Cosmetics & Emotes“ groß aus.",
+      "image": "news-cosmetics-names.png",
+      "body": [
+        { "p": "Öffne das Cosmetics-Menü mit der Taste J und probier alles in der Vorschau an:" },
+        { "list": [
+          "Animierte Namen: 32 Effekte wie Glitch, Wave, Matrix, Feuer oder Galaxie, die meisten in 13 Farbverläufen. Tempo und Stärke stellst du selbst ein.",
+          "Haustiere mit eigenem Kopf: Welpe, Kätzchen, Hase, Pinguinküken und Schleim laufen dir nach, springen Blöcke hoch und setzen sich hin. Minidrache, Geist, Biene und UFO schweben neben dir.",
+          "Flügel: Engels-, Drachen- und Schmetterlingsflügel sind neu gezeichnet und bewegen sich feiner. Dazu kommen Feen-, Kristall-, Phönix-, Ranken-, Mechanik- und Schattenflügel.",
+          "22 neue Hüte und Accessoires, vom Strohhut über den Wikingerhelm bis zum Cyber-Visier.",
+          "30 Plätze: Vom Kopf bis zu den Schuhen lässt sich alles gleichzeitig tragen, dazu ein Symbol und ein Titel am Namen."
+        ] },
+        { "p": "Dein Haustier siehst du in der Third-Person-Ansicht (F5). Andere Spieler sehen die neuen Cosmetics, wenn sie auch Lumora 0.4.6 haben." }
+      ]
+    },
+    {
+      "id": "lumora-performance-particles",
+      "date": "2026-12-26",
+      "author": "Lumora",
+      "version": "0.4.6",
+      "title": "Performance: weniger Arbeit für dein Spiel",
+      "text": "Das Modul „Performance“ spart jetzt auch bei Partikeln, Funktionsblöcken und Spielern hinter Wänden, und du kannst neue Grenzen selbst festlegen.",
+      "image": "news-performance.png",
+      "body": [
+        { "p": "Neu im Modul „Performance“, jede Optimierung einzeln schaltbar:" },
+        { "list": [
+          "Partikel: Was außerhalb deines Blickfelds liegt, wird nicht mehr gezeichnet.",
+          "Funktionsblöcke: Das gilt jetzt auch für Truhen, Schilder, Köpfe, Banner und andere.",
+          "Spieler hinter Wänden: Gezeichnet wird nur noch das Namensschild. Ist das Haustier noch zu sehen, bleibt es sichtbar.",
+          "Neue Grenzen: Höchstzahl der Partikel, einzelne Partikel-Arten ausblenden und Entfernungen für Schilder, Köpfe, Banner, Truhen und Schatten. Zuerst steht alles wie in Minecraft."
+        ] },
+        { "p": "Behoben in 1.8.9 und 1.12.2: Minecraft behielt jeden Spieler, den du gesehen hast, im Arbeitsspeicher, bis du die Welt verlassen hast. Lumora räumt sie jetzt auf." }
+      ]
+    },
+    {
       "id": "lumora-chat-plus",
       "date": "2026-12-25",
       "author": "Lumora",

@@ -1,6 +1,6 @@
 # Änderungen
 
-## Unveröffentlicht
+## 0.4.6 (2026-12-26)
 
 ### Client
 Das Modul „Performance“ spart jetzt auch bei Partikeln, Funktionsblöcken und Spielern. Alles gilt für 1.8.9 bis 26.3, wenn nichts anderes dabeisteht.
@@ -16,16 +16,17 @@ Das Modul „Performance“ spart jetzt auch bei Partikeln, Funktionsblöcken un
 
 **Cosmetics & Emotes**
 - **30 Plätze:** Jeder Platz am Spieler lässt sich belegen, alle gleichzeitig: Kopf, Gesicht, Augen, Ohren, Stirn, über und hinter dem Kopf, Hals, Schultern, Brust, Rücken, Flügel, Umhang, Taille, Hüfte, Arme, Hände, Beine, Füße, Schuhe, um den Spieler, Boden, Aura, Partikel, Haustier, Schultertier, schwebender Begleiter, Namensstil, Namensschild und Titel.
-- **Animierte Namen:** 32 Effekte für deinen Namen, z. B. Scrolling, Glowing, Glitch, Typewriter, Wave, Radar, Binary, Matrix, Feuer, Galaxie oder Schneefall, die meisten in 13 Farbverläufen. Tempo und Stärke sind einstellbar. Rang und Clan-Tag vom Server bleiben, wie sie sind. In der Tab-Liste siehst du die Farben ohne Bewegung (1.8.9 und 1.12.2: die 16 Chat-Farben).
+- **Animierte Namen:** 32 Effekte für deinen Namen, z. B. Scrolling, Glowing, Glitch, Typewriter, Wave, Radar, Binary, Matrix, Feuer, Galaxie oder Schneefall, die meisten in 13 Farbverläufen. Tempo und Stärke sind einstellbar. Rang und Clan-Tag vom Server bleiben, wie sie sind. In der Tab-Liste siehst du die Farben ohne Bewegung (1.8.9 und 1.12.2: die 16 Chat-Farben). In 1.8.9 steht der Effekt still, solange jemand schleicht.
 - **Haustiere laufen dir nach:** Sie hängen nicht mehr an dir, sondern rennen hinterher, springen Blöcke hoch und fallen herunter. Bleibst du stehen, streifen sie umher oder setzen sich. Schwebende Begleiter gleiten weich neben dir her. In der ersten Person siehst du sie nicht.
 - **Flügel überarbeitet:** Engels-, Drachen- und Schmetterlingsflügel sind größer, feiner gezeichnet und bewegen sich in mehreren Gelenken von der Schulter bis zur Spitze, je nachdem ob du stehst, läufst, rennst, schleichst, springst, fällst oder fliegst.
 - **6 neue Flügel:** Feen-, Kristall-, Phönix-, Ranken-, Mechanik- und Schattenflügel, jeweils in mehreren Farben.
 - **22 neue Kopfbedeckungen und Accessoires:** z. B. Strohhut, Propellermütze, Blumenkranz, Kürbiskopf, Panda-, Fuchs- und Froschmütze, Sandburg, Bergarbeiterhelm, Piratenhut, Wikingerhelm, Weihnachtsmütze, Schwimmring und Cyber-Visier.
-- **8 neue Haustiere und Begleiter:** Kätzchen, Hase, Pinguinküken und Schleim laufen dir nach; Minidrache, Geist, Biene und UFO schweben neben dir. Welpe und Geisterkugel sind neu gemacht.
+- **8 neue Haustiere und Begleiter:** Kätzchen, Hase, Pinguinküken und Schleim laufen dir nach; Minidrache, Geist, Biene und UFO schweben neben dir. Die Geisterkugel ist neu gemacht.
 - **Neue Cosmetics:** Stirnjuwel, Sonnenkranz, Schulterplatten, Amulett, Gürtel, Hüfttasche, Armschienen, Handschuhe, Knieschützer, Sneaker, Flügelfesseln, Runenkreis, Underglow und ein Welpe, fast alle in mehreren Farben.
 - **Symbole und Titel:** Ein Symbol hinter dem Namen und ein Titel darüber, beides auch in der Tab-Liste. Hat ein Addon schon ein Symbol am Namen, geht das vor; Titel und Addon-Texte stehen nebeneinander.
 - **Menü:** Die Seitenleiste zeigt alle Plätze. Ein Klick zeigt, was dort passt, ein Punkt heißt belegt, ein Rechtsklick legt es ab. Name und Titel stehen in der Vorschau über der Figur.
 - **Eigene Titel, Symbole und animierte Namen:** Eine kleine Datei genügt, ohne Modell und Textur (siehe docs/COSMETICS.md). Nur du siehst sie.
+- **Andere Spieler** sehen die neuen Cosmetics, wenn sie auch Lumora 0.4.6 haben.
 
 ### Launcher
 - **Grafik-Profile:** Sie setzen in den neuen Minecraft-Versionen (ab 1.21.11) jetzt auch Laub, Transparenz, Wetter-Radius, Wolken-Entfernung und Texturfilter.
