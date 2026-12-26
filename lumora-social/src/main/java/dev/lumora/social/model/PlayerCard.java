@@ -32,9 +32,21 @@ public final class PlayerCard {
     public final boolean invited;
     /** Lumora rank; {@link Rank#USER} also when the player does not let others see it. */
     public final Rank rank;
+    /** What the player wrote about himself, or null. */
+    public final StatusText statusText;
+    /** When the player was last seen online (epoch milliseconds), 0 if that is unknown or not to be told. */
+    public final long lastSeen;
+    /** Friends you share, if both of you let others see that. */
+    public final List<Profile> mutual;
 
     public PlayerCard(String uuid, String name, boolean lumora, boolean friend, long friendSince, Request request, Presence presence,
                       List<String> groups, boolean sameParty, String partyInvite, boolean invited, Rank rank) {
+        this(uuid, name, lumora, friend, friendSince, request, presence, groups, sameParty, partyInvite, invited, rank, null, 0, List.of());
+    }
+
+    public PlayerCard(String uuid, String name, boolean lumora, boolean friend, long friendSince, Request request, Presence presence,
+                      List<String> groups, boolean sameParty, String partyInvite, boolean invited, Rank rank, StatusText statusText,
+                      long lastSeen, List<Profile> mutual) {
         this.uuid = uuid;
         this.name = name;
         this.lumora = lumora;
@@ -47,6 +59,9 @@ public final class PlayerCard {
         this.partyInvite = partyInvite;
         this.invited = invited;
         this.rank = rank;
+        this.statusText = statusText;
+        this.lastSeen = Math.max(0, lastSeen);
+        this.mutual = List.copyOf(mutual);
     }
 
     public static PlayerCard read(JsonObject o) {
@@ -71,7 +86,8 @@ public final class PlayerCard {
         return new PlayerCard(uuid, Js.str(o, "name", null), Js.bool(o, "lumora", false), Js.bool(o, "friend", false),
                 Js.num(o, "friendSince", 0), r, p == null ? null : Presence.read(p), groups, Js.bool(o, "sameParty", false),
                 Js.str(o, "partyInvite", null), Js.bool(o, "invited", false),
-                Rank.of(Js.str(o, "rank", null)));
+                Rank.of(Js.str(o, "rank", null)), StatusText.read(Js.obj(o, "statusText")), Js.num(o, "lastSeen", 0),
+                Js.list(o, "mutual", Profile::read));
     }
 
     public JsonObject json() {
@@ -89,6 +105,9 @@ public final class PlayerCard {
         }
         JsonArray g = new JsonArray();
         groups.forEach(s -> g.add(Js.prim(s)));
-        return o.put("groups", g).json();
+        if (statusText != null) {
+            o.put("statusText", statusText.json());
+        }
+        return o.put("groups", g).put("lastSeen", lastSeen).put("mutual", Js.array(mutual, Profile::json)).json();
     }
 }

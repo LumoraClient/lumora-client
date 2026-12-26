@@ -1,0 +1,153 @@
+package dev.lumora.social;
+
+import com.google.gson.JsonObject;
+import dev.lumora.social.model.Folder;
+import dev.lumora.social.model.Friend;
+import dev.lumora.social.model.FriendMeta;
+import dev.lumora.social.model.FriendMetas;
+import dev.lumora.social.model.FriendRequest;
+import dev.lumora.social.model.PlayerCard;
+import dev.lumora.social.model.Presence;
+import dev.lumora.social.model.Privacy;
+import dev.lumora.social.model.Profile;
+import dev.lumora.social.model.StatusText;
+import org.junit.jupiter.api.Test;
+
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+/** What friends, status and privacy look like on the wire, and that older and broken input is harmless. */
+class ModelsTest {
+    private static final Profile ALEX = new Profile("0123456789abcdef0123456789abcdef", "Alex");
+
+    private static JsonObject again(JsonObject o) {
+        return Js.object(o.toString());
+    }
+
+    @Test
+    void afkLooksLikeAwayForOlderClients() {
+        Presence p = new Presence(Presence.State.MULTIPLAYER, "mc.example.net", "1.21").withAfk(5000);
+        assertEquals("away", Js.str(p.json(), "mode", ""));
+        assertEquals(p, Presence.read(again(p.json())));
+        assertEquals(5000, Presence.read(p.json()).afk);
+        assertEquals("busy", new Presence(Presence.State.MENU, "", "", "busy").withAfk(1).mode, "the chosen status stays");
+        assertNotEquals(p, new Presence(Presence.State.MULTIPLAYER, "mc.example.net", "1.21", "away"), "a change that has to be told");
+        assertEquals(0, new Presence(Presence.State.OFFLINE, "", "", "online", 5000, true).afk);
+    }
+
+    @Test
+    void whatIsNotToBeSeenIsNotInThePresence() {
+        Presence p = new Presence(Presence.State.MULTIPLAYER, "mc.example.net", "1.21").withAfk(5000);
+        assertEquals("", p.withoutServer().detail);
+        assertEquals(Presence.State.MULTIPLAYER, p.withoutServer().state);
+        Presence hidden = p.withoutActivity();
+        assertEquals("{\"state\":\"MENU\",\"detail\":\"\",\"version\":\"\",\"activity\":false}", hidden.json().toString());
+        assertEquals(hidden, new Presence(Presence.State.LAUNCHER, "", "").withoutActivity(), "launcher and game look the same");
+        assertEquals(hidden, Presence.read(again(hidden.json())));
+        assertSame(Presence.OFFLINE, Presence.OFFLINE.withoutActivity());
+        assertTrue(Presence.read(Js.object("{\"state\":\"MENU\"}")).activity, "an older server says nothing about it");
+    }
+
+    @Test
+    void statusTextIsCleanedAndEnds() {
+        StatusText s = StatusText.read(Js.object("{\"text\":\" §cHi\\u202e \",\"emoji\":\"thumbs up\",\"until\":100}"));
+        assertEquals("Hi", s.text);
+        assertEquals("", s.emoji, "only gemoji names");
+        assertTrue(s.visible(99));
+        assertFalse(s.visible(100));
+        assertTrue(new StatusText("", "+1", 0).visible(Long.MAX_VALUE));
+        assertEquals(80, new StatusText("x".repeat(200), "", 0).text.length());
+        assertNull(StatusText.read(Js.object("{\"text\":\"\"}")));
+        assertNull(StatusText.read(null));
+        assertEquals(s, StatusText.read(again(s.json())));
+    }
+
+    @Test
+    void aPushChangesOnlyWhatItNames() {
+        Friend f = new Friend(ALEX, Presence.OFFLINE, 7, new StatusText("Hi", "wave", 0), 42);
+        Friend same = f.withPush(Js.object("{\"presence\":{\"state\":\"LAUNCHER\"}}"));
+        assertEquals("Hi", same.statusText.text);
+        assertEquals(42, same.lastSeen);
+        assertEquals(Presence.State.LAUNCHER, same.presence.state);
+        Friend cleared = f.withPush(again(Friend.push(ALEX.uuid, Presence.OFFLINE, null, 0)));
+        assertNull(cleared.statusText);
+        assertEquals(0, cleared.lastSeen);
+        assertEquals(7, cleared.since);
+        Friend read = Friend.read(again(f.json()));
+        assertEquals(f.statusText, read.statusText);
+        assertEquals(42, read.lastSeen);
+        Friend old = Friend.read(Js.object("{\"profile\":" + ALEX.json() + ",\"since\":7}"));
+        assertNull(old.statusText);
+        assertEquals(0, old.lastSeen);
+    }
+
+    @Test
+    void requestAndCardKeepTheNewFields() {
+        assertEquals(9, FriendRequest.read(again(new FriendRequest(ALEX, true, 1, 9).json())).expires);
+        assertEquals(0, FriendRequest.read(Js.object("{\"profile\":" + ALEX.json() + "}")).expires);
+        PlayerCard c = PlayerCard.read(again(new PlayerCard(ALEX.uuid, "Alex", true, false, 0, PlayerCard.Request.NONE, null, List.of(),
+                false, null, false, dev.lumora.social.model.Rank.USER, new StatusText("Hi", "", 0), 5, List.of(ALEX)).json()));
+        assertEquals("Hi", c.statusText.text);
+        assertEquals(5, c.lastSeen);
+        assertEquals(List.of(ALEX), c.mutual);
+        assertEquals(List.of(), PlayerCard.read(Js.object("{\"uuid\":\"" + ALEX.uuid + "\"}")).mutual);
+    }
+
+    @Test
+    void metaIsMergedFieldByField() {
+        FriendMeta m = new FriendMeta(true, false, 1024, 0xF5B342, List.of(1, 2));
+        assertEquals(new FriendMeta(true, true, 1024, 0xF5B342, List.of(1, 2)), m.with(Js.object("{\"pinned\":true}")));
+        assertEquals(new FriendMeta(true, false, 1024, 0, List.of(3)),
+                m.with(Js.object("{\"color\":0,\"folders\":[3,3,0,-1,\"4\",{},1e99],\"favorite\":\"no\"}")));
+        assertEquals(0, m.with(Js.object("{\"color\":123}")).color, "only colors of the palette");
+        assertEquals(m, FriendMeta.NONE.with(again(m.json())));
+        assertEquals(List.of(2), m.withoutFolder(1).folders);
+        assertTrue(FriendMeta.NONE.with(new JsonObject()).isEmpty());
+    }
+
+    @Test
+    void metaPushes() {
+        FriendMeta fav = new FriendMeta(true, false, 0, 0, List.of());
+        FriendMetas all = new FriendMetas(Map.of(ALEX.uuid, fav), List.of(new Folder(2, 5, 0, "star"), new Folder(1, 9, 0, "gem"), new Folder(3, 5, 0, "x")));
+        FriendMetas read = FriendMetas.EMPTY.with(again(all.json()));
+        assertEquals(fav, read.of(ALEX.uuid));
+        assertEquals(List.of(2, 3, 1), read.folders.stream().map(f -> f.id).toList(), "by position, then id");
+        assertEquals("circle", read.folder(3).icon);
+        assertSame(FriendMeta.NONE, read.of("f".repeat(32)));
+        Map<String, FriendMeta> gone = new HashMap<>();
+        gone.put(ALEX.uuid, null);
+        FriendMetas later = read.with(again(FriendMetas.push(false, gone, null)));
+        assertTrue(later.of(ALEX.uuid).isEmpty());
+        assertEquals(3, later.folders.size(), "no word about the folders");
+        assertEquals(0, read.with(Js.object("{\"full\":true}")).folders.size());
+    }
+
+    @Test
+    void privacyHasOnlyLevelsThatWork() {
+        assertEquals(Privacy.Level.NOBODY, Privacy.STANDARD.level(Privacy.Key.FRIEND_LIST));
+        assertEquals("friends_of_friends", Privacy.Level.FRIENDS_OF_FRIENDS.id);
+        assertNull(Privacy.Key.MESSAGES.level("everyone"));
+        assertNull(Privacy.Key.of("REQUESTS"));
+        Privacy p = Privacy.read(Js.object("{\"levels\":{\"online\":\"everyone\",\"messages\":\"everyone\",\"new\":\"x\"},\"exceptions\":["
+                + "{\"profile\":" + ALEX.json() + ",\"key\":\"online\",\"allow\":true},{\"profile\":" + ALEX.json() + ",\"key\":\"new\",\"allow\":true},"
+                + "{\"profile\":" + ALEX.json() + ",\"key\":\"server\"}]}"));
+        assertEquals(Privacy.Level.EVERYONE, p.level(Privacy.Key.ONLINE));
+        assertEquals(Privacy.Level.NOBODY, p.level(Privacy.Key.MESSAGES), "a level without effect is never shown");
+        assertEquals(Privacy.Level.EVERYONE, p.level(Privacy.Key.PROFILE), "not named: the standard");
+        assertEquals(List.of(new Privacy.Rule(ALEX, Privacy.Key.ONLINE, true), new Privacy.Rule(ALEX, Privacy.Key.SERVER, false)), p.exceptions);
+        Privacy again = Privacy.read(again(p.json()));
+        for (Privacy.Key k : Privacy.Key.values()) {
+            assertEquals(p.level(k), again.level(k));
+            assertTrue(k.levels.contains(k.standard), k.id);
+        }
+        assertEquals(p.exceptions, again.exceptions);
+    }
+}
