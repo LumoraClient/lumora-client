@@ -128,4 +128,39 @@ public interface Building {
     default boolean noClip() {
         return false;
     }
+
+    // --- since 1.16.0
+
+    /**
+     * Whether {@link #replace} by a block of the same kind carries over everything the block holds. True for blocks
+     * without contents and for signs whose text, colours, glow and wax all come along; false for other containers and
+     * for signs the server would only let the player copy in part (Minecraft 26.1 and 26.2 without operator rights:
+     * only plain text on the front). @since 1.16.0
+     */
+    default boolean keepsContents(BlockHit hit) {
+        return !hit.block().container();
+    }
+
+    /**
+     * Breaks the block and places {@code with} instead by right-clicking at {@code click} (the same hit, or the side of
+     * a block next to it), then puts the held item back into the selected slot. When a sign becomes a sign of the same
+     * kind (standing or wall, hanging) its text comes along as far as the server allows ({@link #keepsContents}) and
+     * the sign editor stays closed. Creative only.
+     *
+     * @return whether the new block was placed
+     * @since 1.16.0
+     */
+    default boolean replace(BlockHit hit, BlockHit click, ItemSpec with) {
+        int slot = selectedSlot();
+        ItemSpec before = hotbar(slot);
+        boolean swap = !with.sameAs(before);
+        if (swap && !setCreativeSlot(slot, with)) {
+            return false;
+        }
+        boolean placed = breakBlock(hit) && place(click);
+        if (swap) {
+            setCreativeSlot(slot, before);
+        }
+        return placed;
+    }
 }

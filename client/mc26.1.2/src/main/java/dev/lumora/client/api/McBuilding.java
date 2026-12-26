@@ -25,6 +25,7 @@ import net.minecraft.world.item.component.BlockItemStateProperties;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.entity.SignBlockEntity;
 import net.minecraft.world.level.block.state.BlockBehaviour;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.Property;
@@ -198,9 +199,7 @@ public final class McBuilding implements BuildingPlatform {
         if (!creative() || p == null || slot < 0 || slot > 8) {
             return false;
         }
-        ItemStack s = stack(item);
-        p.getInventory().setItem(slot, s);
-        mc().gameMode.handleCreativeModeItemAdd(s, 36 + slot);
+        putCreative(p, slot, stack(item));
         return true;
     }
 
@@ -262,6 +261,65 @@ public final class McBuilding implements BuildingPlatform {
         } finally {
             internal = false;
         }
+    }
+
+    // --- replacing (API 1.16)
+
+    @Override
+    public boolean keepsContents(BlockHit hit) {
+        LocalPlayer p = mc().player;
+        if (p != null && mc().level != null
+                && mc().level.getBlockEntity(new BlockPos(hit.x(), hit.y(), hit.z())) instanceof SignBlockEntity sign) {
+            return SignCopy.complete(sign, p);
+        }
+        return !hit.block().container();
+    }
+
+    @Override
+    public boolean replace(BlockHit hit, BlockHit click, ItemSpec with) {
+        LocalPlayer p = mc().player;
+        // the held item itself keeps its own data (contents, name …)
+        ItemStack stack = p != null && with.sameAs(mainHand()) ? p.getMainHandItem().copy() : stack(with);
+        if (!creative() || p == null || mc().level == null || stack.isEmpty()) {
+            return false;
+        }
+        SignCopy text = SignCopy.of(mc().level.getBlockEntity(new BlockPos(hit.x(), hit.y(), hit.z())), stack);
+        if (text != null) {
+            text.applyTo(stack, p);
+        }
+        int slot = selectedSlot();
+        ItemStack before = p.getInventory().getItem(slot).copy();
+        boolean swap = !ItemStack.isSameItemSameComponents(before, stack);
+        if (swap) {
+            putCreative(p, slot, stack);
+        }
+        try {
+            if (!breakBlock(hit)) {
+                return false;
+            }
+            if (text != null && text.opensEditor(p)) {
+                text.expectEditor();
+            }
+            boolean placed = place(click);
+            if (!placed && text != null) {
+                text.forget();
+            }
+            return placed;
+        } finally {
+            if (swap) {
+                putCreative(p, slot, before);
+            }
+        }
+    }
+
+    private static void putCreative(LocalPlayer p, int slot, ItemStack s) {
+        p.getInventory().setItem(slot, s);
+        mc().gameMode.handleCreativeModeItemAdd(s, 36 + slot);
+    }
+
+    /** Asked before the sign editor opens: true if it belongs to a sign that {@link #replace} just placed. */
+    public static boolean answerSignEditor(LocalPlayer player, SignBlockEntity sign, boolean front) {
+        return SignCopy.answerEditor(player, sign, front);
     }
 
     // --- lists and colours (API 1.11)

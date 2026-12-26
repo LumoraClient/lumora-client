@@ -73,6 +73,17 @@ class Api110Test {
         }
 
         @Override
+        public boolean keepsContents(BlockHit hit) {
+            return hit.block().id().endsWith("_sign");
+        }
+
+        @Override
+        public boolean replace(BlockHit hit, BlockHit click, ItemSpec with) {
+            actions.add("replace " + hit.block().id() + " by " + with.id() + " at " + click.y());
+            return creative;
+        }
+
+        @Override
         public boolean setCreativeSlot(int slot, ItemSpec item) {
             actions.add("slot " + slot + " " + item.id());
             return creative;
@@ -109,6 +120,22 @@ class Api110Test {
         assertTrue(b.setCreativeSlot(3, ItemSpec.ofBlock("minecraft:stone")));
         assertFalse(b.setCreativeSlot(9, ItemSpec.ofBlock("minecraft:stone")), "only hotbar slots 0..8");
         assertEquals(List.of("break 1,64,2", "place 1,65,2", "slot 3 minecraft:stone"), actions);
+    }
+
+    /** API 1.16: the version adapter replaces, because only it can read the text of a sign. */
+    @Test
+    void replacingGoesThroughTheVersionAdapter() throws Exception {
+        Building b = start("tools", "\"building\"").building();
+        BlockHit sign = HIT.at(1, 64, 2, new BlockInfo("minecraft:oak_sign", Map.of(), Map.of(), true, true));
+        assertTrue(b.keepsContents(sign));
+        assertFalse(b.keepsContents(HIT), "a chest");
+        assertFalse(b.keepsContents(null));
+        assertTrue(b.replace(sign, HIT.at(1, 63, 2, BlockInfo.AIR), ItemSpec.ofBlock("minecraft:birch_sign")));
+        assertFalse(b.replace(sign, sign, ItemSpec.EMPTY));
+        assertEquals(List.of("replace minecraft:oak_sign by minecraft:birch_sign at 63"), actions);
+        creative = false;
+        assertFalse(b.replace(sign, sign, ItemSpec.ofBlock("minecraft:birch_sign")), "creative only");
+        assertFalse(BuildingPlatform.NONE.replace(sign, sign, ItemSpec.ofBlock("minecraft:birch_sign")));
     }
 
     @Test

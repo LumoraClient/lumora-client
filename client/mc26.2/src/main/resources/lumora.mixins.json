@@ -11,6 +11,7 @@
     "BuildingUseMixin",
     "BuildingClientMixin",
     "BuildingSecondaryUseMixin",
+    "BuildingSignMixin",
     "NoClipMixin",
     "NoClipViewMixin",
     "NoClipServerMoveMixin",

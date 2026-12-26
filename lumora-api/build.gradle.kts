@@ -6,7 +6,7 @@ plugins {
 }
 
 // The artifact carries the API version (LumoraAPI.API_VERSION), not the client version.
-version = "1.15.0"
+version = "1.16.0"
 
 java {
     withSourcesJar()

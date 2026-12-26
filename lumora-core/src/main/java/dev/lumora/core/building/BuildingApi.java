@@ -246,6 +246,18 @@ public final class BuildingApi {
             }
 
             @Override
+            public boolean keepsContents(BlockHit hit) {
+                guard.run();
+                return hit != null && platform().keepsContents(hit);
+            }
+
+            @Override
+            public boolean replace(BlockHit hit, BlockHit click, ItemSpec with) {
+                guard.run();
+                return hit != null && click != null && with != null && !with.isEmpty() && platform().replace(hit, click, with);
+            }
+
+            @Override
             public void setUseDelay(int ticks) {
                 guard.run();
                 trackDelays();

@@ -100,6 +100,22 @@ API 1.12 (Addon 1.2.0):
   schon passt; Hotbar-Pool in jedem Spielmodus; Fast Place/Break mit eigenen Tasten; ein HUD-Element je Werkzeug mit
   dem Widget-Design des Clients.
 
+API 1.16 (Addon 1.4.0):
+- `Building#replace(hit, click, with)`: baut den Block ab, setzt `with` durch einen Rechtsklick auf `click` und legt danach
+  das gehaltene Item zurück. `click` ist derselbe Treffer oder die Seite des Blocks, der ein Schild hält. Wird ein Schild
+  zu einem Schild derselben Art, nimmt `SignCopy` den Text mit, und der Schild-Editor bleibt zu (`BuildingSignMixin`).
+- `Building#keepsContents(hit)`: ob dabei alles erhalten bleibt. Was der Server zulässt:
+
+| | ohne OP-Rechte | mit OP-Rechten |
+|---|---|---|
+| 26.1.2, 26.2 | nur einfacher Text vorne (als Antwort auf den Schild-Editor) | alles (`block_entity_data`) |
+| 26.3 | beide Seiten mit Farben, Leuchten und Wachs (`sign_text_front`, `sign_text_back`, `waxed`); keine Klick-Befehle | alles |
+
+- Im Addon: Der Block Replacer ersetzt Türen als Ganzes und Schilder in ihrer Art (stehend, an der Wand, hängend). Käme der
+  Text nicht vollständig mit, lässt er das Schild stehen und meldet das, solange „Blöcke mit Inhalt schützen“ an ist.
+- Im Spiel geprüft (26.1.2, 26.2, 26.3, Einzelspieler, mit und ohne OP-Rechte): alle vier Schildarten mit einfachem, leerem,
+  farbigem und Klick-Text, gewachste Schilder, Türen, Zaun ↔ Mauer und Regale.
+
 Abweichungen von den Vorlagebildern: Im Hotbar-Pool bestimmen die Gewichte im Verlauf den Anteil jedes Blocks an der
 Strecke (statt verschiebbarer Griffe auf einer Leiste); die Item-Suche filtert „Nur Blöcke“ (eigene Items gibt es
 ohne Server-Plugin im Kreativ-Inventar nicht).

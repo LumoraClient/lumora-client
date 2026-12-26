@@ -1,13 +1,18 @@
-# Lumora-API – Referenz (Version 1.15.0)
+# Lumora-API – Referenz (Version 1.16.0)
 
-Modul `lumora-api` (Artefakt `dev.lumora:lumora-api:1.15.0`, reines Java 21, keine Abhängigkeiten, keine
+Modul `lumora-api` (Artefakt `dev.lumora:lumora-api:1.16.0`, reines Java 21, keine Abhängigkeiten, keine
 Minecraft-Klassen). Die Implementierung steckt in `lumora-core` und den Minecraft-Adaptern unter `client/mc<version>`;
 Addons sprechen nur mit diesen Schnittstellen. Javadoc: `gradlew :lumora-api:javadoc` (→ `lumora-api/build/docs/javadoc`).
 
-**API 1.15.0** (`LumoraAPI.API_VERSION`) bringt kurze Texte an Spielernamen: `NameTags.Decorator.note(uuid, place)` zeigt einen
+**API 1.16.0** (`LumoraAPI.API_VERSION`) bringt das Ersetzen von Blöcken samt Schildtext (Berechtigung `building`, Minecraft
+26.1 und neuer): `Building.replace(hit, click, with)` baut einen Block ab und setzt einen anderen an seine Stelle. Wird ein
+Schild zu einem Schild derselben Art, kommt sein Text mit. `Building.keepsContents(hit)` sagt vorher, ob dabei alles erhalten
+bleibt. Siehe [Building](LUMORA_API_1_10_BUILDING.md). Addons für 1.0 bis 1.15 laden unverändert weiter.
+
+**API 1.15.0** brachte kurze Texte an Spielernamen: `NameTags.Decorator.note(uuid, place)` zeigt einen
 Text hinter dem Namen in der Tab-Liste (`Place.TAB_LIST`) und in der Freundesliste im Spiel (neu: `Place.FRIENDS`), etwa den
 Song eines Spielers. Texte und Zeilen (`lines`) mehrerer Addons sind jetzt zusammen zu sehen statt nur die des ersten. Siehe
-[NameTags](#nametags-seit-11-berechtigung-nametags). Addons für 1.0 bis 1.14 laden unverändert weiter.
+[NameTags](#nametags-seit-11-berechtigung-nametags).
 
 **API 1.14.0** brachte die Tab-Liste: `AddonContext.tabList()` (Berechtigung `tablist`) liefert
 alle Einträge mit Anzeigename, Ping, Spielmodus, Team und Punktestand sowie Header und Footer des Servers, und ein Addon kann

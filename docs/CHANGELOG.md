@@ -2,6 +2,9 @@
 
 ## Unveröffentlicht
 
+### Client
+- **Für Addons (API 1.16):** Addons mit Bauwerkzeugen können Blöcke samt Schildtext ersetzen (26.1.2, 26.2 und 26.3). BuildingUtilities nutzt das ab 1.4.0 im Block Replacer.
+
 ### LumoraVoice 1.1.1 (Addon-Store)
 - **Behoben:** Beim Wechsel auf einen anderen Server hinter derselben Adresse fragt Simple Voice Chat den neuen Server sofort nach seinem Schlüssel, statt erst nach dem Verbindungsabbruch.
 

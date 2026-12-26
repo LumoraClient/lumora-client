@@ -40,13 +40,13 @@ tasks.processResources {
 ```
 
 In einem eigenen Projekt: zuerst im Lumora-Projekt `gradlew :lumora-api:publish` ausführen (schreibt
-`build/repo/dev/lumora/lumora-api/1.15.0/`), dann im Addon:
+`build/repo/dev/lumora/lumora-api/1.16.0/`), dann im Addon:
 
 ```groovy
 repositories {
     maven { url = file("../lumora-client/build/repo").toURI(); content { includeGroup 'dev.lumora' } }
 }
-dependencies { compileOnly 'dev.lumora:lumora-api:1.15.0' }
+dependencies { compileOnly 'dev.lumora:lumora-api:1.16.0' }
 ```
 
 Einfacher ist die [Addon-Vorlage](https://github.com/LumoraClient/lumora-addon-template): Sie bringt die API als
@@ -91,7 +91,7 @@ Nur die Berechtigungen angeben, die gebraucht werden:
 | `design` | 1.5 | eigene Akzentfarben im Hub (das Theme lesen geht ohne) |
 | `chat` | 1.5 | Einträge im Menü von Chat-Nachrichten, Chat öffnen |
 | `social` | 1.5 | Freunde und Party von Lumora Social lesen |
-| `building` | 1.10 | Bauwerkzeuge im Kreativmodus (Minecraft 26.1 und neuer) |
+| `building` | 1.10 | Bauwerkzeuge im Kreativmodus (Minecraft 26.1 und neuer), Blöcke samt Schildtext ersetzen (1.16) |
 | `tablist` | 1.14 | Tab-Liste lesen (Ping, Teams, Header, Footer) und eine eigene zeichnen |
 
 Event-Bus, Übersetzungen, Ressourcen, die Addon-Einstellungen, das Theme sowie `configDirectory()` und `modLoaded(id)`

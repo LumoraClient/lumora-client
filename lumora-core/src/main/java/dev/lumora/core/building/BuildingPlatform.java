@@ -64,6 +64,16 @@ public interface BuildingPlatform {
         return false;
     }
 
+    /** Whether {@link #replace} carries over everything the block holds (API 1.16). */
+    default boolean keepsContents(BlockHit hit) {
+        return !hit.block().container();
+    }
+
+    /** Breaks the block, places the item at the click and puts the held item back; signs keep their text (API 1.16). */
+    default boolean replace(BlockHit hit, BlockHit click, ItemSpec with) {
+        return false;
+    }
+
     /** Ids of all blocks with an item, sorted (API 1.11). */
     default List<String> blockIds() {
         return List.of();
