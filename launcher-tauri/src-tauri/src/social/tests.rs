@@ -18,7 +18,7 @@ use crate::UiError;
 
 const ALEX: &str = "11111111111111111111111111111111";
 const STEVE: &str = "22222222222222222222222222222222";
-const SERVER_ID: &str = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+const SERVER_ID: &str = "0123456789abcdef0123456789abcdef01234567";
 
 type Log = Arc<Mutex<Vec<Event>>>;
 
@@ -209,7 +209,7 @@ async fn a_server_id_like_a_minecraft_hash_never_reaches_mojang() {
             return;
         }
         read(&mut ws).await;
-        write(&mut ws, json!({"op": "challenge", "serverId": &SERVER_ID[..41]})).await;
+        write(&mut ws, json!({"op": "challenge", "serverId": SERVER_ID.replacen('0', "1", 1)})).await;
         assert!(!matches!(ws.next().await, Some(Ok(Message::Text(_)))), "no login");
     })
     .await;

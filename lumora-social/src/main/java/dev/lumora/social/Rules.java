@@ -12,6 +12,13 @@ public final class Rules {
     /** Protocol version; a server rejects clients with another major version. */
     public static final int PROTOCOL = 1;
 
+    /**
+     * The random id of a login, joined at Mojang like a Minecraft server: 40 characters, the first one "0". Mojang takes
+     * no longer ones. The hash of a Minecraft server is written as a number and never starts with a zero, so a proof for
+     * one of the two can never be used for the other.
+     */
+    private static final Pattern LOGIN_ID = Pattern.compile("0[0-9a-f]{39}");
+
     public static final int MESSAGE_MAX = 500;
     public static final int GROUP_NAME_MAX = 32;
     public static final int GROUP_DESCRIPTION_MAX = 300;
@@ -140,6 +147,18 @@ public final class Rules {
     /** The key of a shared status (an addon id), or null if it is not one. */
     public static String statusKey(String s) {
         return s != null && STATUS_KEY.matcher(s).matches() ? s : null;
+    }
+
+    /** A new random id for a login. */
+    public static String newLoginId(java.security.SecureRandom random) {
+        byte[] b = new byte[20];
+        random.nextBytes(b);
+        return "0" + java.util.HexFormat.of().formatHex(b).substring(1);
+    }
+
+    /** Whether joining this id at Mojang can only be meant for a Lumora server. */
+    public static boolean isLoginId(String s) {
+        return s != null && LOGIN_ID.matcher(s).matches();
     }
 
     /** A cosmetic or emote id of the built-in set ({@code [a-z0-9_./-]}, 1 to 64 characters), or null. */

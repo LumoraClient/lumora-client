@@ -38,9 +38,10 @@ Name, Symbol, Beschreibung und Rollen einer Gruppe bearbeitet man im Launcher. I
   offiziellen Mojang-Sitzungsdienst an (`sessionserver.mojang.com/session/minecraft/join`), und der Server fragt bei
   Mojang nach (`hasJoined`). Dein Zugriffstoken geht **nur an Mojang**, nie an den Lumora-Server, und steht in keinem
   Log. Der Launcher erneuert ein abgelaufenes Token still über die gespeicherte (DPAPI-verschlüsselte) Sitzung. Das
-  Spiel nutzt seine eigene Sitzung. Im Client steckt kein Geheimnis. Die Server-ID hat 64 Zeichen. Der Hash eines
-  Minecraft-Servers hat höchstens 41, und kürzere IDs als 42 Zeichen lehnen Launcher und Spiel ab: Eine Anmeldung bei
-  Lumora lässt sich so nie für einen Minecraft-Server missbrauchen.
+  Spiel nutzt seine eigene Sitzung. Im Client steckt kein Geheimnis. Die Server-ID hat 40 Zeichen und beginnt
+  immer mit `0`. Der Hash eines Minecraft-Servers beginnt nie mit einer Null, und andere IDs lehnen Launcher und Spiel
+  ab: Eine Anmeldung bei Lumora lässt sich so nie für einen Minecraft-Server missbrauchen. Längere IDs nimmt Mojang
+  nicht an.
 - **Verschlüsselung:** Der offizielle Server ist nur über `wss://` (TLS, Let's Encrypt) erreichbar. `ws://` ohne TLS
   akzeptieren Launcher und Spiel nur für diesen PC und das lokale Netz (Tests).
 - **Was der Server speichert** (PostgreSQL): UUID und Name der Spieler, erstes und letztes Erscheinen, Freundschaften

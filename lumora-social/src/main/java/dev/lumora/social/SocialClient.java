@@ -41,7 +41,6 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Consumer;
-import java.util.regex.Pattern;
 
 /**
  * Client of a Lumora Social server (friends, groups, chat), used by the launcher and the companion mod.
@@ -93,11 +92,6 @@ public final class SocialClient implements AutoCloseable {
     private static final long WATCHDOG_MS = 75_000;
     /** After a page of history could not be loaded, the next try waits this long. */
     private static final long HISTORY_RETRY_MS = 10_000;
-    /**
-     * The random id of a login. The hash of a Minecraft server has at most 41 characters: joining a shorter id could
-     * sign this account in on somebody else's Minecraft server.
-     */
-    private static final Pattern SERVER_ID = Pattern.compile("[0-9a-f]{42,64}");
 
     private final URI uri;
     private final Identity identity;
@@ -579,7 +573,7 @@ public final class SocialClient implements AutoCloseable {
 
     private void onChallenge(JsonObject o) {
         String serverId = Js.str(o, "serverId", "");
-        if (!SERVER_ID.matcher(serverId).matches()) {
+        if (!Rules.isLoginId(serverId)) { // could sign this account in on somebody else's Minecraft server
             lost(SocialText.client("unsafe_login"));
             return;
         }

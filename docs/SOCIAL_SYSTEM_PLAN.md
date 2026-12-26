@@ -286,7 +286,7 @@ gekennzeichnet. 30 Tage später löscht der Server sie, nach ausdrücklicher Fre
 |---|---|
 | Fremde Nachrichten lesen | Rechteprüfung je Unterhaltung und Gerät, dazu Verschlüsselung |
 | Gefälschte UUID | UUID kommt nur aus der Mojang-Prüfung, nie aus einer Anfrage |
-| Missbrauch der Anmeldung (F5) | Kennung mit 64 statt 40 Zeichen. Alte Clients nehmen sie an, neue verlangen sie |
+| Missbrauch der Anmeldung (F5) | Kennung beginnt immer mit `0`, ein Minecraft-Hash nie (längere Kennungen lehnt Mojang ab). Alte Clients nehmen sie an, neue verlangen sie |
 | Replay | eindeutige Kennung je Aktion, MLS lehnt wiederholte Nachrichten ab, Epochen sind eindeutig |
 | Gestohlenes Gerät | Gerät widerrufen: Verbindungen enden sofort, alle Gruppen werden neu verschlüsselt |
 | Neues Gerät ohne Wissen des Spielers | Hinweis auf allen Geräten, Freigabe nötig |

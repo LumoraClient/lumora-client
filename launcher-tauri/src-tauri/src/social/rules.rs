@@ -82,10 +82,10 @@ pub fn uuid(s: &str) -> Option<String> {
     (u.len() == 32 && u.bytes().all(|b| b.is_ascii_hexdigit())).then_some(u)
 }
 
-/// A server id to join at Mojang, as the Lumora server makes them. A shorter one could be the hash of a Minecraft
-/// server (at most 41 characters), and joining it would let someone play there as this account.
+/// A server id to join at Mojang, as the Lumora server makes them: 40 characters, the first one "0". The hash of a
+/// Minecraft server never starts with a zero; joining one would let someone play there as this account.
 pub fn server_id(s: &str) -> bool {
-    (42..=64).contains(&s.len()) && s.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+    s.len() == 40 && s.starts_with('0') && s.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
 }
 
 pub fn icon(key: &str) -> &'static str {

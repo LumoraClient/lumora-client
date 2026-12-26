@@ -235,7 +235,7 @@ final class ReleaseService implements AutoCloseable {
         if (w.count > CHALLENGES_PER_MINUTE || challenges.size() >= MAX_CHALLENGES) {
             throw new Refused(429, "too_many_requests");
         }
-        String id = random(32); // 64 characters: never the hash of a Minecraft server, see Hub
+        String id = Rules.newLoginId(RANDOM);
         challenges.put(id, new Challenge(name, now + CHALLENGE_MS));
         JsonObject o = new JsonObject();
         o.addProperty("serverId", id);

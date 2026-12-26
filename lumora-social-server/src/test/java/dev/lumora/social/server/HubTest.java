@@ -104,7 +104,7 @@ class HubTest {
     void theLoginIdCannotBeOneOfAMinecraftServer() throws Exception {
         start((name, id) -> MAX);
         try (RawClient c = RawClient.open(server.port(), MAX)) {
-            assertTrue(Js.str(c.await("challenge"), "serverId", "").matches("[0-9a-f]{64}"));
+            assertTrue(Js.str(c.await("challenge"), "serverId", "").matches("0[0-9a-f]{39}"));
         }
     }
 

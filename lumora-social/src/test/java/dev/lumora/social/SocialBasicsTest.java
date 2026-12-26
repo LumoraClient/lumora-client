@@ -106,6 +106,21 @@ class SocialBasicsTest {
     }
 
     @Test
+    void loginIdsAreNeverTheHashOfAMinecraftServer() {
+        var random = new java.security.SecureRandom();
+        for (int i = 0; i < 200; i++) {
+            String id = Rules.newLoginId(random);
+            assertTrue(Rules.isLoginId(id), id);
+            assertEquals(40, id.length(), "Mojang takes no longer ones");
+            byte[] hash = new byte[20];
+            random.nextBytes(hash);
+            assertFalse(Rules.isLoginId(new java.math.BigInteger(hash).toString(16)));
+        }
+        assertFalse(Rules.isLoginId("0".repeat(64)));
+        assertFalse(Rules.isLoginId(null));
+    }
+
+    @Test
     void modelSurvivesJsonRoundTrip() {
         Role owner = new Role(Role.OWNER, "Owner", "crown", 0xF5B342, true);
         Role fighter = new Role("k1", "Kämpfer", "sword", 0x4F7CFF, false);

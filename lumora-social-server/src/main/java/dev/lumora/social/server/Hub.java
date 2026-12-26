@@ -387,11 +387,7 @@ final class Hub implements WsServer.Handler {
                     return;
                 }
                 kind = "launcher".equals(Js.str(o, "client", "")) ? "launcher" : "game";
-                // 64 characters: longer than the hash an online-mode Minecraft server uses (at most 41), so that a proof
-                // for a Lumora server can never be one for a Minecraft server
-                byte[] b = new byte[32];
-                RANDOM.nextBytes(b);
-                serverId = hex(b);
+                serverId = Rules.newLoginId(RANDOM);
                 conn.send(Js.op("challenge").put("serverId", serverId).put("dev", dev).toString());
             } else if (op.equals("login") && serverId != null && !verifying) {
                 verifying = true;
@@ -454,14 +450,6 @@ final class Hub implements WsServer.Handler {
 
     private static JsonArray args(String... args) {
         return Js.array(List.of(args), Js::prim);
-    }
-
-    private static String hex(byte[] b) {
-        StringBuilder s = new StringBuilder();
-        for (byte x : b) {
-            s.append(String.format(Locale.ROOT, "%02x", x));
-        }
-        return s.toString();
     }
 
     private static String randomId(int len) {
