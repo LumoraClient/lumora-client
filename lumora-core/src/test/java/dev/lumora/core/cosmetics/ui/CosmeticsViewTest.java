@@ -66,11 +66,6 @@ class CosmeticsViewTest {
             }
 
             @Override
-            public int wheelSlots() {
-                return 6;
-            }
-
-            @Override
             public void openSettings() {
             }
         });
@@ -244,7 +239,10 @@ class CosmeticsViewTest {
         for (CosmeticSlot s : CosmeticSlot.values()) {
             assertTrue(clicked.contains(s.id()), "place not reachable: " + s);
         }
-        assertTrue(draw().contains("slot.emotes ›"), "emotes at the end of the places");
+        CosmeticSlot[] places = CosmeticSlot.values();
+        List<String> bottom = draw();
+        assertTrue(bottom.contains("slot." + places[places.length - 1].id()), "the last place at the end");
+        assertFalse(bottom.stream().anyMatch(t -> t.startsWith("slot.emotes")), "emotes have their own menu");
     }
 
     @Test

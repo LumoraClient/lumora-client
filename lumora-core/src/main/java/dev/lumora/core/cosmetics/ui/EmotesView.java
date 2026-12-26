@@ -4,6 +4,7 @@ import dev.lumora.api.input.Keys;
 import dev.lumora.api.render.HudGraphics;
 import dev.lumora.api.screen.AddonView;
 import dev.lumora.core.cosmetics.Cosmetics;
+import dev.lumora.core.cosmetics.CosmeticsState;
 import dev.lumora.core.cosmetics.EmoteCategory;
 import dev.lumora.core.cosmetics.EmoteDefinition;
 
@@ -13,8 +14,8 @@ import java.util.Locale;
 
 /**
  * The emote menu: favourites and categories, search, all emotes as cards, a looping preview of the selected emote on
- * the own player (local only), play and stop, and the slots of the emote wheel (choose an emote, then click a slot;
- * right click empties a slot).
+ * the own player (local only), play and stop, and the slots of the emote wheel (choose an emote, then click a slot:
+ * the two emotes swap places).
  */
 public final class EmotesView implements AddonView {
     private static final String K = "lumora.cosmetics.";
@@ -90,14 +91,7 @@ public final class EmotesView implements AddonView {
         int ph = height - 2 * m;
         g.card(x0, y0, pw, ph, 8, Ui.PANEL, Ui.BORDER);
 
-        g.text(tr("title"), x0 + 10, y0 + 9, Ui.TEXT, false);
-        int tx = x0 + 16 + g.textWidth(tr("title"));
-        int tabW = Math.max(60, g.textWidth(tr("tab.emotes")) + 16);
-        Ui.chip(g, regions, tx, y0 + 5, tabW, 16, tr("tab.cosmetics"), false, mx, my, () -> {
-            host.close(this);
-            host.show(new CosmeticsView(cosmetics, host));
-        });
-        Ui.chip(g, regions, tx + tabW + 4, y0 + 5, tabW, 16, tr("tab.emotes"), true, mx, my, () -> { });
+        g.text(tr("title_emotes"), x0 + 10, y0 + 9, Ui.TEXT, false);
         Ui.button(g, regions, x0 + pw - 24, y0 + 5, 18, 16, "✕", false, true, mx, my, () -> host.close(this));
         Ui.button(g, regions, x0 + pw - 46, y0 + 5, 18, 16, "⚙", false, true, mx, my, host::openSettings);
 
@@ -254,7 +248,7 @@ public final class EmotesView implements AddonView {
 
     private void wheelSlots(HudGraphics g, int x, int y, int w, int h, int mx, int my) {
         g.card(x, y, w, h, 6, Ui.CARD, Ui.BORDER);
-        int pages = Math.max(1, Math.min(dev.lumora.core.cosmetics.CosmeticsState.MAX_PAGES, host.wheelPages()));
+        int pages = cosmetics.state().wheelPages();
         stripPage = Math.min(stripPage, pages - 1);
         String title = pages > 1 ? tr("wheel.title_page", stripPage + 1, pages) : tr("wheel.title");
         g.text(title, x + 6, y + 5, Ui.TEXT, false);
@@ -273,25 +267,27 @@ public final class EmotesView implements AddonView {
         String hint = selected == null ? tr("wheel.hint_select") : tr("wheel.hint_assign", name(host, selected));
         int hx = x + 12 + g.textWidth(title);
         g.text(Ui.fit(g, hint, Math.max(0, right - hx - 4)), hx, y + 5, Ui.MUTED, false);
-        int n = host.wheelSlots();
+        int n = CosmeticsState.WHEEL_SLOTS;
         int sx = x + 6;
         int sy = y + 17;
         int sw = (w - 12 - (n - 1) * 4) / n;
         for (int i = 0; i < n; i++) {
-            int slot = dev.lumora.core.cosmetics.CosmeticsState.slotIndex(stripPage, i);
+            int slot = CosmeticsState.slotIndex(stripPage, i);
             int bx = sx + i * (sw + 4);
             EmoteDefinition e = cosmetics.registry().emote(cosmetics.state().slot(slot));
-            boolean hot = Ui.hover(mx, my, bx, sy, sw, 18);
+            boolean hot = e != null && Ui.hover(mx, my, bx, sy, sw, 18);
             g.card(bx, sy, sw, 18, 4, hot ? Ui.ROW_HOVER : Ui.ROW, Ui.BORDER);
             String label = (i + 1) + " " + (e == null ? "–" : name(host, e));
             g.text(Ui.fit(g, label, sw - 8), bx + 4, sy + 5, e == null ? Ui.DIM : Ui.TEXT, false);
-            regions.add(bx, sy, sw, 18, () -> {
-                if (selected != null) {
-                    cosmetics.state().setSlot(slot, selected.id());
-                } else if (e != null) {
-                    select(e);
-                }
-            }, () -> cosmetics.state().setSlot(slot, null));
+            if (e != null) {
+                regions.add(bx, sy, sw, 18, () -> {
+                    if (selected != null) {
+                        cosmetics.state().swapSlot(slot, selected.id());
+                    } else {
+                        select(e);
+                    }
+                });
+            }
         }
     }
 

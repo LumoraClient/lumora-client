@@ -261,7 +261,8 @@ class CosmeticsTest {
         c.equip(r.cosmetic("angel_wings"));
         c.equip(r.cosmetic("crown"));
         assertEquals(List.of("angel_wings", "crown"), List.copyOf(state.equipped()));
-        state.setSlot(0, "wave");
+        state.arrangeWheel(List.of("clap", "wave"));
+        state.swapSlot(0, "wave");
         state.toggleFavorite("crown");
         CosmeticsState again = new CosmeticsState(file);
         again.load();
@@ -270,6 +271,40 @@ class CosmeticsTest {
         assertEquals("wave", again.slot(0));
         assertTrue(again.isFavorite("crown"));
         assertTrue(Files.size(file) > 0);
+    }
+
+    /** Six per page and as many pages as the own emotes need: every emote is in the wheel exactly once. */
+    @Test
+    void theWheelHoldsEveryOwnEmoteOnce(@TempDir Path dir) throws Exception {
+        CosmeticRegistry r = new CosmeticRegistry(null);
+        r.loadBuiltIn();
+        CosmeticsState state = new CosmeticsState(null);
+        java.util.Set<String> own = CosmeticsModule.ownEmotes(r);
+        state.arrangeWheel(own);
+        assertEquals(CosmeticsModule.DEFAULT_WHEEL.get(0), state.slot(0));
+        assertEquals((own.size() + 5) / 6, state.wheelPages());
+        java.util.Set<String> seen = new java.util.HashSet<>();
+        for (int i = 0; i < own.size(); i++) {
+            assertTrue(seen.add(state.slot(i)), "twice: " + state.slot(i));
+        }
+        assertEquals(own, seen);
+        assertEquals(null, state.slot(own.size()));
+        // a file of an older version: ten places per page of which six were shown, with gaps, repeats and unknown ones
+        Path file = dir.resolve("cosmetics.json");
+        Files.writeString(file, "{\"wheel\":[\"a\",\"b\",\"\",\"a\",\"gone\",\"c\",\"h\",\"\",\"\",\"\",\"d\",\"e\"]}");
+        CosmeticsState old = new CosmeticsState(file);
+        old.load();
+        old.arrangeWheel(List.of("a", "b", "c", "d", "e", "f", "g", "h"));
+        assertEquals(List.of("a", "b", "h", "f", "g", "c", "d", "e"), java.util.stream.IntStream.range(0, 8).mapToObj(old::slot).toList());
+        assertEquals(2, old.wheelPages());
+        // a swap keeps both; new emotes come last, a removed one makes room
+        old.swapSlot(0, "e");
+        old.swapSlot(1, "unknown");
+        old.swapSlot(8, "a");
+        CosmeticsState again = new CosmeticsState(file);
+        again.load();
+        again.arrangeWheel(List.of("a", "c", "d", "e", "f", "g", "h", "new"));
+        assertEquals(List.of("e", "new", "h", "f", "g", "c", "d", "a"), java.util.stream.IntStream.range(0, 8).mapToObj(again::slot).toList());
     }
 
     @Test
@@ -408,7 +443,8 @@ class CosmeticsTest {
         assertEquals("gold", own.get(0).getAsJsonObject().get("variant").getAsString());
         assertEquals(1.0, own.get(0).getAsJsonObject().getAsJsonArray("offset").get(2).getAsDouble(), EPS, "half pixels");
         // options and wheel pages are saved
-        state.setSlot(CosmeticsState.slotIndex(2, 3), "clap");
+        state.arrangeWheel(CosmeticsModule.ownEmotes(r));
+        state.swapSlot(CosmeticsState.slotIndex(2, 3), "clap");
         CosmeticsState again = new CosmeticsState(dir.resolve("c.json"));
         again.load();
         assertEquals("gold", again.options("angel_wings").variant());

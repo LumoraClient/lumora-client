@@ -9,6 +9,9 @@ Alles gilt für 1.8.9 bis 26.3.
 - **Einstellungen für jedes Cosmetic:** Höhe, Position, Größe, Drehung, eigene Farbe mit Farbwähler, Deckkraft, Leuchten und Tempo, je nachdem, was zum Cosmetic passt. Die Vorschau zeigt alles sofort, ein Rechtsklick setzt einen Wert zurück.
 - **Haustiere in der ersten Person:** Du siehst deine Haustiere und Begleiter jetzt auch, wenn du aus deinen eigenen Augen schaust. Fliegende Begleiter bleiben dabei am Bildrand. Abschaltbar.
 - **Animierte Namen in Tab-Liste und Chat:** Namen bewegen sich jetzt auch dort, beides einzeln abschaltbar. In 1.8.9 und 1.12.2 zeigt die Tab-Liste nun echte Farben statt der 16 Chat-Farben.
+- **Cosmetics und Emotes getrennt:** Die beiden Reiter im Lumora Hub öffnen jetzt zwei eigene Menüs, in jedem steht nur noch das eine.
+- **Emote-Rad füllt sich selbst:** Immer 6 Plätze pro Seite und so viele Seiten, wie du Emotes hast. Jedes Emote steht genau einmal im Rad, deine Belegung bleibt. Umsortieren geht weiter im Emote-Menü, dabei tauschen zwei Emotes den Platz.
+- **Aufgeräumte Einstellungen:** Weg sind „Cosmetics öffnen“, „Emotes öffnen“, „Plätze pro Seite“ und „Seiten im Emote-Rad“ sowie die Tasten für Emote-Menü, Emote beenden und Emote auf Platz 1 bis 4. Ein Emote beendest du in der Mitte des Rads, im Emote-Menü oder durch Laufen.
 - **Kleinere Flügel:** Alle neun Flügel ragen nicht mehr über den Kopf hinaus, auch nicht beim Springen, Fallen und Fliegen.
 
 ## 0.4.6 (2026-12-26)

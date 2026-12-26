@@ -14,18 +14,20 @@ Minecraft. Die Vorschau im Menü ist immer nur lokal.
 
 | Was | Wo |
 |---|---|
-| Cosmetics-Menü | Taste **J**, Hub → Addons → Cosmetics & Emotes → „Cosmetics öffnen“ |
-| Emote-Rad | Taste **R** (nur in einer Welt) **halten**, auf ein Emote zeigen und loslassen. Kurz tippen lässt das Rad offen: dann Segment anklicken oder Ziffern 1–0. Mausrad, Pfeiltasten oder die Knöpfe blättern die Seiten. Die Mitte beendet ein laufendes Emote, Rechtsklick oder Esc schließt |
-| Emote-Menü | Reiter „Emotes“ im Menü, eigene Taste (frei belegbar) |
-| Emote beenden | eigene Taste (frei belegbar), Mitte des Rads, „Emote beenden“ im Emote-Menü, Laufen bei Ganzkörper-Emotes |
-| Emote auf Platz 1–4 | vier frei belegbare Tasten |
+| Cosmetics-Menü | Taste **J** oder Reiter „Cosmetics“ im Lumora Hub |
+| Emote-Rad | Taste **R** (nur in einer Welt) **halten**, auf ein Emote zeigen und loslassen. Kurz tippen lässt das Rad offen: dann Segment anklicken oder Ziffern 1–6. Mausrad, Pfeiltasten oder die Knöpfe blättern die Seiten. Die Mitte beendet ein laufendes Emote, Rechtsklick oder Esc schließt |
+| Emote-Menü | Reiter „Emotes“ im Lumora Hub |
+| Emote beenden | Mitte des Rads, „Emote beenden“ im Emote-Menü, Laufen bei Ganzkörper-Emotes |
 
-Im Menü: Kategorien, Suche, Filter nach Seltenheit, Favoriten (Stern oder Rechtsklick), „Angelegt“. Ein Klick auf
+Cosmetics und Emotes sind zwei getrennte Menüs.
+
+Im Cosmetics-Menü: Kategorien, Suche, Filter nach Seltenheit, Favoriten (Stern oder Rechtsklick), „Angelegt“. Ein Klick auf
 eine Karte probiert das Cosmetic in der Vorschau an, ohne es anzulegen. Mehrere Klicks ergeben eine Kombination,
 die „Übernehmen“ anlegt und „Zurücksetzen“ verwirft. Die Vorschau dreht sich beim Ziehen um 360° und zoomt mit dem
 Mausrad. Sie zeigt den eigenen Spieler und gibt es daher nur in einer Welt. Das Emote-Menü spielt das gewählte Emote
-in der Vorschau in einer Schleife. Darunter liegen die Plätze des Emote-Rads (4–10 pro Seite, 1–8 Seiten, Einstellungen): erst ein Emote wählen,
-dann einen Platz anklicken. Ein Rechtsklick leert einen Platz. „Bearbeiten“ öffnet das Rad mit allen Seiten: ein Platz
+in der Vorschau in einer Schleife. Darunter liegen die Plätze des Emote-Rads: immer 6 pro Seite und so viele Seiten, wie deine Emotes brauchen. Jedes
+eigene Emote steht genau einmal im Rad, neue kommen von selbst dazu. Zum Umsortieren erst ein Emote wählen, dann einen
+Platz anklicken: die beiden Emotes tauschen. „Bearbeiten“ öffnet das Rad mit allen Seiten: ein Platz
 öffnet ein Fenster mit kleinem Rad und einer durchsuchbaren Liste aller Emotes zum Tauschen.
 
 **Einstellungen je Cosmetic:** Jedes Cosmetic hat eigene Einstellungen, in breiten Fenstern neben den Karten, sonst über
@@ -47,13 +49,12 @@ Varianten. Ziehen oder Mausrad ändert einen Wert, ein Rechtsklick setzt ihn zur
 angelegtes Cosmetic, für andere Spieler kurz nach der letzten Änderung.
 
 Einstellungen: eigene Cosmetics zeigen, Cosmetics anderer Spieler zeigen, Sichtbar für, animierte Cosmetics, Haustiere in der Ego-Ansicht, animierte Namen in der Tab-Liste und im Chat, Emote beim Laufen beenden, Kamera beim Emote nach
-hinten (dritte Person, danach zurück), Plätze im Emote-Rad. Gespeichert in `config/lumora/cosmetics.json`.
+hinten (dritte Person, danach zurück). Gespeichert in `config/lumora/cosmetics.json`.
 
 ## Plätze
 
 Jeder Platz trägt ein Cosmetic, alle 30 lassen sich gleichzeitig belegen. In der Seitenleiste des Menüs stehen sie unter
-„Plätze“: Ein Klick zeigt, was dort passt, ein Punkt heißt belegt, ein Rechtsklick legt es ab. „Emotes & Posen“ am Ende
-öffnet das Emote-Menü.
+„Plätze“: Ein Klick zeigt, was dort passt, ein Punkt heißt belegt, ein Rechtsklick legt es ab.
 
 | Bereich | `slot` |
 |---|---|

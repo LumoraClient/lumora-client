@@ -126,15 +126,8 @@ public final class CosmeticsView implements AddonView {
         int ph = height - 2 * m;
         g.card(x0, y0, pw, ph, 8, Ui.PANEL, Ui.BORDER);
 
-        // header: title, tabs, settings, close
+        // header: title, settings, close
         g.text(tr("title"), x0 + 10, y0 + 9, Ui.TEXT, false);
-        int tx = x0 + 16 + g.textWidth(tr("title"));
-        int tabW = Math.max(60, g.textWidth(tr("tab.emotes")) + 16);
-        Ui.chip(g, regions, tx, y0 + 5, tabW, 16, tr("tab.cosmetics"), true, mx, my, () -> { });
-        Ui.chip(g, regions, tx + tabW + 4, y0 + 5, tabW, 16, tr("tab.emotes"), false, mx, my, () -> {
-            host.close(this);
-            host.show(new EmotesView(cosmetics, host));
-        });
         Ui.button(g, regions, x0 + pw - 24, y0 + 5, 18, 16, "✕", false, true, mx, my, () -> host.close(this));
         Ui.button(g, regions, x0 + pw - 46, y0 + 5, 18, 16, "⚙", false, true, mx, my, host::openSettings);
 
@@ -253,7 +246,7 @@ public final class CosmeticsView implements AddonView {
         sideW = w;
         sideH = h;
         int filters = (CosmeticCategory.values().length + 3) * line;
-        maxSideScroll = Math.max(0, filters + 10 + 14 + (CosmeticSlot.values().length + 1) * line - h);
+        maxSideScroll = Math.max(0, filters + 10 + 14 + CosmeticSlot.values().length * line - 2 - h);
         sideScroll = Math.max(0, Math.min(sideScroll, maxSideScroll));
         int at = 0;
         if (sideRow(at, row)) {
@@ -305,12 +298,6 @@ public final class CosmeticsView implements AddonView {
                 slotRow(g, s, x, y + at - sideScroll, w, row, mx, my);
             }
             at += line;
-        }
-        if (sideRow(at, row)) {
-            Ui.chip(g, regions, x, y + at - sideScroll, w, row, tr("slot.emotes") + " ›", false, mx, my, () -> {
-                host.close(this);
-                host.show(new EmotesView(cosmetics, host));
-            });
         }
         if (maxSideScroll > 0) {
             int barH = Math.max(12, h * h / (h + maxSideScroll));
