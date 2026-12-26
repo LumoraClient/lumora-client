@@ -386,6 +386,9 @@ Spiel- oder Zeichen-Thread. Ziele, jeweils gemessen: 500 Freunde und 10.000 Nach
 | **9 Anhänge und Nachweis** | Dateien, Bilder, GIFs, Emotes, Link-Vorschau, Message Franking | Kontingente halten, gefälschte Meldung wird erkannt |
 | **10 Härtung** | externe Prüfung, Lasttests, Penetrationstest, Bewertung des Schlüsselverzeichnisses | offene Befunde behoben |
 
+**Stand 26.12.2026:** Phase 0 und Phase 1 sind fertig, Tests grün (Linux und Windows, mit Last-, Absturz- und Fuzz-Test), Phase 1 unabhängig geprüft und die Befunde
+behoben. Phase 2 läuft.
+
 Jede Phase wird einzeln auf GitHub getestet und dokumentiert, bevor die nächste beginnt. Der Server bekommt **ein** Update nach Phase 10, mit Backup
 (Entscheidung des Betreibers vom 26.12.2026). Bis dahin bleibt alles auf dem Branch `social-system`; Snapshot und Production folgen danach, jeweils nach Freigabe. **Öffentlich mit
 „Ende-zu-Ende-verschlüsselt“ geworben wird erst nach der externen Prüfung.**
