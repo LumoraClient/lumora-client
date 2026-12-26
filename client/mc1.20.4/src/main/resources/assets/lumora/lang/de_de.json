@@ -1346,7 +1346,7 @@
   "lumora.cosmetics.item.spirit_orb": "Geisterkugel",
   "lumora.cosmetics.item.spirit_orb.description": "Eine leuchtende Kugel in einer zerbrochenen Hülle, die dir hinterherschwebt.",
   "lumora.cosmetics.item.flame_aura": "Flammenaura",
-  "lumora.cosmetics.item.flame_aura.description": "Zwei Ringe aus Flammen kreisen um deine Füße.",
+  "lumora.cosmetics.item.flame_aura.description": "Flammen züngeln um deine Beine, Funken steigen auf.",
   "lumora.cosmetics.item.sparkle_trail": "Funkenspur",
   "lumora.cosmetics.item.sparkle_trail.description": "Kleine Sterne steigen hinter dir auf, solange du läufst.",
   "lumora.cosmetics.emote.wave": "Winken",
@@ -1823,5 +1823,11 @@
   "lumora.cosmetics.option.original": "Original",
   "lumora.cosmetics.option.opacity": "Deckkraft",
   "lumora.cosmetics.option.glow": "Leuchten",
-  "lumora.cosmetics.title_emotes": "Lumora Emotes"
+  "lumora.cosmetics.title_emotes": "Lumora Emotes",
+  "lumora.cosmetics.item.panda": "Panda",
+  "lumora.cosmetics.item.panda.description": "Watschelt dir hinterher und knabbert im Sitzen an seinem Bambus, wenn du stehen bleibst.",
+  "lumora.cosmetics.item.mini_me": "Mini-Me",
+  "lumora.cosmetics.item.mini_me.description": "Ein kleines Du mit deinem Skin: läuft dir hinterher, winkt dir zu und setzt sich hin, wenn du stehen bleibst.",
+  "lumora.cosmetics.item.enchanted_aura": "Verzauberte Aura",
+  "lumora.cosmetics.item.enchanted_aura.description": "Ein Schimmer läuft über deinen Körper, leuchtende Runen schweben zu dir."
 }

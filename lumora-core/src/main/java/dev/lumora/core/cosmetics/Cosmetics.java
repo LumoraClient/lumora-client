@@ -555,7 +555,7 @@ public final class Cosmetics {
                 continue;
             }
             CosmeticsState.Options opts = optsBuf.get(i);
-            String texture = texture(d, opts);
+            String texture = d.skin() && in.skin != null ? in.skin : texture(d, opts);
             if (texture == null) {
                 continue;
             }
@@ -567,6 +567,9 @@ public final class Cosmetics {
                 made.put(d.id(), c);
             }
             c.used = ms;
+            if (d.skin()) {
+                c.builder.without(in.slim ? "_wide" : "_slim");
+            }
             boolean still = in.preview || menu;
             if (follows && !still) {
                 c.follow(in, now);
@@ -588,8 +591,11 @@ public final class Cosmetics {
                 c.follower.apply(mesh, in, frame.pose);
             }
             RenderMode render = opts.render(d.render());
+            if (render == RenderMode.EMISSIVE) {
+                mesh.glow();
+            }
             int alpha = opts.opacity() * 255 / 100 << 24;
-            if (opts.color() == 0) {
+            if (opts.color() == 0 || d.skin()) { // a skin keeps its colours, whatever another client sends
                 frame.add(d.id(), mesh, texture, render, alpha | 0xFFFFFF, follows);
                 continue;
             }
@@ -610,6 +616,7 @@ public final class Cosmetics {
         if (menu && st.menuPets.size() > defsBuf.size()) {
             st.menuPets.values().removeIf(c -> c.used != ms);
         }
+        frame.glowLast();
         frames++;
         return frame.isEmpty() ? null : frame;
     }

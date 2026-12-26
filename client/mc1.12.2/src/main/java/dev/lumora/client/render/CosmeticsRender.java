@@ -40,6 +40,8 @@ public final class CosmeticsRender {
     private static final float SCALE = 0.0625f;
     private static final PlayerInput INPUT = new PlayerInput();
     private static final Map<String, Identifier> IDS = new HashMap<>();
+    /** The ids of the players' skins as text, for the core. */
+    private static final Map<Identifier, String> SKINS = new HashMap<>();
     /** Set while the cosmetics menu draws the preview player. */
     public static boolean preview;
     /** Cosmetic vertices drawn and model poses changed by an emote (smoke test). */
@@ -88,6 +90,8 @@ public final class CosmeticsRender {
         in.z = p.prevTickZ + (p.z - p.prevTickZ) * partial;
         in.riding = p.getVehicle() != null || p.isSleeping() || p.deathTime > 0;
         in.drop = in.sneaking ? 0.125f : 0;
+        in.skin = SKINS.computeIfAbsent(p.getSkinId(), Identifier::toString);
+        in.slim = "slim".equals(p.getModel());
         in.blocks = CosmeticsRender::top;
         in.frame = FrameCounter.current();
         return in;

@@ -18,6 +18,7 @@ import net.minecraft.client.Camera;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.model.geom.ModelPart;
 import net.minecraft.client.model.player.PlayerModel;
+import net.minecraft.client.player.AbstractClientPlayer;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.client.renderer.SubmitNodeCollector;
 import net.minecraft.client.renderer.entity.state.AvatarRenderState;
@@ -29,6 +30,8 @@ import net.minecraft.resources.Identifier;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Avatar;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.entity.player.PlayerModelType;
+import net.minecraft.world.entity.player.PlayerSkin;
 import net.minecraft.world.phys.Vec3;
 
 import java.util.HashMap;
@@ -46,6 +49,8 @@ public final class CosmeticsRender {
     private static final int FULL_BRIGHT = 0xF000F0;
     private static final PlayerInput INPUT = new PlayerInput();
     private static final Map<String, Identifier> IDS = new HashMap<>();
+    /** The ids of the players' skins as text, for the core. */
+    private static final Map<Identifier, String> SKINS = new HashMap<>();
     /** Set while the cosmetics menu extracts the preview player. */
     public static boolean preview;
     /** Cosmetic vertices handed to the renderer and model poses changed by an emote (smoke test). */
@@ -95,6 +100,11 @@ public final class CosmeticsRender {
         in.scale = p.getScale();
         in.riding = p.isPassenger() || p.isSleeping() || p.isDeadOrDying();
         in.drop = in.sneaking ? 0.125f : 0;
+        if (p instanceof AbstractClientPlayer a) {
+            PlayerSkin skin = a.getSkin();
+            in.skin = SKINS.computeIfAbsent(skin.body().texturePath(), Identifier::toString);
+            in.slim = skin.model() == PlayerModelType.SLIM;
+        }
         in.blocks = CosmeticsRender::top;
         in.frame = FrameCounter.current();
         return in;

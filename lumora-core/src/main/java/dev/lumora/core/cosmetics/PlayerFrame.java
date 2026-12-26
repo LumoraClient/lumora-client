@@ -66,6 +66,13 @@ public final class PlayerFrame {
         return count == 0 && !pose.active();
     }
 
+    /** What glows writes no depth: drawn last, so that nothing behind it is painted over it. */
+    void glowLast() {
+        if (count > 1) {
+            java.util.Arrays.sort(items, 0, count, java.util.Comparator.comparingInt(i -> i.render == RenderMode.EMISSIVE ? 1 : 0));
+        }
+    }
+
     void clearItems() {
         count = 0;
     }

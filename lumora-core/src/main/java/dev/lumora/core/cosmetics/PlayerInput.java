@@ -40,6 +40,13 @@ public final class PlayerInput {
     public float drop;
     /** Size of the player (attribute "scale", Minecraft 1.20.5 and newer). */
     public float scale = 1;
+    /**
+     * The texture id of the player's skin (standard layout of 64 x 64), the default one too, as the version's texture functions
+     * take it; {@code null} if unknown.
+     */
+    public String skin;
+    /** The skin is made for arms three pixels wide. */
+    public boolean slim;
     /** The blocks around the player, {@code null} if the version cannot tell. */
     public Follower.Blocks blocks;
     /**
@@ -76,6 +83,8 @@ public final class PlayerInput {
         riding = false;
         drop = 0;
         scale = 1;
+        skin = null;
+        slim = false;
         blocks = null;
         frame = 0;
         petsOnly = false;

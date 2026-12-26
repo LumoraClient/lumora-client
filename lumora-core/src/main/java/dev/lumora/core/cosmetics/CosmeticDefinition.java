@@ -19,13 +19,16 @@ import java.util.Map;
  * @param nameStyle  symbol, title or animation of the player's name; such a cosmetic has no {@code model} ({@code null} otherwise)
  * @param follow     how it follows the player on its own, {@code null} if it hangs on the player
  * @param options    what the player can set for it, besides the variant
+ * @param skin       drawn with the skin of the player who has it on; {@code texture} is for players whose skin is not known.
+ *                   Bones of the model that end in {@code _wide} or {@code _slim} are only drawn for skins with such arms
  */
 public record CosmeticDefinition(String id, String name, String description, boolean translated, CosmeticCategory category,
                                  String type, String slot, Rarity rarity, boolean unlocked, GeoModel model,
                                  String texture, int[] pixels, int pixelWidth, int pixelHeight,
                                  Map<String, Animation> animations, Animation overlay, RenderMode render,
                                  float previewYaw, boolean custom, java.util.List<Variant> variants,
-                                 NameStyle nameStyle, Follower.Mode follow, java.util.List<CosmeticOption.Spec> options) {
+                                 NameStyle nameStyle, Follower.Mode follow, java.util.List<CosmeticOption.Spec> options,
+                                 boolean skin) {
 
     /** A colour or style of a cosmetic: id ({@code [a-z0-9_-]}), language key (built-in) or name, its texture ({@code null} for a colour of a name style). */
     public record Variant(String id, String name, String texture) {

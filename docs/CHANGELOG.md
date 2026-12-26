@@ -6,6 +6,11 @@
 Alles gilt für 1.8.9 bis 26.3.
 
 **Cosmetics & Emotes**
+- **Neues Haustier „Mini-Me“:** Eine kleine Ausgabe von dir mit deinem eigenen Skin läuft dir hinterher, winkt dir zu und setzt sich hin, wenn du stehen bleibst.
+- **Neues Haustier „Panda“:** Er watschelt dir hinterher, setzt sich hin, wenn du stehen bleibst, und knabbert an seinem Bambus. In Schwarz, Braun und Rot.
+- **Neue „Verzauberte Aura“:** Ein Schimmer läuft über deinen Körper und leuchtende Runen schweben zu dir. In Lila, Cyan und Gold.
+- **Flammenaura neu gemacht:** Statt kleiner Klötzchen lodert jetzt ein echtes Feuer mit aufsteigenden Funken um deine Beine. In Orange, Blau und Grün.
+- **Leuchtende Cosmetics überall gleich hell:** In 1.16.5 bis 1.18.2 waren sie bei Tag zu weiß, ab 1.19.4 zu dunkel.
 - **Einstellungen für jedes Cosmetic:** Höhe, Position, Größe, Drehung, eigene Farbe mit Farbwähler, Deckkraft, Leuchten und Tempo, je nachdem, was zum Cosmetic passt. Die Vorschau zeigt alles sofort, ein Rechtsklick setzt einen Wert zurück.
 - **Haustiere in der ersten Person:** Du siehst deine Haustiere und Begleiter jetzt auch, wenn du aus deinen eigenen Augen schaust. Fliegende Begleiter bleiben dabei am Bildrand. Abschaltbar.
 - **Animierte Namen in Tab-Liste und Chat:** Namen bewegen sich jetzt auch dort, beides einzeln abschaltbar. In 1.8.9 und 1.12.2 zeigt die Tab-Liste nun echte Farben statt der 16 Chat-Farben.

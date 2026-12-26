@@ -1346,7 +1346,7 @@
   "lumora.cosmetics.item.spirit_orb": "Spirit Orb",
   "lumora.cosmetics.item.spirit_orb.description": "A glowing orb in a broken shell that floats after you.",
   "lumora.cosmetics.item.flame_aura": "Flame Aura",
-  "lumora.cosmetics.item.flame_aura.description": "Two rings of flames circle around your feet.",
+  "lumora.cosmetics.item.flame_aura.description": "Flames lick around your legs and embers rise.",
   "lumora.cosmetics.item.sparkle_trail": "Sparkle Trail",
   "lumora.cosmetics.item.sparkle_trail.description": "Little stars rise behind you while you walk.",
   "lumora.cosmetics.emote.wave": "Wave",
@@ -1823,5 +1823,11 @@
   "lumora.cosmetics.option.original": "Original",
   "lumora.cosmetics.option.opacity": "Opacity",
   "lumora.cosmetics.option.glow": "Glow",
-  "lumora.cosmetics.title_emotes": "Lumora Emotes"
+  "lumora.cosmetics.title_emotes": "Lumora Emotes",
+  "lumora.cosmetics.item.panda": "Panda",
+  "lumora.cosmetics.item.panda.description": "Waddles after you and sits down to munch its bamboo when you stop.",
+  "lumora.cosmetics.item.mini_me": "Mini-Me",
+  "lumora.cosmetics.item.mini_me.description": "A little you with your own skin: runs after you, waves at you and sits down when you stop.",
+  "lumora.cosmetics.item.enchanted_aura": "Enchanted Aura",
+  "lumora.cosmetics.item.enchanted_aura.description": "A shimmer runs over your body and glowing runes float towards you."
 }

@@ -78,7 +78,8 @@ class CosmeticOptionsTest {
             List<CosmeticOption> o = d.options().stream().map(CosmeticOption.Spec::option).toList();
             if (d.model() != null) {
                 assertEquals(CosmeticOption.HEIGHT, o.get(0), d.id());
-                assertTrue(o.contains(CosmeticOption.SIZE) && o.contains(CosmeticOption.COLOR), d.id());
+                assertTrue(o.contains(CosmeticOption.SIZE), d.id());
+                assertEquals(!d.skin(), o.contains(CosmeticOption.COLOR), d.id());
                 assertEquals(d.animated(), o.contains(CosmeticOption.SPEED), d.id());
                 assertEquals(d.follow() == null, o.contains(CosmeticOption.SIDE), d.id());
             }

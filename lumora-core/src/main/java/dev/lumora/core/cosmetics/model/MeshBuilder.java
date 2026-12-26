@@ -19,6 +19,7 @@ public final class MeshBuilder {
     private final GeoModel model;
     private final Mat4[] matrices;
     private final CosmeticMesh mesh;
+    private String without;
 
     public MeshBuilder(GeoModel model) {
         this.model = model;
@@ -31,6 +32,11 @@ public final class MeshBuilder {
 
     public GeoModel model() {
         return model;
+    }
+
+    /** Leaves out the cubes of all bones whose name ends like this ({@code null}: draws everything). */
+    public void without(String suffix) {
+        without = suffix;
     }
 
     /**
@@ -72,7 +78,7 @@ public final class MeshBuilder {
                     .rotateZYX(b.rotZ + rz, b.rotY + ry, b.rotX + rx)
                     .scale(sx, sy, sz)
                     .translate(-b.pivotX, -b.pivotY, -b.pivotZ);
-            if (b.quadCount > 0 && (sx != 0 || sy != 0 || sz != 0)) {
+            if (b.quadCount > 0 && (sx != 0 || sy != 0 || sz != 0) && (without == null || !b.name.endsWith(without))) {
                 emit(b, m);
             }
         }

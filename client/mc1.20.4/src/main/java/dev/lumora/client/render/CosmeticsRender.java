@@ -23,6 +23,7 @@ import net.minecraft.client.renderer.LevelRenderer;
 import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.RenderType;
 import net.minecraft.client.renderer.texture.OverlayTexture;
+import net.minecraft.client.resources.PlayerSkin;
 import net.minecraft.core.BlockPos;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.Mth;
@@ -44,6 +45,8 @@ public final class CosmeticsRender {
     private static final int FULL_BRIGHT = 0xF000F0;
     private static final PlayerInput INPUT = new PlayerInput();
     private static final Map<String, ResourceLocation> IDS = new HashMap<>();
+    /** The ids of the players' skins as text, for the core. */
+    private static final Map<ResourceLocation, String> SKINS = new HashMap<>();
     /** Set while the cosmetics menu draws the preview player. */
     public static boolean preview;
     /** Cosmetic vertices drawn and model poses changed by an emote (smoke test). */
@@ -93,6 +96,9 @@ public final class CosmeticsRender {
         in.scale = 1;
         in.riding = p.isPassenger() || p.isSleeping() || p.isDeadOrDying();
         in.drop = in.sneaking ? 0.125f : 0;
+        PlayerSkin skin = p.getSkin();
+        in.skin = SKINS.computeIfAbsent(skin.texture(), ResourceLocation::toString);
+        in.slim = skin.model() == PlayerSkin.Model.SLIM;
         in.blocks = CosmeticsRender::top;
         in.limbSwing = p.walkAnimation.position(partial);
         in.limbAmount = p.walkAnimation.speed(partial);

@@ -179,6 +179,20 @@ public final class CosmeticMesh {
         return w;
     }
 
+    /**
+     * Every face counts as looking up: Minecraft shades by the normal even what glows, and faces to the side would get only
+     * half their brightness.
+     */
+    public void glow() {
+        for (int p = 0; p < data.length; p++) {
+            for (int o = 5; o < vertices[p] * STRIDE; o += STRIDE) {
+                data[p][o] = 0;
+                data[p][o + 1] = -1;
+                data[p][o + 2] = 0;
+            }
+        }
+    }
+
     /** Takes back an emote's move of the whole player (translation, then turns around Z, Y and X at the feet). */
     public void undoRoot(float tx, float ty, float tz, float rx, float ry, float rz) {
         float cx = (float) Math.cos(rx);

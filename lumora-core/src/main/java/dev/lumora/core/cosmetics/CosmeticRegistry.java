@@ -32,7 +32,8 @@ import java.util.function.Consumer;
  * <li>{@code config/lumora/emotes/*.animation.json}: every animation in it becomes an emote (category "special").</li>
  * </ul>
  * A {@code cosmetic.json} with {@code "symbol"} or {@code "title"} needs no model: it decorates the player's name.
- * {@code "options"} changes what the player can set for it, see {@link CosmeticOption}.
+ * {@code "options"} changes what the player can set for it, see {@link CosmeticOption}. A built-in one with
+ * {@code "skin": true} is drawn with the skin of the player who has it on ({@link CosmeticDefinition#skin}).
  * New content needs only these files, no code. Broken files are skipped with a warning.
  */
 public final class CosmeticRegistry {
@@ -122,7 +123,7 @@ public final class CosmeticRegistry {
                         register(new CosmeticDefinition(id, "lumora.cosmetics.item." + id, "lumora.cosmetics.item." + id + ".description",
                                 true, CosmeticCategory.NAMES, str(o, "type", ""), nameSlot(o, style), Rarity.of(str(o, "rarity", null)),
                                 !o.has("unlocked") || o.get("unlocked").getAsBoolean(), null, null, null, 0, 0, Map.of(), null,
-                                RenderMode.CUTOUT, 0, false, variants(o, null), style, null, options(o, style, null, Map.of(), null)));
+                                RenderMode.CUTOUT, 0, false, variants(o, null), style, null, options(o, style, null, Map.of(), null), false));
                         continue;
                     }
                     if (id == null || modelText == null) {
@@ -141,7 +142,7 @@ public final class CosmeticRegistry {
                             "lumora:textures/cosmetics/" + str(o, "texture", id) + ".png", null, 0, 0,
                             states, overlay, RenderMode.of(str(o, "render", null)),
                             o.has("previewYaw") ? o.get("previewYaw").getAsFloat() : 0, false, variants(o, str(o, "texture", id)), null, follow(o),
-                            options(o, null, slot, states, overlay)));
+                            options(o, null, slot, states, overlay), o.has("skin") && o.get("skin").getAsBoolean()));
                 } catch (RuntimeException e) {
                     warn.accept("cosmetic skipped: " + e.getMessage());
                 }
@@ -321,7 +322,7 @@ public final class CosmeticRegistry {
             register(new CosmeticDefinition(id, str(o, "name", style.text() != null ? style.text() : pretty(folder)),
                     str(o, "description", ""), false, CosmeticCategory.NAMES, str(o, "type", ""), nameSlot(o, style),
                     Rarity.of(str(o, "rarity", null)), true, null, null, null, 0, 0, Map.of(), null, RenderMode.CUTOUT, 0, true,
-                    List.of(), style, null, options(o, style, null, Map.of(), null)));
+                    List.of(), style, null, options(o, style, null, Map.of(), null), false));
             return;
         }
         Path model = file(dir, str(o, "model", null), ".geo.json");
@@ -348,7 +349,7 @@ public final class CosmeticRegistry {
                 CosmeticCategory.of(str(o, "category", null)), str(o, "type", ""), slot, Rarity.of(str(o, "rarity", null)),
                 true, geo, null, pixels, size[0], size[1], states, overlay, RenderMode.of(str(o, "render", null)),
                 o.has("previewYaw") ? o.get("previewYaw").getAsFloat() : 0, true, List.of(), null, follow(o),
-                options(o, null, slot, states, overlay)));
+                options(o, null, slot, states, overlay), false));
     }
 
     private static Path file(Path dir, String named, String suffix) throws IOException {

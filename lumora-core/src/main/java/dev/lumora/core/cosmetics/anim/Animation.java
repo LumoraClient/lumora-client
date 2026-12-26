@@ -32,6 +32,8 @@ public final class Animation {
     private final String[] boneNames;
     private final BoneTrack[] bones;
     private final List<Event> events;
+    /** What {@link #boneIndex} found, because it is asked for every bone in every frame. */
+    private final Map<String, Integer> found = new java.util.concurrent.ConcurrentHashMap<>();
 
     public Animation(String name, double length, Loop loop, Map<String, BoneTrack> bones, List<Event> events) {
         this.name = name;
@@ -76,6 +78,15 @@ public final class Animation {
 
     /** Index of the bone (exact name, then ignoring case and underscores), -1 if this animation does not move it. */
     public int boneIndex(String bone) {
+        Integer known = found.get(bone);
+        if (known == null) {
+            known = find(bone);
+            found.put(bone, known);
+        }
+        return known;
+    }
+
+    private int find(String bone) {
         for (int i = 0; i < boneNames.length; i++) {
             if (boneNames[i].equals(bone)) {
                 return i;
