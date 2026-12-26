@@ -14,6 +14,7 @@ import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.net.Socket;
 import java.nio.charset.StandardCharsets;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.BlockingQueue;
@@ -103,7 +104,13 @@ final class WireClient implements AutoCloseable {
 
     /** Logs in at a server with {@code --dev-auth}; gives the welcome. */
     JsonObject login(Profile p, String kind) throws IOException {
-        send(Js.op("hello").put("v", Rules.PROTOCOL).put("profile", p.json()).put("client", kind).put("version", "test").toString());
+        return login(p, kind, List.of());
+    }
+
+    /** @param caps what the client understands beyond the first version of the protocol; empty as in 0.4.6 */
+    JsonObject login(Profile p, String kind, List<String> caps) throws IOException {
+        Js.Obj hello = Js.op("hello").put("v", Rules.PROTOCOL).put("profile", p.json()).put("client", kind).put("version", "test");
+        send((caps.isEmpty() ? hello : hello.put("caps", Js.array(caps, Js::prim))).toString());
         expect("challenge");
         send("{\"op\":\"login\"}");
         return expect("welcome");

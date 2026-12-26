@@ -1,0 +1,532 @@
+package dev.lumora.social.server;
+
+import com.google.gson.JsonArray;
+import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
+import dev.lumora.social.Conv;
+import dev.lumora.social.Js;
+import dev.lumora.social.model.Privacy;
+import dev.lumora.social.model.Profile;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
+import org.junit.jupiter.api.io.TempDir;
+
+import java.io.IOException;
+import java.net.InetAddress;
+import java.net.InetSocketAddress;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.TreeSet;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+/**
+ * Nobody can tell an invisible player from one who is offline. The same story is played twice: once the player leaves, once
+ * the player becomes invisible and goes on playing. Everything others are told, asked for or not, has to be the same in
+ * both, word for word and in the same order.
+ *
+ * <p>A new operation of the server fails this test until it is put into the lists below.
+ */
+@Timeout(300)
+class InvisibleTest {
+    private static final Profile TARGET = new Profile("70000000000000000000000000000007", "Target");
+
+    private static final long INVITE = PartyService.inviteMs;
+
+    /** Who looks at the player. */
+    private enum Viewer {
+        STRANGER, FRIEND, FRIEND_OF_FRIEND, BLOCKED, BLOCKED_THE_PLAYER, GROUP_MEMBER;
+
+        final Profile profile = new Profile(String.format("%032x", 0xa0 + ordinal()), "Viewer" + ordinal());
+    }
+
+    /**
+     * What the player does without anybody noticing while invisible. The variables: {@code $mode} the chosen status,
+     * {@code $everybody} the viewers, {@code $friend} one of them, {@code $dm}, {@code $group} conversations.
+     */
+    private static final Map<String, List<String>> QUIET = new LinkedHashMap<>();
+    /** What the player can only do towards others, who may notice it whether the player hides or not. */
+    private static final Map<String, String> OPEN = new LinkedHashMap<>();
+    /**
+     * What a viewer asks the server about the player, in this order. {@code $target} and {@code $name} are the player,
+     * {@code $dm} the conversation with them, {@code $group} the common group, {@code $own} a group of the viewer,
+     * {@code $message} a message of the player.
+     */
+    private static final Map<String, List<String>> ASKED = new LinkedHashMap<>();
+    /** What no other player is part of. */
+    private static final Map<String, String> NOT_ASKED = new LinkedHashMap<>();
+
+    static {
+        QUIET.put("presence", List.of("{'op':'presence','presence':{'state':'MENU','detail':'','version':'1.8.9'}}",
+                "{'op':'presence','presence':{'state':'SINGLEPLAYER','detail':'','version':'26.1.2'}}",
+                "{'op':'presence','presence':{'state':'MULTIPLAYER','detail':'secret.example.net','version':'26.1.2'}}"));
+        QUIET.put("presence.afk", List.of("{'op':'presence.afk','afk':true}", "{'op':'presence.afk','afk':false}",
+                "{'op':'presence.afk','afk':true}"));
+        QUIET.put("status.set", List.of("{'op':'status.set','key':'spotify','text':'Secret song','scope':'all'}"));
+        QUIET.put("status.get", List.of("{'op':'status.get','key':'spotify','uuids':[$everybody]}"));
+        QUIET.put("status.text.set", List.of("{'op':'status.text.set','text':'','emoji':'','until':0}",
+                "{'op':'status.text.set','text':'Secret text','emoji':'zzz','until':0}"));
+        QUIET.put("cosmetics.set", List.of("{'op':'cosmetics.set','loadout':[],'scope':'all'}",
+                "{'op':'cosmetics.set','loadout':[{'id':'crown'}],'scope':'all'}"));
+        QUIET.put("cosmetics.watch", List.of("{'op':'cosmetics.watch','uuids':[$everybody]}"));
+        QUIET.put("lumora.who", List.of("{'op':'lumora.who','uuids':[$everybody]}"));
+        QUIET.put("emote.play", List.of("{'op':'emote.play','id':'wave','targets':[$everybody]}"));
+        QUIET.put("emote.stop", List.of("{'op':'emote.stop','targets':[$everybody]}"));
+        QUIET.put("msg.read", List.of("{'op':'msg.read','conv':'$dm','id':1000000}", "{'op':'msg.read','conv':'$group','id':1000000}"));
+        QUIET.put("msg.history", List.of("{'op':'msg.history','conv':'$dm','before':0,'limit':50}"));
+        QUIET.put("msg.search", List.of("{'op':'msg.search','q':'hello'}"));
+        QUIET.put("conv.mute", List.of("{'op':'conv.mute','conv':'$dm','muted':true}", "{'op':'conv.mute','conv':'$dm','muted':false}"));
+        QUIET.put("player.card", List.of("{'op':'player.card','uuid':'$friend'}"));
+        // other settings change what others may see of an offline player as well
+        QUIET.put("settings.set", List.of("{'op':'settings.set','presenceMode':'$mode'}"));
+        QUIET.put("friend.meta", List.of("{'op':'friend.meta','uuid':'$friend','favorite':true}",
+                "{'op':'friend.meta','uuid':'$friend','favorite':false}"));
+        QUIET.put("friend.order", List.of("{'op':'friend.order','uuids':['$friend']}"));
+        QUIET.put("friend.folder.save", List.of("{'op':'friend.folder.save','position':1,'color':9133302,'icon':'star'}"));
+        QUIET.put("friend.folder.delete", List.of("{'op':'friend.folder.delete','id':$folder}"));
+        QUIET.put("report", List.of("{'op':'report','uuid':'$friend','reason':'spam','text':'Secret report'}"));
+
+        String others = "says or changes something for others, which shows that the player is there";
+        for (String op : List.of("friend.request", "friend.accept", "friend.decline", "friend.remove", "block", "unblock", "msg.send",
+                "msg.edit", "msg.delete", "group.create", "group.update", "group.delete", "group.add", "group.kick", "group.leave",
+                "group.role.save", "group.role.delete", "group.member.role", "party.invite", "party.accept", "party.decline", "party.leave",
+                "party.kick")) {
+            OPEN.put(op, others);
+        }
+        for (String op : List.of("privacy.set", "privacy.exception", "privacy.reset")) {
+            OPEN.put(op, "decides what others see of the player from now on, online or not");
+        }
+
+        ASKED.put("friend.accept", List.of("{'op':'friend.accept','uuid':'$target'}"));
+        ASKED.put("friend.request", List.of("{'op':'friend.request','name':'$name'}", "{'op':'friend.request','name':'tARGET'}"));
+        ASKED.put("friend.decline", List.of("{'op':'friend.decline','uuid':'$target'}"));
+        ASKED.put("player.card", List.of("{'op':'player.card','uuid':'$target'}"));
+        ASKED.put("cosmetics.watch", List.of("{'op':'cosmetics.watch','uuids':[]}", "{'op':'cosmetics.watch','uuids':['$target']}"));
+        ASKED.put("lumora.who", List.of("{'op':'lumora.who','uuids':['$target']}"));
+        ASKED.put("status.get", List.of("{'op':'status.get','key':'spotify','uuids':['$target']}"));
+        ASKED.put("emote.play", List.of("{'op':'emote.play','id':'wave','targets':['$target']}"));
+        ASKED.put("emote.stop", List.of("{'op':'emote.stop','targets':['$target']}"));
+        ASKED.put("party.invite", List.of("{'op':'party.invite','uuid':'$target'}"));
+        ASKED.put("party.kick", List.of("{'op':'party.kick','uuid':'$target'}"));
+        ASKED.put("msg.history", List.of("{'op':'msg.history','conv':'$dm','before':0,'limit':50}",
+                "{'op':'msg.history','conv':'$group','before':0,'limit':50}"));
+        ASKED.put("msg.search", List.of("{'op':'msg.search','q':'hello'}", "{'op':'msg.search','q':'hello','conv':'$dm'}"));
+        ASKED.put("msg.send", List.of("{'op':'msg.send','conv':'$dm','text':'Are you there?','nonce':'ask1'}",
+                "{'op':'msg.send','conv':'$group','text':'Is anybody there?','nonce':'ask2'}"));
+        ASKED.put("msg.read", List.of("{'op':'msg.read','conv':'$dm','id':1000000}", "{'op':'msg.read','conv':'$group','id':1000000}"));
+        ASKED.put("msg.edit", List.of("{'op':'msg.edit','conv':'$dm','id':$message,'text':'Changed'}"));
+        ASKED.put("msg.delete", List.of("{'op':'msg.delete','conv':'$dm','id':$message}"));
+        ASKED.put("conv.mute", List.of("{'op':'conv.mute','conv':'$dm','muted':true}"));
+        ASKED.put("friend.meta", List.of("{'op':'friend.meta','uuid':'$target','favorite':true,'pinned':true,'color':9133302}"));
+        ASKED.put("friend.order", List.of("{'op':'friend.order','uuids':['$target']}"));
+        ASKED.put("privacy.exception", List.of("{'op':'privacy.exception','uuid':'$target','key':'online','allow':true}",
+                "{'op':'privacy.exception','uuid':'$target','key':'online','allow':null}"));
+        ASKED.put("report", List.of("{'op':'report','uuid':'$target','reason':'other','text':'Is this player online?'}"));
+        ASKED.put("group.add", List.of("{'op':'group.add','id':'$own','uuid':'$target'}", "{'op':'group.add','id':'$group','uuid':'$target'}"));
+        ASKED.put("group.member.role", List.of("{'op':'group.member.role','id':'$own','uuid':'$target','roleId':'member'}"));
+        ASKED.put("group.kick", List.of("{'op':'group.kick','id':'$own','uuid':'$target'}", "{'op':'group.kick','id':'$group','uuid':'$target'}"));
+        ASKED.put("friend.remove", List.of("{'op':'friend.remove','uuid':'$target'}"));
+        ASKED.put("block", List.of("{'op':'block','uuid':'$target'}"));
+        ASKED.put("unblock", List.of("{'op':'unblock','uuid':'$target'}"));
+
+        for (String op : List.of("presence", "presence.afk", "status.set", "status.text.set", "cosmetics.set", "settings.set", "privacy.set",
+                "privacy.reset", "friend.folder.save", "friend.folder.delete")) {
+            NOT_ASKED.put(op, "only about the one who sends it");
+        }
+        for (String op : List.of("group.create", "group.update", "group.delete", "group.leave", "group.role.save", "group.role.delete")) {
+            NOT_ASKED.put(op, "about a group the viewer can see anyway");
+        }
+        for (String op : List.of("party.accept", "party.decline", "party.leave")) {
+            NOT_ASKED.put(op, "about a party the viewer is in or was invited to");
+        }
+    }
+
+    /** What becomes of the player after everything was prepared. */
+    private enum Then { OFFLINE, INVISIBLE, STAYS }
+
+    @TempDir
+    Path data;
+    private Main.Running server;
+    private final List<TestPlayer> open = new ArrayList<>();
+
+    @BeforeAll
+    static void quiet() {
+        Log.quiet = true;
+    }
+
+    @AfterEach
+    void standard() {
+        PartyService.inviteMs = INVITE;
+        stop();
+    }
+
+    private void stop() {
+        open.forEach(TestPlayer::close);
+        open.clear();
+        if (server != null) {
+            server.close();
+            server = null;
+        }
+    }
+
+    private void start(Path dir) throws IOException {
+        server = Main.start(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0), new FileStore(dir), null, true, true);
+        TestLimits.raise(server.hub());
+    }
+
+    // ------------------------------------------------------------------ no way is forgotten
+
+    @Test
+    void everyOperationOfTheServerIsPartOfThisTest() throws Exception {
+        start(data);
+        Set<String> ops = new TreeSet<>(server.ops());
+        assertTrue(ops.size() > 40, ops.toString());
+        assertEquals(ops, union(QUIET, OPEN), "what an invisible player does: put new operations into QUIET or OPEN");
+        assertEquals(ops, union(ASKED, NOT_ASKED), "what others can ask about a player: put new operations into ASKED or NOT_ASKED");
+        for (Map<String, List<String>> all : List.of(QUIET, ASKED)) {
+            all.forEach((op, requests) -> requests.forEach(r -> assertTrue(r.startsWith("{'op':'" + op + "'"), r)));
+        }
+    }
+
+    private static Set<String> union(Map<String, ?> a, Map<String, ?> b) {
+        Set<String> all = new TreeSet<>(a.keySet());
+        for (String op : b.keySet()) {
+            assertTrue(all.add(op), op + " is in both lists");
+        }
+        return all;
+    }
+
+    // ------------------------------------------------------------------ the comparison
+
+    /** Shared with everybody, so that nothing but the invisibility hides anything. */
+    @Test
+    void nobodyCanTellInvisibleFromOfflineIfEverythingIsShared() throws Exception {
+        compare(true);
+    }
+
+    @Test
+    void nobodyCanTellInvisibleFromOfflineWithTheStandardSettings() throws Exception {
+        compare(false);
+    }
+
+    private void compare(boolean shared) throws Exception {
+        PartyService.inviteMs = 3_600_000; // must not end by itself in the middle
+        Map<String, List<String>> offline = new Story(shared, Then.OFFLINE).play();
+        Map<String, List<String>> invisible = new Story(shared, Then.INVISIBLE).play();
+        assertEquals(offline.keySet(), invisible.keySet());
+        List<String> differences = new ArrayList<>();
+        offline.forEach((where, expected) -> {
+            List<String> actual = invisible.get(where);
+            for (int i = 0; i < Math.max(expected.size(), actual.size()); i++) {
+                String e = i < expected.size() ? expected.get(i) : "nothing";
+                String a = i < actual.size() ? actual.get(i) : "nothing";
+                if (!e.equals(a)) {
+                    differences.add(where + ", message " + (i + 1) + "\n  offline:   " + e + "\n  invisible: " + a);
+                    return; // what follows is only shifted
+                }
+            }
+        });
+        assertTrue(differences.isEmpty(), () -> differences.size() + " differences\n" + String.join("\n", differences));
+
+        // the comparison would see it: a player who stays visible looks different to everybody who may see something
+        Map<String, List<String>> visible = new Story(shared, Then.STAYS).play();
+        for (Viewer v : shared ? List.of(Viewer.STRANGER, Viewer.FRIEND, Viewer.FRIEND_OF_FRIEND, Viewer.GROUP_MEMBER) : List.of(Viewer.FRIEND)) {
+            for (String phase : List.of("leaves", "lives", "asked", "again")) {
+                String where = v + " " + phase;
+                assertNotEquals(offline.get(where), visible.get(where), where);
+            }
+        }
+        for (String phase : List.of("leaves", "lives")) {
+            String where = Viewer.BLOCKED + " " + phase;
+            assertEquals(offline.get(where), visible.get(where), where + ": a block hides whether the player is there");
+        }
+    }
+
+    /** One run on a server of its own. */
+    private final class Story {
+        private static final String TIME = "\\b[12][0-9]{12}\\b";
+        private static final String ID = "\"(?:id|roleId|partyInvite)\":\"([a-z0-9]{8}|[a-z0-9]{12})\"";
+
+        private final boolean shared;
+        private final Then then;
+        private final Path dir;
+        /** What everybody was told, by viewer and phase, without what is different in every run. */
+        private final Map<String, List<String>> heard = new LinkedHashMap<>();
+        private final Map<Viewer, String> own = new HashMap<>();
+        private final Map<Viewer, Long> messages = new HashMap<>();
+        /** The connections of the viewers, the newest first: the newest client in the game and the launcher 0.4.6. */
+        private final Map<Viewer, List<TestPlayer>> viewers = new LinkedHashMap<>();
+        private final Map<TestPlayer, Integer> read = new HashMap<>();
+        private final Map<TestPlayer, Map<String, String>> ids = new HashMap<>();
+        private final List<TestPlayer> target = new ArrayList<>();
+        private String group;
+        private long left;
+
+        Story(boolean shared, Then then) {
+            this.shared = shared;
+            this.then = then;
+            dir = data.resolve(then.name());
+        }
+
+        Map<String, List<String>> play() throws Exception {
+            Files.createDirectories(dir);
+            Files.writeString(dir.resolve("ranks.json"), "{\"" + TARGET.uuid + "\":\"team\"}");
+            start(dir);
+            // one connection: with two of them others may see how one after the other ends
+            target.add(TestPlayer.login(server.port(), TARGET));
+            open.addAll(target);
+            viewersLogIn();
+            prepare();
+            settle();
+            read.replaceAll((c, n) -> c.told.size()); // from here on
+
+            if (then == Then.OFFLINE) {
+                targetLeaves();
+            } else {
+                target.get(0).ok("{'op':'settings.set','presenceMode':'" + mode() + "'}");
+            }
+            settle();
+            left = System.currentTimeMillis();
+            SocialServerTest.await(() -> System.currentTimeMillis() > left + 5, "a later time");
+            heard("leaves");
+
+            live();
+            if (then != Then.OFFLINE) {
+                targetLeaves();
+                targetLogsIn();
+            }
+            live();
+            heard("lives");
+
+            for (Viewer v : Viewer.values()) {
+                ask(v);
+            }
+            live();
+            heard("asked");
+
+            viewersLogIn();
+            heard("again");
+
+            stop();
+            viewers.clear();
+            target.clear();
+            start(dir);
+            if (then != Then.OFFLINE) {
+                targetLogsIn();
+                live();
+            }
+            viewersLogIn();
+            for (Viewer v : Viewer.values()) {
+                viewer(v).call(TestPlayer.json("{'op':'player.card','uuid':'" + TARGET.uuid + "'}"));
+            }
+            heard("after a restart");
+            if (then != Then.OFFLINE) {
+                targetLeaves();
+            }
+            heard("ends");
+            stop();
+            return heard;
+        }
+
+        private String mode() {
+            return then == Then.INVISIBLE ? "invisible" : "busy";
+        }
+
+        private void targetLogsIn() throws IOException {
+            target.add(TestPlayer.login(server.port(), TARGET));
+            target.add(TestPlayer.login(server.port(), TARGET, "launcher", List.of()));
+            open.addAll(target);
+        }
+
+        private void targetLeaves() {
+            int online = server.onlineUsers();
+            target.forEach(TestPlayer::close);
+            target.clear();
+            SocialServerTest.await(() -> server.onlineUsers() == online - 1, "the end of the connections");
+        }
+
+        private void viewersLogIn() throws IOException {
+            for (Viewer v : Viewer.values()) {
+                List<TestPlayer> now = List.of(TestPlayer.login(server.port(), v.profile),
+                        TestPlayer.login(server.port(), v.profile, "launcher", List.of()));
+                open.addAll(now);
+                now.forEach(c -> read.put(c, 0));
+                viewers.computeIfAbsent(v, k -> new ArrayList<>()).addAll(0, now);
+            }
+        }
+
+        private TestPlayer viewer(Viewer v) {
+            return viewers.get(v).get(0);
+        }
+
+        /** Everybody has everything with the player that can be had. */
+        private void prepare() throws IOException {
+            TestPlayer t = target.get(0);
+            if (shared) {
+                for (Privacy.Key key : Privacy.Key.values()) {
+                    t.ok("{'op':'privacy.set','key':'" + key.id + "','level':'" + key.levels.get(0).id + "'}");
+                }
+                for (Viewer v : Viewer.values()) {
+                    viewer(v).ok("{'op':'privacy.set','key':'friend_list','level':'everyone'}");
+                    viewer(v).ok("{'op':'privacy.set','key':'party','level':'everyone'}");
+                }
+            }
+            t.ok("{'op':'presence','presence':{'state':'MULTIPLAYER','detail':'mc.example.net','version':'26.1.2'}}");
+            t.ok("{'op':'status.text.set','text':'Building','emoji':'house','until':0}");
+            t.ok("{'op':'status.set','key':'spotify','text':'Song','scope':'all'}");
+            t.ok("{'op':'cosmetics.set','loadout':[{'id':'halo'}],'scope':'all'}");
+            group = id(t.ok("{'op':'group.create','name':'Common'}"));
+            for (Viewer v : Viewer.values()) {
+                TestPlayer c = viewer(v);
+                own.put(v, id(c.ok("{'op':'group.create','name':'Own " + v.ordinal() + "'}")));
+                c.ok("{'op':'cosmetics.watch','uuids':['" + TARGET.uuid + "']}");
+                TestPlayer.befriend(c, t);
+                String text = "hello " + v.ordinal();
+                t.ok("{'op':'msg.send','conv':'" + dm(v) + "','text':'" + text + "','nonce':'t" + v.ordinal() + "'}");
+                JsonObject sent = t.await("msg", o -> text.equals(Js.str(Js.obj(o, "message"), "text", "")));
+                messages.put(v, Js.num(Js.obj(sent, "message"), "id", 0));
+                c.ok("{'op':'msg.send','conv':'" + dm(v) + "','text':'hello','nonce':'v" + v.ordinal() + "'}");
+                if (v != Viewer.STRANGER && v != Viewer.FRIEND_OF_FRIEND) {
+                    t.ok("{'op':'group.add','id':'" + group + "','uuid':'" + v.profile.uuid + "'}");
+                }
+            }
+            t.ok("{'op':'msg.send','conv':'g:" + group + "','text':'hello all','nonce':'tg'}");
+            viewer(Viewer.FRIEND).ok("{'op':'msg.send','conv':'g:" + group + "','text':'hello','nonce':'vg'}");
+            TestPlayer.befriend(viewer(Viewer.FRIEND), viewer(Viewer.FRIEND_OF_FRIEND));
+            for (Viewer v : Viewer.values()) {
+                if (v != Viewer.FRIEND) {
+                    t.ok("{'op':'friend.remove','uuid':'" + v.profile.uuid + "'}");
+                }
+            }
+            t.ok("{'op':'friend.request','name':'" + Viewer.STRANGER.profile.name + "'}");
+            viewer(Viewer.GROUP_MEMBER).ok("{'op':'friend.request','name':'" + TARGET.name + "'}");
+            // a party with the friend, an open invitation from the player and one to the player
+            t.ok("{'op':'party.invite','uuid':'" + Viewer.FRIEND.profile.uuid + "'}");
+            JsonObject invited = viewer(Viewer.FRIEND).await("party.invites", o -> !o.getAsJsonArray("invites").isEmpty());
+            viewer(Viewer.FRIEND).ok("{'op':'party.accept','id':'" + id(invited.getAsJsonArray("invites").get(0).getAsJsonObject()) + "'}");
+            String may = shared ? "ok" : "party.unavailable";
+            assertEquals(may, t.code("{'op':'party.invite','uuid':'" + Viewer.FRIEND_OF_FRIEND.profile.uuid + "'}"));
+            assertEquals(may, viewer(Viewer.GROUP_MEMBER).code("{'op':'party.invite','uuid':'" + TARGET.uuid + "'}"));
+            t.ok("{'op':'block','uuid':'" + Viewer.BLOCKED.profile.uuid + "'}");
+            viewer(Viewer.BLOCKED_THE_PLAYER).ok("{'op':'block','uuid':'" + TARGET.uuid + "'}");
+        }
+
+        /** The player does everything that nobody may notice. */
+        private void live() throws IOException {
+            if (then == Then.OFFLINE) {
+                return;
+            }
+            TestPlayer t = target.get(0);
+            String everybody = "'" + String.join("','", List.of(Viewer.values()).stream().map(v -> v.profile.uuid).toList()) + "'";
+            String folder = "0";
+            for (List<String> requests : QUIET.values()) {
+                for (String r : requests) {
+                    for (Viewer v : r.contains("$dm") ? List.of(Viewer.FRIEND, Viewer.GROUP_MEMBER, Viewer.BLOCKED) : List.of(Viewer.FRIEND)) {
+                        JsonObject done = t.call(TestPlayer.json(r.replace("$everybody", everybody).replace("$mode", mode())
+                                .replace("$dm", dm(v)).replace("$group", "g:" + group).replace("$friend", v.profile.uuid)
+                                .replace("$folder", folder)));
+                        // later on the group or the friendship is gone, and one report is open: a refusal is fine then
+                        if (r.contains("folder.save")) {
+                            folder = id(done);
+                        }
+                    }
+                }
+            }
+        }
+
+        private void ask(Viewer v) throws IOException {
+            TestPlayer c = viewer(v);
+            for (List<String> requests : ASKED.values()) {
+                for (String r : requests) {
+                    c.call(TestPlayer.json(r.replace("$target", TARGET.uuid).replace("$name", TARGET.name).replace("$dm", dm(v))
+                            .replace("$group", r.contains("'conv'") ? "g:" + group : group).replace("$own", own.get(v))
+                            .replace("$message", messages.get(v).toString())));
+                }
+            }
+            c.call(TestPlayer.json("{'op':'player.card','uuid':'" + TARGET.uuid + "'}"));
+        }
+
+        private String dm(Viewer v) {
+            return Conv.dm(TARGET.uuid, v.profile.uuid);
+        }
+
+        /** Everybody has got what was sent so far. */
+        private void settle() throws IOException {
+            for (TestPlayer t : target) {
+                t.wire.sync();
+            }
+            for (List<TestPlayer> l : viewers.values()) {
+                for (TestPlayer c : l) {
+                    c.wire.sync();
+                }
+            }
+        }
+
+        private void heard(String phase) throws IOException {
+            settle();
+            viewers.forEach((v, l) -> {
+                List<String> lines = new ArrayList<>();
+                for (int n = 0; n < l.size(); n++) {
+                    TestPlayer c = l.get(n);
+                    int end = c.told.size();
+                    for (JsonObject o : List.copyOf(c.told).subList(read.get(c), end)) {
+                        lines.add("(" + n + ") " + plain(c, o));
+                    }
+                    read.put(c, end);
+                }
+                heard.put(v + " " + phase, lines);
+            });
+        }
+
+        /** Without random ids, and times only as before or after the player left. */
+        private String plain(TestPlayer c, JsonObject o) {
+            JsonObject m = o.deepCopy();
+            if (m.has("serverId")) {
+                m.addProperty("serverId", "random");
+            }
+            for (String unordered : List.of("groups", "conversations")) { // the order depends on the random ids
+                if (m.has(unordered)) {
+                    List<JsonElement> l = new ArrayList<>();
+                    m.getAsJsonArray(unordered).forEach(l::add);
+                    l.sort(Comparator.comparing(e -> e.toString().replaceAll("g:[a-z0-9]{12}", "").replaceAll(ID, "").replaceAll(TIME, "")));
+                    JsonArray sorted = new JsonArray();
+                    l.forEach(sorted::add);
+                    m.add(unordered, sorted);
+                }
+            }
+            if (Js.str(m, "op", "").equals("ok") && Js.num(m, "id", 0) != 0) {
+                m.addProperty("id", "number"); // of a report: they count up over all players
+            }
+            String s = m.toString();
+            Map<String, String> known = ids.computeIfAbsent(c, k -> new LinkedHashMap<>());
+            for (String regex : List.of(ID, "\\bg:([a-z0-9]{12})\\b")) {
+                Matcher id = Pattern.compile(regex).matcher(s);
+                while (id.find()) {
+                    known.putIfAbsent(id.group(1), "#" + known.size());
+                }
+            }
+            for (Map.Entry<String, String> e : known.entrySet()) {
+                s = s.replace(e.getKey(), e.getValue());
+            }
+            return Pattern.compile(TIME).matcher(s).replaceAll(t -> left != 0 && Long.parseLong(t.group()) > left ? "later" : "before");
+        }
+    }
+
+    private static String id(JsonObject answer) {
+        JsonElement id = answer.get("id");
+        return id == null || !id.isJsonPrimitive() ? "0" : id.getAsString();
+    }
+}
