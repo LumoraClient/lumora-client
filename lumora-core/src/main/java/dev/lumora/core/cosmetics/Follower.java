@@ -379,6 +379,11 @@ public final class Follower {
         }
     }
 
+    /** Whether its place still counts: after a second without being drawn it starts again beside its player. */
+    boolean present(double now) {
+        return placed && now - last <= 1;
+    }
+
     double x() {
         return x;
     }

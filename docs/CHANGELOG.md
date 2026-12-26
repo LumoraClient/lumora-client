@@ -6,7 +6,7 @@
 Das Modul „Performance“ spart jetzt auch bei Partikeln, Funktionsblöcken und Spielern. Alles gilt für 1.8.9 bis 26.3, wenn nichts anderes dabeisteht.
 - **Partikel-Optimierung:** Partikel außerhalb des Blickfelds werden nicht mehr gezeichnet (ab 1.21.11 macht das Minecraft schon selbst), und ihr Licht wird nur noch einmal pro Tick berechnet statt in jedem Frame.
 - **Funktionsblöcke im Blickfeld:** Truhen, Schilder, Köpfe, Banner und andere Funktionsblöcke außerhalb des Bildschirms werden nicht mehr gezeichnet.
-- **Spieler hinter Wänden:** Von Spielern, die ganz hinter Blöcken stehen, wird nur das Namensschild gezeichnet. Wer leuchtet, mit Elytra fliegt, reitet, schläft oder ein Emote macht, bleibt immer ganz sichtbar.
+- **Spieler hinter Wänden:** Von Spielern, die ganz hinter Blöcken stehen, wird nur das Namensschild gezeichnet. Wer leuchtet, mit Elytra fliegt, reitet, schläft oder ein Emote macht, bleibt immer ganz sichtbar. Haustiere bleiben auch dann sichtbar, wenn nur ihr Spieler hinter der Wand steht.
 - **Neue Grenzen, alle zuerst wie in Minecraft:** Höchstzahl der Partikel, einzelne Partikel-Arten ausblenden (Block, Treffer, Explosion, Feuerwerk, Trank, Rauch, Totem, Wasser), Radius von Regen und Schnee (bis 1.21.8, danach hat Minecraft eine eigene Einstellung) sowie Entfernungen für Schilder, Köpfe, Banner, Truhen und Schatten.
 - **1.8.9 und 1.12.2:** „Entity Culling“ arbeitet jetzt auch in der Third-Person-Ansicht.
 - **Behoben:** „Entity Culling“ konnte den Strahl eines End-Portals (Gateway) ausblenden, obwohl er zu sehen war, in 1.8.9 und 1.12.2 auch bewegte Kolben und Doppeltruhen am Rand einer Wand.

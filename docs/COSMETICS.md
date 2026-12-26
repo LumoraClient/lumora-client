@@ -111,6 +111,9 @@ Welt (`Follower` im Kern):
 - **Im Menü und im Inventar** steht es fest neben dem Spieler.
 - **Andere Spieler:** Jeder Client rechnet die Bewegung selbst, gesendet wird nichts. Zwei Spieler sehen dasselbe Tier daher an
   leicht verschiedenen Stellen.
+- **Hinter Wänden:** „Entity Culling“ lässt Spieler und Tier erst weg, wenn beide verdeckt sind: Geprüft wird bei Spielern mit
+  Tier auch der Bereich 3,5 Blöcke um sie herum, und solange das Tier weiter weg ist, bleibt der Spieler gezeichnet
+  (`OcclusionCuller.hiddenPlayer`).
 - **Grenzen:** Es wird zusammen mit dem Spieler gezeichnet. In der ersten Person und wenn der Spieler selbst nicht im
   Bild ist, sieht man es nicht.
 

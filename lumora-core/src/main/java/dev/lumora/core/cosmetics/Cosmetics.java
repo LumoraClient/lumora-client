@@ -97,6 +97,15 @@ public final class Cosmetics {
     /** Told when the own emote starts ({@code def}) or is stopped by the player or by walking ({@code null}). */
     private Consumer<EmoteDefinition> emoteListener = e -> { };
     private long lastCleanup;
+
+    /** How far to each side of its player a pet runs, strolls and sits, half its own size included (blocks). */
+    public static final double PET_REACH = 3.5;
+
+    /** Whether a loadout has a pet; looked up again when the server sent a new one. */
+    private record PetCheck(Collection<Worn> loadout, boolean pet) {
+    }
+
+    private final Map<UUID, PetCheck> pets = new HashMap<>();
     /** Frames built (diagnostics, smoke test). */
     private volatile int frames;
 
@@ -364,8 +373,63 @@ public final class Cosmetics {
         return c.remote.emote(player) != null && (st == null || st.remoteStart != c.remote.emoteStart(player));
     }
 
+    /**
+     * Whether another player has a pet or companion that runs around on its own. It is drawn together with its player, so
+     * the player culling must not leave that player out while the pet can be seen. Render thread; allocates only when the
+     * player's cosmetics changed.
+     */
+    public static boolean hasPet(UUID player) {
+        Cosmetics c = instance;
+        if (c == null || !c.showOthers || player == null) {
+            return false;
+        }
+        Collection<Worn> worn = c.remote.loadout(player);
+        if (worn.isEmpty()) {
+            return false;
+        }
+        PetCheck known = c.pets.get(player);
+        if (known == null || known.loadout != worn) {
+            boolean pet = false;
+            for (Worn w : worn) {
+                CosmeticDefinition d = c.registry.cosmetic(w.id());
+                if (d != null && d.follow() != null && !d.custom()) {
+                    pet = true;
+                    break;
+                }
+            }
+            if (known == null && c.pets.size() >= 512) {
+                c.pets.clear(); // long sessions on big servers
+            }
+            known = new PetCheck(worn, pet);
+            c.pets.put(player, known);
+        }
+        return known.pet;
+    }
+
+    /**
+     * Whether a pet of this player is right now outside the space the player culling looks at: more than
+     * {@link #PET_REACH} beside the player at {@code x, z} or out of the heights {@code y0} to {@code y1}.
+     */
+    public static boolean petStrays(UUID player, double x, double z, double y0, double y1) {
+        Cosmetics c = instance;
+        PlayerAnimState st = c == null ? null : c.others.get(player);
+        if (st == null) {
+            return false;
+        }
+        double now = now();
+        for (CosmeticInstance i : st.cosmetics.values()) {
+            Follower f = i.follower;
+            if (f != null && f.present(now) && (Math.abs(f.x() - x) > PET_REACH - 0.5 || Math.abs(f.z() - z) > PET_REACH - 0.5
+                    || f.y() < y0 || f.y() + 0.6 > y1)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     /** Leaving a world: emotes end, other players are forgotten. */
     public void reset() {
+        pets.clear();
         self.emote.reset();
         self.emoteDef = null;
         others.clear();

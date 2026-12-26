@@ -54,7 +54,8 @@ public abstract class EntityCullingMixin<T extends Entity> {
             }
             AABB b = getBoundingBoxForCulling(entity);
             double r = Math.max(1.0, p.getScale());
-            if (culler.hidden((Cullable) entity, b.minX - r, b.minY - r, b.minZ - r, b.maxX + r, b.maxY + r, b.maxZ + r)) {
+            // with a pet, which runs around the player on its own, that has to be hidden as well
+            if (culler.hiddenPlayer((Cullable) entity, entity.getUUID(), b.minX, b.minY, b.minZ, b.maxX, b.maxY, b.maxZ, r)) {
                 if (shouldShowName(entity, entity.distanceToSqr(camX, camY, camZ))) {
                     Culling.nameOnly(p);
                 } else {

@@ -38,7 +38,9 @@ public abstract class EntityCullingMixin<T extends Entity> {
         boolean player = entity instanceof PlayerEntity;
         double g = player ? 1.0 : 0.5;
         Box b = entity.getBoundingBox();
-        if (!culler.hidden((Cullable) entity, b.minX - g, b.minY - g, b.minZ - g, b.maxX + g, b.maxY + g, b.maxZ + g)) {
+        // a player with a pet: the pet, which runs around the player on its own, has to be hidden as well
+        if (player ? !culler.hiddenPlayer((Cullable) entity, entity.getUuid(), b.minX, b.minY, b.minZ, b.maxX, b.maxY, b.maxZ, g)
+                : !culler.hidden((Cullable) entity, b.minX - g, b.minY - g, b.minZ - g, b.maxX + g, b.maxY + g, b.maxZ + g)) {
             return;
         }
         if (!hasLabel(entity)) {

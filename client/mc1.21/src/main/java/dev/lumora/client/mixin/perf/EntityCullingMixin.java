@@ -56,7 +56,8 @@ public abstract class EntityCullingMixin<T extends Entity> implements NameTagOnl
             }
             AABB b = entity.getBoundingBoxForCulling();
             double grow = Math.max(1, player.getScale());
-            if (culler.hidden((Cullable) entity, b.minX - grow, b.minY - grow, b.minZ - grow, b.maxX + grow, b.maxY + grow, b.maxZ + grow)) {
+            // with a pet, which runs around the player on its own, that has to be hidden as well
+            if (culler.hiddenPlayer((Cullable) entity, entity.getUUID(), b.minX, b.minY, b.minZ, b.maxX, b.maxY, b.maxZ, grow)) {
                 if (shouldShowName(entity)) {
                     Culling.nameOnly = entity;
                 } else {

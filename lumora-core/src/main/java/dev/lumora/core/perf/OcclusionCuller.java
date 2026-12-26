@@ -1,5 +1,8 @@
 package dev.lumora.core.perf;
 
+import dev.lumora.core.cosmetics.Cosmetics;
+
+import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.concurrent.locks.LockSupport;
@@ -168,6 +171,24 @@ public final class OcclusionCuller {
         b.add(target, x0, y0, z0, x1, y1, z1);
         int state = target.lumora$cull();
         return (state & 1) != 0 && pass.get() - (state >>> 1) <= STALE_PASSES;
+    }
+
+    /**
+     * {@link #hidden} for another player: the box grows by {@code grow} (wings, capes, held items), and if a pet runs
+     * around the player ({@link Cosmetics#hasPet}) to the sides as far as the pet goes. Both are drawn together, so the
+     * player only counts as hidden when nothing of either can be seen; a pet farther away than that keeps its player drawn.
+     */
+    public boolean hiddenPlayer(Cullable target, UUID player, double x0, double y0, double z0, double x1, double y1, double z1, double grow) {
+        double gx = grow;
+        double gz = grow;
+        if (Cosmetics.hasPet(player)) {
+            if (Cosmetics.petStrays(player, (x0 + x1) * 0.5, (z0 + z1) * 0.5, y0 - grow, y1 + grow)) {
+                return false;
+            }
+            gx = Math.max(grow, Cosmetics.PET_REACH - (x1 - x0) * 0.5);
+            gz = Math.max(grow, Cosmetics.PET_REACH - (z1 - z0) * 0.5);
+        }
+        return hidden(target, x0 - gx, y0 - grow, z0 - gz, x1 + gx, y1 + grow, z1 + gz);
     }
 
     // ------------------------------------------------------------------ client thread

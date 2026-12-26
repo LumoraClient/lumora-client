@@ -1,12 +1,18 @@
 package dev.lumora.core.perf;
 
+import dev.lumora.core.cosmetics.CosmeticRegistry;
+import dev.lumora.core.cosmetics.Cosmetics;
+import dev.lumora.core.cosmetics.CosmeticsState;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
+import java.util.Collection;
 import java.util.EnumSet;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Set;
+import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -87,6 +93,7 @@ class OcclusionCullerTest {
 
     @AfterEach
     void tearDown() {
+        Cosmetics.set(null);
         PerformanceEngine.allOff();
         PerformanceEngine.declareSupported(EnumSet.noneOf(Optimization.class));
     }
@@ -109,6 +116,41 @@ class OcclusionCullerTest {
     void entityBehindAWallIsHidden() {
         assertTrue(mobBehindWall());
         assertEquals(1, culler.lastHidden());
+    }
+
+    /** The player stands behind the wall, but the space beside, where a pet runs, can be seen through a gap. */
+    private boolean playerBesideAGap(UUID id) {
+        for (int i = 0; i < 2; i++) {
+            culler.frame(CX, CY, CZ);
+            culler.hiddenPlayer(mob, id, 14.7, 64, -0.3, 15.3, 65.8, 0.3, 1);
+        }
+        culler.processOnce();
+        return culler.hiddenPlayer(mob, id, 14.7, 64, -0.3, 15.3, 65.8, 0.3, 1);
+    }
+
+    @Test
+    void aPlayerIsOnlyHiddenTogetherWithThePet() {
+        UUID owner = UUID.randomUUID();
+        CosmeticRegistry registry = new CosmeticRegistry(null);
+        registry.loadBuiltIn();
+        Cosmetics cosmetics = new Cosmetics(registry, new CosmeticsState(null));
+        cosmetics.remote(new Cosmetics.RemoteSource() {
+            private final List<Cosmetics.Worn> pet = List.of(new Cosmetics.Worn("puppy", null));
+
+            @Override
+            public Collection<Cosmetics.Worn> loadout(UUID player) {
+                return player.equals(owner) ? pet : List.of();
+            }
+        });
+        Cosmetics.set(cosmetics);
+        assertTrue(playerBesideAGap(owner), "the pet is behind the wall as well");
+        for (int y = 63; y < 68; y++) {
+            world.set(10, y, 3, false);
+        }
+        culler.invalidate(0, 3, 0);
+        culler.invalidate(0, 4, 0);
+        assertFalse(playerBesideAGap(owner), "the pet can be seen through the gap");
+        assertTrue(playerBesideAGap(UUID.randomUUID()), "nothing to see of a player without a pet");
     }
 
     @Test
