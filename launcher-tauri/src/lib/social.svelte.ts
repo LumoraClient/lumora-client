@@ -81,6 +81,8 @@ export interface Chat {
   pending: Pending[];
   complete: boolean;
   loaded: boolean;
+  /** The server refused the messages. */
+  error: UiError | null;
 }
 
 export interface Conversation {
@@ -139,7 +141,7 @@ export type Action =
 type SocialEvent =
   | { kind: "state" }
   | { kind: "conversation"; conv: string }
-  | { kind: "notice"; text: string }
+  | { kind: "notice"; notice: UiError }
   | { kind: "error"; error: UiError };
 
 /** Limits, icons and colours of dev.lumora.social.Rules (the server enforces them). */
@@ -164,8 +166,10 @@ export const OWNER = "owner";
 export const MEMBER = "member";
 const OFFLINE: Presence = { state: "offline", detail: "", version: "", mode: "online" };
 const LAUNCHER: Presence = { ...OFFLINE, state: "launcher" };
-const NO_CHAT: Chat = { messages: [], pending: [], complete: false, loaded: false };
+const NO_CHAT: Chat = { messages: [], pending: [], complete: false, loaded: false, error: null };
 const TOAST_MS = 6000;
+/** So many notices wait for the player at most. */
+const NOTICES_MAX = 20;
 
 class Social {
   /** null: no account signed in. */
@@ -183,14 +187,16 @@ class Social {
   #loading = false;
   #again = false;
   #toastTimer: ReturnType<typeof setTimeout> | undefined;
+  /** Notices of the server the player has not seen for their time yet, the oldest first. */
+  #notices: string[] = [];
 
   async init() {
     await listen<SocialEvent>("social", ({ payload: e }) => {
-      if (e.kind === "notice") this.say(e.text);
+      if (e.kind === "notice") this.#notice(te(e.notice));
       else if (e.kind === "error") this.say(te(e.error));
       else this.refresh();
     });
-    const focus = () => this.#focus();
+    const focus = () => this.#attention();
     window.addEventListener("focus", focus);
     window.addEventListener("blur", focus);
     await this.refresh();
@@ -199,11 +205,17 @@ class Social {
   /** Page shown or hidden; while shown (and the window in front) the open conversation counts as read. */
   show(shown: boolean) {
     this.#shown = shown;
-    this.#focus();
+    this.#attention();
   }
 
   #focus() {
     invoke("social_focus", { conv: this.#shown && document.hasFocus() ? this.selected : null });
+  }
+
+  /** Page or window came or went: a notice waits until it can be seen. */
+  #attention() {
+    this.#focus();
+    if (!this.toast || this.toast === this.#notices[0]) this.#nextNotice();
   }
 
   /** Several events in a row (a sign-in sends many) lead to one more look, not to one each. */
@@ -216,7 +228,12 @@ class Social {
     try {
       do {
         this.#again = false;
+        const me = this.me;
         this.state = await invoke<SocialState | null>("social_state");
+        if (me && this.me !== me) {
+          this.#notices = []; // they were for the other account
+          this.#nextNotice();
+        }
         await this.#loadChat();
         if (this.selected && !this.#exists(this.selected)) this.select(null);
         if (!this.selected) this.#selectFirst();
@@ -231,7 +248,7 @@ class Social {
     const chat = (conv && (await invoke<Chat | null>("social_chat", { conv }))) || NO_CHAT;
     if (conv !== this.selected) return;
     this.chat = chat;
-    if (conv && !chat.loaded && this.online) invoke("social_history", { conv });
+    if (conv && !chat.loaded && !chat.error && this.online) invoke("social_history", { conv });
   }
 
   #exists(conv: string): boolean {
@@ -284,7 +301,24 @@ class Social {
   say(text: string) {
     clearTimeout(this.#toastTimer);
     this.toast = text;
-    this.#toastTimer = setTimeout(() => (this.toast = null), TOAST_MS);
+    this.#toastTimer = setTimeout(() => this.#nextNotice(), TOAST_MS);
+  }
+
+  #notice(text: string) {
+    this.#notices.push(text);
+    if (this.#notices.length > NOTICES_MAX) this.#notices.splice(1, 1); // the first one may be on screen
+    if (!this.toast) this.#nextNotice();
+  }
+
+  /** Shows the next notice on the page, one after the other; its time runs only while the window is in front. */
+  #nextNotice() {
+    clearTimeout(this.#toastTimer);
+    this.toast = (this.#shown && this.#notices[0]) || null;
+    if (!this.toast || !document.hasFocus()) return;
+    this.#toastTimer = setTimeout(() => {
+      this.#notices.shift();
+      this.#nextNotice();
+    }, TOAST_MS);
   }
 
   // ---- questions about the state

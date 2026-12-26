@@ -190,7 +190,7 @@ final class WsServer implements Closeable {
                     + "Sec-WebSocket-Accept: " + accept + "\r\n\r\n").getBytes(StandardCharsets.US_ASCII));
             out.flush();
             s.setSoTimeout(120_000);
-            conn = new Conn(s, out, client.getHostAddress());
+            conn = new Conn(s, out);
             conns.add(conn);
             session = handler.open(conn);
             readLoop(in, conn, session);
@@ -417,7 +417,6 @@ final class WsServer implements Closeable {
     static final class Conn {
         private final Socket socket;
         private final OutputStream out;
-        private final String address;
         private final BlockingQueue<byte[]> outbox = new ArrayBlockingQueue<>(1000);
         private volatile boolean closed;
         volatile long lastFrame = System.currentTimeMillis();
@@ -425,15 +424,10 @@ final class WsServer implements Closeable {
         private double tokens = 60;
         private long refill = System.nanoTime();
 
-        Conn(Socket socket, OutputStream out, String address) {
+        Conn(Socket socket, OutputStream out) {
             this.socket = socket;
             this.out = out;
-            this.address = address;
             Thread.ofVirtual().name("ws-writer").start(this::writeLoop);
-        }
-
-        String address() {
-            return address;
         }
 
         void send(String text) {

@@ -36,6 +36,12 @@ pub fn lang() -> &'static str {
     tables().lang
 }
 
+/// Whether there is a text for `key` (a key that comes from outside may be unknown).
+pub fn known(key: &str) -> bool {
+    let t = tables();
+    t.main.contains_key(key) || t.english.contains_key(key)
+}
+
 /// Text for `key` with `{0}`, `{1}` … replaced; on macOS `key.macos` comes first where it exists. English, then the key
 /// itself as fallback.
 pub fn t(key: &str, args: &[&str]) -> String {

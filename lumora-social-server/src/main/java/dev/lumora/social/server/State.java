@@ -10,6 +10,7 @@ import dev.lumora.social.model.Role;
 import java.util.ArrayDeque;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Set;
@@ -84,6 +85,19 @@ final class State {
     /** uuid -> privacy and status settings (absent = defaults) */
     final Map<String, Settings> settings = new HashMap<>();
     long nextMessageId = 1;
+    /** uuid -> nonces of the messages sent last -> message id: a message sent again is recognised. */
+    final Map<String, LinkedHashMap<String, Long>> nonces = new HashMap<>();
+
+    /** Remembers the newest nonces of a player. */
+    void nonce(String uuid, String nonce, long id) {
+        LinkedHashMap<String, Long> m = nonces.computeIfAbsent(uuid, k -> new LinkedHashMap<>());
+        m.put(nonce, id);
+        if (m.size() > 200) {
+            Iterator<String> it = m.keySet().iterator();
+            it.next();
+            it.remove();
+        }
+    }
     /** conv -> newest messages (loaded from the message files, at most Rules.HISTORY_KEPT) */
     final Map<String, ArrayDeque<dev.lumora.social.model.ChatMessage>> messages = new HashMap<>();
 
@@ -145,18 +159,16 @@ final class State {
 
     private static final Settings DEFAULT_SETTINGS = new Settings();
 
+    static final Set<String> REQUEST_POLICIES = Set.of("everyone", "friends_of_friends", "nobody");
+    static final Set<String> PRESENCE_MODES = Set.of("online", "busy", "away", "invisible");
+
+    /** A stored value this version does not know counts as the strictest one, never as the most open. */
     static String requestPolicy(String v) {
-        return switch (v == null ? "" : v) {
-            case "friends_of_friends", "nobody" -> v;
-            default -> "everyone";
-        };
+        return REQUEST_POLICIES.contains(v) ? v : "nobody";
     }
 
     static String presenceMode(String v) {
-        return switch (v == null ? "" : v) {
-            case "busy", "away", "invisible" -> v;
-            default -> "online";
-        };
+        return PRESENCE_MODES.contains(v) ? v : "invisible";
     }
 
     boolean blocked(String a, String b) {

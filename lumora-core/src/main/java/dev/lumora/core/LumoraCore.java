@@ -123,7 +123,8 @@ public final class LumoraCore implements Lumora {
             }
             return dev.lumora.core.extras.ChatModule.line(text, online);
         });
-        this.session = new dev.lumora.core.session.SessionServiceImpl(platform::session);
+        this.session = new dev.lumora.core.session.SessionServiceImpl(platform::session,
+                new dev.lumora.core.social.SocialTexts(platform.translations()));
         this.connections = new dev.lumora.core.connection.ConnectionTracker(events::post, clock);
         this.screenshots = new dev.lumora.core.hub.ScreenshotWatcher(this);
         this.launcherStatus = LauncherStatus.fromSystemProperty(platform::game, platform.minecraftVersion());

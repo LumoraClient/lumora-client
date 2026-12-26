@@ -429,7 +429,7 @@ async fn log_in(app: &AppHandle, account: Account) {
             }
         };
         let joined = async {
-            crate::social::prove(app, &account.uuid, &id).await.map_err(|e| e.key)?;
+            crate::social::prove(app, &account.uuid, &id).await.map_err(|e| e.reason().key)?;
             b.api.sign_in(&id, &account.uuid).await.map_err(|e| e.to_string())
         };
         match joined.await {

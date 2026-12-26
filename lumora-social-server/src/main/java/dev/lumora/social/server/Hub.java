@@ -20,6 +20,7 @@ import dev.lumora.social.model.Rank;
 import dev.lumora.social.model.Role;
 
 import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.security.SecureRandom;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
@@ -35,14 +36,18 @@ import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.regex.Pattern;
 
 /**
  * The server logic. One lock ({@code this}) guards all state; sending only queues frames, so holding the lock while
  * broadcasting never blocks on a slow client. Login: {@code hello} (claimed profile) → {@code challenge} (random server
  * id) → client joins at Mojang → {@code login} → {@link Verifier} asks Mojang → {@code welcome}. Every request is checked
- * against the verified profile; replies carry the request id ({@code rid}) as {@code ok} or {@code error}.
+ * against the verified profile; replies carry the request id ({@code rid}) as {@code ok} or {@code error}. A request that
+ * changed something is confirmed once the change is stored ({@link #persist}), a message is delivered only then.
  */
 final class Hub implements WsServer.Handler {
     interface Verifier {
@@ -50,16 +55,19 @@ final class Hub implements WsServer.Handler {
         Profile verify(String name, String serverId) throws IOException;
     }
 
-    /** A request that is refused with a message for the user (German, like the clients). */
+    /** A request that is refused; {@code code} is a key of {@link Texts}, the clients show it in their language. */
     static final class Refusal extends RuntimeException {
         private static final long serialVersionUID = 1L;
+        final transient String[] args;
 
-        Refusal(String message) {
-            super(message, null, false, false);
+        Refusal(String code, String... args) {
+            super(code, null, false, false);
+            this.args = args;
         }
     }
 
     private static final SecureRandom RANDOM = new SecureRandom();
+    private static final Pattern NONCE = Pattern.compile("[A-Za-z0-9_-]{1,40}");
     private static final int SESSIONS_PER_USER = 6;
     /** Messages per user in 10 seconds (raised by tests that page through history). */
     static int messageBurst = 12;
@@ -71,8 +79,6 @@ final class Hub implements WsServer.Handler {
     private final Map<String, List<Client>> online = new HashMap<>();
     /** Cosmetics: game sessions that watch a player (player UUID to sessions), told when the player's loadout changes. */
     private final Map<String, Set<Client>> cosmeticWatchers = new HashMap<>();
-    /** uuid -> recent nonces of sent messages -> message id (repeated sends after a reconnect are answered, not stored again) */
-    private final Map<String, LinkedHashMap<String, Long>> nonces = new HashMap<>();
     private final Map<String, ArrayDeque<Long>> rate = new HashMap<>();
     private final ExecutorService verifyPool = Executors.newVirtualThreadPerTaskExecutor();
     private final ScheduledExecutorService timer = Executors.newSingleThreadScheduledExecutor(r -> {
@@ -80,11 +86,39 @@ final class Hub implements WsServer.Handler {
         t.setDaemon(true);
         return t;
     });
+    /** Writes to the store, one after the other and never under the lock. */
+    private final ExecutorService saver = Executors.newSingleThreadExecutor(r -> {
+        Thread t = new Thread(r, "social-store");
+        t.setDaemon(true);
+        return t;
+    });
+    private final AtomicBoolean saverWoken = new AtomicBoolean();
+    /** Something of the state is not written yet. */
     private boolean dirty;
-    /** uuid -> Lumora rank, only those above a normal user; read from the store by {@link #refreshRanks}. */
+    /** The next write takes the whole state and not only the messages. */
+    private boolean writeAll;
+    /** Counts changes of the state: tells whether a request made one. */
+    private long changes;
+    private boolean saveFailed;
+
+    /** Answers held back until what they confirm is stored; {@code refused} if the store did not take the message. */
+    private record Waiting(long message, Runnable stored, Runnable refused) {
+    }
+
+    private List<Waiting> waiting = new ArrayList<>();
+    /** Accounts locked out by the administrator; read from the store by {@link #refreshAccounts}. */
+    private Set<String> banned = Set.of();
+    /**
+     * Read marks others still see of a player who is reading while invisible (uuid to conversation to message id): the
+     * real ones would tell that the player is there.
+     */
+    private final Map<String, Map<String, Long>> shownReads = new HashMap<>();
+    /** Invisible players who came with a new name; told to friends once they are visible. */
+    private final Set<String> hiddenRenames = new HashSet<>();
+    /** uuid -> Lumora rank, only those above a normal user; read from the store by {@link #refreshAccounts}. */
     private Map<String, Rank> ranks = Map.of();
-    private boolean ranksFailed;
-    /** How often the ranks are read again, in seconds (lowered by tests). */
+    private boolean accountsFailed;
+    /** How often ranks and bans are read again, in seconds (lowered by tests). */
     static int rankRefreshSeconds = 30;
 
     Hub(Persistence store, State state, Verifier verifier, boolean dev) {
@@ -92,9 +126,9 @@ final class Hub implements WsServer.Handler {
         this.state = state;
         this.verifier = verifier;
         this.dev = dev;
-        refreshRanks();
-        timer.scheduleWithFixedDelay(this::refreshRanks, rankRefreshSeconds, rankRefreshSeconds, TimeUnit.SECONDS);
-        timer.scheduleWithFixedDelay(this::saveIfDirty, 1, 1, TimeUnit.SECONDS);
+        refreshAccounts();
+        timer.scheduleWithFixedDelay(this::refreshAccounts, rankRefreshSeconds, rankRefreshSeconds, TimeUnit.SECONDS);
+        timer.scheduleWithFixedDelay(this::saveChanges, 1, 1, TimeUnit.SECONDS);
         timer.scheduleWithFixedDelay(this::pruneRates, 10, 10, TimeUnit.MINUTES);
         timer.scheduleWithFixedDelay(this::pruneInvites, 30, 30, TimeUnit.SECONDS);
     }
@@ -111,27 +145,36 @@ final class Hub implements WsServer.Handler {
     }
 
     /**
-     * Reads the ranks from the store and tells everybody who sees a changed one. A failure keeps the known ranks. Must
-     * not throw: the timer would never call it again.
+     * Reads ranks and bans from the store, tells everybody who sees a changed rank and ends the connections of banned
+     * accounts. A failure keeps what is known. Must not throw: the timer would never call it again.
      */
-    void refreshRanks() {
+    void refreshAccounts() {
         Map<String, Rank> next = new HashMap<>();
+        Set<String> nextBanned;
         try {
-            for (Map.Entry<String, String> e : store.ranks().entrySet()) {
+            Persistence.Accounts accounts = store.accounts();
+            nextBanned = Set.copyOf(accounts.banned());
+            for (Map.Entry<String, String> e : accounts.ranks().entrySet()) {
                 Rank r = Rank.of(e.getValue());
                 if (r.shown()) {
                     next.put(e.getKey(), r);
                 }
             }
-            ranksFailed = false;
+            accountsFailed = false;
         } catch (IOException | RuntimeException e) {
-            if (!ranksFailed) {
-                Log.warn("Reading the ranks failed: " + e);
+            if (!accountsFailed) {
+                Log.warn("Reading ranks and bans failed: " + e);
             }
-            ranksFailed = true;
+            accountsFailed = true;
             return;
         }
         synchronized (this) {
+            banned = nextBanned;
+            for (String u : nextBanned) {
+                for (Client c : online.getOrDefault(u, List.of())) {
+                    c.reject(false, "account.banned");
+                }
+            }
             Map<String, Rank> before = ranks;
             ranks = next;
             Set<String> changed = new HashSet<>(before.keySet());
@@ -157,22 +200,113 @@ final class Hub implements WsServer.Handler {
         badgeChanged(uuid);
     }
 
-    synchronized void saveIfDirty() {
-        if (!dirty) {
+    /** The state changed: written at the latest after a second. The caller holds the lock. */
+    private void changed() {
+        dirty = true;
+        changes++;
+    }
+
+    /** Runs {@code then} once everything changed so far is stored. The caller holds the lock. */
+    private void whenStored(Runnable then) {
+        writeAll = true;
+        whenStored(0, then, then);
+    }
+
+    /** The same for a message only, which is much less to write. */
+    private void whenStored(long message, Runnable stored, Runnable refused) {
+        waiting.add(new Waiting(message, stored, refused));
+        wakeSaver();
+    }
+
+    private void wakeSaver() {
+        if (saverWoken.compareAndSet(false, true)) {
+            try {
+                saver.execute(this::persist);
+            } catch (RejectedExecutionException e) {
+                // shutting down, which writes everything once more
+            }
+        }
+    }
+
+    /** Every second: what nobody waits for, and what failed before. */
+    private synchronized void saveChanges() {
+        if (dirty) {
+            writeAll = true;
+        }
+        if (dirty || !waiting.isEmpty()) {
+            wakeSaver();
+        }
+    }
+
+    /**
+     * Writes the changes and then sends the answers that waited for them; requests that arrive meanwhile share the next
+     * write. After a failure everything stays queued and is tried again. Must not throw.
+     */
+    private void persist() {
+        saverWoken.set(false);
+        List<Waiting> done;
+        boolean all;
+        Set<Long> refused;
+        try {
+            Persistence.Write write;
+            synchronized (this) {
+                if (!writeAll && waiting.isEmpty()) {
+                    return;
+                }
+                all = writeAll;
+                write = all ? store.prepare(state) : store.prepareMessages(state.nextMessageId);
+                done = waiting;
+                waiting = new ArrayList<>();
+                if (all) {
+                    dirty = false;
+                    writeAll = false;
+                }
+            }
+            try {
+                refused = write.run();
+            } catch (IOException | RuntimeException e) {
+                synchronized (this) {
+                    done.addAll(waiting);
+                    waiting = done;
+                    dirty |= all;
+                }
+                throw e;
+            }
+        } catch (IOException | RuntimeException e) {
+            if (!saveFailed) {
+                Log.warn("Saving failed, trying again every second: " + e);
+            }
+            saveFailed = true;
             return;
         }
-        try {
-            store.save(state);
-            dirty = false;
-        } catch (IOException e) {
-            Log.warn("Saving state failed: " + e);
+        if (saveFailed) {
+            Log.info("Saving works again");
+            saveFailed = false;
+        }
+        synchronized (this) {
+            for (Waiting w : done) {
+                try {
+                    (refused.contains(w.message) ? w.refused : w.stored).run();
+                } catch (RuntimeException e) {
+                    Log.warn("Answer after saving failed: " + e);
+                }
+            }
         }
     }
 
     void shutdown() {
         timer.shutdownNow();
         verifyPool.shutdownNow();
-        saveIfDirty();
+        saver.shutdown();
+        try {
+            saver.awaitTermination(10, TimeUnit.SECONDS);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
+        synchronized (this) {
+            writeAll |= dirty;
+        }
+        persist();
         store.close();
     }
 
@@ -207,6 +341,8 @@ final class Hub implements WsServer.Handler {
         /** Players whose cosmetics this session watches (the players near it in the game). */
         Set<String> watching = new LinkedHashSet<>();
         boolean verifying;
+        /** The connection is gone (guarded by the hub's lock): a login that is still being checked must not count. */
+        boolean closed;
 
         Client(WsServer.Conn conn) {
             this.conn = conn;
@@ -232,27 +368,28 @@ final class Hub implements WsServer.Handler {
                     handle(this, op, o, rid);
                 }
             } catch (Refusal r) {
-                conn.send(Js.op("error").put("rid", rid).put("message", r.getMessage()).toString());
+                conn.send(error(rid, r.getMessage(), r.args));
             } catch (RuntimeException e) {
                 Log.warn("Request " + op + " of " + profile.name + " failed: " + e);
-                conn.send(Js.op("error").put("rid", rid).put("message", "Interner Serverfehler").toString());
+                conn.send(error(rid, "server.internal"));
             }
         }
 
         private void handshake(String op, JsonObject o) {
             if (op.equals("hello") && claimed == null) {
                 if (Js.num(o, "v", -1) != Rules.PROTOCOL) {
-                    reject("Lumora und der Social-Server passen nicht zusammen (Protokoll " + Js.num(o, "v", -1) + " statt "
-                            + Rules.PROTOCOL + "). Bitte aktualisieren.");
+                    reject(false, "login.protocol", String.valueOf(Js.num(o, "v", -1)), String.valueOf(Rules.PROTOCOL));
                     return;
                 }
                 claimed = Profile.read(Js.obj(o, "profile"));
                 if (claimed == null) {
-                    reject("Ungültiges Profil");
+                    reject(false, "login.invalid_profile");
                     return;
                 }
                 kind = "launcher".equals(Js.str(o, "client", "")) ? "launcher" : "game";
-                byte[] b = new byte[20];
+                // 64 characters: longer than the hash an online-mode Minecraft server uses (at most 41), so that a proof
+                // for a Lumora server can never be one for a Minecraft server
+                byte[] b = new byte[32];
                 RANDOM.nextBytes(b);
                 serverId = hex(b);
                 conn.send(Js.op("challenge").put("serverId", serverId).put("dev", dev).toString());
@@ -268,38 +405,55 @@ final class Hub implements WsServer.Handler {
             Profile p;
             try {
                 p = dev ? claimed : verifier.verify(claimed.name, serverId);
-            } catch (IOException e) {
+            } catch (IOException | RuntimeException e) {
                 Log.warn("Mojang check for " + claimed.name + " failed: " + e.getMessage());
-                reject("Mojang-Sitzungsdienst nicht erreichbar, später erneut versuchen.");
+                reject(true, "login.mojang_unreachable");
                 return;
             }
             if (p == null || !p.uuid.equals(claimed.uuid)) {
-                reject("Anmeldung nicht bestätigt: Mojang kennt keine aktive Sitzung für " + claimed.name + ".");
+                reject(false, "account.not_verified", claimed.name);
                 return;
             }
             synchronized (Hub.this) {
-                List<Client> sessions = online.computeIfAbsent(p.uuid, k -> new ArrayList<>());
-                if (sessions.size() >= SESSIONS_PER_USER) {
-                    reject("Zu viele gleichzeitige Verbindungen dieses Kontos.");
+                if (closed) {
+                    return;
+                }
+                if (banned.contains(p.uuid)) {
+                    reject(false, "account.banned");
+                    return;
+                }
+                if (online.getOrDefault(p.uuid, List.of()).size() >= SESSIONS_PER_USER) {
+                    reject(false, "account.too_many_connections");
                     return;
                 }
                 login(this, p);
             }
         }
 
-        void reject(String reason) {
-            conn.send(Js.op("rejected").put("reason", reason).toString());
+        /** {@code retry}: only for now, the client may try again by itself. */
+        void reject(boolean retry, String code, String... args) {
+            conn.send(Js.op("rejected").put("code", code).put("args", args(args)).put("reason", Texts.text(code, args))
+                    .put("retry", retry).toString());
             conn.close(1008, "rejected");
         }
 
         @Override
         public void onClose() {
-            if (profile != null) {
-                synchronized (Hub.this) {
+            synchronized (Hub.this) {
+                closed = true;
+                if (profile != null) {
                     logout(this);
                 }
             }
         }
+    }
+
+    private static String error(long rid, String code, String... args) {
+        return Js.op("error").put("rid", rid).put("code", code).put("args", args(args)).put("message", Texts.text(code, args)).toString();
+    }
+
+    private static JsonArray args(String... args) {
+        return Js.array(List.of(args), Js::prim);
     }
 
     private static String hex(byte[] b) {
@@ -329,33 +483,40 @@ final class Hub implements WsServer.Handler {
             u = new State.User(p.uuid, p.name);
             u.firstSeen = now;
             state.users.put(p.uuid, u);
+            writeAll = true; // messages refer to the account
         } else if (!u.name.equals(p.name)) {
             u.name = p.name;
             renamed = true;
         }
         u.lastSeen = now;
-        dirty = true;
+        changed();
         Presence before = presence(p.uuid);
         c.presence = new Presence(c.kind.equals("launcher") ? Presence.State.LAUNCHER : Presence.State.MENU, "", "");
         c.profile = p;
         online.computeIfAbsent(p.uuid, k -> new ArrayList<>()).add(c);
-        Log.info("Login " + p.name + " (" + c.kind + ", " + c.conn.address() + ")");
+        Log.info("Login " + p.name + " (" + c.kind + ")");
         audit(p.uuid, "login", c.kind, renamed ? "renamed to " + p.name : null);
         c.conn.send(welcome(p.uuid).toString());
-        if (renamed) {
-            for (String f : friendsOf(p.uuid)) {
-                sendFriends(f);
-            }
-            for (State.GroupRec g : groupsOf(p.uuid)) {
-                sendGroup(g);
-            }
-            for (String other : requestPeers(p.uuid)) {
-                sendRequests(other);
-            }
+        if (renamed && invisible(p.uuid)) {
+            hiddenRenames.add(p.uuid);
+        } else if (renamed) {
+            nameChanged(p.uuid);
         }
         presenceChanged(p.uuid, before);
-        if (c.kind.equals("game")) {
+        if (c.kind.equals("game") && !invisible(p.uuid)) {
             badgeChanged(p.uuid);
+        }
+    }
+
+    private void nameChanged(String uuid) {
+        for (String f : friendsOf(uuid)) {
+            sendFriends(f);
+        }
+        for (State.GroupRec g : groupsOf(uuid)) {
+            sendGroup(g);
+        }
+        for (String other : requestPeers(uuid)) {
+            sendRequests(other);
         }
     }
 
@@ -386,22 +547,32 @@ final class Hub implements WsServer.Handler {
         State.User u = state.users.get(uuid);
         if (u != null) {
             u.lastSeen = System.currentTimeMillis();
-            dirty = true;
+            changed();
         }
         presenceChanged(uuid, before);
-        if (hadCosmetics) {
+        if (hadCosmetics && !invisible(uuid)) {
             cosmeticsChanged(uuid);
         }
-        if (c.kind.equals("game")) {
+        if (c.kind.equals("game") && !invisible(uuid)) {
             badgeChanged(uuid);
         }
     }
 
     // ------------------------------------------------------------------ cosmetics and emotes
 
+    /** Whether the player chose to be seen offline. Nothing may reach others then that tells of a connection. */
+    private boolean invisible(String uuid) {
+        return state.settingsOf(uuid).presenceMode.equals("invisible");
+    }
+
+    /** Whether {@code player} looks offline to {@code viewer} whatever is really the case. */
+    private boolean hidden(String viewer, String player) {
+        return !viewer.equals(player) && (state.blocked(viewer, player) || invisible(player));
+    }
+
     /** The loadout {@code viewer} may see of {@code player} (its game session), null if none. */
     private JsonArray visibleCosmetics(String viewer, String player) {
-        if (state.blocked(viewer, player)) {
+        if (hidden(viewer, player)) {
             return null;
         }
         for (Client s : online.getOrDefault(player, List.of())) {
@@ -429,10 +600,11 @@ final class Hub implements WsServer.Handler {
 
     /**
      * Whether {@code viewer} sees the Lumora badge at {@code player}: the player is in the game with Lumora right now,
-     * shows the badge and neither blocked the other. Only the yes/no and the Lumora rank leave the server.
+     * shows the badge, is not invisible and neither blocked the other. Only the yes/no and the Lumora rank leave the
+     * server.
      */
     private boolean recognized(String viewer, String player) {
-        if (viewer.equals(player) || !state.settingsOf(player).showBadge || state.blocked(viewer, player)) {
+        if (viewer.equals(player) || !state.settingsOf(player).showBadge || hidden(viewer, player)) {
             return false;
         }
         for (Client s : online.getOrDefault(player, List.of())) {
@@ -510,7 +682,7 @@ final class Hub implements WsServer.Handler {
     /** Records a security-relevant action (written with the next save). */
     private void audit(String actor, String action, String target, String detail) {
         store.audit(actor, action, target, detail);
-        dirty = true;
+        changed();
     }
 
     private JsonObject settingsJson(String uuid) {
@@ -543,14 +715,14 @@ final class Hub implements WsServer.Handler {
     }
 
     /** A message of a conversation (in the kept history), changed by {@code change}; refused if not found. */
-    private ChatMessage changeMessage(String conv, long id, java.util.function.UnaryOperator<ChatMessage> change) {
+    private ChatMessage changeMessage(String me, String conv, long id, java.util.function.UnaryOperator<ChatMessage> change) {
         ArrayDeque<ChatMessage> q = state.messages.get(conv);
         if (q == null) {
-            throw new Refusal("Nachricht nicht gefunden");
+            throw new Refusal("msg.not_found");
         }
         List<ChatMessage> l = new ArrayList<>(q);
         for (int i = 0; i < l.size(); i++) {
-            if (l.get(i).id == id) {
+            if (l.get(i).id == id && l.get(i).at >= readableSince(me, conv)) {
                 ChatMessage m = change.apply(l.get(i));
                 l.set(i, m);
                 q.clear();
@@ -560,11 +732,11 @@ final class Hub implements WsServer.Handler {
                 } catch (IOException e) {
                     Log.warn("Writing message change failed: " + e);
                 }
-                dirty = true;
+                changed();
                 return m;
             }
         }
-        throw new Refusal("Nachricht nicht gefunden (zu alt zum Ändern)");
+        throw new Refusal("msg.not_found");
     }
 
     private void presenceChanged(String uuid, Presence before) {
@@ -687,23 +859,47 @@ final class Hub implements WsServer.Handler {
         return g != null && g.members.containsKey(uuid);
     }
 
+    /** Members of a group read what was written since they joined; {@code canRead} is checked before. */
+    private long readableSince(String uuid, String conv) {
+        State.GroupRec g = state.groups.get(Conv.groupId(conv));
+        State.MemberRec m = g == null ? null : g.members.get(uuid);
+        return m == null ? 0 : m.joined;
+    }
+
+    /** A conversation the player may use now: a group of theirs, or a direct one with a friend or with messages. */
+    private String convArg(JsonObject o, String me) {
+        String conv = Js.str(o, "conv", "");
+        if (!canRead(me, conv) || Conv.isDm(conv) && !state.messages.containsKey(conv) && !friends(me, Conv.other(conv, me))) {
+            throw new Refusal("conv.not_found");
+        }
+        return conv;
+    }
+
     private ConversationInfo info(String uuid, String conv) {
         ArrayDeque<ChatMessage> q = state.messages.get(conv);
         long lastRead = state.reads.getOrDefault(uuid, Map.of()).getOrDefault(conv, 0L);
         int unread = 0;
         ChatMessage last = null;
         if (q != null) {
-            for (ChatMessage m : q) {
+            long since = readableSince(uuid, conv);
+            for (Iterator<ChatMessage> it = q.descendingIterator(); it.hasNext(); ) {
+                ChatMessage m = it.next();
+                if (m.at < since || last != null && m.id <= lastRead) {
+                    break;
+                }
+                if (last == null) {
+                    last = m;
+                }
                 if (m.id > lastRead && !m.sender.equals(uuid)) {
                     unread++;
                 }
             }
-            last = q.peekLast();
         }
         long others = 0;
         for (String p : participants(conv)) {
             if (!p.equals(uuid)) {
-                others = Math.max(others, state.reads.getOrDefault(p, Map.of()).getOrDefault(conv, 0L));
+                Long shown = shownReads.getOrDefault(p, Map.of()).get(conv);
+                others = Math.max(others, shown != null ? shown : state.reads.getOrDefault(p, Map.of()).getOrDefault(conv, 0L));
             }
         }
         boolean muted = state.muted.getOrDefault(uuid, Set.of()).contains(conv);
@@ -754,20 +950,20 @@ final class Hub implements WsServer.Handler {
         sendTo(uuid, Js.op("conv").put("info", info(uuid, conv).json()).toString());
     }
 
-    private void notice(String uuid, String text) {
-        sendTo(uuid, Js.op("notice").put("text", text).toString());
+    private void notice(String uuid, String code, String... args) {
+        sendTo(uuid, Js.op("notice").put("code", code).put("args", args(args)).put("text", Texts.text(code, args)).toString());
     }
 
     // ------------------------------------------------------------------ requests
 
-    private void limit(String key, int max, long windowMs, String message) {
+    private void limit(String key, int max, long windowMs, String code, String... args) {
         long now = System.currentTimeMillis();
         ArrayDeque<Long> q = rate.computeIfAbsent(key, k -> new ArrayDeque<>());
         while (!q.isEmpty() && now - q.peekFirst() > windowMs) {
             q.removeFirst();
         }
         if (q.size() >= max) {
-            throw new Refusal(message);
+            throw new Refusal(code, args);
         }
         q.addLast(now);
     }
@@ -775,14 +971,14 @@ final class Hub implements WsServer.Handler {
     private static String statusKeyArg(JsonObject o) {
         String k = Rules.statusKey(Js.str(o, "key", null));
         if (k == null) {
-            throw new Refusal("Ungültiger Status");
+            throw new Refusal("status.invalid");
         }
         return k;
     }
 
     /** The status line {@code viewer} may see of {@code player} (any of the player's sessions), null if none. */
     private String visibleStatus(String viewer, String player, String key) {
-        if (state.blocked(viewer, player)) {
+        if (hidden(viewer, player)) {
             return null;
         }
         for (Client s : online.getOrDefault(player, List.of())) {
@@ -797,7 +993,7 @@ final class Hub implements WsServer.Handler {
     private static String uuidArg(JsonObject o) {
         String u = Rules.uuid(Js.str(o, "uuid", null));
         if (u == null) {
-            throw new Refusal("Ungültiger Spieler");
+            throw new Refusal("player.invalid");
         }
         return u;
     }
@@ -805,7 +1001,7 @@ final class Hub implements WsServer.Handler {
     private State.GroupRec groupArg(JsonObject o, String actor) {
         State.GroupRec g = state.groups.get(Js.str(o, "id", ""));
         if (g == null || !g.members.containsKey(actor)) {
-            throw new Refusal("Gruppe nicht gefunden");
+            throw new Refusal("group.not_found");
         }
         return g;
     }
@@ -821,6 +1017,7 @@ final class Hub implements WsServer.Handler {
 
     private void handle(Client c, String op, JsonObject o, long rid) {
         String me = c.profile.uuid;
+        long changesBefore = changes;
         JsonObject reply = null;
         switch (op) {
             case "presence" -> {
@@ -835,7 +1032,7 @@ final class Hub implements WsServer.Handler {
             }
             case "status.set" -> {
                 // a short line an addon shows at the player's name (e.g. the song), only kept while connected
-                limit(me + ":status", 30, 60_000, "Zu viele Statusänderungen, bitte kurz warten.");
+                limit(me + ":status", 30, 60_000, "rate.changes");
                 String key = statusKeyArg(o);
                 String text = Rules.clean(Js.str(o, "text", ""), Rules.STATUS_MAX, false);
                 String scope = Rules.statusScope(Js.str(o, "scope", ""));
@@ -847,7 +1044,7 @@ final class Hub implements WsServer.Handler {
             }
             case "status.get" -> {
                 // the lines of players the asker sees in the game: scope "all" for everyone, "friends" for friends
-                limit(me + ":statusget", 120, 60_000, "Zu viele Abfragen, bitte kurz warten.");
+                limit(me + ":statusget", 120, 60_000, "rate.queries");
                 String key = statusKeyArg(o);
                 JsonObject found = new JsonObject();
                 JsonElement asked = o.get("uuids");
@@ -868,20 +1065,20 @@ final class Hub implements WsServer.Handler {
             }
             case "cosmetics.set" -> {
                 // the cosmetics this game session wears; only kept while connected
-                limit(me + ":cosmetics", 30, 60_000, "Zu viele Änderungen an Cosmetics, bitte kurz warten.");
+                limit(me + ":cosmetics", 30, 60_000, "rate.changes");
                 JsonArray loadout = Rules.cosmetics(o.get("loadout"));
                 String scope = Rules.statusScope(Js.str(o, "scope", "all"));
                 JsonArray before = c.cosmetics;
                 String beforeScope = c.cosmeticsScope;
                 c.cosmeticsScope = scope;
                 c.cosmetics = loadout.size() == 0 || scope.equals("none") ? null : loadout;
-                if (!java.util.Objects.equals(before, c.cosmetics) || !beforeScope.equals(scope)) {
+                if (!invisible(me) && (!java.util.Objects.equals(before, c.cosmetics) || !beforeScope.equals(scope))) {
                     cosmeticsChanged(me);
                 }
             }
             case "cosmetics.watch" -> {
                 // the players near this session in the game: their loadouts now, changes later as "cosmetics"
-                limit(me + ":cosmeticswatch", 60, 60_000, "Zu viele Abfragen, bitte kurz warten.");
+                limit(me + ":cosmeticswatch", 60, 60_000, "rate.queries");
                 Set<String> next = uuidList(o, "uuids", Rules.COSMETICS_WATCH_MAX);
                 next.remove(me);
                 for (String old : c.watching) {
@@ -913,7 +1110,7 @@ final class Hub implements WsServer.Handler {
             }
             case "lumora.who" -> {
                 // which of these players (the tab list) play with Lumora and show the badge; one-shot, no updates
-                limit(me + ":lumorawho", 20, 60_000, "Zu viele Abfragen, bitte kurz warten.");
+                limit(me + ":lumorawho", 20, 60_000, "rate.queries");
                 JsonArray lumora = new JsonArray();
                 for (String u : uuidList(o, "uuids", Rules.LUMORA_LOOKUP_MAX)) {
                     if (recognized(me, u)) {
@@ -924,12 +1121,12 @@ final class Hub implements WsServer.Handler {
             }
             case "emote.play", "emote.stop" -> {
                 // an emote to the players near the sender (who may see it), no echo, nothing stored
-                limit(me + ":emote", 40, 60_000, "Zu viele Emotes, bitte kurz warten.");
+                limit(me + ":emote", 40, 60_000, "rate.emotes");
                 String id = op.equals("emote.stop") ? "" : Rules.cosmeticId(Js.str(o, "id", null));
                 if (id == null) {
-                    throw new Refusal("Ungültiges Emote");
+                    throw new Refusal("emote.invalid");
                 }
-                if (!c.cosmeticsScope.equals("none")) {
+                if (!c.cosmeticsScope.equals("none") && !invisible(me)) {
                     String msg = Js.op("emote").put("uuid", me).put("id", id).toString();
                     for (String t : uuidList(o, "targets", Rules.EMOTE_TARGETS_MAX)) {
                         if (!t.equals(me) && mayShow(c.cosmeticsScope, t, me) && !state.blocked(t, me)) {
@@ -939,7 +1136,7 @@ final class Hub implements WsServer.Handler {
                 }
             }
             case "friend.request" -> {
-                limit(me + ":friend", 10, 60_000, "Zu viele Freundschaftsanfragen, bitte kurz warten.");
+                limit(me + ":friend", 10, 60_000, "rate.friend_requests");
                 String name = Js.str(o, "name", "");
                 State.User target = null;
                 for (State.User u : state.users.values()) {
@@ -948,88 +1145,89 @@ final class Hub implements WsServer.Handler {
                     }
                 }
                 if (target == null) {
-                    throw new Refusal("„" + name + "“ war noch nie mit diesem Lumora-Server verbunden.");
+                    throw new Refusal("friend.unknown_player", Rules.clean(name, 32, false));
                 }
                 if (target.uuid.equals(me)) {
-                    throw new Refusal("Du kannst dich nicht selbst hinzufügen.");
+                    throw new Refusal("friend.self");
                 }
                 if (friends(me, target.uuid)) {
-                    throw new Refusal(target.name + " ist schon dein Freund.");
+                    throw new Refusal("friend.already", target.name);
                 }
                 if (state.blocks.getOrDefault(me, Map.of()).containsKey(target.uuid)) {
-                    throw new Refusal("Du hast " + target.name + " blockiert. Entblocke den Spieler zuerst.");
+                    throw new Refusal("friend.blocked_by_you", target.name);
                 }
                 // blocked by the target looks exactly like "accepts no requests" (the block stays private)
                 String policy = state.settingsOf(target.uuid).requestPolicy;
                 boolean theyAsked = state.requests.getOrDefault(target.uuid, Map.of()).containsKey(me);
                 if (!theyAsked && (state.blocked(me, target.uuid) || policy.equals("nobody"))) {
-                    throw new Refusal(target.name + " nimmt keine Freundschaftsanfragen an.");
+                    throw new Refusal("friend.not_accepting", target.name);
                 }
                 if (!theyAsked && policy.equals("friends_of_friends") && !commonFriend(me, target.uuid)) {
-                    throw new Refusal(target.name + " nimmt nur Anfragen von Freunden seiner Freunde an.");
+                    throw new Refusal("friend.only_friends_of_friends", target.name);
                 }
                 if (theyAsked) {
                     befriend(me, target.uuid); // they asked first: accept
                 } else {
                     if (friendsOf(me).size() >= Rules.FRIENDS_MAX) {
-                        throw new Refusal("Freundesliste voll (" + Rules.FRIENDS_MAX + ").");
+                        throw new Refusal("friend.list_full", String.valueOf(Rules.FRIENDS_MAX));
                     }
                     Map<String, Long> out = state.requests.computeIfAbsent(me, k -> new HashMap<>());
                     if (out.size() >= 50 && !out.containsKey(target.uuid)) {
-                        throw new Refusal("Zu viele offene Anfragen.");
+                        throw new Refusal("friend.too_many_requests");
                     }
                     out.put(target.uuid, System.currentTimeMillis());
-                    dirty = true;
+                    changed();
                     sendRequests(me);
                     sendRequests(target.uuid);
                 }
             }
             case "friend.accept" -> {
+                limit(me + ":change", 60, 60_000, "rate.changes");
                 String other = uuidArg(o);
                 if (!state.requests.getOrDefault(other, Map.of()).containsKey(me)) {
-                    throw new Refusal("Keine Anfrage von diesem Spieler.");
+                    throw new Refusal("friend.no_request");
                 }
                 befriend(me, other);
             }
             case "friend.decline" -> {
+                limit(me + ":change", 60, 60_000, "rate.changes");
                 String other = uuidArg(o);
                 boolean a = state.requests.getOrDefault(other, new HashMap<>()).remove(me) != null;
                 boolean b = state.requests.getOrDefault(me, new HashMap<>()).remove(other) != null;
                 if (a || b) {
-                    dirty = true;
+                    changed();
                     sendRequests(me);
                     sendRequests(other);
                 }
             }
             case "party.invite" -> {
-                limit(me + ":party", 20, 60_000, "Zu viele Party-Einladungen, bitte kurz warten.");
+                limit(me + ":party", 20, 60_000, "rate.party");
                 String other = uuidArg(o);
                 if (other.equals(me)) {
-                    throw new Refusal("Du kannst dich nicht selbst einladen.");
+                    throw new Refusal("party.self");
                 }
                 State.User u = state.users.get(other);
                 if (u == null) {
-                    throw new Refusal("Dieser Spieler nutzt Lumora nicht.");
-                }
-                if (!online.containsKey(other)) {
-                    throw new Refusal(u.name + " ist gerade nicht mit Lumora online.");
-                }
-                if (state.blocked(me, other)) {
-                    throw new Refusal(u.name + " nimmt keine Einladungen von dir an.");
+                    throw new Refusal("player.unknown");
                 }
                 PartyRec p = parties.get(partyOf.getOrDefault(me, ""));
+                if (p != null && !p.leader.equals(me)) {
+                    throw new Refusal("party.leader_invites");
+                }
+                if (p != null && p.members.contains(other)) {
+                    throw new Refusal("party.already_member", u.name);
+                }
+                // offline, invisible and blocked get the same answer: it must not tell which of them it is
+                if (!online.containsKey(other) || hidden(me, other)) {
+                    throw new Refusal("party.unavailable", u.name);
+                }
                 if (p == null) {
                     p = new PartyRec(randomId(12), me);
                     parties.put(p.id, p);
                     partyOf.put(me, p.id);
-                } else if (!p.leader.equals(me)) {
-                    throw new Refusal("Nur der Party-Anführer kann einladen.");
-                }
-                if (p.members.contains(other)) {
-                    throw new Refusal(u.name + " ist schon in deiner Party.");
                 }
                 if (!p.invited.containsKey(other) && p.members.size() + p.invited.size() >= Rules.PARTY_MAX) {
-                    throw new Refusal("Die Party ist voll (" + Rules.PARTY_MAX + ").");
+                    throw new Refusal("party.full", String.valueOf(Rules.PARTY_MAX));
                 }
                 p.invited.put(other, System.currentTimeMillis());
                 sendParty(p);
@@ -1038,10 +1236,10 @@ final class Hub implements WsServer.Handler {
             case "party.accept" -> {
                 PartyRec p = parties.get(Js.str(o, "id", ""));
                 if (p == null || !p.invited.containsKey(me)) {
-                    throw new Refusal("Die Einladung gilt nicht mehr.");
+                    throw new Refusal("party.invite_gone");
                 }
                 if (p.members.size() >= Rules.PARTY_MAX) {
-                    throw new Refusal("Die Party ist voll (" + Rules.PARTY_MAX + ").");
+                    throw new Refusal("party.full", String.valueOf(Rules.PARTY_MAX));
                 }
                 leaveParty(me);
                 p.invited.remove(me);
@@ -1061,17 +1259,17 @@ final class Hub implements WsServer.Handler {
             }
             case "party.leave" -> {
                 if (!leaveParty(me)) {
-                    throw new Refusal("Du bist in keiner Party.");
+                    throw new Refusal("party.none");
                 }
             }
             case "party.kick" -> {
                 String other = uuidArg(o);
                 PartyRec p = parties.get(partyOf.getOrDefault(me, ""));
                 if (p == null || !p.leader.equals(me)) {
-                    throw new Refusal("Nur der Party-Anführer kann Spieler entfernen.");
+                    throw new Refusal("party.leader_kicks");
                 }
                 if (other.equals(me)) {
-                    throw new Refusal("Verlasse die Party stattdessen.");
+                    throw new Refusal("party.leave_instead");
                 }
                 if (p.invited.remove(other) != null) {
                     sendInvites(other);
@@ -1081,11 +1279,11 @@ final class Hub implements WsServer.Handler {
                 } else if (p.members.contains(other)) {
                     leaveParty(other);
                 } else {
-                    throw new Refusal("Dieser Spieler ist nicht in deiner Party.");
+                    throw new Refusal("party.not_member");
                 }
             }
             case "player.card" -> {
-                limit(me + ":card", 60, 60_000, "Zu viele Abfragen, bitte kurz warten.");
+                limit(me + ":card", 60, 60_000, "rate.queries");
                 String other = uuidArg(o);
                 State.User u = state.users.get(other);
                 Js.Obj card = Js.obj().put("uuid", other).put("lumora", u != null);
@@ -1120,27 +1318,28 @@ final class Hub implements WsServer.Handler {
                 reply = Js.op("ok").put("rid", rid).put("card", card.json()).json();
             }
             case "friend.remove" -> {
+                limit(me + ":change", 60, 60_000, "rate.changes");
                 String other = uuidArg(o);
                 Map<String, Long> mine = state.friends.get(me);
                 if (mine == null || mine.remove(other) == null) {
-                    throw new Refusal("Nicht in deiner Freundesliste.");
+                    throw new Refusal("friend.not_friend");
                 }
                 Map<String, Long> theirs = state.friends.get(other);
                 if (theirs != null) {
                     theirs.remove(me);
                 }
-                dirty = true;
+                changed();
                 sendFriends(me);
                 sendFriends(other);
             }
             case "group.create" -> {
-                limit(me + ":group", 5, 600_000, "Zu viele neue Gruppen, bitte später erneut.");
+                limit(me + ":group", 5, 600_000, "rate.groups");
                 if (groupsOf(me).size() >= Rules.GROUPS_PER_USER_MAX) {
-                    throw new Refusal("Du bist schon in " + Rules.GROUPS_PER_USER_MAX + " Gruppen.");
+                    throw new Refusal("group.too_many", String.valueOf(Rules.GROUPS_PER_USER_MAX));
                 }
                 String name = Rules.clean(Js.str(o, "name", ""), Rules.GROUP_NAME_MAX, false);
                 if (name.isEmpty()) {
-                    throw new Refusal("Die Gruppe braucht einen Namen.");
+                    throw new Refusal("group.name_missing");
                 }
                 State.GroupRec g = new State.GroupRec(randomId(12));
                 g.name = name;
@@ -1154,15 +1353,16 @@ final class Hub implements WsServer.Handler {
                 g.members.put(me, new State.MemberRec(Role.OWNER, g.created));
                 state.groups.put(g.id, g);
                 markJoined(me, g);
-                dirty = true;
+                changed();
                 sendGroup(g);
                 sendConv(me, Conv.group(g.id));
                 reply = Js.op("ok").put("rid", rid).put("id", g.id).json();
             }
             case "group.update" -> {
+                limit(me + ":groupedit", 60, 60_000, "rate.changes");
                 State.GroupRec g = groupArg(o, me);
                 if (!manages(g, me)) {
-                    throw new Refusal("Nur Owner und verwaltende Rollen können die Gruppe ändern.");
+                    throw new Refusal("group.manage_edit");
                 }
                 String name = Rules.clean(Js.str(o, "name", g.name), Rules.GROUP_NAME_MAX, false);
                 if (!name.isEmpty()) {
@@ -1171,154 +1371,159 @@ final class Hub implements WsServer.Handler {
                 g.description = Rules.clean(Js.str(o, "description", g.description), Rules.GROUP_DESCRIPTION_MAX, true);
                 g.icon = Rules.icon(Js.str(o, "icon", g.icon));
                 g.color = Rules.color(Js.num(o, "color", g.color));
-                dirty = true;
+                changed();
                 sendGroup(g);
             }
             case "group.delete" -> {
+                limit(me + ":groupedit", 60, 60_000, "rate.changes");
                 State.GroupRec g = groupArg(o, me);
                 if (!g.owner.equals(me)) {
-                    throw new Refusal("Nur der Owner kann die Gruppe löschen.");
+                    throw new Refusal("group.owner_delete");
                 }
                 deleteGroup(g);
             }
             case "group.add" -> {
+                limit(me + ":groupedit", 60, 60_000, "rate.changes");
                 State.GroupRec g = groupArg(o, me);
                 String target = uuidArg(o);
                 if (!manages(g, me)) {
-                    throw new Refusal("Nur Owner und verwaltende Rollen können Mitglieder hinzufügen.");
+                    throw new Refusal("group.manage_add");
                 }
                 if (!friends(me, target)) {
-                    throw new Refusal("Du kannst nur Freunde hinzufügen.");
+                    throw new Refusal("group.friends_only");
                 }
                 if (g.members.containsKey(target)) {
-                    throw new Refusal(profile(target).name + " ist schon in der Gruppe.");
+                    throw new Refusal("group.already_member", profile(target).name);
                 }
                 if (g.members.size() >= Rules.GROUP_MEMBERS_MAX) {
-                    throw new Refusal("Die Gruppe ist voll (" + Rules.GROUP_MEMBERS_MAX + ").");
+                    throw new Refusal("group.full", String.valueOf(Rules.GROUP_MEMBERS_MAX));
                 }
                 if (groupsOf(target).size() >= Rules.GROUPS_PER_USER_MAX) {
-                    throw new Refusal(profile(target).name + " ist schon in zu vielen Gruppen.");
+                    throw new Refusal("group.player_in_too_many", profile(target).name);
                 }
                 g.members.put(target, new State.MemberRec(Role.MEMBER, System.currentTimeMillis()));
                 markJoined(target, g);
-                dirty = true;
+                changed();
                 sendGroup(g);
                 sendConv(target, Conv.group(g.id));
-                notice(target, c.profile.name + " hat dich zur Gruppe „" + g.name + "“ hinzugefügt.");
+                notice(target, "group.notice.added", c.profile.name, g.name);
             }
             case "group.kick" -> {
+                limit(me + ":groupedit", 60, 60_000, "rate.changes");
                 State.GroupRec g = groupArg(o, me);
                 String target = uuidArg(o);
                 if (!manages(g, me)) {
-                    throw new Refusal("Nur Owner und verwaltende Rollen können Mitglieder entfernen.");
+                    throw new Refusal("group.manage_kick");
                 }
                 if (!g.members.containsKey(target) || target.equals(me)) {
-                    throw new Refusal("Nicht möglich.");
+                    throw new Refusal("group.not_possible");
                 }
                 if (target.equals(g.owner) || (manages(g, target) && !me.equals(g.owner))) {
-                    throw new Refusal("Verwaltende Mitglieder kann nur der Owner entfernen.");
+                    throw new Refusal("group.owner_kicks_managers");
                 }
                 removeMember(g, target);
-                notice(target, "Du wurdest aus der Gruppe „" + g.name + "“ entfernt.");
+                notice(target, "group.notice.kicked", g.name);
             }
             case "group.leave" -> {
+                limit(me + ":groupedit", 60, 60_000, "rate.changes");
                 State.GroupRec g = groupArg(o, me);
                 removeMember(g, me);
             }
             case "group.role.save" -> {
+                limit(me + ":groupedit", 60, 60_000, "rate.changes");
                 State.GroupRec g = groupArg(o, me);
                 if (!g.owner.equals(me)) {
-                    throw new Refusal("Nur der Owner kann Rollen bearbeiten.");
+                    throw new Refusal("group.role_edit");
                 }
                 JsonObject r = Js.obj(o, "role");
                 String name = Rules.clean(Js.str(r, "name", ""), Rules.ROLE_NAME_MAX, false);
                 if (name.isEmpty()) {
-                    throw new Refusal("Die Rolle braucht einen Namen.");
+                    throw new Refusal("group.role_name_missing");
                 }
                 String id = Js.str(r, "id", null);
                 if (id == null) {
                     if (g.roles.size() >= Rules.ROLES_MAX) {
-                        throw new Refusal("Höchstens " + Rules.ROLES_MAX + " Rollen.");
+                        throw new Refusal("group.too_many_roles", String.valueOf(Rules.ROLES_MAX));
                     }
                     id = randomId(8);
                 } else if (!g.roles.containsKey(id)) {
-                    throw new Refusal("Rolle nicht gefunden");
+                    throw new Refusal("group.role_not_found");
                 }
                 boolean manage = id.equals(Role.OWNER) || Js.bool(r, "manage", false);
                 g.roles.put(id, new Role(id, name, Rules.icon(Js.str(r, "icon", "circle")), Rules.color(Js.num(r, "color", 0)), manage));
-                dirty = true;
+                changed();
                 sendGroup(g);
                 reply = Js.op("ok").put("rid", rid).put("id", id).json();
             }
             case "group.role.delete" -> {
+                limit(me + ":groupedit", 60, 60_000, "rate.changes");
                 State.GroupRec g = groupArg(o, me);
                 String id = Js.str(o, "roleId", "");
                 if (!g.owner.equals(me)) {
-                    throw new Refusal("Nur der Owner kann Rollen löschen.");
+                    throw new Refusal("group.role_delete");
                 }
                 if (id.equals(Role.OWNER) || id.equals(Role.MEMBER) || g.roles.remove(id) == null) {
-                    throw new Refusal("Diese Rolle kann nicht gelöscht werden.");
+                    throw new Refusal("group.role_fixed");
                 }
                 for (State.MemberRec m : g.members.values()) {
                     if (m.role.equals(id)) {
                         m.role = Role.MEMBER;
                     }
                 }
-                dirty = true;
+                changed();
                 sendGroup(g);
             }
             case "group.member.role" -> {
+                limit(me + ":groupedit", 60, 60_000, "rate.changes");
                 State.GroupRec g = groupArg(o, me);
                 String target = uuidArg(o);
                 String roleId = Js.str(o, "roleId", "");
                 State.MemberRec m = g.members.get(target);
                 Role role = g.roles.get(roleId);
                 if (m == null || role == null) {
-                    throw new Refusal("Mitglied oder Rolle nicht gefunden");
+                    throw new Refusal("group.role_missing");
                 }
                 if (roleId.equals(Role.OWNER)) {
                     if (!g.owner.equals(me) || target.equals(me)) {
-                        throw new Refusal("Nur der Owner kann die Gruppe übergeben.");
+                        throw new Refusal("group.owner_transfer");
                     }
                     g.members.get(me).role = Role.MEMBER;
                     m.role = Role.OWNER;
                     g.owner = target;
                 } else {
                     if (target.equals(g.owner)) {
-                        throw new Refusal("Der Owner behält seine Rolle (Gruppe zuerst übergeben).");
+                        throw new Refusal("group.owner_keeps_role");
                     }
                     boolean owner = g.owner.equals(me);
                     if (!owner && (!manages(g, me) || role.manage || manages(g, target))) {
-                        throw new Refusal("Diese Rolle kann nur der Owner vergeben.");
+                        throw new Refusal("group.role_owner_only");
                     }
                     m.role = roleId;
                 }
-                dirty = true;
+                changed();
                 sendGroup(g);
             }
             case "conv.mute" -> {
-                String conv = Js.str(o, "conv", "");
-                if (!canRead(me, conv)) {
-                    throw new Refusal("Unterhaltung nicht gefunden");
-                }
+                limit(me + ":change", 60, 60_000, "rate.changes");
+                String conv = convArg(o, me);
                 Set<String> set = state.muted.computeIfAbsent(me, k -> new HashSet<>());
                 if (Js.bool(o, "muted", false)) {
                     set.add(conv);
                 } else {
                     set.remove(conv);
                 }
-                dirty = true;
+                changed();
                 sendConv(me, conv);
             }
             case "block" -> {
-                limit(me + ":block", 30, 60_000, "Zu viele Änderungen, bitte kurz warten.");
+                limit(me + ":block", 30, 60_000, "rate.changes");
                 String other = uuidArg(o);
                 State.User u = state.users.get(other);
                 if (u == null) {
-                    throw new Refusal("Dieser Spieler nutzt Lumora nicht.");
+                    throw new Refusal("player.unknown");
                 }
                 if (other.equals(me)) {
-                    throw new Refusal("Du kannst dich nicht selbst blockieren.");
+                    throw new Refusal("block.self");
                 }
                 state.blocks.computeIfAbsent(me, k -> new HashMap<>()).putIfAbsent(other, System.currentTimeMillis());
                 // a block ends the friendship and every open request in both directions
@@ -1326,12 +1531,8 @@ final class Hub implements WsServer.Handler {
                 state.friends.getOrDefault(other, new HashMap<>()).remove(me);
                 boolean requests = state.requests.getOrDefault(me, new HashMap<>()).remove(other) != null;
                 requests |= state.requests.getOrDefault(other, new HashMap<>()).remove(me) != null;
-                PartyRec mine = parties.get(partyOf.getOrDefault(me, ""));
-                if (mine != null && mine.invited.remove(other) != null) {
-                    sendInvites(other);
-                    sendParty(mine);
-                }
-                dirty = true;
+                endPartyWith(me, other);
+                changed();
                 audit(me, "block", other, null);
                 if (wereFriends) {
                     sendFriends(me);
@@ -1350,9 +1551,9 @@ final class Hub implements WsServer.Handler {
             case "unblock" -> {
                 String other = uuidArg(o);
                 if (state.blocks.getOrDefault(me, new HashMap<>()).remove(other) == null) {
-                    throw new Refusal("Dieser Spieler ist nicht blockiert.");
+                    throw new Refusal("block.not_blocked");
                 }
-                dirty = true;
+                changed();
                 audit(me, "unblock", other, null);
                 sendSettings(me);
                 cosmeticsChanged(me);
@@ -1361,65 +1562,73 @@ final class Hub implements WsServer.Handler {
                 badgeChanged(other);
             }
             case "settings.set" -> {
-                limit(me + ":settings", 30, 60_000, "Zu viele Änderungen, bitte kurz warten.");
-                Presence before = presence(me);
-                State.Settings s = state.editSettings(me);
-                if (o.has("requestPolicy")) {
-                    s.requestPolicy = State.requestPolicy(Js.str(o, "requestPolicy", "everyone"));
+                limit(me + ":settings", 30, 60_000, "rate.changes");
+                String policy = Js.str(o, "requestPolicy", null);
+                String mode = Js.str(o, "presenceMode", null);
+                if (o.has("requestPolicy") && (policy == null || !State.REQUEST_POLICIES.contains(policy))
+                        || o.has("presenceMode") && (mode == null || !State.PRESENCE_MODES.contains(mode))) {
+                    throw new Refusal("settings.invalid"); // never guess a setting that protects somebody
                 }
-                if (o.has("presenceMode")) {
-                    s.presenceMode = State.presenceMode(Js.str(o, "presenceMode", "online"));
+                Presence before = presence(me);
+                boolean hiddenBefore = invisible(me);
+                State.Settings s = state.editSettings(me);
+                if (policy != null) {
+                    s.requestPolicy = policy;
+                }
+                if (mode != null) {
+                    s.presenceMode = mode;
                 }
                 boolean badgeBefore = s.showBadge;
                 if (o.has("showBadge")) {
                     s.showBadge = Js.bool(o, "showBadge", true);
                 }
                 s.updated = System.currentTimeMillis();
-                dirty = true;
+                changed();
                 audit(me, "settings", null, "requests=" + s.requestPolicy + " status=" + s.presenceMode + " badge=" + s.showBadge);
                 presenceChanged(me, before);
-                if (badgeBefore != s.showBadge) {
+                if (hiddenBefore != invisible(me)) {
+                    visibilityChanged(me);
+                } else if (badgeBefore != s.showBadge && !invisible(me)) {
                     badgeChanged(me);
                 }
                 sendSettings(me);
             }
             case "msg.edit" -> {
-                limit(me + ":msgedit", 20, 60_000, "Zu viele Änderungen, bitte kurz warten.");
-                String conv = Js.str(o, "conv", "");
-                if (!canRead(me, conv)) {
-                    throw new Refusal("Unterhaltung nicht gefunden");
+                limit(me + ":msgedit", 20, 60_000, "rate.changes");
+                String conv = convArg(o, me);
+                if (Conv.isDm(conv) && !friends(me, Conv.other(conv, me))) {
+                    throw new Refusal("msg.friends_only"); // a new text is as good as a new message
                 }
                 String text = Rules.clean(Js.str(o, "text", ""), Rules.MESSAGE_MAX, true);
                 if (text.isEmpty()) {
-                    throw new Refusal("Leere Nachricht");
+                    throw new Refusal("msg.empty");
                 }
-                ChatMessage m = changeMessage(conv, Js.num(o, "id", -1), old -> {
+                ChatMessage m = changeMessage(me, conv, Js.num(o, "id", -1), old -> {
                     if (!old.sender.equals(me) || old.deleted) {
-                        throw new Refusal("Nur eigene Nachrichten lassen sich bearbeiten.");
+                        throw new Refusal("msg.edit_own_only");
                     }
                     return old.edited(text, System.currentTimeMillis());
                 });
-                broadcastUpdate(m);
+                confirmUpdate(c, m, rid);
+                return;
             }
             case "msg.delete" -> {
-                limit(me + ":msgedit", 20, 60_000, "Zu viele Änderungen, bitte kurz warten.");
-                String conv = Js.str(o, "conv", "");
-                if (!canRead(me, conv)) {
-                    throw new Refusal("Unterhaltung nicht gefunden");
-                }
-                ChatMessage m = changeMessage(conv, Js.num(o, "id", -1), old -> {
+                limit(me + ":msgedit", 20, 60_000, "rate.changes");
+                String conv = convArg(o, me);
+                ChatMessage m = changeMessage(me, conv, Js.num(o, "id", -1), old -> {
                     if (!old.sender.equals(me)) {
-                        throw new Refusal("Nur eigene Nachrichten lassen sich löschen.");
+                        throw new Refusal("msg.delete_own_only");
                     }
                     return old.deleted ? old : old.removed(System.currentTimeMillis());
                 });
-                broadcastUpdate(m);
+                confirmUpdate(c, m, rid);
+                return;
             }
             case "msg.search" -> {
-                limit(me + ":msgsearch", 30, 60_000, "Zu viele Suchen, bitte kurz warten.");
+                limit(me + ":msgsearch", 30, 60_000, "rate.queries");
                 String q = Rules.clean(Js.str(o, "q", ""), 64, false).toLowerCase(java.util.Locale.ROOT);
                 if (q.length() < 2) {
-                    throw new Refusal("Bitte mindestens zwei Zeichen eingeben.");
+                    throw new Refusal("msg.search_short");
                 }
                 String only = Js.str(o, "conv", "");
                 List<ChatMessage> hits = new ArrayList<>();
@@ -1427,8 +1636,9 @@ final class Hub implements WsServer.Handler {
                     if ((!only.isEmpty() && !only.equals(e.getKey())) || !canRead(me, e.getKey())) {
                         continue;
                     }
+                    long since = readableSince(me, e.getKey());
                     for (ChatMessage m : e.getValue()) {
-                        if (!m.deleted && m.text.toLowerCase(java.util.Locale.ROOT).contains(q)) {
+                        if (!m.deleted && m.at >= since && m.text.toLowerCase(java.util.Locale.ROOT).contains(q)) {
                             hits.add(m);
                         }
                     }
@@ -1437,13 +1647,13 @@ final class Hub implements WsServer.Handler {
                 reply = Js.op("ok").put("rid", rid).put("messages", Js.array(hits.subList(0, Math.min(50, hits.size())), ChatMessage::json)).json();
             }
             case "msg.send" -> {
-                reply = sendMessage(c, o, rid);
+                sendMessage(c, o, rid);
+                return;
             }
             case "msg.history" -> {
-                String conv = Js.str(o, "conv", "");
-                if (!canRead(me, conv)) {
-                    throw new Refusal("Unterhaltung nicht gefunden");
-                }
+                limit(me + ":msghistory", 240, 60_000, "rate.queries");
+                String conv = convArg(o, me);
+                long since = readableSince(me, conv);
                 long before = Js.num(o, "before", 0);
                 int max = (int) Math.max(1, Math.min(100, Js.num(o, "limit", Rules.HISTORY_PAGE)));
                 ArrayDeque<ChatMessage> q = state.messages.getOrDefault(conv, new ArrayDeque<>());
@@ -1455,6 +1665,9 @@ final class Hub implements WsServer.Handler {
                     if (before > 0 && m.id >= before) {
                         continue;
                     }
+                    if (m.at < since) {
+                        break;
+                    }
                     if (page.size() >= max) {
                         more = true;
                         break;
@@ -1463,7 +1676,6 @@ final class Hub implements WsServer.Handler {
                 }
                 c.conn.send(Js.op("history").put("conv", conv).put("messages", Js.array(new ArrayList<>(page), ChatMessage::json))
                         .put("complete", !more).toString());
-                return;
             }
             case "msg.read" -> {
                 String conv = Js.str(o, "conv", "");
@@ -1478,61 +1690,126 @@ final class Hub implements WsServer.Handler {
                     sendConv(me, conv);
                     return;
                 }
+                if (invisible(me)) {
+                    // others see the mark once the player is visible again
+                    shownReads.computeIfAbsent(me, k -> new HashMap<>()).putIfAbsent(conv, mine.getOrDefault(conv, 0L));
+                }
                 mine.put(conv, id);
-                dirty = true;
-                for (String p : participants(conv)) {
+                changed();
+                for (String p : invisible(me) ? List.of(me) : participants(conv)) {
                     sendConv(p, conv);
                 }
                 return;
             }
-            default -> throw new Refusal("Unbekannte Anfrage: " + op);
+            default -> throw new Refusal("request.unknown", Rules.clean(op, 32, false));
         }
         if (rid >= 0) {
-            c.conn.send(reply != null ? reply.toString() : Js.op("ok").put("rid", rid).toString());
+            String msg = reply != null ? reply.toString() : Js.op("ok").put("rid", rid).toString();
+            if (changes != changesBefore) {
+                whenStored(() -> c.conn.send(msg));
+            } else {
+                c.conn.send(msg);
+            }
         }
     }
 
-    /** Tells every participant about an edited or deleted message. */
-    private void broadcastUpdate(ChatMessage m) {
-        String msg = Js.op("msg.update").put("message", m.json()).toString();
-        for (String p : participants(m.conv)) {
-            sendTo(p, msg);
+    private static void ok(Client c, long rid) {
+        if (rid >= 0) {
+            c.conn.send(Js.op("ok").put("rid", rid).toString());
         }
     }
 
-    private JsonObject sendMessage(Client c, JsonObject o, long rid) {
+    /** Once it is stored: tells everybody who sees the message that it was edited or deleted, and confirms it. */
+    private void confirmUpdate(Client c, ChatMessage m, long rid) {
+        Runnable then = () -> {
+            String msg = Js.op("msg.update").put("message", m.json()).toString();
+            for (String p : participants(m.conv)) {
+                if (m.at >= readableSince(p, m.conv)) {
+                    sendTo(p, msg);
+                }
+            }
+            ok(c, rid);
+        };
+        whenStored(0, then, then);
+    }
+
+    /** Ends what {@code me} and {@code other} share in parties: invitations in both directions and a common party. */
+    private void endPartyWith(String me, String other) {
+        for (PartyRec p : List.copyOf(parties.values())) {
+            String invited = p.leader.equals(me) ? other : p.leader.equals(other) ? me : null;
+            if (invited != null && p.invited.remove(invited) != null) {
+                sendInvites(invited);
+                if (!dissolveIfAlone(p)) {
+                    sendParty(p);
+                }
+            }
+        }
+        PartyRec shared = parties.get(partyOf.getOrDefault(me, ""));
+        if (shared != null && shared.members.contains(other)) {
+            leaveParty(shared.leader.equals(me) ? other : me);
+        }
+    }
+
+    /** The player became invisible (others see what they would see if the player went offline) or visible again. */
+    private void visibilityChanged(String uuid) {
+        badgeChanged(uuid);
+        cosmeticsChanged(uuid);
+        if (invisible(uuid)) {
+            dropInvites(uuid);
+            sendInvites(uuid);
+            return;
+        }
+        if (hiddenRenames.remove(uuid)) {
+            nameChanged(uuid);
+        }
+        Map<String, Long> shown = shownReads.remove(uuid);
+        if (shown != null) {
+            for (String conv : shown.keySet()) {
+                for (String p : participants(conv)) {
+                    if (!p.equals(uuid)) {
+                        sendConv(p, conv);
+                    }
+                }
+            }
+        }
+    }
+
+    private void sendMessage(Client c, JsonObject o, long rid) {
         String me = c.profile.uuid;
         String conv = Js.str(o, "conv", "");
         String nonce = Js.str(o, "nonce", "");
-        if (nonce.length() > 40) {
-            nonce = nonce.substring(0, 40);
+        if (!NONCE.matcher(nonce).matches()) {
+            nonce = "";
         }
         if (Conv.isDm(conv)) {
             String other = Conv.other(conv, me);
             if (other == null) {
-                throw new Refusal("Unterhaltung nicht gefunden");
+                throw new Refusal("conv.not_found");
             }
             if (!friends(me, other)) {
-                throw new Refusal("Nachrichten nur an Freunde.");
+                throw new Refusal("msg.friends_only");
             }
         } else if (!canRead(me, conv)) {
-            throw new Refusal("Unterhaltung nicht gefunden");
+            throw new Refusal("conv.not_found");
         }
-        LinkedHashMap<String, Long> seen = nonces.computeIfAbsent(me, k -> new LinkedHashMap<>());
-        Long dup = nonce.isEmpty() ? null : seen.get(nonce);
+        String own = nonce;
+        Long dup = nonce.isEmpty() ? null : state.nonces.getOrDefault(me, new LinkedHashMap<>()).get(nonce);
         if (dup != null) {
             // repeated after a reconnect: confirm the stored message again
-            for (ChatMessage m : state.messages.getOrDefault(conv, new ArrayDeque<>())) {
-                if (m.id == dup) {
-                    c.conn.send(Js.op("msg").put("message", m.json()).put("nonce", nonce).toString());
+            whenStored(dup, () -> {
+                for (ChatMessage m : state.messages.getOrDefault(conv, new ArrayDeque<>())) {
+                    if (m.id == dup) {
+                        c.conn.send(Js.op("msg").put("message", m.json()).put("nonce", own).toString());
+                    }
                 }
-            }
-            return null;
+                ok(c, rid);
+            }, () -> c.conn.send(error(rid, "server.internal")));
+            return;
         }
-        limit(me + ":msg", messageBurst, 10_000, "Langsamer bitte: höchstens " + messageBurst + " Nachrichten in 10 Sekunden.");
+        limit(me + ":msg", messageBurst, 10_000, "rate.messages", String.valueOf(messageBurst));
         String text = Rules.clean(Js.str(o, "text", ""), Rules.MESSAGE_MAX, true);
         if (text.isEmpty()) {
-            throw new Refusal("Leere Nachricht");
+            throw new Refusal("msg.empty");
         }
         ChatMessage m = new ChatMessage(state.nextMessageId++, conv, me, text, System.currentTimeMillis());
         ArrayDeque<ChatMessage> q = state.messages.computeIfAbsent(conv, k -> new ArrayDeque<>());
@@ -1541,27 +1818,45 @@ final class Hub implements WsServer.Handler {
             q.removeFirst();
         }
         try {
-            store.append(m);
+            store.append(m, nonce.isEmpty() ? null : nonce);
         } catch (IOException e) {
-            Log.warn("Writing message failed: " + e);
+            q.remove(m);
+            throw new UncheckedIOException(e); // nothing was sent, the client may try again
         }
         if (!nonce.isEmpty()) {
-            seen.put(nonce, m.id);
-            if (seen.size() > 200) {
-                Iterator<String> it = seen.keySet().iterator();
-                it.next();
-                it.remove();
-            }
+            state.nonce(me, nonce, m.id);
         }
         state.reads.computeIfAbsent(me, k -> new HashMap<>()).put(conv, m.id);
-        dirty = true;
+        Map<String, Long> shown = shownReads.get(me);
+        if (shown != null) {
+            shown.remove(conv); // whoever writes shows that they read
+        }
+        changed();
+        whenStored(m.id, () -> {
+            deliver(m, own);
+            ok(c, rid);
+        }, () -> {
+            ArrayDeque<ChatMessage> all = state.messages.get(conv);
+            if (all != null) {
+                all.remove(m);
+            }
+            if (!own.isEmpty()) {
+                state.nonces.getOrDefault(me, new LinkedHashMap<>()).remove(own);
+            }
+            c.conn.send(error(rid, "server.internal"));
+        });
+    }
+
+    /** A stored message to everybody in the conversation. */
+    private void deliver(ChatMessage m, String nonce) {
+        String conv = m.conv;
+        String me = m.sender;
         String withNonce = Js.op("msg").put("message", m.json()).put("nonce", nonce.isEmpty() ? null : nonce).toString();
         String plain = Js.op("msg").put("message", m.json()).toString();
         for (String p : participants(conv)) {
             sendTo(p, p.equals(me) ? withNonce : plain);
             sendConv(p, conv);
         }
-        return null;
     }
 
     // ------------------------------------------------------------------ parties (in memory only)
@@ -1698,7 +1993,14 @@ final class Hub implements WsServer.Handler {
         }
     }
 
+    /** {@code a} accepts the request of {@code b}. */
     private void befriend(String a, String b) {
+        if (friendsOf(a).size() >= Rules.FRIENDS_MAX) {
+            throw new Refusal("friend.list_full", String.valueOf(Rules.FRIENDS_MAX));
+        }
+        if (friendsOf(b).size() >= Rules.FRIENDS_MAX) {
+            throw new Refusal("friend.their_list_full", profile(b).name);
+        }
         long now = System.currentTimeMillis();
         Map<String, Long> ra = state.requests.get(a);
         if (ra != null) {
@@ -1710,7 +2012,7 @@ final class Hub implements WsServer.Handler {
         }
         state.friends.computeIfAbsent(a, k -> new HashMap<>()).put(b, now);
         state.friends.computeIfAbsent(b, k -> new HashMap<>()).put(a, now);
-        dirty = true;
+        changed();
         for (String x : List.of(a, b)) {
             sendFriends(x);
             sendRequests(x);
@@ -1756,9 +2058,9 @@ final class Hub implements WsServer.Handler {
             }
             g.owner = next;
             g.members.get(next).role = Role.OWNER;
-            notice(next, "Du bist jetzt Owner der Gruppe „" + g.name + "“.");
+            notice(next, "group.notice.owner", g.name);
         }
-        dirty = true;
+        changed();
         sendGroup(g);
     }
 
@@ -1777,7 +2079,7 @@ final class Hub implements WsServer.Handler {
         } catch (IOException e) {
             Log.warn("Deleting messages of group failed: " + e);
         }
-        dirty = true;
+        changed();
         String msg = Js.op("group.removed").put("id", g.id).toString();
         for (String m : g.members.keySet()) {
             sendTo(m, msg);

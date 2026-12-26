@@ -89,6 +89,7 @@ public final class Main {
         int releasesPort = 0;
         String[] role = null;
         String[] token = null;
+        String[] ban = null;
         for (int i = 0; i < args.length; i++) {
             switch (args[i]) {
                 case "--port" -> port = Integer.parseInt(args[++i]);
@@ -100,6 +101,7 @@ public final class Main {
                 case "--behind-proxy" -> behindProxy = true;
                 case "--releases-port" -> releasesPort = Integer.parseInt(args[++i]);
                 case "--set-role" -> role = new String[]{args[++i], args[++i]};
+                case "--ban", "--unban" -> ban = new String[]{args[i], args[++i]};
                 case "--release-token" -> token = new String[]{args[++i], args[++i], args[++i]};
                 case "--quiet" -> Log.quiet = true;
                 case "--help", "-h" -> {
@@ -114,6 +116,7 @@ public final class Main {
                             + "                         files in <data>/releases, public keys (base64) in env\n"
                             + "                         LUMORA_RELEASE_KEY_PRODUCTION and LUMORA_RELEASE_KEY_SNAPSHOT\n"
                             + "  --set-role <uuid> <role>   user, lac_plus, gremium, team or founder; then exits\n"
+                            + "  --ban <uuid>, --unban <uuid>   locks an account out of Lumora Social (at the latest after 30 s); then exits\n"
                             + "  --release-token <name> <upload|manage> <file>   new token for the build pipeline (valid one year),\n"
                             + "                         written to a new file only its owner can read; then exits\n"
                             + "Database: env LUMORA_DB_URL (jdbc:postgresql://...), LUMORA_DB_USER, LUMORA_DB_PASSWORD;\n"
@@ -126,8 +129,8 @@ public final class Main {
                 }
             }
         }
-        if (role != null || token != null) {
-            administrate(role, token);
+        if (role != null || token != null || ban != null) {
+            administrate(role, token, ban);
             return;
         }
         SSLContext tls = keystore == null ? null : tls(keystore);
@@ -191,7 +194,7 @@ public final class Main {
     }
 
     /** Commands for the administrator of the server; there is no way to do this over the network. */
-    private static void administrate(String[] role, String[] token) throws Exception {
+    private static void administrate(String[] role, String[] token, String[] ban) throws Exception {
         try (ReleaseStore store = releaseStore()) {
             if (role != null) {
                 String uuid = Rules.uuid(role[0]);
@@ -202,6 +205,13 @@ public final class Main {
                     throw new IllegalArgumentException("This account has never signed in to Lumora");
                 }
                 Log.info("Role of " + uuid + " is now " + role[1]);
+            }
+            if (ban != null) {
+                String uuid = Rules.uuid(ban[1]);
+                if (uuid == null || !store.setBanned(uuid, ban[0].equals("--ban"))) {
+                    throw new IllegalArgumentException(ban[0] + " <uuid> of an account that has signed in to Lumora");
+                }
+                Log.info(ban[0].substring(2) + " " + uuid);
             }
             if (token != null) {
                 String permission = switch (token[1]) {
@@ -232,7 +242,7 @@ public final class Main {
         State s = new FileStore(dir).load();
         for (var conv : s.messages.values()) {
             for (var m : conv) {
-                pg.append(m);
+                pg.append(m, null);
             }
         }
         pg.save(s);

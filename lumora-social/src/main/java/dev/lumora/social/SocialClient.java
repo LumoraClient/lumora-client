@@ -36,10 +36,12 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Consumer;
+import java.util.regex.Pattern;
 
 /**
  * Client of a Lumora Social server (friends, groups, chat), used by the launcher and the companion mod.
@@ -48,7 +50,9 @@ import java.util.function.Consumer;
  * a random server id → {@link Identity#join} proves the account to Mojang (official session join) → {@code login} → the
  * server checks with Mojang ({@code hasJoined}) and answers {@code welcome} with friends, requests, groups and
  * conversations. No token or password ever reaches the Lumora server. Lost connections are re-established with
- * backoff (2 s … 60 s); a rejected login stops until {@link #reconnect()}.
+ * backoff (2 s … 60 s), also when Mojang cannot be reached; a rejected login stops until {@link #reconnect()}.
+ * <p>
+ * Everything meant for the player is a {@link SocialText}: a code the user interface has its own text for.
  * <p>
  * All state getters return copies and may be called from any thread; listeners run on the client's worker thread.
  */
@@ -59,7 +63,11 @@ public final class SocialClient implements AutoCloseable {
     public interface Identity {
         Profile profile();
 
-        /** Official Mojang session join for {@code serverId} (see {@link MojangSession}). */
+        /**
+         * Official Mojang session join for {@code serverId} (see {@link MojangSession}). Only a
+         * {@link MojangSession.SessionException} that is not temporary ends in REJECTED; after any other failure the
+         * client tries again later.
+         */
         void join(String serverId) throws IOException;
     }
 
@@ -69,9 +77,10 @@ public final class SocialClient implements AutoCloseable {
         public final String conv;
         public final String text;
         public final long at;
-        public final String error;
+        /** Why it was not sent; null while it is on its way. */
+        public final SocialText error;
 
-        Pending(String nonce, String conv, String text, long at, String error) {
+        Pending(String nonce, String conv, String text, long at, SocialText error) {
             this.nonce = nonce;
             this.conv = conv;
             this.text = text;
@@ -82,6 +91,13 @@ public final class SocialClient implements AutoCloseable {
 
     private static final SecureRandom RANDOM = new SecureRandom();
     private static final long WATCHDOG_MS = 75_000;
+    /** After a page of history could not be loaded, the next try waits this long. */
+    private static final long HISTORY_RETRY_MS = 10_000;
+    /**
+     * The random id of a login. The hash of a Minecraft server has at most 41 characters: joining a shorter id could
+     * sign this account in on somebody else's Minecraft server.
+     */
+    private static final Pattern SERVER_ID = Pattern.compile("[0-9a-f]{42,64}");
 
     private final URI uri;
     private final Identity identity;
@@ -97,7 +113,7 @@ public final class SocialClient implements AutoCloseable {
 
     // state, guarded by this
     private Status status = Status.STOPPED;
-    private String statusText = "";
+    private SocialText statusText = SocialText.NONE;
     private Profile self;
     private final Map<String, Friend> friends = new LinkedHashMap<>();
     private List<FriendRequest> requests = List.of();
@@ -116,7 +132,10 @@ public final class SocialClient implements AutoCloseable {
     private final Map<String, ConversationInfo> convs = new HashMap<>();
     private final Map<String, List<ChatMessage>> messages = new HashMap<>();
     private final Set<String> historyComplete = new HashSet<>();
-    private final Set<String> historyLoading = new HashSet<>();
+    /** Conversations whose history is being loaded, with the token of that request. */
+    private final Map<String, Object> historyLoading = new HashMap<>();
+    /** Conversations whose history could not be loaded, with the time of the next try. */
+    private final Map<String, Long> historyRetry = new HashMap<>();
     private final Map<String, Pending> pending = new LinkedHashMap<>();
     private Presence presence;
     /** Own shared status lines by key: text and scope; sent again after every login. */
@@ -129,6 +148,8 @@ public final class SocialClient implements AutoCloseable {
 
     // connection
     private volatile WebSocket ws;
+    /** Completes with the reason when the current connection ends. */
+    private volatile CompletableFuture<SocialText> connection;
     private CompletableFuture<WebSocket> sendChain = CompletableFuture.completedFuture(null);
     private final AtomicLong rids = new AtomicLong();
     private final Map<Long, CompletableFuture<JsonObject>> calls = new ConcurrentHashMap<>();
@@ -208,17 +229,18 @@ public final class SocialClient implements AutoCloseable {
         if (t != null) {
             t.interrupt();
         }
-        setStatus(Status.STOPPED, "");
+        setStatus(Status.STOPPED, SocialText.NONE);
         worker.shutdown();
     }
 
     private void run() {
         long backoff = 2000;
         while (!closed) {
-            setStatus(Status.CONNECTING, "");
+            setStatus(Status.CONNECTING, SocialText.NONE);
             boolean wasOnline = false;
-            String reason;
-            CompletableFuture<String> done = new CompletableFuture<>();
+            SocialText reason;
+            CompletableFuture<SocialText> done = new CompletableFuture<>();
+            connection = done;
             try {
                 WebSocket w = http.newWebSocketBuilder().connectTimeout(Duration.ofSeconds(10))
                         .buildAsync(uri, new Receiver(done)).get(20, TimeUnit.SECONDS);
@@ -236,29 +258,30 @@ public final class SocialClient implements AutoCloseable {
                     } catch (TimeoutException e) {
                         if (System.currentTimeMillis() - lastSeen > WATCHDOG_MS) {
                             w.abort();
-                            reason = "Server antwortet nicht";
+                            reason = SocialText.client("no_answer");
                         }
                     }
                     wasOnline |= status() == Status.ONLINE;
                 }
             } catch (InterruptedException e) {
-                reason = "neu verbinden";
+                reason = SocialText.client("reconnecting");
             } catch (Exception e) {
                 reason = describe(e);
             }
+            connection = null;
             WebSocket w = ws;
             ws = null;
             if (w != null) {
                 w.abort();
             }
-            failCalls("Verbindung getrennt");
+            failCalls(SocialText.client("disconnected"));
             if (closed) {
                 break;
             }
             if (rejected) {
                 return; // status REJECTED stays until reconnect()
             }
-            setStatus(Status.OFFLINE, reason == null ? "" : reason);
+            setStatus(Status.OFFLINE, reason == null ? SocialText.NONE : reason);
             if (wasOnline) {
                 backoff = 2000;
             }
@@ -272,29 +295,58 @@ public final class SocialClient implements AutoCloseable {
         }
     }
 
-    private static String describe(Throwable e) {
+    /** Ends the current connection; the loop in {@link #run()} tries again later. */
+    private void lost(SocialText reason) {
+        CompletableFuture<SocialText> c = connection;
+        if (c != null) {
+            c.complete(reason);
+        }
+    }
+
+    /** The login failed for good: status REJECTED until {@link #reconnect()}. */
+    private void reject(SocialText reason, String closeReason) {
+        rejected = true;
+        setStatus(Status.REJECTED, reason);
+        WebSocket w = ws;
+        if (w != null) {
+            w.sendClose(WebSocket.NORMAL_CLOSURE, closeReason);
+        }
+    }
+
+    /** Runs on the worker thread after everything received so far; nothing once the client is closed. */
+    private void later(Runnable r) {
+        try {
+            worker.execute(r);
+        } catch (RejectedExecutionException e) {
+            // closed
+        }
+    }
+
+    private static SocialText describe(Throwable e) {
         Throwable c = e;
         while (c.getCause() != null && c.getCause() != c) {
             c = c.getCause();
         }
         String m = c.getMessage();
-        if (c instanceof java.net.ConnectException || c instanceof java.nio.channels.UnresolvedAddressException) {
-            return "Server nicht erreichbar";
+        String detail = Rules.clean(m == null || m.isBlank() ? c.getClass().getSimpleName() : m, 200, false);
+        if (c instanceof java.net.ConnectException || c instanceof java.nio.channels.UnresolvedAddressException
+                || c instanceof java.net.http.HttpTimeoutException || c instanceof TimeoutException) {
+            return SocialText.client("unreachable");
         }
         if (c instanceof javax.net.ssl.SSLException) {
-            return "TLS-Fehler: " + (m == null ? c.getClass().getSimpleName() : m);
+            return SocialText.client("tls", detail);
         }
         if (c instanceof java.net.http.WebSocketHandshakeException) {
-            return "Kein Lumora-Social-Server unter dieser Adresse";
+            return SocialText.client("not_social");
         }
-        return m == null || m.isBlank() ? c.getClass().getSimpleName() : m;
+        return new SocialText("", List.of(), detail);
     }
 
     private final class Receiver implements WebSocket.Listener {
-        private final CompletableFuture<String> done;
+        private final CompletableFuture<SocialText> done;
         private final StringBuilder text = new StringBuilder();
 
-        Receiver(CompletableFuture<String> done) {
+        Receiver(CompletableFuture<SocialText> done) {
             this.done = done;
         }
 
@@ -308,14 +360,18 @@ public final class SocialClient implements AutoCloseable {
             lastSeen = System.currentTimeMillis();
             text.append(data);
             if (text.length() > 4_000_000) {
-                done.complete("Nachricht zu groß");
+                done.complete(SocialText.client("too_large"));
                 webSocket.abort();
                 return null;
             }
             if (last) {
                 String msg = text.toString();
                 text.setLength(0);
-                worker.execute(() -> handle(msg));
+                later(() -> {
+                    if (connection == done) { // not from a connection that is over
+                        handle(msg);
+                    }
+                });
             }
             webSocket.request(1);
             return null;
@@ -343,13 +399,15 @@ public final class SocialClient implements AutoCloseable {
 
         @Override
         public CompletionStage<?> onClose(WebSocket webSocket, int statusCode, String reason) {
-            done.complete(reason == null || reason.isBlank() ? "Verbindung geschlossen" : reason);
+            String r = Rules.clean(reason, 200, false);
+            // after the messages before it: a "rejected" must not be missed
+            later(() -> done.complete(r.isEmpty() ? SocialText.client("closed") : new SocialText("", List.of(), r)));
             return null;
         }
 
         @Override
         public void onError(WebSocket webSocket, Throwable error) {
-            done.complete(describe(error));
+            later(() -> done.complete(describe(error)));
         }
     }
 
@@ -367,11 +425,14 @@ public final class SocialClient implements AutoCloseable {
             case "challenge" -> onChallenge(o);
             case "welcome" -> onWelcome(o);
             case "rejected" -> {
-                rejected = true;
-                setStatus(Status.REJECTED, Js.str(o, "reason", "Anmeldung abgelehnt"));
-                WebSocket w = ws;
-                if (w != null) {
-                    w.sendClose(WebSocket.NORMAL_CLOSURE, "rejected");
+                SocialText reason = SocialText.read(o, "reason");
+                if (reason.isEmpty()) {
+                    reason = SocialText.client("rejected");
+                }
+                if (Js.bool(o, "retry", false)) {
+                    lost(reason);
+                } else {
+                    reject(reason, "rejected");
                 }
             }
             case "self" -> {
@@ -430,6 +491,8 @@ public final class SocialClient implements AutoCloseable {
                     convs.remove(conv);
                     messages.remove(conv);
                     historyComplete.remove(conv);
+                    historyLoading.remove(conv);
+                    historyRetry.remove(conv);
                     pending.values().removeIf(p -> p.conv.equals(conv));
                 }
                 fire(SocialEvent.of(SocialEvent.Kind.GROUPS));
@@ -489,17 +552,23 @@ public final class SocialClient implements AutoCloseable {
                 fire(SocialEvent.of(SocialEvent.Kind.SETTINGS));
             }
             case "history" -> onHistory(o);
-            case "notice" -> fire(new SocialEvent(SocialEvent.Kind.NOTICE, null, null, Rules.clean(Js.str(o, "text", ""), 200, false)));
+            case "notice" -> fire(new SocialEvent(SocialEvent.Kind.NOTICE, null, null, SocialText.read(o, "text")));
             case "ok", "error" -> {
                 CompletableFuture<JsonObject> call = calls.remove(Js.num(o, "rid", -1));
-                if (call == null) {
-                    if (op.equals("error")) {
-                        fire(new SocialEvent(SocialEvent.Kind.ERROR, null, null, Rules.clean(Js.str(o, "message", "Fehler"), 200, false)));
+                if (op.equals("ok")) {
+                    if (call != null) {
+                        call.complete(o);
                     }
-                } else if (op.equals("ok")) {
-                    call.complete(o);
+                    return;
+                }
+                SocialText error = SocialText.read(o, "message");
+                if (error.isEmpty()) {
+                    error = SocialText.client("error");
+                }
+                if (call == null) {
+                    fire(new SocialEvent(SocialEvent.Kind.ERROR, null, null, error));
                 } else {
-                    call.completeExceptionally(new SocialException(Rules.clean(Js.str(o, "message", "Fehler"), 200, false)));
+                    call.completeExceptionally(new SocialException(error));
                 }
             }
             default -> {
@@ -510,18 +579,30 @@ public final class SocialClient implements AutoCloseable {
 
     private void onChallenge(JsonObject o) {
         String serverId = Js.str(o, "serverId", "");
-        if (!serverId.matches("[0-9a-f]{16,64}")) {
+        if (!SERVER_ID.matcher(serverId).matches()) {
+            lost(SocialText.client("unsafe_login"));
             return;
         }
         if (!Js.bool(o, "dev", false)) {
+            CompletableFuture<SocialText> mine = connection;
+            SocialText failed = null;
+            boolean temporary = true;
             try {
                 identity.join(serverId);
+            } catch (MojangSession.SessionException e) {
+                failed = e.text;
+                temporary = e.temporary;
             } catch (IOException e) {
-                rejected = true;
-                setStatus(Status.REJECTED, e.getMessage());
-                WebSocket w = ws;
-                if (w != null) {
-                    w.sendClose(WebSocket.NORMAL_CLOSURE, "no session");
+                failed = SocialText.client("mojang_unreachable");
+            }
+            if (connection != mine) {
+                return; // the connection ended while Mojang was asked: the join belongs to no login any more
+            }
+            if (failed != null) {
+                if (temporary) {
+                    lost(failed);
+                } else {
+                    reject(failed, "no session");
                 }
                 return;
             }
@@ -567,13 +648,14 @@ public final class SocialClient implements AutoCloseable {
             messages.clear();
             historyComplete.clear();
             historyLoading.clear();
+            historyRetry.clear();
             resend = new ArrayList<>(pending.values());
             p = presence;
             focus = focused;
             ownStatuses = new LinkedHashMap<>(statuses);
             ownCosmetics = cosmetics == null ? null : cosmeticsOp(cosmetics, cosmeticsScope).toString();
         }
-        setStatus(Status.ONLINE, "");
+        setStatus(Status.ONLINE, SocialText.NONE);
         sendRaw(Js.op("presence").put("presence", p.json()).toString());
         ownStatuses.forEach((key, st) -> sendRaw(statusOp(key, st[0], st[1]).toString()));
         if (ownCosmetics != null) {
@@ -660,6 +742,7 @@ public final class SocialClient implements AutoCloseable {
         boolean complete = Js.bool(o, "complete", false);
         synchronized (this) {
             historyLoading.remove(conv);
+            historyRetry.remove(conv);
             List<ChatMessage> list = messages.computeIfAbsent(conv, k -> new ArrayList<>());
             Set<Long> have = new HashSet<>();
             for (ChatMessage m : list) {
@@ -696,7 +779,7 @@ public final class SocialClient implements AutoCloseable {
 
     private CompletableFuture<JsonObject> call(Js.Obj body) {
         if (ws == null || status() != Status.ONLINE) {
-            return CompletableFuture.failedFuture(new SocialException("Nicht mit dem Lumora-Social-Server verbunden."));
+            return CompletableFuture.failedFuture(new SocialException(SocialText.client("not_connected")));
         }
         long rid = rids.incrementAndGet();
         CompletableFuture<JsonObject> f = new CompletableFuture<>();
@@ -709,7 +792,7 @@ public final class SocialClient implements AutoCloseable {
         return call(body).thenApply(r -> null);
     }
 
-    private void failCalls(String reason) {
+    private void failCalls(SocialText reason) {
         for (Long rid : new ArrayList<>(calls.keySet())) {
             CompletableFuture<JsonObject> f = calls.remove(rid);
             if (f != null) {
@@ -734,7 +817,7 @@ public final class SocialClient implements AutoCloseable {
     public CompletableFuture<Void> addFriend(String name) {
         String n = name == null ? "" : name.strip();
         if (!Rules.validName(n)) {
-            return CompletableFuture.failedFuture(new SocialException("Ungültiger Spielername."));
+            return CompletableFuture.failedFuture(new SocialException(SocialText.client("invalid_name")));
         }
         return action(Js.op("friend.request").put("name", n));
     }
@@ -783,7 +866,7 @@ public final class SocialClient implements AutoCloseable {
     public CompletableFuture<Void> editMessage(String conv, long id, String text) {
         String t = Rules.clean(text, Rules.MESSAGE_MAX, true);
         if (t.isEmpty()) {
-            return CompletableFuture.failedFuture(new SocialException("Leere Nachricht"));
+            return CompletableFuture.failedFuture(new SocialException(SocialText.client("empty_message")));
         }
         return action(Js.op("msg.edit").put("conv", conv).put("id", id).put("text", t));
     }
@@ -1105,9 +1188,8 @@ public final class SocialClient implements AutoCloseable {
             if (e != null) {
                 synchronized (this) {
                     if (pending.containsKey(p.nonce)) {
-                        Throwable c = e instanceof java.util.concurrent.CompletionException && e.getCause() != null ? e.getCause() : e;
-                        pending.put(p.nonce, new Pending(p.nonce, p.conv, p.text, p.at, c instanceof SocialException
-                                ? c.getMessage() : "Nicht gesendet"));
+                        SocialText why = SocialException.textOf(e);
+                        pending.put(p.nonce, new Pending(p.nonce, p.conv, p.text, p.at, why != null ? why : SocialText.client("not_sent")));
                     }
                 }
                 fire(new SocialEvent(SocialEvent.Kind.CONVERSATION, p.conv, null, null));
@@ -1115,16 +1197,27 @@ public final class SocialClient implements AutoCloseable {
         });
     }
 
-    /** Removes a failed pending message (or retries it with {@code retry}). */
+    /**
+     * Removes a failed pending message, or sends it again with {@code retry}: in its old place and with the same nonce,
+     * so the server recognises a message it already stored instead of storing it twice.
+     */
     public void discardPending(String nonce, boolean retry) {
         Pending p;
         synchronized (this) {
-            p = pending.remove(nonce);
+            p = pending.get(nonce);
+            if (p == null) {
+                return;
+            }
+            if (retry) {
+                p = new Pending(p.nonce, p.conv, p.text, p.at, null);
+                pending.put(nonce, p);
+            } else {
+                pending.remove(nonce);
+            }
         }
-        if (p != null && retry) {
-            send(p.conv, p.text);
-        } else if (p != null) {
-            fire(new SocialEvent(SocialEvent.Kind.CONVERSATION, p.conv, null, null));
+        fire(new SocialEvent(SocialEvent.Kind.CONVERSATION, p.conv, null, null));
+        if (retry && status() == Status.ONLINE) {
+            sendPending(p); // else after the next login
         }
     }
 
@@ -1139,18 +1232,48 @@ public final class SocialClient implements AutoCloseable {
         }
     }
 
-    /** Loads the page before the oldest loaded message. */
+    /**
+     * Loads the page before the oldest loaded message. Does nothing while a page is on its way, when everything is
+     * loaded, and for a short time after a failure, so a view may ask again in every frame.
+     */
     public void loadHistory(String conv) {
         long before;
+        Object token;
         synchronized (this) {
-            if (status != Status.ONLINE || historyLoading.contains(conv) || historyComplete.contains(conv)) {
+            if (status != Status.ONLINE || historyLoading.containsKey(conv) || historyComplete.contains(conv)) {
                 return;
             }
-            historyLoading.add(conv);
+            Long retryAt = historyRetry.get(conv);
+            if (retryAt != null && System.currentTimeMillis() < retryAt) {
+                return;
+            }
+            token = new Object();
+            historyLoading.put(conv, token);
             List<ChatMessage> list = messages.get(conv);
             before = list == null || list.isEmpty() ? 0 : list.get(0).id;
         }
-        sendRaw(Js.op("msg.history").put("conv", conv).put("before", before).put("limit", Rules.HISTORY_PAGE).toString());
+        call(Js.op("msg.history").put("conv", conv).put("before", before).put("limit", Rules.HISTORY_PAGE))
+                .whenComplete((r, e) -> historyEnded(conv, token, e));
+    }
+
+    /**
+     * The request for a page is over. Usually the page arrived before ({@link #onHistory}) and nothing is left to do; an
+     * older server never answers the request itself, so its timeout is no failure either.
+     */
+    private void historyEnded(String conv, Object token, Throwable e) {
+        SocialText why = SocialException.textOf(e);
+        boolean tell;
+        synchronized (this) {
+            if (!historyLoading.remove(conv, token)) {
+                return;
+            }
+            boolean first = historyRetry.put(conv, System.currentTimeMillis() + HISTORY_RETRY_MS) == null;
+            tell = first && why != null && !why.code.startsWith("client.");
+        }
+        if (tell) {
+            fire(new SocialEvent(SocialEvent.Kind.ERROR, null, null, why));
+        }
+        fire(new SocialEvent(SocialEvent.Kind.HISTORY, conv, null, null));
     }
 
     /** The conversation on screen; its new messages are marked read right away. Null when none is shown. */
@@ -1184,13 +1307,13 @@ public final class SocialClient implements AutoCloseable {
 
     // ------------------------------------------------------------------ state
 
-    private void setStatus(Status s, String text) {
+    private void setStatus(Status s, SocialText text) {
         synchronized (this) {
             if (status == s && statusText.equals(text)) {
                 return;
             }
             status = s;
-            statusText = text == null ? "" : text;
+            statusText = text;
         }
         fire(SocialEvent.of(SocialEvent.Kind.STATUS));
     }
@@ -1209,7 +1332,8 @@ public final class SocialClient implements AutoCloseable {
         return status;
     }
 
-    public synchronized String statusText() {
+    /** Why the client is offline or rejected ({@link SocialText#NONE} if there is nothing to say). */
+    public synchronized SocialText statusText() {
         return statusText;
     }
 
@@ -1369,12 +1493,21 @@ public final class SocialClient implements AutoCloseable {
         return f == null ? Presence.OFFLINE : f.presence;
     }
 
-    /** Failure reported to the UI; the message is German and meant for the user. */
+    /** Failure reported to the UI, which shows {@link #text}; the message is only the plain text of the server. */
     public static final class SocialException extends RuntimeException {
         private static final long serialVersionUID = 1L;
 
-        public SocialException(String message) {
-            super(message, null, false, false);
+        public final transient SocialText text;
+
+        public SocialException(SocialText text) {
+            super(text.fallback, null, false, false);
+            this.text = text;
+        }
+
+        /** What a failed call of this client has to say, or null if it failed for another reason (e.g. a timeout). */
+        public static SocialText textOf(Throwable e) {
+            Throwable c = e instanceof java.util.concurrent.CompletionException && e.getCause() != null ? e.getCause() : e;
+            return c instanceof SocialException s ? s.text : null;
         }
     }
 }

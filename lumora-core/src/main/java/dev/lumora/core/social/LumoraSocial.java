@@ -34,15 +34,18 @@ import java.util.concurrent.ConcurrentLinkedQueue;
  * local server with {@code -Dlumora.social.server}), proves the account with the game's own session (official Mojang join), keeps the presence up to date
  * (menu / singleplayer / server, the server address only if {@code -Dlumora.social.shareServer} allows it) and shows
  * Lumora notifications for new messages, friend requests and friends coming online. Events from the network thread
- * are handled on the client thread in {@link #tick()}.
+ * are handled on the client thread in {@link #tick()}. With the status "busy" nothing pops up for messages, requests,
+ * invitations, friends and groups; the numbers on the buttons still count.
  */
 public final class LumoraSocial {
     private final LumoraCore core;
     private final Platform platform;
     private final SocialClient client;
-    private final String disabledReason;
+    /** Key of the text why there is no client, and its argument (or null). */
+    private final String disabledKey;
+    private final String disabledArg;
     private final boolean shareServer;
-    private final boolean german;
+    private final SocialTexts texts;
     private final ConcurrentLinkedQueue<SocialEvent> events = new ConcurrentLinkedQueue<>();
     private final Map<String, Presence.State> knownStates = new HashMap<>();
     private final Set<String> knownRequests = new HashSet<>();
@@ -53,29 +56,33 @@ public final class LumoraSocial {
     private final Set<String> knownInvites = new HashSet<>();
     private final SharedStatuses statuses = new SharedStatuses();
 
-    private LumoraSocial(LumoraCore core, Platform platform, SocialClient client, String disabledReason, boolean shareServer) {
+    LumoraSocial(LumoraCore core, Platform platform, SocialClient client, String disabledKey, String disabledArg,
+                         boolean shareServer) {
         this.core = core;
         this.platform = platform;
         this.client = client;
-        this.disabledReason = disabledReason;
+        this.disabledKey = disabledKey;
+        this.disabledArg = disabledArg;
         this.shareServer = shareServer;
-        this.german = platform.translations().language().startsWith("de");
+        this.texts = newTexts();
+        if (client != null) {
+            client.addListener(events::add);
+        }
     }
 
     /** Reads the launcher's settings and connects; a disabled instance (with reason) when that is not possible. */
     public static LumoraSocial start(LumoraCore core, Platform platform) {
         boolean share = !"false".equals(System.getProperty("lumora.social.shareServer"));
-        boolean de = platform.translations().language().startsWith("de");
         URI uri;
         try {
             uri = Endpoint.configured(); // the official Lumora backend (tests: -Dlumora.social.server)
         } catch (IllegalArgumentException e) {
-            return new LumoraSocial(core, platform, null, e.getMessage(), share);
+            return new LumoraSocial(core, platform, null, "disabled.address", System.getProperty("lumora.social.server"), share);
         }
         Optional<GameSession> s = platform.session();
         String uuid = s.map(x -> Rules.uuid(x.uuid())).orElse(null);
         if (s.isEmpty() || uuid == null || !Rules.validName(s.get().name())) {
-            return new LumoraSocial(core, platform, null, de ? "Keine Minecraft-Sitzung im Spiel." : "No Minecraft session in the game.", share);
+            return new LumoraSocial(core, platform, null, "disabled.session", null, share);
         }
         Profile me = new Profile(uuid, s.get().name());
         GameSession session = s.get();
@@ -90,8 +97,7 @@ public final class LumoraSocial {
                 MojangSession.join(session.accessToken().get(), me.uuid, serverId);
             }
         }, "game", platform.minecraftVersion(), new Presence(Presence.State.MENU, "", platform.minecraftVersion()));
-        LumoraSocial social = new LumoraSocial(core, platform, c, null, share);
-        c.addListener(social.events::add);
+        LumoraSocial social = new LumoraSocial(core, platform, c, null, null, share);
         c.start();
         core.logger().info("Lumora Social: connecting to " + Endpoint.display(uri) + " as " + me.name);
         return social;
@@ -119,11 +125,22 @@ public final class LumoraSocial {
 
     /** Why there is no client (for the screen), else null. */
     public String disabledReason() {
-        return disabledReason;
+        return disabledReason(newTexts());
     }
 
-    public boolean german() {
-        return german;
+    /** {@link #disabledReason()} from the texts a view keeps. */
+    String disabledReason(SocialTexts view) {
+        return disabledKey == null ? null : disabledArg == null ? view.get(disabledKey) : view.get(disabledKey, disabledArg);
+    }
+
+    /** The texts for one view, in the language chosen now. */
+    SocialTexts newTexts() {
+        return new SocialTexts(platform.translations());
+    }
+
+    /** The player does not want to be disturbed: nothing pops up. */
+    private boolean busy() {
+        return "busy".equals(client.presenceMode());
     }
 
     /** Unread messages and incoming requests (badge on the Lumora buttons). */
@@ -209,23 +226,23 @@ public final class LumoraSocial {
                 }
             }
             case FRIENDS -> {
-                boolean notify = primed;
+                boolean notify = primed && !busy();
                 for (Friend f : client.friends()) {
                     Presence.State before = knownStates.put(f.profile.uuid, f.presence.state);
                     if (notify && before == Presence.State.OFFLINE && f.presence.online()) {
-                        show(f.profile.name, german ? "ist jetzt online" : "is online now", NotificationType.INFO);
+                        show(f.profile.name, texts.text("notify.online"), NotificationType.INFO);
                     }
                 }
                 primed = client.status() == SocialClient.Status.ONLINE;
             }
             case REQUESTS -> {
+                boolean notify = client.status() == SocialClient.Status.ONLINE && !busy();
                 Set<String> now = new HashSet<>();
                 for (FriendRequest r : client.requests()) {
                     if (r.incoming) {
                         now.add(r.profile.uuid);
-                        if (!knownRequests.contains(r.profile.uuid) && client.status() == SocialClient.Status.ONLINE) {
-                            show(german ? "Freundschaftsanfrage" : "Friend request", r.profile.name + (german
-                                    ? " möchte dein Freund sein (" + keyHint() + ")" : " wants to be your friend (" + keyHint() + ")"), NotificationType.INFO);
+                        if (notify && !knownRequests.contains(r.profile.uuid)) {
+                            show(texts.text("notify.request"), texts.text("notify.request.text", r.profile.name, keyHint()), NotificationType.INFO);
                         }
                     }
                 }
@@ -233,19 +250,19 @@ public final class LumoraSocial {
                 knownRequests.addAll(now);
             }
             case PARTY -> {
+                boolean notify = client.status() == SocialClient.Status.ONLINE && !busy();
                 Set<String> now = new HashSet<>();
                 for (dev.lumora.social.model.PartyInvite inv : client.partyInvites()) {
                     now.add(inv.id);
-                    if (!knownInvites.contains(inv.id) && client.status() == SocialClient.Status.ONLINE) {
-                        show(german ? "Party-Einladung" : "Party invitation", inv.from.name + (german
-                                ? " lädt dich in die Party ein (" + keyHint() + ")" : " invites you to a party (" + keyHint() + ")"), NotificationType.INFO);
+                    if (notify && !knownInvites.contains(inv.id)) {
+                        show(texts.text("notify.party"), texts.text("notify.party.text", inv.from.name, keyHint()), NotificationType.INFO);
                     }
                 }
                 knownInvites.clear();
                 knownInvites.addAll(now);
             }
             case MESSAGE -> {
-                if (e.message == null || e.conv.equals(viewConv)) {
+                if (e.message == null || e.conv.equals(viewConv) || busy()) {
                     return;
                 }
                 ConversationInfo ci = client.conversation(e.conv);
@@ -255,11 +272,15 @@ public final class LumoraSocial {
                 String sender = client.nameOf(e.message.sender);
                 Group g = Conv.isGroup(e.conv) ? client.group(Conv.groupId(e.conv)) : null;
                 String title = g == null ? sender : sender + " · " + g.name;
-                String text = e.message.text.length() > 90 ? e.message.text.substring(0, 88) + "…" : e.message.text;
+                String text = e.message.text.length() > 90 ? e.message.text.substring(0, SocialView.whole(e.message.text, 88)) + "…" : e.message.text;
                 show(title, text.replace('\n', ' '), NotificationType.INFO);
             }
-            case NOTICE -> show("Lumora Social", e.text, NotificationType.INFO);
-            case ERROR -> show("Lumora Social", e.text, NotificationType.WARNING);
+            case NOTICE -> {
+                if (!busy()) {
+                    show("Lumora Social", texts.text(e.info), NotificationType.INFO);
+                }
+            }
+            case ERROR -> show("Lumora Social", texts.text(e.info), NotificationType.WARNING);
             default -> {
             }
         }
@@ -268,10 +289,10 @@ public final class LumoraSocial {
     private String keyHint() {
         for (var k : core.keybindManager().of("lumora")) {
             if (k.id().endsWith("social") && k.key() >= 0) {
-                return german ? "Taste " + core.keybindManager().keyName(k.key()) : "key " + core.keybindManager().keyName(k.key());
+                return texts.text("notify.key", core.keybindManager().keyName(k.key()));
             }
         }
-        return german ? "Lumora-Hub → Freunde" : "Lumora hub → Friends";
+        return texts.text("notify.hub");
     }
 
     private void show(String title, String message, NotificationType type) {

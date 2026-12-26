@@ -5,7 +5,7 @@ import dev.lumora.social.model.ChatMessage;
 /**
  * A change of the client state, delivered on the client's worker thread (UIs hand it to their own thread).
  * {@link Kind#MESSAGE} is a new message from someone else (for notifications); {@code conv} is set for
- * CONVERSATION/MESSAGE/HISTORY, {@code text} for NOTICE/ERROR.
+ * CONVERSATION/MESSAGE/HISTORY, {@code info} for NOTICE/ERROR.
  */
 public final class SocialEvent {
     public enum Kind { STATUS, FRIENDS, REQUESTS, GROUPS, PARTY, CONVERSATION, MESSAGE, HISTORY, NOTICE, ERROR, SETTINGS }
@@ -13,13 +13,17 @@ public final class SocialEvent {
     public final Kind kind;
     public final String conv;
     public final ChatMessage message;
+    /** What to tell the player (NOTICE/ERROR), else null. */
+    public final SocialText info;
+    /** The plain text of {@link #info} as the server sent it, or null. */
     public final String text;
 
-    public SocialEvent(Kind kind, String conv, ChatMessage message, String text) {
+    public SocialEvent(Kind kind, String conv, ChatMessage message, SocialText info) {
         this.kind = kind;
         this.conv = conv;
         this.message = message;
-        this.text = text;
+        this.info = info;
+        this.text = info == null ? null : info.fallback;
     }
 
     static SocialEvent of(Kind kind) {

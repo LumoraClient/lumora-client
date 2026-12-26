@@ -126,6 +126,7 @@ class ReleaseServiceTest {
         }
         assertTrue(store.setRole(uuid(n), role));
         String id = json(post("session/challenge", null, obj("name", "Player" + n))).get("serverId").getAsString();
+        assertTrue(id.matches("[0-9a-f]{64}"), "cannot be the hash of a Minecraft server");
         JsonObject s = json(post("session", null, obj("serverId", id, "uuid", uuid(n))));
         assertEquals(role, s.get("role").getAsString());
         assertEquals(401, post("session", null, obj("serverId", id, "uuid", uuid(n))).statusCode(), "a challenge counts once");

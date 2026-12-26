@@ -82,6 +82,12 @@ pub fn uuid(s: &str) -> Option<String> {
     (u.len() == 32 && u.bytes().all(|b| b.is_ascii_hexdigit())).then_some(u)
 }
 
+/// A server id to join at Mojang, as the Lumora server makes them. A shorter one could be the hash of a Minecraft
+/// server (at most 41 characters), and joining it would let someone play there as this account.
+pub fn server_id(s: &str) -> bool {
+    (42..=64).contains(&s.len()) && s.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+}
+
 pub fn icon(key: &str) -> &'static str {
     ICONS.iter().find(|i| **i == key).copied().unwrap_or("circle")
 }
@@ -140,6 +146,8 @@ mod tests {
         assert_eq!((color(0xF5B342), color(1)), (0xF5B342, 0x18B4CC));
         assert!(id("ab12", 24) && !id("AB", 24) && !id("", 24));
         assert_eq!(dm("b", "a"), dm("a", "b"));
+        assert!(server_id(&"0f".repeat(21)) && server_id(&"0f".repeat(32)));
+        assert!(!server_id(&"0".repeat(41)) && !server_id(&"0".repeat(65)) && !server_id(&"0F".repeat(32)) && !server_id(&"-".repeat(42)));
         assert_eq!((group_id("g:x1"), group_id("dm:a:b"), group_id("g:")), (Some("x1"), None, None));
     }
 }

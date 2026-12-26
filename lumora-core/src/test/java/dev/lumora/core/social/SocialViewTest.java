@@ -1,5 +1,6 @@
 package dev.lumora.core.social;
 
+import dev.lumora.api.input.Keys;
 import dev.lumora.api.render.NameTags;
 import dev.lumora.core.FakeGraphics;
 import dev.lumora.core.FakePlatform;
@@ -18,6 +19,7 @@ import java.util.Optional;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /** Texts in the friends list: what addons show at a friend, and cutting texts with formatting codes. */
@@ -58,6 +60,71 @@ class SocialViewTest {
         assertEquals(1, asked.size(), "not asked for friends who are offline");
         song[0] = null;
         assertEquals(menu, view.friendLine(friend(Presence.State.MENU)), "the presence without a note");
+    }
+
+    /** Emoji are two UTF-16 units: editing never leaves half of one behind. */
+    @Test
+    void editingKeepsCharactersWhole() {
+        SocialView.Field f = new SocialView.Field(5);
+        f.insert("a😀b");
+        assertEquals(4, f.cursor);
+        f.left();
+        f.left();
+        assertEquals(1, f.cursor, "over the whole emoji");
+        f.right();
+        assertEquals(3, f.cursor);
+        f.backspace(false);
+        assertEquals("ab", f.value());
+        assertEquals(1, f.cursor);
+        f.insert("😀");
+        f.left();
+        f.delete();
+        assertEquals("ab", f.value());
+        f.insert("x\ud83dy\ude00§\n\u007f");
+        assertEquals("axyb", f.value(), "no lone halves, control characters or formatting codes");
+        f.insert("😀😀");
+        assertEquals("axy😀b", f.value(), "five characters at most, an emoji counts as one");
+        f.cursor = 0;
+        f.left();
+        f.backspace(false);
+        assertEquals(0, f.cursor);
+        f.cursor = f.text.length();
+        f.right();
+        f.delete();
+        assertEquals("axy😀b", f.value());
+        f.clear();
+        f.insert("a 😀");
+        f.backspace(true);
+        assertEquals("a ", f.value(), "the word before the cursor");
+    }
+
+    /** Up to 1.21.8 an emoji arrives as two characters, from 1.21.11 on as one code point. */
+    @Test
+    void typedEmojiArriveWhole(@TempDir Path dir) {
+        LumoraCore core = new LumoraCore(new FakePlatform(dir));
+        SocialView view = new SocialView(LumoraSocial.start(core, new FakePlatform(dir)), new SocialView.Host() {
+            @Override public void close() { }
+            @Override public String clipboard() { return "👍"; }
+        });
+        assertTrue(view.charTyped('a'));
+        assertTrue(view.charTyped('\ud83d'));
+        assertEquals("a", view.field().value(), "waits for the second half");
+        assertTrue(view.charTyped('\ude00'));
+        assertTrue(view.codePointTyped(0x1F680));
+        assertEquals("a😀🚀", view.field().value());
+        view.charTyped('\ude00');
+        view.charTyped('\ud83d');
+        view.charTyped('b');
+        view.charTyped('\ude00');
+        assertEquals("a😀🚀b", view.field().value(), "single halves are dropped");
+        assertFalse(view.codePointTyped(8));
+        view.keyPressed(Keys.V, true);
+        assertEquals("a😀🚀b👍", view.field().value());
+        view.keyPressed(Keys.LEFT, false);
+        view.keyPressed(Keys.BACKSPACE, false);
+        view.keyPressed(Keys.BACKSPACE, false);
+        view.keyPressed(Keys.DELETE, false);
+        assertEquals("a😀", view.field().value());
     }
 
     @Test

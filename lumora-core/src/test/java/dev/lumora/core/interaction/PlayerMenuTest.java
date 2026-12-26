@@ -5,6 +5,7 @@ import dev.lumora.api.interaction.PlayerMenu;
 import dev.lumora.api.interaction.PlayerMenuEntry;
 import dev.lumora.core.FakeGraphics;
 import dev.lumora.core.FakePlatform;
+import dev.lumora.core.LanguageFiles;
 import dev.lumora.core.LumoraCore;
 import dev.lumora.core.RegistrationTracker;
 import dev.lumora.core.extras.GameExtras;
@@ -39,6 +40,7 @@ class PlayerMenuTest {
     @BeforeEach
     void setUp() {
         platform = new FakePlatform(dir);
+        platform.translations = LanguageFiles.translations("en_us");
         // GameExtras.NONE with the mouse wheel button, the operator level and the chat of the test
         platform.extras = (GameExtras) java.lang.reflect.Proxy.newProxyInstance(GameExtras.class.getClassLoader(),
                 new Class<?>[] {GameExtras.class}, (proxy, m, args) -> switch (m.getName()) {

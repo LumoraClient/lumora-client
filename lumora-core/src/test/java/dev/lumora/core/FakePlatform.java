@@ -38,6 +38,8 @@ public final class FakePlatform implements Platform {
     public dev.lumora.core.building.BuildingPlatform building() {
         return building;
     }
+    /** Texts of the game; null: every key is its own text ({@link LanguageFiles} has the real ones). */
+    public Translations translations;
     /** What game().inWorld() reports (tests of in-world widgets). */
     public boolean inWorld;
     /** The own player (game().player()), null for none. */
@@ -183,6 +185,9 @@ public final class FakePlatform implements Platform {
 
     @Override
     public Translations translations() {
+        if (translations != null) {
+            return translations;
+        }
         return new Translations() {
             @Override
             public String translate(String key, Object... args) {

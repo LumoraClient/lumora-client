@@ -115,9 +115,10 @@ final class ReleaseStore implements AutoCloseable {
 
     // ---------------------------------------------------------------- who may do what
 
-    /** The role of an account; someone who never used Lumora Social has the normal one. */
+    /** The role of an account; someone who never used Lumora Social or is banned has the normal one. */
     String role(String uuid) throws SQLException {
-        return tx(c -> strings(c, "SELECT role FROM users WHERE uuid = ?", uuid)).stream().findFirst().orElse("user");
+        return tx(c -> strings(c, "SELECT CASE WHEN status = 'banned' THEN 'user' ELSE role END FROM users WHERE uuid = ?", uuid))
+                .stream().findFirst().orElse("user");
     }
 
     Set<String> permissions(String role) throws SQLException {
@@ -149,6 +150,17 @@ final class ReleaseStore implements AutoCloseable {
             boolean ok = update(c, "UPDATE users SET role = ? WHERE uuid = ?", role, player) == 1;
             if (ok) {
                 audit(c, null, "set_role", player, role);
+            }
+            return ok;
+        });
+    }
+
+    /** Bans an account from Lumora Social or lifts the ban; false if the account does not exist. */
+    boolean setBanned(String player, boolean banned) throws SQLException {
+        return tx(c -> {
+            boolean ok = update(c, "UPDATE users SET status = ? WHERE uuid = ?", banned ? "banned" : "active", player) == 1;
+            if (ok) {
+                audit(c, null, banned ? "ban" : "unban", player, null);
             }
             return ok;
         });

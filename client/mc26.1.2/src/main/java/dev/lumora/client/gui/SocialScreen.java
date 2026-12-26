@@ -77,7 +77,7 @@ public final class SocialScreen extends Screen {
 
     @Override
     public boolean charTyped(CharacterEvent e) {
-        return view.charTyped((char) e.codepoint()) || super.charTyped(e);
+        return view.codePointTyped(e.codepoint()) || super.charTyped(e);
     }
 
     @Override

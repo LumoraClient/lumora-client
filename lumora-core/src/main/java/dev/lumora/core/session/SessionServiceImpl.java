@@ -2,6 +2,7 @@ package dev.lumora.core.session;
 
 import dev.lumora.api.session.SessionService;
 import dev.lumora.core.social.GameSession;
+import dev.lumora.core.social.SocialTexts;
 import dev.lumora.social.MojangSession;
 
 import java.io.IOException;
@@ -21,14 +22,17 @@ public final class SessionServiceImpl implements SessionService {
 
     private final Supplier<Optional<GameSession>> session;
     private final Joiner joiner;
+    private final SocialTexts texts;
 
-    public SessionServiceImpl(Supplier<Optional<GameSession>> session) {
-        this(session, MojangSession::join);
+    /** @param texts for the messages of failures, which addons show to the player */
+    public SessionServiceImpl(Supplier<Optional<GameSession>> session, SocialTexts texts) {
+        this(session, MojangSession::join, texts);
     }
 
-    public SessionServiceImpl(Supplier<Optional<GameSession>> session, Joiner joiner) {
+    public SessionServiceImpl(Supplier<Optional<GameSession>> session, Joiner joiner, SocialTexts texts) {
         this.session = session;
         this.joiner = joiner;
+        this.texts = texts;
     }
 
     static UUID parse(String uuid) {
@@ -55,11 +59,15 @@ public final class SessionServiceImpl implements SessionService {
         if (serverHash == null || serverHash.isBlank() || serverHash.length() > 64) {
             throw new IllegalArgumentException("invalid server hash");
         }
-        GameSession s = session.get().orElseThrow(() -> new IOException("Keine Minecraft-Sitzung (nicht angemeldet)."));
+        GameSession s = session.get().orElseThrow(() -> new IOException(texts.text("client.no_session")));
         UUID id = parse(s.uuid());
         if (id == null) {
-            throw new IOException("Keine gültige Minecraft-Sitzung.");
+            throw new IOException(texts.text("session.invalid"));
         }
-        joiner.join(s.accessToken().get(), id.toString().replace("-", ""), serverHash);
+        try {
+            joiner.join(s.accessToken().get(), id.toString().replace("-", ""), serverHash);
+        } catch (MojangSession.SessionException e) {
+            throw new IOException(texts.text(e.text), e);
+        }
     }
 }

@@ -21,7 +21,8 @@ Kennzeichnung: **[vorhanden]** läuft heute, **[Ausbau]** wird erweitert, **[neu
 
 ### Fehler, die vor dem Ausbau weg müssen
 
-Alle sind im Code nachvollzogen. Ausgeführt wurde keiner, Phase 0 beginnt deshalb mit Tests, die sie zeigen.
+Alle sind im Code nachvollzogen und mit Phase 0 behoben, jeweils mit Test. Was sich dadurch geändert hat, steht in
+[SOCIAL.md](SOCIAL.md). Offen bleibt aus F9 nur die Liste aktiver Sitzungen (kommt mit der Geräteverwaltung in Phase 3).
 
 | Nr. | Fehler |
 |---|---|
@@ -109,37 +110,37 @@ kleinen Verbindungspool und nie unter einer globalen Sperre. Nachrichten liegen 
 
 ## 3. Datenbankmodell
 
-PostgreSQL, neue Migrationen `V5` bis `V11`. Vorhandene Tabellen bleiben, `messages` läuft aus. Zeiten sind Millisekunden, UUIDs
+PostgreSQL, neue Migrationen `V6` bis `V12` (`V5` kam schon mit Phase 0: laufende Nachrichten-IDs, Nonce je Nachricht). Vorhandene Tabellen bleiben, `messages` läuft aus. Zeiten sind Millisekunden, UUIDs
 `CHAR(32)`, alle Fremdschlüssel auf `users` löschen mit.
 
 | Migration | Tabellen | Inhalt |
 |---|---|---|
-| `V5` Fundament | `settings_global` | Schlüssel, Wert, geändert von, geändert am |
+| `V6` Fundament | `settings_global` | Schlüssel, Wert, geändert von, geändert am |
 | | `account_sanctions` | Konto, Art (Verwarnung, Stumm, Sperre), Grund, von, bis |
 | | `deletion_jobs` | Konto, beantragt, fällig |
-| `V6` Freunde | `friend_requests` | neu: `expires`, `state` |
+| `V7` Freunde | `friend_requests` | neu: `expires`, `state` |
 | | `friend_request_cooldowns` | von, an, bis |
 | | `friend_meta` | Besitzer, Freund, Favorit, angeheftet, Position, Farbe, **Notiz und Tags verschlüsselt** |
 | | `friend_groups`, `friend_group_members` | eigene Ordner, Name verschlüsselt |
 | | `user_privacy` | Konto, Einstellung, Stufe |
 | | `user_privacy_exceptions` | Konto, Spieler, Einstellung, erlaubt oder verboten |
 | | `user_status` | Text, Emoji, gültig bis |
-| `V7` Geräte | `user_identities` | Konto, öffentlicher Identitätsschlüssel, Version, seit |
+| `V8` Geräte | `user_identities` | Konto, öffentlicher Identitätsschlüssel, Version, seit |
 | | `user_devices` | Gerät, Name, öffentlicher Schlüssel, Signatur der Identität, Art, zuletzt aktiv, widerrufen am |
 | | `key_packages` | Gerät, KeyPackage, Notfall-Paket ja/nein, gültig bis |
 | | `recovery_blobs` | Konto, Geheimtext, Version |
-| `V8` Nachrichten | `mls_groups` | Unterhaltung, aktuelle Epoche, Neuverschlüsselung nötig |
+| `V9` Nachrichten | `mls_groups` | Unterhaltung, aktuelle Epoche, Neuverschlüsselung nötig |
 | | `mls_commits` | Unterhaltung, Epoche (**eindeutig**), Commit, Absendergerät, Zeit |
 | | `mls_welcomes` | Zielgerät, Unterhaltung, Welcome, gültig bis |
 | | `encrypted_messages` | ID, Unterhaltung, Epoche, Absendergerät, Geheimtext, Größe, Zeit, gültig bis |
 | | `message_deliveries` | Nachricht, Zielgerät, zugestellt am |
 | | `conversation_members` | neu: `archived`, `joined`, `left`, `role` |
-| `V9` Gruppen, Party | `group_invites`, `group_links` | Einladungen; Links nur als Hash, mit Ablauf und Höchstzahl |
+| `V10` Gruppen, Party | `group_invites`, `group_links` | Einladungen; Links nur als Hash, mit Ablauf und Höchstzahl |
 | | `role_permissions_group` | Rolle, einzelnes Recht |
 | | `parties`, `party_members`, `party_invites` | überstehen einen Neustart, laufen bei Inaktivität ab |
-| `V10` Dateien | `attachments` | ID, Größe, Hash des Geheimtexts, gültig bis |
+| `V11` Dateien | `attachments` | ID, Größe, Hash des Geheimtexts, gültig bis |
 | | `upload_quota` | Konto, Tag, Bytes |
-| `V11` Profile, Moderation | `user_profiles`, `profile_links` | Beschreibung, Gestaltung, Verknüpfungen |
+| `V12` Profile, Moderation | `user_profiles`, `profile_links` | Beschreibung, Gestaltung, Verknüpfungen |
 | | `notifications` | Konto, Art, Bezug, gelesen, Zeit; **nie Nachrichtentext** |
 | | `user_reports`, `report_evidence` | Meldung, Status, freiwillig übergebene Inhalte mit Löschfrist |
 | | `moderation_actions` | Moderator, Maßnahme, Grund, Zeit |

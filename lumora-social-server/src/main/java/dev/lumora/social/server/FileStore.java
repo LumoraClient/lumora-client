@@ -17,6 +17,7 @@ import java.util.ArrayDeque;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * Files of a server instance in the data directory:
@@ -39,14 +40,19 @@ final class FileStore implements Persistence {
     }
 
     @Override
-    public Map<String, String> ranks() throws IOException {
-        Path f = dir.resolve("ranks.json");
+    public Accounts accounts() throws IOException {
+        return new Accounts(values("ranks.json"), values("banned.json").keySet());
+    }
+
+    /** A flat JSON object with text values; empty if there is no such file. */
+    private Map<String, String> values(String name) throws IOException {
+        Path f = dir.resolve(name);
         Map<String, String> m = new HashMap<>();
         if (Files.isRegularFile(f)) {
             try {
                 Js.object(Files.readString(f, StandardCharsets.UTF_8)).entrySet().forEach(e -> m.put(e.getKey(), e.getValue().getAsString()));
             } catch (RuntimeException e) {
-                throw new IOException("ranks.json: " + e.getMessage(), e);
+                throw new IOException(name + ": " + e.getMessage(), e);
             }
         }
         return m;
@@ -90,12 +96,22 @@ final class FileStore implements Persistence {
     }
 
     @Override
-    public void save(State s) throws IOException {
-        writeAtomically(dir.resolve("state.json"), s.json().toString());
+    public Write prepare(State s) {
+        String json = s.json().toString();
+        return () -> {
+            writeAtomically(dir.resolve("state.json"), json);
+            return Set.of();
+        };
+    }
+
+    /** Messages are written at once. */
+    @Override
+    public Write prepareMessages(long nextMessageId) {
+        return Set::of;
     }
 
     @Override
-    public void append(ChatMessage m) throws IOException {
+    public void append(ChatMessage m, String nonce) throws IOException {
         try (BufferedWriter w = Files.newBufferedWriter(file(m.conv), StandardCharsets.UTF_8, StandardOpenOption.CREATE,
                 StandardOpenOption.APPEND, StandardOpenOption.WRITE)) {
             w.write(m.json().toString());

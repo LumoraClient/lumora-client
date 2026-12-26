@@ -1,8 +1,9 @@
 //! Connection to a Lumora Social server (friends, groups, chat), ported from `dev.lumora.social.SocialClient`:
 //! WebSocket → `hello` with the profile → the server hands out a random server id → [`Join`] proves the account to
 //! Mojang (official session join) → `login` → `welcome` with friends, requests, groups and conversations. No token or
-//! password ever reaches the Lumora server. A lost connection is re-established with backoff (2 s … 60 s); a rejected
-//! login waits for [`Client::reconnect`]. Messages typed while offline stay pending and are sent after the next login.
+//! password ever reaches the Lumora server. A lost connection is re-established with backoff (2 s … 60 s), also when
+//! Mojang could not be asked; a rejected login waits for [`Client::reconnect`]. Messages typed while offline stay
+//! pending and are sent after the next login.
 
 use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicI64, Ordering};
@@ -24,12 +25,14 @@ use super::rules;
 use crate::UiError;
 
 const WATCHDOG: Duration = Duration::from_secs(75);
-const CALL_TIMEOUT: Duration = Duration::from_secs(15);
+/// Short in the tests, which wait for it.
+const CALL_TIMEOUT: Duration = Duration::from_secs(if cfg!(test) { 2 } else { 15 });
 const MAX_MESSAGE: usize = 4_000_000;
 
 /// Official Mojang session join for the server id of this login.
-pub type Join = Box<dyn Fn(String) -> BoxFuture<'static, Result<(), UiError>> + Send + Sync>;
+pub type Join = Box<dyn Fn(String) -> BoxFuture<'static, Result<(), End>> + Send + Sync>;
 type Listener = Box<dyn Fn(&Client, &Event) + Send + Sync>;
+type Answer = oneshot::Sender<Result<Value, UiError>>;
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize)]
 #[serde(rename_all = "lowercase")]
@@ -51,7 +54,7 @@ pub enum Event {
     /// A new message from someone else (for notifications).
     #[serde(skip)]
     Message(ChatMessage),
-    Notice { text: String },
+    Notice { notice: UiError },
     Error { error: UiError },
 }
 
@@ -79,7 +82,10 @@ struct State {
     convs: HashMap<String, Conversation>,
     messages: HashMap<String, Vec<ChatMessage>>,
     complete: HashSet<String>,
-    loading: HashSet<String>,
+    /// The request a conversation waits for.
+    loading: HashMap<String, i64>,
+    /// Why the first page of a conversation is missing.
+    failed: HashMap<String, UiError>,
     pending: Vec<Pending>,
     focused: Option<String>,
 }
@@ -110,19 +116,32 @@ pub struct Chat {
     /// The first message ever is loaded.
     complete: bool,
     loaded: bool,
+    /// The server refused the first page.
+    error: Option<UiError>,
 }
 
-/// Why a connection ended.
-enum End {
+/// Why a connection ended or could not be proven.
+#[derive(Clone, Debug, PartialEq)]
+pub enum End {
+    /// Tried again after a while.
     Lost(UiError),
+    /// Only the player can change that (session, account, version).
     Rejected(UiError),
+}
+
+impl End {
+    pub fn reason(self) -> UiError {
+        match self {
+            End::Lost(e) | End::Rejected(e) => e,
+        }
+    }
 }
 
 /// What the connection has to do after a message.
 enum Next {
     Nothing,
     Join { server_id: String, dev: bool },
-    Rejected(UiError),
+    End(End),
     Online,
 }
 
@@ -130,14 +149,16 @@ fn error(key: &str) -> UiError {
     UiError { key: key.into(), args: Vec::new() }
 }
 
-/// A text the server wrote for the player.
-fn server_text(o: &Value, key: &str, fallback: &str) -> UiError {
-    let s = rules::clean(text(o, key), 200, false);
-    if s.is_empty() {
-        error(fallback)
-    } else {
-        UiError { key: "error.plain".into(), args: vec![s] }
+/// What the server says to the player: the launcher's own text for its code, else (older server, or a code of a newer
+/// one) the plain text in `key`.
+fn server_text(o: &Value, key: &str) -> Option<UiError> {
+    let known = format!("social.server.{}", text(o, "code"));
+    if crate::i18n::known(&known) {
+        let args = list(o, "args", |a| Some(rules::clean(a.as_str().unwrap_or(""), 200, false)));
+        return Some(UiError { key: known, args });
     }
+    let s = rules::clean(text(o, key), 200, false);
+    (!s.is_empty()).then(|| UiError { key: "error.plain".into(), args: vec![s] })
 }
 
 fn describe(e: WsError) -> UiError {
@@ -159,7 +180,7 @@ pub struct Client {
     listener: Listener,
     state: Mutex<State>,
     out: Mutex<Option<mpsc::UnboundedSender<String>>>,
-    calls: Mutex<HashMap<i64, oneshot::Sender<Result<Value, UiError>>>>,
+    calls: Mutex<HashMap<i64, Answer>>,
     rids: AtomicI64,
     retry: Notify,
     closed: CancellationToken,
@@ -192,7 +213,8 @@ impl Client {
                 convs: HashMap::new(),
                 messages: HashMap::new(),
                 complete: HashSet::new(),
-                loading: HashSet::new(),
+                loading: HashMap::new(),
+                failed: HashMap::new(),
                 pending: Vec::new(),
                 focused: None,
             }),
@@ -328,17 +350,21 @@ impl Client {
                     }
                 }
                 Some(joined) = joins.next(), if !joins.is_empty() => match joined {
-                    Ok(()) => self.send(json!({"op": "login"})),
-                    Err(e) => return End::Rejected(e),
+                    Ok(()) => {
+                        self.send(json!({"op": "login"}));
+                    }
+                    Err(end) => return end,
                 },
                 message = stream.next() => {
                     seen = Instant::now();
                     match message {
                         Some(Ok(Message::Text(t))) => match self.handle(t.as_str()) {
                             Next::Nothing => {}
-                            Next::Join { dev: true, .. } => self.send(json!({"op": "login"})),
+                            Next::Join { dev: true, .. } => {
+                                self.send(json!({"op": "login"}));
+                            }
                             Next::Join { server_id, .. } => joins.push((self.join)(server_id)),
-                            Next::Rejected(e) => return End::Rejected(e),
+                            Next::End(end) => return end,
                             Next::Online => log::info!("Lumora Social: online"),
                         },
                         Some(Ok(Message::Close(f))) => {
@@ -359,37 +385,54 @@ impl Client {
         }
     }
 
-    fn send(&self, body: Value) {
-        if let Some(tx) = self.out.lock().unwrap_or_else(|e| e.into_inner()).as_ref() {
-            let _ = tx.send(body.to_string());
-        }
+    /// False without a connection.
+    fn send(&self, body: Value) -> bool {
+        self.out.lock().unwrap_or_else(|e| e.into_inner()).as_ref().is_some_and(|tx| tx.send(body.to_string()).is_ok())
     }
 
+    fn calls(&self) -> MutexGuard<'_, HashMap<i64, Answer>> {
+        self.calls.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// Whoever waits for an answer learns that the connection is gone.
     fn fail_calls(&self) {
-        let calls = std::mem::take(&mut *self.calls.lock().unwrap_or_else(|e| e.into_inner()));
-        for (_, tx) in calls {
-            let _ = tx.send(Err(error("social.error.disconnected")));
-        }
+        self.calls().clear();
     }
 
-    /// Sends a request and waits for the server's answer.
-    pub async fn call(&self, mut body: Value) -> Result<Value, UiError> {
-        if self.status() != Status::Online {
-            return Err(error("social.error.not_connected"));
-        }
-        let rid = self.rids.fetch_add(1, Ordering::Relaxed);
+    fn next_rid(&self) -> i64 {
+        self.rids.fetch_add(1, Ordering::Relaxed)
+    }
+
+    /// Sends a request right away; the answer comes through [`Client::answer`].
+    fn request(&self, rid: i64, mut body: Value) -> oneshot::Receiver<Result<Value, UiError>> {
         body["rid"] = rid.into();
         let (tx, rx) = oneshot::channel();
-        self.calls.lock().unwrap_or_else(|e| e.into_inner()).insert(rid, tx);
-        self.send(body);
+        self.calls().insert(rid, tx);
+        if !self.send(body) {
+            self.calls().remove(&rid);
+        }
+        rx
+    }
+
+    async fn answer(&self, rid: i64, rx: oneshot::Receiver<Result<Value, UiError>>) -> Result<Value, UiError> {
         match tokio::time::timeout(CALL_TIMEOUT, rx).await {
             Ok(Ok(r)) => r,
             Ok(Err(_)) => Err(error("social.error.disconnected")),
             Err(_) => {
-                self.calls.lock().unwrap_or_else(|e| e.into_inner()).remove(&rid);
+                self.calls().remove(&rid);
                 Err(error("social.error.no_answer"))
             }
         }
+    }
+
+    /// Sends a request and waits for the server's answer.
+    pub async fn call(&self, body: Value) -> Result<Value, UiError> {
+        if self.status() != Status::Online {
+            return Err(error("social.error.not_connected"));
+        }
+        let rid = self.next_rid();
+        let rx = self.request(rid, body);
+        self.answer(rid, rx).await
     }
 
     // ---- incoming
@@ -399,15 +442,20 @@ impl Client {
         match text(&o, "op") {
             "challenge" => {
                 let id = text(&o, "serverId");
-                if (16..=64).contains(&id.len()) && id.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)) {
-                    return Next::Join { server_id: id.to_string(), dev: flag(&o, "dev") };
+                if !rules::server_id(id) {
+                    log::warn!("Lumora Social: the server asked for an unsafe sign-in");
+                    return Next::End(End::Lost(error("social.error.bad_challenge")));
                 }
+                return Next::Join { server_id: id.to_string(), dev: flag(&o, "dev") };
             }
             "welcome" => {
                 self.welcome(&o);
                 return Next::Online;
             }
-            "rejected" => return Next::Rejected(server_text(&o, "reason", "social.error.rejected")),
+            "rejected" => {
+                let e = server_text(&o, "reason").unwrap_or_else(|| error("social.error.rejected"));
+                return Next::End(if flag(&o, "retry") { End::Lost(e) } else { End::Rejected(e) });
+            }
             // the own rank changed
             "self" => {
                 if let Some(me) = o.get("self").and_then(Profile::read) {
@@ -446,6 +494,7 @@ impl Client {
                     s.convs.remove(&conv);
                     s.messages.remove(&conv);
                     s.complete.remove(&conv);
+                    s.failed.remove(&conv);
                     s.pending.retain(|p| p.conv != conv);
                 }
                 self.fire(Event::State);
@@ -473,14 +522,13 @@ impl Client {
             }
             "history" => self.history(&o),
             "notice" => {
-                let text = rules::clean(text(&o, "text"), 200, false);
-                if !text.is_empty() {
-                    self.fire(Event::Notice { text });
+                if let Some(notice) = server_text(&o, "text") {
+                    self.fire(Event::Notice { notice });
                 }
             }
             op @ ("ok" | "error") => {
-                let call = self.calls.lock().unwrap_or_else(|e| e.into_inner()).remove(&num(&o, "rid"));
-                let failed = (op == "error").then(|| server_text(&o, "message", "common.failed"));
+                let call = self.calls().remove(&num(&o, "rid"));
+                let failed = (op == "error").then(|| server_text(&o, "message").unwrap_or_else(|| error("common.failed")));
                 match (call, failed) {
                     (Some(tx), Some(e)) => drop(tx.send(Err(e))),
                     (Some(tx), None) => drop(tx.send(Ok(o))),
@@ -509,6 +557,7 @@ impl Client {
             s.messages.clear();
             s.complete.clear();
             s.loading.clear();
+            s.failed.clear();
             s.status = Status::Online;
             s.status_text = None;
             for p in &mut s.pending {
@@ -548,9 +597,10 @@ impl Client {
 
     fn history(&self, o: &Value) {
         let conv = text(o, "conv").to_string();
-        let focused = {
+        let (rid, focused) = {
             let mut s = self.state();
-            s.loading.remove(&conv);
+            let rid = s.loading.remove(&conv);
+            s.failed.remove(&conv);
             let l = s.messages.entry(conv.clone()).or_default();
             for m in list(o, "messages", ChatMessage::read) {
                 if m.conv == conv {
@@ -560,8 +610,12 @@ impl Client {
             if flag(o, "complete") {
                 s.complete.insert(conv.clone());
             }
-            s.focused.as_deref() == Some(conv.as_str())
+            (rid, s.focused.as_deref() == Some(conv.as_str()))
         };
+        // an older server sends no `ok` after it: nobody waits any longer
+        if let Some(rid) = rid {
+            self.calls().remove(&rid);
+        }
         self.conversation_changed(&conv);
         if focused {
             self.mark_read(&conv);
@@ -587,10 +641,11 @@ impl Client {
 
     /// The server confirms with the message itself (`msg` with the nonce); an `error` answer marks it as failed.
     fn send_pending(self: &Arc<Self>, p: &Pending) {
-        let (client, p) = (self.clone(), p.clone());
-        let body = json!({"op": "msg.send", "conv": p.conv, "text": p.text, "nonce": p.nonce});
+        let (client, p, rid) = (self.clone(), p.clone(), self.next_rid());
+        // sent here, not by the task: several messages keep their order
+        let rx = self.request(rid, json!({"op": "msg.send", "conv": p.conv, "text": p.text, "nonce": p.nonce}));
         tauri::async_runtime::spawn(async move {
-            let Err(e) = client.call(body).await else { return };
+            let Err(e) = client.answer(rid, rx).await else { return };
             if let Some(mine) = client.state().pending.iter_mut().find(|x| x.nonce == p.nonce) {
                 mine.error = Some(e);
             }
@@ -598,32 +653,70 @@ impl Client {
         });
     }
 
-    /// Sends a failed message again.
+    /// Sends a failed message again. It keeps its place and its nonce, by which the server knows a message it already has.
     pub fn retry_message(self: &Arc<Self>, nonce: &str) {
         let p = {
             let mut s = self.state();
-            let i = s.pending.iter().position(|p| p.nonce == nonce && p.error.is_some());
-            i.map(|i| s.pending.remove(i))
+            let Some(p) = s.pending.iter_mut().find(|p| p.nonce == nonce && p.error.is_some()) else { return };
+            p.error = None;
+            p.clone()
         };
-        if let Some(p) = p {
-            self.send_message(&p.conv, &p.text);
+        self.conversation_changed(&p.conv);
+        if self.status() == Status::Online {
+            self.send_pending(&p);
         }
     }
 
     /// Asks for the page before the oldest loaded message (the newest page when nothing is loaded).
-    pub fn load_history(&self, conv: &str) {
+    pub fn load_history(self: &Arc<Self>, conv: &str) {
+        let rid = self.next_rid();
         let before = {
             let mut s = self.state();
-            if s.status != Status::Online || s.complete.contains(conv) || !s.loading.insert(conv.to_string()) {
+            if s.status != Status::Online || s.complete.contains(conv) || s.loading.contains_key(conv) {
                 return;
             }
+            s.loading.insert(conv.to_string(), rid);
+            s.failed.remove(conv);
             s.messages.get(conv).and_then(|l| l.first()).map_or(0, |m| m.id)
         };
-        self.send(json!({"op": "msg.history", "conv": conv, "before": before, "limit": rules::HISTORY_PAGE}));
+        let rx = self.request(rid, json!({"op": "msg.history", "conv": conv, "before": before, "limit": rules::HISTORY_PAGE}));
+        let (client, conv) = (self.clone(), conv.to_string());
+        tauri::async_runtime::spawn(async move {
+            // no answer or no connection any more only ends the waiting; what the server says is shown
+            let refused = match tokio::time::timeout(CALL_TIMEOUT, rx).await {
+                Ok(Ok(Err(e))) => Some(e),
+                _ => None,
+            };
+            client.calls().remove(&rid);
+            client.history_ended(&conv, rid, refused);
+        });
+    }
+
+    /// The request for a page is over; one that was answered with the page is no longer known here.
+    fn history_ended(&self, conv: &str, rid: i64, refused: Option<UiError>) {
+        let error = {
+            let mut s = self.state();
+            if s.loading.get(conv) != Some(&rid) {
+                return;
+            }
+            s.loading.remove(conv);
+            let Some(e) = refused else { return };
+            if s.messages.contains_key(conv) {
+                Some(e)
+            } else {
+                s.failed.insert(conv.to_string(), e);
+                None
+            }
+        };
+        match error {
+            // the chat is there, only older messages are missing
+            Some(error) => self.fire(Event::Error { error }),
+            None => self.conversation_changed(conv),
+        }
     }
 
     /// The conversation on screen; its new messages are marked read right away. None when none is shown.
-    pub fn focus(&self, conv: Option<String>) {
+    pub fn focus(self: &Arc<Self>, conv: Option<String>) {
         let load = {
             let mut s = self.state();
             s.focused = conv.clone();
@@ -689,7 +782,13 @@ impl Client {
             pending: s.pending.iter().filter(|p| p.conv == conv).cloned().collect(),
             complete: s.complete.contains(conv),
             loaded: messages.is_some(),
+            error: s.failed.get(conv).cloned(),
         }
+    }
+
+    /// The player does not want to be disturbed.
+    pub fn busy(&self) -> bool {
+        self.state().presence_mode == "busy"
     }
 
     /// Who wrote and where, for a notification: ("Alex", group name); None when the conversation is muted.

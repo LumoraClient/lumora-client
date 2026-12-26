@@ -57,6 +57,23 @@ class SocialBasicsTest {
     }
 
     @Test
+    void onlyTheExactConversationIdCounts() {
+        String dm = Conv.dm(B, A);
+        assertEquals("dm:" + A + ":" + B, dm);
+        assertTrue(Conv.isDm(dm));
+        assertEquals(B, Conv.other(dm, A));
+        for (String bad : List.of("dm:" + B + ":" + A, "dm:" + A + ":" + A, "dm:" + A + "|" + B, "dm:" + A + ":" + B.toUpperCase(java.util.Locale.ROOT),
+                "dm:" + A + ":" + "z".repeat(32), dm + "0", "dm:")) {
+            assertFalse(Conv.isDm(bad), bad);
+            assertNull(Conv.other(bad, A), bad);
+        }
+        assertEquals("abc123", Conv.groupId("g:abc123"));
+        for (String bad : List.of("g:", "g:A", "g:a|b", "g:a b", "g:" + "a".repeat(25), "x:abc")) {
+            assertNull(Conv.groupId(bad), bad);
+        }
+    }
+
+    @Test
     void endpointsRequireTlsOutsideTheLocalNetwork() {
         assertEquals(URI.create("wss://chat.example.com:443/"), Endpoint.parse("chat.example.com"));
         assertEquals(URI.create("ws://192.168.0.10:25600/"), Endpoint.parse("192.168.0.10"));

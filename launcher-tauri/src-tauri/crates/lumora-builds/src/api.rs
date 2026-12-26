@@ -161,7 +161,8 @@ impl ReleaseApi {
         }
     }
 
-    /// Starts a sign-in: the random server id that the account joins at Mojang, as for an online-mode server.
+    /// Starts a sign-in: the random server id that the account joins at Mojang, as for an online-mode server. The hash of
+    /// a Minecraft server has at most 41 characters: an id that could be one is refused.
     pub async fn challenge(&self, name: &str) -> Result<String> {
         #[derive(Deserialize)]
         #[serde(rename_all = "camelCase")]
@@ -169,6 +170,10 @@ impl ReleaseApi {
             server_id: String,
         }
         let c: Challenge = self.post("session/challenge", &serde_json::json!({ "name": name })).await?;
+        let hex = c.server_id.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'));
+        if !hex || !(42..=64).contains(&c.server_id.len()) {
+            return Err(Error::NotAllowed);
+        }
         Ok(c.server_id)
     }
 

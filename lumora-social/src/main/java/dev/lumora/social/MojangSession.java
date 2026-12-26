@@ -21,13 +21,28 @@ public final class MojangSession {
     private MojangSession() {
     }
 
+    /** The join did not work; {@link #text} is for the player, the message only its code. */
+    public static final class SessionException extends IOException {
+        private static final long serialVersionUID = 1L;
+
+        public final transient SocialText text;
+        /** Mojang could not be reached or is busy: trying again later helps. False: there is no valid session. */
+        public final boolean temporary;
+
+        SessionException(SocialText text, boolean temporary, Throwable cause) {
+            super(text.fallback, cause);
+            this.text = text;
+            this.temporary = temporary;
+        }
+    }
+
     /**
      * @param uuid profile UUID without dashes
-     * @throws IOException with a German message when Mojang rejects the session (expired token, no license)
+     * @throws SessionException when Mojang rejects the session (expired token, no license) or cannot answer right now
      */
     public static void join(String accessToken, String uuid, String serverId) throws IOException {
         if (accessToken == null || accessToken.isBlank()) {
-            throw new IOException("Keine Minecraft-Sitzung (nicht angemeldet).");
+            throw new SessionException(SocialText.client("no_session"), false, null);
         }
         String body = Js.obj().put("accessToken", accessToken).put("selectedProfile", uuid).put("serverId", serverId).toString();
         HttpRequest req = HttpRequest.newBuilder(JOIN).timeout(Duration.ofSeconds(15))
@@ -38,17 +53,19 @@ public final class MojangSession {
             res = HTTP.send(req, HttpResponse.BodyHandlers.discarding());
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
-            throw new IOException("Abgebrochen", e);
+            throw new SessionException(SocialText.client("cancelled"), true, e);
+        } catch (IOException e) {
+            throw new SessionException(SocialText.client("mojang_unreachable"), true, e);
         }
         if (res.statusCode() == 204 || res.statusCode() == 200) {
             return;
         }
         if (res.statusCode() == 403 || res.statusCode() == 401) {
-            throw new IOException("Minecraft-Sitzung abgelaufen oder ungültig. Bitte im Launcher neu anmelden.");
+            throw new SessionException(SocialText.client("session_invalid"), false, null);
         }
         if (res.statusCode() == 429) {
-            throw new IOException("Mojang-Sitzungsdienst: zu viele Anfragen, später erneut versuchen.");
+            throw new SessionException(SocialText.client("mojang_busy"), true, null);
         }
-        throw new IOException("Mojang-Sitzungsdienst antwortet mit HTTP " + res.statusCode() + ".");
+        throw new SessionException(SocialText.client("mojang_http", String.valueOf(res.statusCode())), true, null);
     }
 }

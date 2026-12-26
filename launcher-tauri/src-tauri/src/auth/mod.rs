@@ -83,6 +83,12 @@ impl AuthError {
     fn new(reason: Reason, key: &'static str, args: &[&dyn ToString]) -> Self {
         Self { reason, key, args: args.iter().map(|a| a.to_string()).collect() }
     }
+
+    /// The services did not answer as they should (network, HTTP status): the same sign-in may work later. Everything
+    /// else is a fact about the session or the account.
+    pub fn temporary(&self) -> bool {
+        matches!(self.reason, Reason::Network | Reason::InvalidResponse) || matches!(self.key, "auth.xbl_failed" | "auth.xsts_failed")
+    }
 }
 
 impl std::fmt::Display for AuthError {

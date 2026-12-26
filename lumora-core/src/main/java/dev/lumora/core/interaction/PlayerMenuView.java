@@ -299,6 +299,7 @@ final class PlayerMenuView implements AddonView {
         if (closed) {
             return;
         }
+        owner.texts().frame();
         PlayerMenuLayout<Owned> layout = PlayerMenuLayout.of(owner.registry().visible(target), grouping());
         Slot<Owned> open = layout.category(category);
         if (open == null) {
@@ -364,13 +365,13 @@ final class PlayerMenuView implements AddonView {
         drawHeader(g, onClose(mouseX, mouseY));
         drawCard(g, PAD, HEAD + PAD, LW, cardH, info);
         if (rows.isEmpty()) {
-            g.text(owner.t("Keine Aktionen", "No actions"), lx + 8, HEAD + PAD + 6, MUTED, false);
+            g.text(owner.t("menu.none"), lx + 8, HEAD + PAD + 6, MUTED, false);
         }
         for (int i = 0; i < rows.size(); i++) {
             drawRow(g, rows.get(i), i == selected);
         }
-        String hint = holding ? owner.t("Loslassen: ausführen · Mausrad: wählen", "Release: run · Wheel: choose")
-                : owner.t("Klick: ausführen · Rechtsklick: zurück · Esc: schließen", "Click: run · Right click: back · Esc: close");
+        String hint = holding ? owner.t("menu.hint.hold")
+                : owner.t("menu.hint.click");
         g.push();
         g.translate(PW / 2f, panelH - FOOT);
         g.scale(0.75f);
@@ -382,7 +383,7 @@ final class PlayerMenuView implements AddonView {
     private void drawHeader(HudGraphics g, boolean closeHover) {
         g.roundedRect(PAD, 6, 16, 16, 4, accent(0x50));
         g.centeredText("☺", PAD + 8, 10, TEXT, false);
-        g.text(owner.t("Spieler-Interaktionen", "Player interactions"), PAD + 22, 10, TEXT, false);
+        g.text(owner.t("menu.title"), PAD + 22, 10, TEXT, false);
         int cx = PW - PAD - 16;
         g.card(cx, 6, 16, 16, 4, closeHover ? 0xFF232A38 : 0x00000000, closeHover ? accent(0xFF) : BORDER);
         g.centeredText("✕", cx + 8, 10, closeHover ? TEXT : MUTED, false);
@@ -399,23 +400,23 @@ final class PlayerMenuView implements AddonView {
         }
         PlayerCard c = target.card();
         if (!owner.socialOnline()) {
-            rows.add(new String[] {"Lumora", "offline"});
+            rows.add(new String[] {"Lumora", owner.t("card.offline")});
         } else if (c == null) {
             rows.add(new String[] {"Lumora", "…"});
         } else if (!c.lumora) {
-            rows.add(new String[] {"Lumora", owner.t("nein", "no")});
+            rows.add(new String[] {"Lumora", owner.t("card.no")});
         } else {
-            rows.add(new String[] {"Lumora", owner.t("ja", "yes")});
+            rows.add(new String[] {"Lumora", owner.t("card.yes")});
             if (c.rank.shown()) {
                 rows.add(new String[] {owner.translations().translate("lumora.rank.label"), dev.lumora.core.social.Ranks.name(owner.translations(), c.rank)});
             }
             if (c.friend) {
-                rows.add(new String[] {owner.t("Freund seit", "Friends since"), c.friendSince > 0 ? DATE.format(Instant.ofEpochMilli(c.friendSince)) : "–"});
+                rows.add(new String[] {owner.t("card.friend.since"), c.friendSince > 0 ? DATE.format(Instant.ofEpochMilli(c.friendSince)) : "–"});
             } else {
-                rows.add(new String[] {owner.t("Freund", "Friend"), c.request == PlayerCard.Request.INCOMING ? owner.t("fragt an", "asks you")
-                        : c.request == PlayerCard.Request.OUTGOING ? owner.t("angefragt", "requested") : owner.t("nein", "no")});
+                rows.add(new String[] {owner.t("card.friend"), c.request == PlayerCard.Request.INCOMING ? owner.t("card.friend.asks")
+                        : c.request == PlayerCard.Request.OUTGOING ? owner.t("card.friend.requested") : owner.t("card.no")});
             }
-            rows.add(new String[] {owner.t("Gruppen", "Groups"), c.groups.isEmpty() ? "–" : String.valueOf(c.groups.size())});
+            rows.add(new String[] {owner.t("card.groups"), c.groups.isEmpty() ? "–" : String.valueOf(c.groups.size())});
             if (c.friend && c.presence != null) {
                 rows.add(new String[] {owner.presence(c.presence), null});
             }
@@ -445,7 +446,7 @@ final class PlayerMenuView implements AddonView {
         int yy = y + 54;
         g.centeredText(fit(g, target.name(), w - 10), x + w / 2, yy, TEXT, false);
         yy += 12;
-        String badge = c == null ? null : c.friend ? owner.t("Freund", "Friend") : c.lumora ? "Lumora" : null;
+        String badge = c == null ? null : c.friend ? owner.t("card.friend") : c.lumora ? "Lumora" : null;
         if (badge != null) {
             int bw = g.textWidth(badge) + 12;
             g.roundedRect(x + (w - bw) / 2, yy, bw, 11, 3, accent(0x60));
@@ -456,7 +457,7 @@ final class PlayerMenuView implements AddonView {
         yy += 6;
         // online and ping
         g.roundedRect(x + 9, yy + 1, 6, 6, 3, ONLINE);
-        g.text(target.multiplayer() ? "Online" : owner.t("In deiner Welt", "In your world"), x + 21, yy, TEXT, false);
+        g.text(target.multiplayer() ? owner.t("presence.online") : owner.t("card.world"), x + 21, yy, TEXT, false);
         yy += 12;
         if (target.multiplayer()) {
             int ping = owner.latency(target);

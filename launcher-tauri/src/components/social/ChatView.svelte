@@ -110,7 +110,7 @@
 <div class="view" bind:this={view} onscroll={scrolled}>
   <div class="content" bind:this={content}>
     {#if items.length === 0 && social.selected}
-      <div class="empty">{social.chat.loaded ? t("chat.empty") : t("chat.loading")}</div>
+      <div class="empty">{social.chat.loaded ? t("chat.empty") : social.chat.error ? te(social.chat.error) : t("chat.loading")}</div>
     {/if}
     {#each items as it (it.key)}
       {#if it.kind === "day"}

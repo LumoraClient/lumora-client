@@ -18,7 +18,7 @@ use serde_json::{json, Value};
 use tauri::{AppHandle, Emitter, Manager, State};
 
 use crate::{toast, AppState, UiError};
-use client::{Chat, Client, Event, Snapshot, Status};
+use client::{Chat, Client, End, Event, Snapshot, Status};
 use model::Profile;
 
 /// The Lumora backend every client connects to (TLS, Let's Encrypt certificate).
@@ -67,7 +67,7 @@ fn target(state: &AppState) -> Option<(String, Profile)> {
 }
 
 /// (Re)creates the connection after a start or a change of the account; after a new sign-in with the same account a
-/// rejected login is tried again.
+/// rejected or failed login is tried again.
 pub fn apply(app: &AppHandle) {
     let state = app.state::<AppState>();
     let target = target(&state);
@@ -75,7 +75,7 @@ pub fn apply(app: &AppHandle) {
         let mut slot = state.social.client.lock().unwrap_or_else(|e| e.into_inner());
         if let (Some(c), Some((url, me))) = (slot.as_ref(), &target) {
             if c.is_for(url, &me.uuid) {
-                if c.status() == Status::Rejected {
+                if matches!(c.status(), Status::Rejected | Status::Offline) {
                     c.reconnect();
                 }
                 return;
@@ -100,26 +100,38 @@ pub fn apply(app: &AppHandle) {
 }
 
 /// The official session join: tells Mojang that this account joins `server_id`; the Lumora server then asks Mojang
-/// (`hasJoined`) and learns nothing but the public profile.
-pub(crate) async fn prove(app: &AppHandle, uuid: &str, server_id: &str) -> CmdResult<()> {
+/// (`hasJoined`) and learns nothing but the public profile. A failure that may pass by itself is `Lost`; `Rejected` needs
+/// the player.
+pub(crate) async fn prove(app: &AppHandle, uuid: &str, server_id: &str) -> Result<(), End> {
     let state = app.state::<AppState>();
     let err = |key: &str| UiError { key: key.into(), args: Vec::new() };
     let session = crate::fresh_session(&state).await.map_err(|e| {
         log::warn!("Lumora Social: session renewal failed: {e}");
-        err("social.session_expired")
+        if e.temporary() {
+            End::Lost(UiError { key: e.key.into(), args: e.args })
+        } else {
+            End::Rejected(err("social.session_expired"))
+        }
     })?;
-    let session = session.filter(|s| rules::uuid(&s.uuid).as_deref() == Some(uuid)).ok_or_else(|| err("social.no_session"))?;
-    let token = session.access_token.as_deref().filter(|t| !t.is_empty()).ok_or_else(|| err("social.no_session"))?;
+    let missing = || End::Rejected(err("social.no_session"));
+    let session = session.filter(|s| rules::uuid(&s.uuid).as_deref() == Some(uuid)).ok_or_else(missing)?;
+    let token = session.access_token.as_deref().filter(|t| !t.is_empty()).ok_or_else(missing)?;
     let body = json!({"accessToken": token, "selectedProfile": uuid, "serverId": server_id});
     let r = state.http.post(JOIN).timeout(Duration::from_secs(15)).json(&body).send().await.map_err(|e| {
         log::warn!("Lumora Social: session service not reachable: {}", e.without_url());
-        err("social.error.mojang_unreachable")
+        End::Lost(err("social.error.mojang_unreachable"))
     })?;
-    match r.status().as_u16() {
+    joined(r.status().as_u16())
+}
+
+/// What the HTTP status of the session join means.
+fn joined(status: u16) -> Result<(), End> {
+    let err = |key: &str, args| UiError { key: key.into(), args };
+    match status {
         200 | 204 => Ok(()),
-        401 | 403 => Err(err("social.session_expired")),
-        429 => Err(err("social.error.mojang_busy")),
-        code => Err(UiError { key: "social.error.mojang_http".into(), args: vec![code.to_string()] }),
+        401 | 403 => Err(End::Rejected(err("social.session_expired", Vec::new()))),
+        429 => Err(End::Lost(err("social.error.mojang_busy", Vec::new()))),
+        code => Err(End::Lost(err("social.error.mojang_http", vec![code.to_string()]))),
     }
 }
 
@@ -130,9 +142,9 @@ fn on_event(app: &AppHandle, client: &Client, event: &Event) {
     notify(app, client, event);
 }
 
-/// Windows notification for new messages and requests while the window is not in front.
+/// Windows notification for new messages and requests while the window is not in front and the player is not busy.
 fn notify(app: &AppHandle, client: &Client, event: &Event) {
-    if !matches!(event, Event::Message(_) | Event::Notice { .. }) || crate::shell::in_front(app) {
+    if !matches!(event, Event::Message(_) | Event::Notice { .. }) || client.busy() || crate::shell::in_front(app) {
         return;
     }
     let (config, _) = app.state::<AppState>().game.config();
@@ -146,7 +158,10 @@ fn notify(app: &AppHandle, client: &Client, event: &Event) {
             let title = group.map_or(who.clone(), |g| format!("{who} · {g}"));
             toast::show(app, &title, &shortened(&m.text));
         }
-        Event::Notice { text } if level != "messages" => toast::show(app, &crate::i18n::t("social.brand", &[]), text),
+        Event::Notice { notice } if level != "messages" => {
+            let text = crate::i18n::t(&notice.key, &notice.args.iter().map(String::as_str).collect::<Vec<_>>());
+            toast::show(app, &crate::i18n::t("social.brand", &[]), &text);
+        }
         _ => {}
     }
 }

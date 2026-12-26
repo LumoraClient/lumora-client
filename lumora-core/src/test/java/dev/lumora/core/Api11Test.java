@@ -237,19 +237,20 @@ class Api11Test {
     void sessionHidesTheTokenAndJoinsWithUndashedUuid() throws Exception {
         UUID id = UUID.fromString("069a79f4-44e9-4726-a5be-fca90e38aaf5");
         List<String> joins = new ArrayList<>();
+        var texts = new dev.lumora.core.social.SocialTexts(platform.translations());
         var service = new dev.lumora.core.session.SessionServiceImpl(
                 () -> Optional.of(new GameSession("Notch", id.toString().replace("-", ""), () -> "token-123")),
-                (token, uuid, hash) -> joins.add(token + "/" + uuid + "/" + hash));
+                (token, uuid, hash) -> joins.add(token + "/" + uuid + "/" + hash), texts);
         assertEquals(new SessionService.Profile(id, "Notch"), service.profile().orElseThrow());
         service.joinServer("-1a2b");
         assertEquals(List.of("token-123/069a79f444e94726a5befca90e38aaf5/-1a2b"), joins);
         assertThrows(IllegalArgumentException.class, () -> service.joinServer(""));
 
         var dashed = new dev.lumora.core.session.SessionServiceImpl(
-                () -> Optional.of(new GameSession("Notch", id.toString(), () -> "t")), (t, u, h) -> { });
+                () -> Optional.of(new GameSession("Notch", id.toString(), () -> "t")), (t, u, h) -> { }, texts);
         assertEquals(id, dashed.profile().orElseThrow().id(), "1.20+ reports UUIDs with dashes");
 
-        var none = new dev.lumora.core.session.SessionServiceImpl(Optional::empty, (t, u, h) -> fail("no join without session"));
+        var none = new dev.lumora.core.session.SessionServiceImpl(Optional::empty, (t, u, h) -> fail("no join without session"), texts);
         assertTrue(none.profile().isEmpty());
         assertThrows(IOException.class, () -> none.joinServer("abc"));
     }

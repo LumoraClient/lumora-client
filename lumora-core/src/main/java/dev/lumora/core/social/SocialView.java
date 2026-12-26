@@ -8,6 +8,7 @@ import dev.lumora.social.Endpoint;
 import dev.lumora.social.Rules;
 import dev.lumora.social.SkinFaces;
 import dev.lumora.social.SocialClient;
+import dev.lumora.social.SocialText;
 import dev.lumora.social.model.ChatMessage;
 import dev.lumora.social.model.ConversationInfo;
 import dev.lumora.social.model.Friend;
@@ -60,6 +61,8 @@ public final class SocialView {
     static final int OWN = 0xFF2D518F;
     static final int SELECTED = 0xFF213552;
     static final int BADGE = 0xFF3B82F6;
+    /** Areas are cut to the visible part of the list they are drawn in; without one everything is visible. */
+    private static final int OPEN = 1 << 20;
     private static final DateTimeFormatter TIME = DateTimeFormatter.ofPattern("HH:mm", Locale.GERMANY);
 
     private record Hit(int x1, int y1, int x2, int y2, Runnable action) {
@@ -68,10 +71,11 @@ public final class SocialView {
         }
     }
 
-    /** Minimal single-line text field. */
+    /** Minimal single-line text field. The cursor never stands inside a character of two UTF-16 units (emoji). */
     static final class Field {
         final StringBuilder text = new StringBuilder();
         int cursor;
+        /** Longest text in characters (code points), like the limits of {@link Rules}. */
         final int max;
 
         Field(int max) {
@@ -79,11 +83,32 @@ public final class SocialView {
         }
 
         void insert(String s) {
-            for (int i = 0; i < s.length() && text.length() < max; i++) {
-                char c = s.charAt(i);
-                if (c >= 32 && c != 127 && c != '§') {
-                    text.insert(cursor++, c);
+            int room = max - text.codePointCount(0, text.length());
+            for (int i = 0; i < s.length() && room > 0; ) {
+                int c = s.codePointAt(i);
+                i += Character.charCount(c);
+                if (insertable(c)) {
+                    text.insert(cursor, Character.toChars(c));
+                    cursor += Character.charCount(c);
+                    room--;
                 }
+            }
+        }
+
+        /** No control characters, no formatting codes, no half of a surrogate pair. */
+        private static boolean insertable(int c) {
+            return c >= 32 && c != 127 && c != '§' && (c < Character.MIN_SURROGATE || c > Character.MAX_SURROGATE);
+        }
+
+        void left() {
+            if (cursor > 0) {
+                cursor -= Character.charCount(text.codePointBefore(cursor));
+            }
+        }
+
+        void right() {
+            if (cursor < text.length()) {
+                cursor += Character.charCount(text.codePointAt(cursor));
             }
         }
 
@@ -97,7 +122,7 @@ public final class SocialView {
                     from--;
                 }
             } else if (from > 0) {
-                from--;
+                from -= Character.charCount(text.codePointBefore(from));
             }
             text.delete(from, cursor);
             cursor = from;
@@ -105,7 +130,7 @@ public final class SocialView {
 
         void delete() {
             if (cursor < text.length()) {
-                text.deleteCharAt(cursor);
+                text.delete(cursor, cursor + Character.charCount(text.codePointAt(cursor)));
             }
         }
 
@@ -123,8 +148,14 @@ public final class SocialView {
 
     private final LumoraSocial social;
     private final Host host;
-    private final boolean de;
+    private final SocialTexts texts;
+    /** Dates such as "3. Mai 2026" in the language of the texts. */
+    private DateTimeFormatter dates;
     private final List<Hit> hits = new ArrayList<>();
+    /** The visible part of the list being drawn ({@link #clip}). */
+    private int clipX1 = -OPEN, clipY1 = -OPEN, clipX2 = OPEN, clipY2 = OPEN;
+    /** First half of a character typed as two UTF-16 units (0: none). */
+    private char highSurrogate;
     private final Field chatField = new Field(Rules.MESSAGE_MAX);
     private final Field addField = new Field(16);
     private final Field groupField = new Field(Rules.GROUP_NAME_MAX);
@@ -152,15 +183,20 @@ public final class SocialView {
     public SocialView(LumoraSocial social, Host host) {
         this.social = social;
         this.host = host;
-        this.de = social.german();
+        this.texts = social.newTexts();
+        this.dates = DateTimeFormatter.ofPattern("d. MMMM yyyy", texts.dates());
         String open = social.takeOpenConversation();
         if (open != null) {
             select(open); // opened from the player menu (Lumora message)
         }
     }
 
-    private String t(String german, String english) {
-        return de ? german : english;
+    private String t(String key) {
+        return texts.get(key);
+    }
+
+    private String t(String key, String arg) {
+        return texts.get(key, arg);
     }
 
     /** Opens on a conversation (e.g. from a notification); null keeps the automatic choice. */
@@ -191,12 +227,16 @@ public final class SocialView {
     private <T> void run(CompletableFuture<T> f, String success) {
         f.whenComplete((r, e) -> {
             if (e != null) {
-                Throwable c = e instanceof java.util.concurrent.CompletionException && e.getCause() != null ? e.getCause() : e;
-                toast(c.getMessage() == null ? t("Fehlgeschlagen", "Failed") : c.getMessage());
+                toastFailure(e);
             } else if (success != null) {
                 toast(success);
             }
         });
+    }
+
+    private void toastFailure(Throwable e) {
+        String why = texts.reason(e);
+        toast(why.isEmpty() ? t("failed") : why);
     }
 
     private boolean confirmed(String key) {
@@ -260,7 +300,7 @@ public final class SocialView {
     }
 
     /** The nearest end at or before {@code end} that splits neither a surrogate pair nor a formatting code ("§a"). */
-    private static int whole(String s, int end) {
+    static int whole(String s, int end) {
         int e = end;
         if (e > 0 && e < s.length() && Character.isSurrogatePair(s.charAt(e - 1), s.charAt(e))) {
             e--;
@@ -307,11 +347,11 @@ public final class SocialView {
     private String presenceText(Presence p) {
         String v = p.version.isEmpty() ? "" : " · " + p.version;
         return switch (p.state) {
-            case OFFLINE -> "Offline";
-            case LAUNCHER -> t("Online (Launcher)", "Online (launcher)");
-            case MENU -> t("Im Hauptmenü", "In the main menu") + v;
-            case SINGLEPLAYER -> t("Einzelspieler", "Singleplayer") + v;
-            case MULTIPLAYER -> (p.detail.isEmpty() ? t("Mehrspieler", "Multiplayer") : t("Auf ", "On ") + p.detail) + v;
+            case OFFLINE -> t("presence.offline");
+            case LAUNCHER -> t("presence.launcher");
+            case MENU -> t("presence.menu") + v;
+            case SINGLEPLAYER -> t("presence.singleplayer") + v;
+            case MULTIPLAYER -> (p.detail.isEmpty() ? t("presence.multiplayer") : t("presence.server", p.detail)) + v;
         };
     }
 
@@ -350,13 +390,44 @@ public final class SocialView {
         g.text(s, x + (size - g.textWidth(s)) / 2 + 1, y + (size - 8) / 2, c, false);
     }
 
+    /** Starts a list: drawing and clicks only inside this area until {@link #unclip}. */
+    private void clip(HudGraphics g, int x1, int y1, int x2, int y2) {
+        g.enableScissor(x1, y1, x2, y2);
+        clipX1 = x1;
+        clipY1 = y1;
+        clipX2 = x2;
+        clipY2 = y2;
+    }
+
+    private void unclip(HudGraphics g) {
+        g.disableScissor();
+        clipX1 = clipY1 = -OPEN;
+        clipX2 = clipY2 = OPEN;
+    }
+
+    /** Records a clickable area, only the part that is not scrolled out of the list. */
+    private void hit(int x1, int y1, int x2, int y2, Runnable action) {
+        int left = Math.max(x1, clipX1);
+        int top = Math.max(y1, clipY1);
+        int right = Math.min(x2, clipX2);
+        int bottom = Math.min(y2, clipY2);
+        if (left < right && top < bottom) {
+            hits.add(new Hit(left, top, right, bottom, action));
+        }
+    }
+
+    /** Whether the mouse is on the visible part of this area. */
+    private boolean over(int x, int y, int w, int h, int mx, int my) {
+        return mx >= x && mx < x + w && my >= y && my < y + h && mx >= clipX1 && mx < clipX2 && my >= clipY1 && my < clipY2;
+    }
+
     private boolean button(HudGraphics g, int x, int y, int w, int h, String label, int fill, int fg, int mx, int my, Runnable action) {
-        boolean hover = mx >= x && mx < x + w && my >= y && my < y + h;
+        boolean hover = over(x, y, w, h, mx, my);
         if (!dev.lumora.core.extras.ButtonStyleModule.drawViewButton(g, this, label, x, y, w, h, hover)) {
             g.roundedRect(x, y, w, h, 3, hover ? brighten(fill) : fill);
         }
         g.text(label, x + (w - g.textWidth(label)) / 2 + 1, y + (h - 8) / 2, fg, false);
-        hits.add(new Hit(x, y, x + w, y + h, action));
+        hit(x, y, x + w, y + h, action);
         return hover;
     }
 
@@ -389,7 +460,7 @@ public final class SocialView {
             }
         }
         g.disableScissor();
-        hits.add(new Hit(x, y, x + w, y + h, onFocus));
+        hit(x, y, x + w, y + h, onFocus);
     }
 
     private List<String> wrap(HudGraphics g, String key, String text, int max) {
@@ -416,10 +487,13 @@ public final class SocialView {
                     line.setLength(0);
                 }
                 String w = word;
-                while (g.textWidth(w) > max && w.length() > 1) {
+                while (w.length() > 1 && g.textWidth(w) > max) {
                     int cut = w.length() - 1;
                     while (cut > 1 && g.textWidth(w.substring(0, cut)) > max) {
                         cut--;
+                    }
+                    if (Character.isSurrogatePair(w.charAt(cut - 1), w.charAt(cut))) {
+                        cut += cut > 1 ? -1 : 1; // never half a character
                     }
                     out.add(w.substring(0, cut));
                     w = w.substring(cut);
@@ -439,6 +513,10 @@ public final class SocialView {
 
     public void render(HudGraphics g, int width, int height, int mx, int my) {
         hits.clear();
+        if (texts.frame()) { // another language
+            wrapCache.clear();
+            dates = DateTimeFormatter.ofPattern("d. MMMM yyyy", texts.dates());
+        }
         String ps = pendingSelect;
         if (ps != null) {
             pendingSelect = null;
@@ -453,7 +531,7 @@ public final class SocialView {
         SocialClient c = social.client();
         // title bar
         g.text("✦", px + 8, py + 7, LumoraTheme.accent(), false);
-        g.text(t("Freunde & Gruppen", "Friends & groups"), px + 19, py + 7, TEXT, false);
+        g.text(t("title"), px + 19, py + 7, TEXT, false);
         button(g, px + pw - 20, py + 4, 15, 14, "✕", SURFACE_2, MUTED, mx, my, host::close);
         if (c != null) {
             String st;
@@ -464,15 +542,16 @@ public final class SocialView {
                     sc = OK;
                 }
                 case CONNECTING -> {
-                    st = t("Verbinde mit ", "Connecting to ") + Endpoint.display(c.uri()) + "…";
+                    st = t("connecting", Endpoint.display(c.uri()));
                     sc = WARN;
                 }
                 case REJECTED -> {
-                    st = c.statusText();
+                    st = texts.get(c.statusText());
                     sc = FAIL;
                 }
                 default -> {
-                    st = t("Getrennt – neuer Versuch läuft", "Disconnected – retrying") + (c.statusText().isEmpty() ? "" : " (" + c.statusText() + ")");
+                    SocialText why = c.statusText();
+                    st = why.isEmpty() ? t("retrying") : t("retrying") + " (" + texts.get(why) + ")";
                     sc = WARN;
                 }
             }
@@ -481,14 +560,14 @@ public final class SocialView {
             small(g, st, px + pw - 26 - sw, py + 9, sc);
             g.fill(px + pw - 32 - sw, py + 10, px + pw - 29 - sw, py + 13, sc);
             if (c.status() == SocialClient.Status.REJECTED) {
-                button(g, px + pw - 90 - sw, py + 4, 54, 14, t("Erneut", "Retry"), SURFACE_2, TEXT, mx, my, c::reconnect);
+                button(g, px + pw - 90 - sw, py + 4, 54, 14, t("retry"), SURFACE_2, TEXT, mx, my, c::reconnect);
             }
         }
         g.fill(px + 1, py + 21, px + pw - 1, py + 22, BORDER);
         int top = py + 26;
         int bottom = py + ph - 6;
         if (c == null) {
-            List<String> lines = wrap(g, "disabled", social.disabledReason(), Math.min(300, pw - 40));
+            List<String> lines = wrap(g, "disabled", social.disabledReason(texts), Math.min(300, pw - 40));
             int y = top + (bottom - top - lines.size() * 11) / 2;
             for (String l : lines) {
                 g.text(l, px + (pw - g.textWidth(l)) / 2, y, MUTED, false);
@@ -558,20 +637,20 @@ public final class SocialView {
                 + 22 * groups.size() + (groups.isEmpty() ? 22 : 0) + 4;
         int maxScroll = Math.max(0, content - (h - 4));
         sideScroll = Math.max(0, Math.min(maxScroll, sideScroll));
-        g.enableScissor(x + 1, y + 1, x + w - 1, y + h - 1);
+        clip(g, x + 1, y + 1, x + w - 1, y + h - 1);
         int yy = y + 3 - (int) sideScroll;
         if (partyRows > 0) {
             yy = renderParty(g, c, party, invites, x, yy, w, mx, my);
         }
         // friends header
-        small(g, t("FREUNDE", "FRIENDS"), x + 6, yy + 4, MUTED);
+        small(g, t("friends"), x + 6, yy + 4, MUTED);
         button(g, x + w - 17, yy + 1, 13, 11, "+", SURFACE_2, TEXT, mx, my, () -> {
             focus = focus == Focus.ADD_FRIEND ? Focus.CHAT : Focus.ADD_FRIEND;
             addField.clear();
         });
         yy += 14;
         if (focus == Focus.ADD_FRIEND) {
-            field(g, addField, x + 4, yy, w - 8, 16, t("Minecraft-Name, Enter", "Minecraft name, Enter"), true, mx, my, () -> focus = Focus.ADD_FRIEND);
+            field(g, addField, x + 4, yy, w - 8, 16, t("friends.name"), true, mx, my, () -> focus = Focus.ADD_FRIEND);
             yy += 20;
         }
         for (FriendRequest r : requests) {
@@ -579,7 +658,7 @@ public final class SocialView {
             face(g, r.profile.uuid, r.profile.name, x + 5, ry + 3, 16);
             int textW = w - 26 - (r.incoming ? 30 : 16);
             g.text(fit(g, r.profile.name, textW, false), x + 25, ry + 3, TEXT, false);
-            small(g, fit(g, r.incoming ? t("möchte dein Freund sein", "wants to be friends") : t("Anfrage gesendet", "request sent"), textW, true),
+            small(g, fit(g, r.incoming ? t("request.incoming") : t("request.outgoing"), textW, true),
                     x + 25, ry + 13, r.incoming ? LumoraTheme.accentHover() : MUTED);
             int bx = x + w - 16;
             button(g, bx, ry + 5, 12, 12, "✖", 0x55F2555A, FAIL, mx, my, () -> run(c.declineFriend(r.profile.uuid), null));
@@ -589,7 +668,7 @@ public final class SocialView {
             yy += 22;
         }
         if (friends.isEmpty() && requests.isEmpty()) {
-            for (String l : wrap(g, "nofriends", t("Noch keine Freunde. Über + hinzufügen.", "No friends yet. Add one with +."), w - 12)) {
+            for (String l : wrap(g, "nofriends", t("friends.none"), w - 12)) {
                 small(g, l, x + 6, yy + 2, MUTED);
                 yy += 8;
             }
@@ -608,18 +687,18 @@ public final class SocialView {
             yy += 22;
         }
         yy += 6;
-        small(g, t("GRUPPEN", "GROUPS"), x + 6, yy + 4, MUTED);
+        small(g, t("groups"), x + 6, yy + 4, MUTED);
         button(g, x + w - 17, yy + 1, 13, 11, "+", SURFACE_2, TEXT, mx, my, () -> {
             focus = focus == Focus.NEW_GROUP ? Focus.CHAT : Focus.NEW_GROUP;
             groupField.clear();
         });
         yy += 14;
         if (focus == Focus.NEW_GROUP) {
-            field(g, groupField, x + 4, yy, w - 8, 16, t("Gruppenname, Enter", "Group name, Enter"), true, mx, my, () -> focus = Focus.NEW_GROUP);
+            field(g, groupField, x + 4, yy, w - 8, 16, t("groups.name"), true, mx, my, () -> focus = Focus.NEW_GROUP);
             yy += 20;
         }
         if (groups.isEmpty()) {
-            for (String l : wrap(g, "nogroups", t("Noch keine Gruppen. Über + erstellen.", "No groups yet. Create one with +."), w - 12)) {
+            for (String l : wrap(g, "nogroups", t("groups.none"), w - 12)) {
                 small(g, l, x + 6, yy + 2, MUTED);
                 yy += 8;
             }
@@ -633,19 +712,19 @@ public final class SocialView {
             int unread = muted ? 0 : c.unread(conv);
             int textW = w - 30 - (unread > 0 ? 16 : 0);
             g.text(fit(g, gr.name, textW, false), x + 25, yy + 3, TEXT, false);
-            small(g, fit(g, members(gr.members.size()) + (muted ? t(" · stumm", " · muted") : ""), textW, true), x + 25, yy + 13, MUTED);
+            small(g, fit(g, members(gr.members.size()) + (muted ? " · " + t("chat.muted") : ""), textW, true), x + 25, yy + 13, MUTED);
             badge(g, unread, x + w - 6, yy + 6);
             yy += 22;
         }
-        g.disableScissor();
+        unclip(g);
     }
 
     /** Party: invitations to answer, then the members (leader first) and open invitations of your own party. */
     private int renderParty(HudGraphics g, SocialClient c, Party party, List<PartyInvite> invites, int x, int yy, int w, int mx, int my) {
         String me = c.self().uuid;
-        small(g, "PARTY", x + 6, yy + 4, MUTED);
+        small(g, t("party"), x + 6, yy + 4, MUTED);
         if (party != null) {
-            String leave = t("Verlassen", "Leave");
+            String leave = t("party.leave");
             int lw = g.textWidth(leave) + 8;
             button(g, x + w - 4 - lw, yy + 1, lw, 11, leave, SURFACE_2, TEXT, mx, my, () -> run(c.leaveParty(), null));
         }
@@ -654,7 +733,7 @@ public final class SocialView {
             face(g, inv.from.uuid, inv.from.name, x + 5, yy + 3, 16);
             int textW = w - 26 - 30;
             g.text(fit(g, inv.from.name, textW, false), x + 25, yy + 3, TEXT, false);
-            small(g, fit(g, t("lädt dich in die Party ein", "invites you to a party"), textW, true), x + 25, yy + 13, LumoraTheme.accentHover());
+            small(g, fit(g, t("party.invites"), textW, true), x + 25, yy + 13, LumoraTheme.accentHover());
             int bx = x + w - 16;
             button(g, bx, yy + 5, 12, 12, "✖", 0x55F2555A, FAIL, mx, my, () -> run(c.declineParty(inv.id), null));
             button(g, bx - 14, yy + 5, 12, 12, "✔", 0x553DD68C, OK, mx, my, () -> run(c.acceptParty(inv.id), null));
@@ -667,8 +746,8 @@ public final class SocialView {
                 boolean leader = p.uuid.equals(party.leader);
                 face(g, p.uuid, p.name, x + 5, yy + 3, 16);
                 int textW = w - 26 - (lead && !self ? 16 : 4);
-                g.text(fit(g, p.name + (self ? t(" (du)", " (you)") : ""), textW, false), x + 25, yy + 3, TEXT, false);
-                small(g, fit(g, leader ? t("Anführer", "Leader") : t("Mitglied", "Member"), textW, true), x + 25, yy + 13,
+                g.text(fit(g, self ? p.name + " " + t("you") : p.name, textW, false), x + 25, yy + 3, TEXT, false);
+                small(g, fit(g, leader ? t("party.leader") : t("party.member"), textW, true), x + 25, yy + 13,
                         leader ? LumoraTheme.accentHover() : MUTED);
                 if (lead && !self) {
                     button(g, x + w - 16, yy + 5, 12, 12, "✖", 0x55F2555A, FAIL, mx, my, () -> run(c.kickFromParty(p.uuid), null));
@@ -679,7 +758,7 @@ public final class SocialView {
                 face(g, p.uuid, p.name, x + 5, yy + 3, 16);
                 int textW = w - 26 - (lead ? 16 : 4);
                 g.text(fit(g, p.name, textW, false), x + 25, yy + 3, MUTED, false);
-                small(g, fit(g, t("eingeladen", "invited"), textW, true), x + 25, yy + 13, DIM);
+                small(g, fit(g, t("party.invited"), textW, true), x + 25, yy + 13, DIM);
                 if (lead) {
                     button(g, x + w - 16, yy + 5, 12, 12, "✖", 0x55F2555A, FAIL, mx, my, () -> run(c.kickFromParty(p.uuid), null));
                 }
@@ -690,18 +769,19 @@ public final class SocialView {
     }
 
     private String members(int n) {
-        return n + (n == 1 ? t(" Mitglied", " member") : t(" Mitglieder", " members"));
+        String count = Integer.toString(n);
+        return n == 1 ? t("members.one", count) : t("members.many", count);
     }
 
     private void row(HudGraphics g, int x, int y, int w, boolean selectedRow, int mx, int my, Runnable action) {
-        boolean hover = mx >= x + 2 && mx < x + w - 2 && my >= y && my < y + 22 && my >= sideY1 && my < sideY2;
+        boolean hover = over(x + 2, y, w - 4, 22, mx, my);
         if (selectedRow || hover) {
             g.roundedRect(x + 2, y + 1, w - 4, 20, 3, selectedRow ? SELECTED : 0x6616213A);
             if (selectedRow) {
                 g.fill(x + 2, y + 6, x + 3, y + 16, LumoraTheme.accent());
             }
         }
-        hits.add(new Hit(x + 2, Math.max(y, sideY1), x + w - 2, Math.min(y + 22, sideY2), action));
+        hit(x + 2, y, x + w - 2, y + 22, action);
     }
 
     private static void badge(HudGraphics g, int n, int right, int y) {
@@ -720,8 +800,8 @@ public final class SocialView {
         g.card(x, y, w, h, 4, SURFACE, BORDER);
         if (selected == null) {
             String s = c.status() == SocialClient.Status.ONLINE
-                    ? t("Wähle links einen Freund oder eine Gruppe.", "Pick a friend or group on the left.")
-                    : t("Nicht verbunden.", "Not connected.");
+                    ? t("chat.choose")
+                    : t("chat.offline");
             g.text(s, x + (w - g.textWidth(s)) / 2, y + h / 2 - 4, MUTED, false);
             return;
         }
@@ -753,19 +833,18 @@ public final class SocialView {
         int titleW = bxMute - (x + 27) - 4;
         g.text(fit(g, title, titleW, false), x + 27, hy, TEXT, false);
         small(g, fit(g, sub, titleW, true), x + 27, hy + 10, subColor);
-        button(g, bxInfo, hy + 1, bw, 13, infoOpen ? "Info ◂" : "Info ▸", infoOpen ? SELECTED : SURFACE_2, TEXT, mx, my, () -> {
+        button(g, bxInfo, hy + 1, bw, 13, infoOpen ? t("chat.info.open") : t("chat.info.closed"), infoOpen ? SELECTED : SURFACE_2, TEXT, mx, my, () -> {
             infoOpen = !infoOpen;
             picking = false;
         });
         String sel = selected;
-        button(g, bxMute, hy + 1, bw, 13, muted ? t("Ton an", "Unmute") : t("Stumm", "Mute"), SURFACE_2, muted ? WARN : TEXT, mx, my,
+        button(g, bxMute, hy + 1, bw, 13, muted ? t("chat.unmute") : t("chat.mute"), SURFACE_2, muted ? WARN : TEXT, mx, my,
                 () -> run(c.setMuted(sel, !muted), null));
         g.fill(x + 1, y + 23, x + w - 1, y + 24, BORDER);
         // input
         int iy = y + h - 21;
         boolean canSend = gr != null || c.friend(other) != null;
-        field(g, chatField, x + 6, iy, w - 12 - 20, 16, canSend ? t("Nachricht schreiben…", "Write a message…")
-                : t("Ihr seid keine Freunde mehr", "You are no longer friends"), focus == Focus.CHAT, mx, my, () -> focus = Focus.CHAT);
+        field(g, chatField, x + 6, iy, w - 12 - 20, 16, canSend ? t("chat.write") : t("chat.no_friends"), focus == Focus.CHAT, mx, my, () -> focus = Focus.CHAT);
         button(g, x + w - 6 - 17, iy, 17, 16, "➤", LumoraTheme.accent(), 0xFF070B14, mx, my, this::send);
         // info column: beside the chat when both fit, else (small GUI) as an overlay that starts closed
         int columnW = Math.max(120, Math.min(170, (int) (w * 0.42)));
@@ -790,7 +869,7 @@ public final class SocialView {
             if (overlay) {
                 g.fill(ix - 1, y + 24, x + w - 1, iy - 3, SURFACE);
                 // clicks on the overlay background must not reach the messages below
-                hits.add(new Hit(ix, y + 24, x + w - 1, iy - 3, () -> { }));
+                hit(ix, y + 24, x + w - 1, iy - 3, () -> { });
             }
             g.fill(ix, y + 24, ix + 1, iy - 3, BORDER);
             infoX1 = ix + 1;
@@ -813,7 +892,7 @@ public final class SocialView {
             return;
         }
         if (Conv.isDm(selected) && c.friend(Conv.other(selected, c.self().uuid)) == null) {
-            toast(t("Nachrichten gehen nur an Freunde.", "Messages only go to friends."));
+            toast(t("chat.friends_only"));
             return;
         }
         c.send(selected, chatField.value());
@@ -873,14 +952,13 @@ public final class SocialView {
         lastContentHeight = total;
         int maxScroll = Math.max(0, total - view);
         chatScroll = Math.max(0, Math.min(maxScroll, chatScroll));
-        if (chatScroll >= maxScroll - 2 && c.historyLoaded(selected) && !c.historyComplete(selected)) {
-            c.loadHistory(selected);
+        if (chatScroll >= maxScroll - 2 && !c.historyComplete(selected)) {
+            c.loadHistory(selected); // also the first page again if it could not be loaded
         }
         int y = y1 - (maxScroll - (int) chatScroll);
-        g.enableScissor(x1, y1, x2, y2);
+        clip(g, x1, y1, x2, y2);
         if (items.isEmpty()) {
-            String s = c.historyLoaded(selected) ? t("Noch keine Nachrichten. Schreib die erste!", "No messages yet. Write the first one!")
-                    : t("Lade Nachrichten…", "Loading messages…");
+            String s = c.historyLoaded(selected) ? t("chat.empty") : t("chat.loading");
             g.text(s, x1 + (w - g.textWidth(s)) / 2, y1 + 20, MUTED, false);
         }
         y += 4;
@@ -938,14 +1016,14 @@ public final class SocialView {
                 small(g, marks, mxr + smallWidth(g, time), top + bh - 7, it.status == 2 ? 0xFFB5D7FD : it.status == 4 ? FAIL : 0xFFA9BEDC);
             }
             if (it.status == 4) {
-                String tip = t("Nicht gesendet – klicken zum Wiederholen", "Not sent – click to retry");
+                String tip = t("chat.not_sent");
                 small(g, tip, bx + bw - smallWidth(g, tip), top + bh + 2, FAIL);
                 String nonce = it.nonce;
-                hits.add(new Hit(bx, Math.max(top, y1), bx + bw, Math.min(top + bh, y2), () -> c.discardPending(nonce, true)));
+                hit(bx, top, bx + bw, top + bh, () -> c.discardPending(nonce, true));
             }
             y += it.h;
         }
-        g.disableScissor();
+        unclip(g);
         if (chatScroll > 30) {
             button(g, x2 - 22, y2 - 16, 16, 13, "▾", SURFACE_2, TEXT, mx, my, () -> chatScroll = 0);
         }
@@ -954,12 +1032,12 @@ public final class SocialView {
     private String dayLabel(LocalDate d) {
         LocalDate today = LocalDate.now();
         if (d.equals(today)) {
-            return t("HEUTE", "TODAY");
+            return t("chat.today");
         }
         if (d.equals(today.minusDays(1))) {
-            return t("GESTERN", "YESTERDAY");
+            return t("chat.yesterday");
         }
-        return DateTimeFormatter.ofPattern("d. MMMM yyyy", de ? Locale.GERMANY : Locale.ENGLISH).format(d).toUpperCase(Locale.ROOT);
+        return dates.format(d).toUpperCase(Locale.ROOT);
     }
 
     // ------------------------------------------------------------------ info column
@@ -972,7 +1050,7 @@ public final class SocialView {
     private void renderGroupInfo(HudGraphics g, SocialClient c, Group gr, int x, int y, int w, int h, int mx, int my) {
         String me = c.self().uuid;
         boolean manage = gr.canManage(me);
-        g.enableScissor(x, y, x + w, y + h);
+        clip(g, x, y, x + w, y + h);
         int yy = y - (int) infoScroll;
         int start = yy;
         // banner
@@ -987,23 +1065,22 @@ public final class SocialView {
         small(g, members(gr.members.size()), x + 6, yy, MUTED);
         yy += 10;
         // tabs
-        String[] tabs = {t("Übersicht", "Overview"), t("Mitglieder", "Members"), t("Einst.", "Settings")};
         int tw = (w - 8) / 3;
         for (int i = 0; i < 3; i++) {
             int tx = x + 4 + i * tw;
             int idx = i;
             boolean sel = infoTab == i;
-            boolean hover = mx >= tx && mx < tx + tw && my >= yy && my < yy + 13;
-            String label = fit(g, tabs[i], tw - 4, true);
+            boolean hover = over(tx, yy, tw, 13, mx, my);
+            String label = fit(g, i == 0 ? t("info.overview") : i == 1 ? t("info.members") : t("info.settings"), tw - 4, true);
             small(g, label, tx + (tw - smallWidth(g, label)) / 2, yy + 3, sel ? TEXT : hover ? TEXT : MUTED);
             if (sel) {
                 g.fill(tx + 4, yy + 11, tx + tw - 4, yy + 12, LumoraTheme.accent());
             }
-            hits.add(new Hit(tx, Math.max(yy, y), tx + tw, Math.min(yy + 13, y + h), () -> {
+            hit(tx, yy, tx + tw, yy + 13, () -> {
                 infoTab = idx;
                 infoScroll = 0;
                 picking = false;
-            }));
+            });
         }
         yy += 13;
         g.fill(x + 2, yy, x + w - 2, yy + 1, BORDER);
@@ -1011,7 +1088,7 @@ public final class SocialView {
         switch (infoTab) {
             case 1 -> {
                 if (picking) {
-                    yy = infoSection(g, t("FREUND HINZUFÜGEN", "ADD A FRIEND"), x, yy);
+                    yy = infoSection(g, t("info.member.pick"), x, yy);
                     int n = 0;
                     for (Friend f : c.friends()) {
                         if (gr.member(f.profile.uuid) != null) {
@@ -1019,31 +1096,30 @@ public final class SocialView {
                         }
                         n++;
                         int ry = yy;
-                        boolean hover = mx >= x + 2 && mx < x + w - 2 && my >= ry && my < ry + 18;
-                        if (hover) {
+                        if (over(x + 2, ry, w - 4, 18, mx, my)) {
                             g.roundedRect(x + 2, ry, w - 4, 18, 3, SELECTED);
                         }
                         face(g, f.profile.uuid, f.profile.name, x + 5, ry + 2, 14);
                         g.text(fit(g, f.profile.name, w - 30, false), x + 23, ry + 5, TEXT, false);
                         String uuid = f.profile.uuid;
-                        hits.add(new Hit(x + 2, Math.max(ry, y), x + w - 2, Math.min(ry + 18, y + h), () -> {
+                        hit(x + 2, ry, x + w - 2, ry + 18, () -> {
                             picking = false;
                             run(c.addMember(gr.id, uuid), null);
-                        }));
+                        });
                         yy += 19;
                     }
                     if (n == 0) {
-                        for (String l : wrap(g, "pick-none", t("Alle Freunde sind schon in der Gruppe.", "All friends are already in the group."), w - 12)) {
+                        for (String l : wrap(g, "pick-none", t("info.member.none"), w - 12)) {
                             small(g, l, x + 6, yy, MUTED);
                             yy += 8;
                         }
                     }
                     yy += 4;
-                    button(g, x + 6, yy, w - 12, 13, t("Abbrechen", "Cancel"), SURFACE_2, TEXT, mx, my, () -> picking = false);
+                    button(g, x + 6, yy, w - 12, 13, t("cancel"), SURFACE_2, TEXT, mx, my, () -> picking = false);
                     yy += 16;
                 } else {
                     if (manage) {
-                        button(g, x + 6, yy, w - 12, 13, t("+ Mitglied hinzufügen", "+ Add member"), SURFACE_2, TEXT, mx, my, () -> picking = true);
+                        button(g, x + 6, yy, w - 12, 13, t("info.member.add"), SURFACE_2, TEXT, mx, my, () -> picking = true);
                         yy += 17;
                     }
                     List<Member> list = new ArrayList<>(gr.members);
@@ -1062,7 +1138,7 @@ public final class SocialView {
                         }
                         boolean canKick = manage && !self && !m.profile.uuid.equals(gr.owner) && (me.equals(gr.owner) || !gr.canManage(m.profile.uuid));
                         int textW = w - 28 - (canKick ? 14 : 0);
-                        name(g, m.profile, self ? t(" (du)", " (you)") : "", x + 23, yy + 2, textW, TEXT);
+                        name(g, m.profile, self ? " " + t("you") : "", x + 23, yy + 2, textW, TEXT);
                         small(g, fit(g, glyph(r.icon) + " " + r.name, textW, true), x + 23, yy + 11, 0xFF000000 | r.color);
                         if (canKick) {
                             String key = "kick:" + gr.id + m.profile.uuid;
@@ -1070,9 +1146,9 @@ public final class SocialView {
                             String name = m.profile.name;
                             button(g, x + w - 16, yy + 3, 12, 12, "✖", confirming(key) ? 0xAAF2555A : 0x33F2555A, FAIL, mx, my, () -> {
                                 if (confirmed(key)) {
-                                    run(c.kickMember(gr.id, uuid), name + t(" entfernt", " removed"));
+                                    run(c.kickMember(gr.id, uuid), t("removed", name));
                                 } else {
-                                    toast(t("Nochmal klicken, um ", "Click again to remove ") + name + t(" zu entfernen", ""));
+                                    toast(t("info.member.remove.confirm", name));
                                 }
                             });
                         }
@@ -1081,37 +1157,36 @@ public final class SocialView {
                 }
             }
             case 2 -> {
-                yy = infoSection(g, t("BENACHRICHTIGUNGEN", "NOTIFICATIONS"), x, yy);
+                yy = infoSection(g, t("info.notifications"), x, yy);
                 ConversationInfo ci = c.conversation(gr.conv());
                 boolean muted = ci != null && ci.muted;
-                button(g, x + 6, yy, w - 12, 13, muted ? t("Aus – einschalten", "Off – turn on") : t("An – stummschalten", "On – mute"),
+                button(g, x + 6, yy, w - 12, 13, muted ? t("info.notifications.off") : t("info.notifications.on"),
                         muted ? SURFACE_2 : SELECTED, muted ? WARN : TEXT, mx, my, () -> run(c.setMuted(gr.conv(), !muted), null));
                 yy += 18;
-                yy = infoSection(g, t("GRUPPE", "GROUP"), x, yy);
-                for (String l : wrap(g, "launcher-hint", t("Name, Symbol, Beschreibung und Rollen im Launcher unter „Freunde“ bearbeiten.",
-                        "Edit name, symbol, description and roles in the launcher under \"Freunde\"."), w - 12)) {
+                yy = infoSection(g, t("info.group"), x, yy);
+                for (String l : wrap(g, "launcher-hint", t("info.group.launcher"), w - 12)) {
                     small(g, l, x + 6, yy, MUTED);
                     yy += 8;
                 }
                 yy += 6;
                 String key = "leave:" + gr.id;
-                button(g, x + 6, yy, w - 12, 13, confirming(key) ? t("Wirklich verlassen?", "Really leave?") : t("Gruppe verlassen", "Leave group"),
+                button(g, x + 6, yy, w - 12, 13, confirming(key) ? t("info.group.leave.confirm") : t("info.group.leave"),
                         confirming(key) ? 0xAAF2555A : 0x33F2555A, FAIL, mx, my, () -> {
                             if (confirmed(key)) {
-                                run(c.leaveGroup(gr.id), t("Gruppe verlassen", "Left the group"));
+                                run(c.leaveGroup(gr.id), t("info.group.left"));
                             }
                         });
                 yy += 18;
             }
             default -> {
-                yy = infoSection(g, t("BESCHREIBUNG", "DESCRIPTION"), x, yy);
-                String d = gr.description.isEmpty() ? t("Keine Beschreibung.", "No description.") : gr.description;
+                yy = infoSection(g, t("info.description"), x, yy);
+                String d = gr.description.isEmpty() ? t("info.description.none") : gr.description;
                 for (String l : wrap(g, "desc" + gr.id + d.hashCode(), d, (int) ((w - 12) / 0.75))) {
                     small(g, l, x + 6, yy, gr.description.isEmpty() ? MUTED : TEXT);
                     yy += 8;
                 }
                 yy += 4;
-                yy = infoSection(g, t("ROLLEN", "ROLES"), x, yy);
+                yy = infoSection(g, t("info.roles"), x, yy);
                 for (Role r : gr.rolesInOrder()) {
                     int n = gr.membersWithRole(r.id);
                     g.roundedRect(x + 6, yy + 1, 14, 14, 3, (0x44 << 24) | r.color);
@@ -1124,7 +1199,7 @@ public final class SocialView {
             }
         }
         int content = yy - start + 4;
-        g.disableScissor();
+        unclip(g);
         infoScroll = Math.max(0, Math.min(Math.max(0, content - h), infoScroll));
     }
 
@@ -1132,7 +1207,7 @@ public final class SocialView {
         Friend f = c.friend(uuid);
         String name = c.nameOf(uuid);
         Presence p = c.presenceOf(uuid);
-        g.enableScissor(x, y, x + w, y + h);
+        clip(g, x, y, x + w, y + h);
         int yy = y - (int) infoScroll;
         int start = yy;
         g.fill(x, yy, x + w, yy + 18, (0xAA << 24) | Rules.nameColor(uuid));
@@ -1144,20 +1219,19 @@ public final class SocialView {
         small(g, fit(g, presenceText(p), w - 18, true), x + 12, yy + 1, presenceColor(p));
         yy += 12;
         if (f == null) {
-            for (String l : wrap(g, "nofriend", t("Ihr seid keine Freunde mehr.", "You are no longer friends."), w - 12)) {
+            for (String l : wrap(g, "nofriend", t("info.friend.gone"), w - 12)) {
                 small(g, l, x + 6, yy, MUTED);
                 yy += 8;
             }
         } else {
-            yy = infoSection(g, t("FREUND SEIT", "FRIENDS SINCE"), x, yy);
-            small(g, DateTimeFormatter.ofPattern("d. MMMM yyyy", de ? Locale.GERMANY : Locale.ENGLISH)
-                    .format(Instant.ofEpochMilli(f.since).atZone(ZoneId.systemDefault())), x + 6, yy, TEXT);
+            yy = infoSection(g, t("info.friend.since"), x, yy);
+            small(g, dates.format(Instant.ofEpochMilli(f.since).atZone(ZoneId.systemDefault())), x + 6, yy, TEXT);
             yy += 12;
             String conv = Conv.dm(c.self().uuid, uuid);
             ConversationInfo ci = c.conversation(conv);
             boolean muted = ci != null && ci.muted;
-            yy = infoSection(g, t("BENACHRICHTIGUNGEN", "NOTIFICATIONS"), x, yy);
-            button(g, x + 6, yy, w - 12, 13, muted ? t("Aus – einschalten", "Off – turn on") : t("An – stummschalten", "On – mute"),
+            yy = infoSection(g, t("info.notifications"), x, yy);
+            button(g, x + 6, yy, w - 12, 13, muted ? t("info.notifications.off") : t("info.notifications.on"),
                     muted ? SURFACE_2 : SELECTED, muted ? WARN : TEXT, mx, my, () -> run(c.setMuted(conv, !muted), null));
             yy += 18;
             List<Group> common = new ArrayList<>();
@@ -1167,27 +1241,27 @@ public final class SocialView {
                 }
             }
             if (!common.isEmpty()) {
-                yy = infoSection(g, t("GEMEINSAME GRUPPEN", "SHARED GROUPS"), x, yy);
+                yy = infoSection(g, t("info.friend.groups"), x, yy);
                 for (Group gr : common) {
                     groupTile(g, gr, x + 6, yy, 14);
                     g.text(fit(g, gr.name, w - 30, false), x + 24, yy + 3, TEXT, false);
                     String gc = gr.conv();
-                    hits.add(new Hit(x + 2, Math.max(yy, y), x + w - 2, Math.min(yy + 16, y + h), () -> select(gc)));
+                    hit(x + 2, yy, x + w - 2, yy + 16, () -> select(gc));
                     yy += 17;
                 }
             }
             yy += 4;
             String key = "unfriend:" + uuid;
-            button(g, x + 6, yy, w - 12, 13, confirming(key) ? t("Wirklich entfernen?", "Really remove?") : t("Freund entfernen", "Remove friend"),
+            button(g, x + 6, yy, w - 12, 13, confirming(key) ? t("info.friend.remove.confirm") : t("info.friend.remove"),
                     confirming(key) ? 0xAAF2555A : 0x33F2555A, FAIL, mx, my, () -> {
                         if (confirmed(key)) {
-                            run(c.removeFriend(uuid), name + t(" entfernt", " removed"));
+                            run(c.removeFriend(uuid), t("removed", name));
                         }
                     });
             yy += 18;
         }
         int content = yy - start + 4;
-        g.disableScissor();
+        unclip(g);
         infoScroll = Math.max(0, Math.min(Math.max(0, content - h), infoScroll));
     }
 
@@ -1228,7 +1302,8 @@ public final class SocialView {
         return true;
     }
 
-    private Field field() {
+    /** The text field that gets the typed text. */
+    Field field() {
         return switch (focus) {
             case ADD_FRIEND -> addField;
             case NEW_GROUP -> groupField;
@@ -1256,8 +1331,8 @@ public final class SocialView {
             }
             case Keys.BACKSPACE -> f.backspace(ctrl);
             case Keys.DELETE -> f.delete();
-            case Keys.LEFT -> f.cursor = Math.max(0, f.cursor - 1);
-            case Keys.RIGHT -> f.cursor = Math.min(f.text.length(), f.cursor + 1);
+            case Keys.LEFT -> f.left();
+            case Keys.RIGHT -> f.right();
             case Keys.HOME -> f.cursor = 0;
             case Keys.END -> f.cursor = f.text.length();
             case Keys.PAGE_UP -> chatScroll += 80;
@@ -1276,11 +1351,26 @@ public final class SocialView {
         return true;
     }
 
+    /** A typed UTF-16 unit; a character of two units (emoji) arrives as two calls. */
     public boolean charTyped(char ch) {
-        if (ch < 32 || ch == 127) {
+        char high = highSurrogate;
+        highSurrogate = 0;
+        if (Character.isHighSurrogate(ch)) {
+            highSurrogate = ch;
+            return true;
+        }
+        if (Character.isLowSurrogate(ch)) {
+            return high == 0 || codePointTyped(Character.toCodePoint(high, ch));
+        }
+        return codePointTyped(ch);
+    }
+
+    /** A typed character as a whole (Minecraft 1.21.11 and later). */
+    public boolean codePointTyped(int codePoint) {
+        if (codePoint < 32 || codePoint == 127) {
             return false;
         }
-        field().insert(String.valueOf(ch));
+        field().insert(Character.toString(codePoint));
         return true;
     }
 
@@ -1293,7 +1383,7 @@ public final class SocialView {
             case ADD_FRIEND -> {
                 String name = addField.value().strip();
                 if (!name.isEmpty()) {
-                    run(c.addFriend(name), t("Anfrage an ", "Request sent to ") + name + t(" gesendet", ""));
+                    run(c.addFriend(name), t("request.sent", name));
                     addField.clear();
                     focus = Focus.CHAT;
                 }
@@ -1303,11 +1393,10 @@ public final class SocialView {
                 if (!name.isEmpty()) {
                     c.createGroup(name, "", "flag", Rules.COLORS.get(2)).whenComplete((id, e) -> {
                         if (e != null) {
-                            Throwable cause = e.getCause() != null ? e.getCause() : e;
-                            toast(cause.getMessage());
+                            toastFailure(e);
                         } else if (id != null) {
                             pendingSelect = Conv.group(id);
-                            toast(t("Gruppe „", "Group \"") + name + t("“ erstellt", "\" created"));
+                            toast(t("groups.created", name));
                         }
                     });
                     groupField.clear();

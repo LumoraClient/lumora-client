@@ -369,7 +369,7 @@ class SocialServerTest {
         sarah.close();
         await(() -> toby.party() == null, "invitee offline: party of one ends");
         Exception offline = assertThrows(SocialClient.SocialException.class, () -> get(toby.inviteToParty(SARAH.uuid)));
-        assertTrue(offline.getMessage().contains("nicht mit Lumora online"), offline.getMessage());
+        assertTrue(offline.getMessage().contains("kann gerade nicht eingeladen werden"), offline.getMessage());
 
         // friends see each other's online state on the card
         get(max.addFriend("Toby"));
@@ -595,6 +595,205 @@ class SocialServerTest {
         toby.close();
         await(() -> max.friend(TOBY.uuid).presence.state == Presence.State.OFFLINE, "offline");
         assertFalse(max.friend(TOBY.uuid).presence.online());
+    }
+
+    void befriend(SocialClient a, SocialClient b, Profile pa, Profile pb) throws Exception {
+        get(a.addFriend(pb.name));
+        await(() -> b.requests().stream().anyMatch(r -> r.incoming && r.profile.uuid.equals(pa.uuid)), "request");
+        get(b.acceptFriend(pa.uuid));
+        await(() -> a.friend(pb.uuid) != null && b.friend(pa.uuid) != null, "friends");
+    }
+
+    @Test
+    void madeUpConversationIdsAreRefusedAndNothingBlocksSaving() throws Exception {
+        startServer();
+        connect(TOBY, "game");
+        try (RawClient max = RawClient.login(server.port(), MAX)) {
+            String a = MAX.uuid;
+            String b = TOBY.uuid;
+            for (String conv : List.of("dm:" + b + ":" + a, "dm:" + a + ":" + a, "dm:" + a + ":" + "Z".repeat(32), "dm:" + a + ":" + b,
+                    "dm:" + a + "|" + b, "g:nope", "g:a|b", "g:" + "x".repeat(100), "")) {
+                assertEquals("conv.not_found", max.refused("{\"op\":\"conv.mute\",\"muted\":true,\"conv\":\"" + conv + "\"}"), conv);
+            }
+            assertEquals("settings.invalid", max.refused("{\"op\":\"settings.set\",\"presenceMode\":\"invisble\"}"));
+            max.ok("{\"op\":\"settings.set\",\"requestPolicy\":\"nobody\"}");
+        }
+        clients.forEach(SocialClient::close);
+        clients.clear();
+        server.close();
+        startServer();
+        assertEquals("nobody", connect(MAX, "game").requestPolicy(), "saved");
+    }
+
+    @Test
+    void messagesOfFormerFriendsCannotBeEdited() throws Exception {
+        startServer();
+        SocialClient max = connect(MAX, "launcher");
+        SocialClient toby = connect(TOBY, "game");
+        befriend(max, toby, MAX, TOBY);
+        String dm = Conv.dm(MAX.uuid, TOBY.uuid);
+        max.setFocused(dm);
+        toby.setFocused(dm);
+        max.send(dm, "Hallo");
+        await(() -> toby.messages(dm).size() == 1, "message");
+        long id = toby.messages(dm).get(0).id;
+        get(toby.block(MAX.uuid));
+        Exception e = assertThrows(SocialClient.SocialException.class, () -> get(max.editMessage(dm, id, "Und doch noch etwas")));
+        assertTrue(e.getMessage().contains("nur an Freunde"), e.getMessage());
+        get(max.deleteMessage(dm, id)); // taking back is always possible
+        await(() -> toby.messages(dm).get(0).deleted, "deleted at toby");
+    }
+
+    @Test
+    void invisiblePlayersLookOfflineEverywhere() throws Exception {
+        startServer();
+        SocialClient max = connect(MAX, "game", c -> {
+            c.setSharedStatus("spotify", "Song", "all");
+            c.setCosmetics(dev.lumora.social.Js.object("{\"l\":[{\"id\":\"crown\"}]}").getAsJsonArray("l"), "all");
+        });
+        SocialClient toby = connect(TOBY, "game");
+        befriend(max, toby, MAX, TOBY);
+        String dm = Conv.dm(MAX.uuid, TOBY.uuid);
+        await(() -> "Song".equals(statusOf(toby, MAX, "spotify")), "status line");
+        assertEquals(1, get(toby.watchCosmetics(List.of(MAX.uuid))).size());
+        assertTrue(toby.isLumoraPlayer(MAX.uuid));
+        get(toby.inviteToParty(MAX.uuid));
+        await(() -> max.partyInvites().size() == 1, "invitation");
+
+        get(max.setPresenceMode("invisible"));
+        await(() -> !toby.friend(MAX.uuid).presence.online(), "presence");
+        await(() -> !toby.isLumoraPlayer(MAX.uuid), "badge gone without asking");
+        await(() -> toby.party() == null && max.partyInvites().isEmpty(), "invitation ends as if max left");
+        assertTrue(get(toby.lookupLumora(List.of(MAX.uuid))).isEmpty());
+        assertTrue(get(toby.watchCosmetics(List.of(MAX.uuid))).isEmpty());
+        assertEquals(null, statusOf(toby, MAX, "spotify"));
+        String invisible = assertThrows(SocialClient.SocialException.class, () -> get(toby.inviteToParty(MAX.uuid))).getMessage();
+
+        // reading does not show either, until max is visible again
+        toby.setFocused(dm);
+        toby.send(dm, "Bist du da?");
+        await(() -> max.unread(dm) == 1, "message at max");
+        max.setFocused(dm);
+        await(() -> max.unread(dm) == 0 && max.messages(dm).size() == 1, "read by max");
+        get(max.setMuted(dm, false)); // a round trip: the read mark is processed
+        long id = max.messages(dm).get(0).id;
+        assertTrue(toby.conversation(dm).othersRead < id, "no read mark while invisible");
+        // logging in and out again tells nobody near
+        try (RawClient watcher = RawClient.login(server.port(), SARAH)) {
+            watcher.ok("{\"op\":\"cosmetics.watch\",\"uuids\":[\"" + MAX.uuid + "\"]}");
+            max.reconnect();
+            await(() -> max.status() != SocialClient.Status.ONLINE, "gone");
+            await(() -> max.status() == SocialClient.Status.ONLINE, "back");
+            watcher.ok("{\"op\":\"lumora.who\",\"uuids\":[]}");
+            assertFalse(watcher.received.stream().anyMatch(m -> m.contains("\"recognized\"") || m.contains("\"cosmetics\"")), "nothing pushed");
+        }
+
+        get(max.setPresenceMode("online"));
+        await(() -> toby.friend(MAX.uuid).presence.online() && toby.isLumoraPlayer(MAX.uuid), "visible again");
+        await(() -> toby.conversation(dm).othersRead >= id, "read mark now");
+        max.close();
+        await(() -> !toby.friend(MAX.uuid).presence.online(), "offline");
+        assertEquals(invisible, assertThrows(SocialClient.SocialException.class, () -> get(toby.inviteToParty(MAX.uuid))).getMessage(),
+                "the same answer when really offline");
+    }
+
+    @Test
+    void sendingAgainWithTheSameNonceStoresOneMessage() throws Exception {
+        startServer();
+        SocialClient toby = connect(TOBY, "game");
+        SocialClient max = connect(MAX, "game");
+        befriend(max, toby, MAX, TOBY);
+        String dm = Conv.dm(MAX.uuid, TOBY.uuid);
+        String send = "{\"op\":\"msg.send\",\"conv\":\"" + dm + "\",\"text\":\"Einmal\",\"nonce\":\"abc123\"}";
+        try (RawClient raw = RawClient.login(server.port(), MAX)) {
+            raw.ok(send);
+            raw.ok(send);
+        }
+        if (remembersNoncesAfterRestart()) {
+            clients.forEach(SocialClient::close);
+            clients.clear();
+            server.close();
+            startServer();
+            try (RawClient raw = RawClient.login(server.port(), MAX)) {
+                raw.ok(send);
+            }
+        }
+        SocialClient again = connect(TOBY, "launcher");
+        again.setFocused(dm);
+        await(() -> again.historyComplete(dm), "history");
+        assertEquals(1, again.messages(dm).size());
+    }
+
+    boolean remembersNoncesAfterRestart() {
+        return false; // the file store is for development only
+    }
+
+    /** What the administrator does with --ban while the server runs. */
+    void ban(Profile p) throws Exception {
+        Files.writeString(data.resolve("banned.json"), "{\"" + p.uuid + "\": \"\"}");
+    }
+
+    @Test
+    void bannedAccountsAreLockedOut() throws Exception {
+        startServer();
+        SocialClient max = connect(MAX, "game");
+        SocialClient toby = connect(TOBY, "game");
+        ban(MAX);
+        await(() -> max.status() == SocialClient.Status.REJECTED, "connection ended");
+        assertTrue(RawClient.rejected(server.port(), MAX).contains("\"account.banned\""));
+        assertEquals(SocialClient.Status.ONLINE, toby.status());
+    }
+
+    @Test
+    void blockingEndsPartiesAndInvitationsInBothDirections() throws Exception {
+        startServer();
+        SocialClient max = connect(MAX, "game");
+        SocialClient toby = connect(TOBY, "game");
+        SocialClient sarah = connect(SARAH, "game");
+        // the invited player blocks the leader
+        get(max.inviteToParty(TOBY.uuid));
+        await(() -> toby.partyInvites().size() == 1, "invitation");
+        get(toby.block(MAX.uuid));
+        await(() -> toby.partyInvites().isEmpty() && max.party() == null, "invitation gone");
+        get(toby.unblock(MAX.uuid));
+        // a member blocks the leader and leaves; the party of the others goes on
+        for (SocialClient c : List.of(toby, sarah)) {
+            get(max.inviteToParty(c.self().uuid));
+            await(() -> c.partyInvites().size() == 1, "invitation");
+            get(c.acceptParty(c.partyInvites().get(0).id));
+        }
+        await(() -> max.party() != null && max.party().members.size() == 3, "three");
+        get(toby.block(MAX.uuid));
+        await(() -> toby.party() == null && max.party() != null && max.party().members.size() == 2, "toby left");
+        // the leader blocks a member: that one has to go
+        get(max.block(SARAH.uuid));
+        await(() -> sarah.party() == null && max.party() == null, "sarah removed, a party of one ends");
+    }
+
+    @Test
+    void newGroupMembersSeeOnlyWhatIsWrittenAfterTheyJoined() throws Exception {
+        startServer();
+        SocialClient max = connect(MAX, "game");
+        SocialClient toby = connect(TOBY, "game");
+        SocialClient sarah = connect(SARAH, "game");
+        befriend(max, toby, MAX, TOBY);
+        befriend(max, sarah, MAX, SARAH);
+        String gid = get(max.createGroup("Gruppe", "", "flag", 0x8B5CF6));
+        String conv = Conv.group(gid);
+        get(max.addMember(gid, TOBY.uuid));
+        max.send(conv, "Geheimnis von frueher");
+        await(() -> toby.unread(conv) == 1, "message at toby");
+        Thread.sleep(20);
+        get(max.addMember(gid, SARAH.uuid));
+        await(() -> sarah.group(gid) != null && sarah.conversation(conv) != null, "sarah joined");
+        assertEquals(null, sarah.conversation(conv).last, "not in the preview");
+        max.send(conv, "Willkommen");
+        await(() -> sarah.unread(conv) == 1, "new message");
+        sarah.setFocused(conv);
+        await(() -> sarah.historyComplete(conv), "history");
+        assertEquals(List.of("Willkommen"), sarah.messages(conv).stream().map(m -> m.text).toList());
+        assertEquals(0, get(sarah.searchMessages("Geheimnis", null)).size());
+        assertEquals(1, get(toby.searchMessages("Geheimnis", null)).size());
     }
 
     @Test

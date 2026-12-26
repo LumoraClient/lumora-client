@@ -2,7 +2,8 @@ package dev.lumora.social;
 
 /**
  * Conversation ids: {@code dm:<uuidA>:<uuidB>} (UUIDs sorted, so both sides use the same id) for direct messages and
- * {@code g:<groupId>} for group chats.
+ * {@code g:<groupId>} for group chats. Only this exact form counts: there is one id per conversation, and whatever a
+ * client makes up besides it is no conversation.
  */
 public final class Conv {
     private Conv() {
@@ -17,11 +18,31 @@ public final class Conv {
     }
 
     public static boolean isDm(String conv) {
-        return conv != null && conv.startsWith("dm:") && conv.length() == 3 + 32 + 1 + 32;
+        return conv != null && conv.length() == 3 + 32 + 1 + 32 && conv.startsWith("dm:") && conv.charAt(35) == ':'
+                && hex(conv, 3, 35) && hex(conv, 36, 68) && conv.substring(3, 35).compareTo(conv.substring(36)) < 0;
+    }
+
+    private static boolean hex(String s, int from, int to) {
+        for (int i = from; i < to; i++) {
+            char c = s.charAt(i);
+            if ((c < '0' || c > '9') && (c < 'a' || c > 'f')) {
+                return false;
+            }
+        }
+        return true;
     }
 
     public static boolean isGroup(String conv) {
-        return conv != null && conv.startsWith("g:") && conv.length() > 2;
+        if (conv == null || !conv.startsWith("g:") || conv.length() < 3 || conv.length() > 2 + 24) {
+            return false;
+        }
+        for (int i = 2; i < conv.length(); i++) {
+            char c = conv.charAt(i);
+            if ((c < '0' || c > '9') && (c < 'a' || c > 'z')) {
+                return false;
+            }
+        }
+        return true;
     }
 
     /** The group id of a group conversation, else null. */

@@ -8,6 +8,7 @@ import dev.lumora.api.notify.NotificationType;
 import dev.lumora.core.LumoraCore;
 import dev.lumora.core.Platform;
 import dev.lumora.core.social.LumoraSocial;
+import dev.lumora.core.social.SocialTexts;
 import dev.lumora.social.Conv;
 import dev.lumora.social.SocialClient;
 import dev.lumora.social.model.Party;
@@ -16,7 +17,6 @@ import dev.lumora.social.model.Presence;
 
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.CompletionException;
 
 /**
  * The player menu, built into the client: looking at a player and pressing the middle mouse button (the mouse wheel)
@@ -28,6 +28,7 @@ public final class PlayerInteraction {
     private final LumoraCore core;
     private final Platform platform;
     private final PlayerMenuRegistry registry;
+    private final SocialTexts texts;
     private boolean wasDown;
     /** The middle button went down since the last tick (noticed every frame, so a short click is not missed). */
     private boolean pressed;
@@ -37,6 +38,7 @@ public final class PlayerInteraction {
         this.core = core;
         this.platform = core.platform();
         this.registry = registry;
+        this.texts = new SocialTexts(platform.translations());
         builtins();
     }
 
@@ -85,6 +87,7 @@ public final class PlayerInteraction {
                 }
             });
         }
+        texts.opened();
         PlayerMenuView v = new PlayerMenuView(this, t, holding);
         shown = v;
         platform.views().show(v);
@@ -199,36 +202,39 @@ public final class PlayerInteraction {
 
     // ------------------------------------------------------------------ Lumora's own entries
 
+    /** One of Lumora's entries; its label always comes from the language files. */
+    private PlayerMenuEntry.Builder entry(String id, String text) {
+        return PlayerMenuEntry.builder(id, id).label(t -> texts.get(text));
+    }
+
     private void builtins() {
-        registry.builtin(PlayerMenuEntry.builder("friend", "Freund hinzufügen").icon("✚").order(10)
+        registry.builtin(entry("friend", "menu.friend.add").icon("✚").order(10)
                 .visibleWhen(t -> t instanceof Target && client() != null && !t.friend())
                 .label(t -> switch (request(t)) {
-                    case INCOMING -> t("Anfrage annehmen", "Accept request");
-                    case OUTGOING -> t("Anfrage gesendet", "Request sent");
-                    default -> t("Freund hinzufügen", "Add friend") + socialReason(target(t));
+                    case INCOMING -> t("menu.friend.accept");
+                    case OUTGOING -> t("menu.friend.requested");
+                    default -> t("menu.friend.add") + socialReason(target(t));
                 })
                 .enabledWhen(t -> socialReason(target(t)).isEmpty() && request(t) != PlayerCard.Request.OUTGOING)
                 .onSelect(t -> {
                     SocialClient c = client();
                     if (request(t) == PlayerCard.Request.INCOMING) {
-                        report(c.acceptFriend(target(t).uuid32), t.name() + t(" ist jetzt dein Freund", " is your friend now"));
+                        report(c.acceptFriend(target(t).uuid32), t("menu.friend.accepted", t.name()));
                     } else {
-                        report(c.addFriend(t.name()), t("Freundschaftsanfrage an ", "Friend request sent to ") + t.name());
+                        report(c.addFriend(t.name()), t("menu.friend.sent", t.name()));
                     }
                 }).build());
         // the party of the server (Hypixel, BedWars networks ...): the server's own /party command
-        registry.builtin(PlayerMenuEntry.builder("party", "In Party einladen").icon("⚑").order(20)
+        registry.builtin(entry("party", "menu.party").icon("⚑").order(20)
                 .visibleWhen(t -> t.multiplayer() && commandName(t.name()))
-                .label(t -> t("In Party einladen", "Invite to party"))
                 .onSelect(t -> {
                     String command = "party invite " + t.name();
                     if (!sendCommand(command)) {
                         platform.extras().openChat("/" + command);
                     }
                 }).build());
-        registry.builtin(PlayerMenuEntry.builder("message", "Lumora-Nachricht").icon("✉").order(40)
+        registry.builtin(entry("message", "menu.message").icon("✉").order(40)
                 .visibleWhen(t -> t instanceof Target && socialOnline() && t.friend())
-                .label(t -> t("Lumora-Nachricht", "Lumora message"))
                 .onSelect(t -> {
                     LumoraSocial s = core.social();
                     SocialClient c = client();
@@ -236,26 +242,24 @@ public final class PlayerInteraction {
                         s.openConversation(Conv.dm(c.self().uuid, target(t).uuid32));
                     }
                 }).build());
-        registry.builtin(PlayerMenuEntry.builder("whisper", "Privat schreiben").icon("✎").order(50)
+        registry.builtin(entry("whisper", "menu.whisper").icon("✎").order(50)
                 .visibleWhen(PlayerTarget::multiplayer)
-                .label(t -> t("Privat schreiben", "Private message"))
                 .onSelect(t -> platform.extras().openChat("/msg " + t.name() + " ")).build());
-        registry.builtin(PlayerMenuEntry.builder("copy", "Name kopieren").icon("⧉").order(60)
-                .label(t -> t("Name kopieren", "Copy name"))
+        registry.builtin(entry("copy", "menu.copy").icon("⧉").order(60)
                 .onSelect(t -> {
                     platform.views().setClipboard(t.name());
-                    note(t("Name kopiert", "Name copied"), t.name(), NotificationType.SUCCESS);
+                    note(t("menu.copied"), t.name(), NotificationType.SUCCESS);
                 }).build());
     }
 
     /** Why friend and party entries cannot be used right now (" · reason"), or "" when they can. */
     private String socialReason(Target t) {
         if (!socialOnline()) {
-            return t(" · nicht verbunden", " · not connected");
+            return " · " + t("menu.reason.offline");
         }
         PlayerCard c = t.card;
         if (c != null && !c.lumora) {
-            return t(" · nutzt Lumora nicht", " · no Lumora user");
+            return " · " + t("menu.reason.no_lumora");
         }
         return ""; // card still loading or unknown: the server answers the request itself
     }
@@ -304,11 +308,11 @@ public final class PlayerInteraction {
 
     String presence(Presence p) {
         return switch (p.state) {
-            case OFFLINE -> "Offline";
-            case LAUNCHER -> t("Im Launcher", "In the launcher");
-            case MENU -> t("Im Hauptmenü", "In the main menu");
-            case SINGLEPLAYER -> t("Einzelspieler", "Singleplayer");
-            case MULTIPLAYER -> p.detail.isEmpty() ? t("Mehrspieler", "Multiplayer") : p.detail;
+            case OFFLINE -> t("presence.offline");
+            case LAUNCHER -> t("card.launcher");
+            case MENU -> t("presence.menu");
+            case SINGLEPLAYER -> t("presence.singleplayer");
+            case MULTIPLAYER -> p.detail.isEmpty() ? t("presence.multiplayer") : p.detail;
         };
     }
 
@@ -316,8 +320,16 @@ public final class PlayerInteraction {
         return platform.translations();
     }
 
-    String t(String german, String english) {
-        return platform.translations().language().startsWith("de") ? german : english;
+    SocialTexts texts() {
+        return texts;
+    }
+
+    String t(String key) {
+        return texts.get(key);
+    }
+
+    private String t(String key, String arg) {
+        return texts.get(key, arg);
     }
 
     private <T> void report(CompletableFuture<T> f, String success) {
@@ -325,8 +337,7 @@ public final class PlayerInteraction {
             if (e == null) {
                 note(success, "", NotificationType.SUCCESS);
             } else {
-                Throwable c = e instanceof CompletionException && e.getCause() != null ? e.getCause() : e;
-                note(t("Fehlgeschlagen", "Failed"), c.getMessage() == null ? "" : c.getMessage(), NotificationType.ERROR);
+                note(t("failed"), texts.reason(e), NotificationType.ERROR);
             }
         }));
     }
