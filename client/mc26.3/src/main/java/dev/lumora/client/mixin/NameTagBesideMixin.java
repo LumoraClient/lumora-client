@@ -75,7 +75,26 @@ public abstract class NameTagBesideMixin {
                 submitNameTagPart(part);
             }
         }
-        return lumora$styled(pose, x, y, text, light, color, background, mode);
+        var fx = NameTagIcons.effect();
+        if (fx == null) {
+            return lumora$styled(pose, x, y, text, light, color, background, mode);
+        }
+        // animated name: the box is submitted here, then the characters one by one; Minecraft submits an empty text
+        lumora$submit(lumora$styled(pose, x, y, text, light, dev.lumora.client.render.NameFxText.HIDDEN, background, mode), mode);
+        dev.lumora.client.render.NameFxText.draw(net.minecraft.client.Minecraft.getInstance().font, text, fx, NameTagIcons.effectName(), x, y, color,
+                (glyph, style, gx, gy, z, c, main) -> lumora$submit(new TextFeatureRenderer.Submit(new Matrix4f(pose).translate(0, 0, z), mode, light,
+                        new TextFeatureRenderer.Content.Text(gx, gy, FormattedCharSequence.forward(glyph, style),
+                                main && dev.lumora.core.extras.NameTagsModule.shadow(false, mode == Font.DisplayMode.SEE_THROUGH), c, 0, 0)), mode));
+        return nameTag(pose, x, y, FormattedCharSequence.EMPTY, light, color, 0, mode);
+    }
+
+    @org.spongepowered.asm.mixin.Unique
+    private void lumora$submit(TextFeatureRenderer.Submit part, Font.DisplayMode mode) {
+        if (mode == Font.DisplayMode.SEE_THROUGH) {
+            seeThrough.submit(part);
+        } else {
+            submitNameTagPart(part);
+        }
     }
 
     /**

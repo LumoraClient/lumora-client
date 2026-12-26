@@ -208,7 +208,8 @@ public final class NameTagIcons {
      */
     public static Component decorate(Component name, UUID player, NameTags.Place place) {
         // an empty root, so the text of the addons does not take the style of the name
-        Component out = suffix(player, place).<Component>map(s -> Component.empty().append(name).append(" ").append(s)).orElse(name);
+        Component animated = place == NameTags.Place.TAB_LIST ? NameFxText.tab(name, player) : name;
+        Component out = suffix(player, place).<Component>map(s -> Component.empty().append(animated).append(" ").append(s)).orElse(animated);
         Optional<Text> lead = leadingIcon(player, place).flatMap(icon -> build(icon, place));
         // an empty root, so the name does not take the font of the icon
         return lead.<Component>map(t -> Component.empty().append(t.component).append(" ").append(out)).orElse(out);
@@ -222,8 +223,28 @@ public final class NameTagIcons {
     /** The core's icon before the name (Lumora Badge) of the player whose name tag is drawn right now. */
     private static Text lead;
 
+    /** How the name being drawn is animated (cosmetics), and the plain name of that player; or {@code null}. */
+    private static dev.lumora.core.cosmetics.NameFx.Style effect;
+    private static String effectName;
+
+    public static dev.lumora.core.cosmetics.NameFx.Style effect() {
+        return effect;
+    }
+
+    public static String effectName() {
+        return effectName;
+    }
+
+    private static String playerName(UUID player) {
+        var level = net.minecraft.client.Minecraft.getInstance().level;
+        var p = level == null ? null : level.getPlayerByUUID(player);
+        return p == null ? null : p.getScoreboardName();
+    }
+
     /** Right before a player's name tag is drawn: remembers the icon for {@link #current()}. */
     public static void begin(UUID player) {
+        effect = dev.lumora.core.cosmetics.Cosmetics.nameEffect(player);
+        effectName = effect == null ? null : playerName(player);
         if (PerformanceEngine.rendering) {
             memo(player);
             current = memoIcon.map(NameTagIcons::glyphText).orElse(null);
@@ -242,6 +263,8 @@ public final class NameTagIcons {
 
     /** After the name tag: nothing pending any more. */
     public static void end() {
+        effect = null;
+        effectName = null;
         current = null;
         lead = null;
         above = null;

@@ -73,7 +73,40 @@ public final class CosmeticsRender {
         in.headYaw = wrap(head - body);
         in.headPitch = p.prevPitch + (p.pitch - p.prevPitch) * partial;
         in.bodyYaw = body;
+        in.x = p.prevTickX + (p.x - p.prevTickX) * partial;
+        in.y = p.prevTickY + (p.y - p.prevTickY) * partial;
+        in.z = p.prevTickZ + (p.z - p.prevTickZ) * partial;
+        in.riding = p.hasVehicle() || p.isSleeping() || p.deathTime > 0;
+        in.drop = in.sneaking && !in.self ? 0.125f : 0;
+        in.blocks = CosmeticsRender::top;
         current = c.frame(in);
+    }
+
+    private static final java.util.List<net.minecraft.util.math.Box> BOXES = new java.util.ArrayList<>();
+
+    /** How high one stands on this block, for pets: 0 without a collision box, NaN while the chunk is not loaded. */
+    private static double top(int x, int y, int z) {
+        var world = MinecraftClient.getInstance().world;
+        if (world == null || y < 0 || y > 255) {
+            return world == null ? Double.NaN : 0;
+        }
+        var chunk = world.getChunk(x >> 4, z >> 4);
+        if (chunk == null || chunk.isEmpty()) {
+            return Double.NaN;
+        }
+        var pos = new net.minecraft.util.math.BlockPos(x, y, z);
+        var state = world.getBlockState(pos);
+        if (state.getBlock() == net.minecraft.block.Blocks.AIR) {
+            return 0;
+        }
+        BOXES.clear();
+        var space = new net.minecraft.util.math.Box(x, y, z, x + 1, y + 2, z + 1);
+        state.getBlock().appendCollisionBoxes(world, pos, state, space, BOXES, null);
+        double top = 0;
+        for (var box : BOXES) {
+            top = Math.max(top, box.maxY - y);
+        }
+        return top;
     }
 
     private static float wrap(float degrees) {

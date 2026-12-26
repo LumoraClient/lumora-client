@@ -283,6 +283,11 @@ public final class CosmeticsModule implements LumoraAddon {
             }
 
             @Override
+            public NameFx.Style previewEffect() {
+                return cosmetics.effect(cosmetics.previewWorn());
+            }
+
+            @Override
             public boolean inWorld() {
                 return platform != null && extras().playerRotation() != null;
             }

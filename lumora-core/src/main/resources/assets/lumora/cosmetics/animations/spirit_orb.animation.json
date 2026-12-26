@@ -1,19 +1,69 @@
 {
 	"format_version": "1.8.0",
 	"animations": {
-		"animation.lumora.spirit_orb.float": {
+		"animation.lumora.spirit_orb.idle": {
 			"loop": true,
-			"animation_length": 12,
+			"animation_length": 4,
 			"bones": {
-				"orbit": {
-					"rotation": [0, "math.sin(query.anim_time * 30) * 35", 0]
+				"pet": {
+					"position": [0, "math.sin(query.life_time * 100) * 0.7", 0]
 				},
 				"orb": {
-					"position": [0, "math.sin(query.anim_time * 120) * 1.5", 0],
-					"rotation": ["query.anim_time * 60", "query.anim_time * 90", 0]
+					"rotation": [0, "query.life_time * 50", 0],
+					"scale": ["1 + math.sin(query.life_time * 150) * 0.07", "1 + math.sin(query.life_time * 150) * 0.07", "1 + math.sin(query.life_time * 150) * 0.07"]
 				},
-				"motes": {
-					"rotation": [0, "query.anim_time * 240", "query.anim_time * 45"]
+				"shell": {
+					"rotation": ["query.life_time * 38", "query.life_time * 55", "math.sin(query.life_time * 40) * 20"]
+				},
+				"ring_a": {
+					"rotation": [0, "query.life_time * 170", 0]
+				},
+				"ring_b": {
+					"rotation": [0, "query.life_time * -120", 0]
+				}
+			}
+		},
+		"animation.lumora.spirit_orb.walk": {
+			"loop": true,
+			"animation_length": 4,
+			"bones": {
+				"pet": {
+					"position": [0, "math.sin(query.life_time * 100) * 0.7", 0]
+				},
+				"orb": {
+					"rotation": [0, "query.life_time * 50", 0],
+					"scale": ["1 + math.sin(query.life_time * 150) * 0.07", "1 + math.sin(query.life_time * 150) * 0.07", "1 + math.sin(query.life_time * 150) * 0.07"]
+				},
+				"shell": {
+					"rotation": ["query.life_time * 38", "query.life_time * 55", "math.sin(query.life_time * 40) * 20"]
+				},
+				"ring_a": {
+					"rotation": [0, "query.life_time * 170", 0]
+				},
+				"ring_b": {
+					"rotation": [0, "query.life_time * -120", 0]
+				}
+			}
+		},
+		"animation.lumora.spirit_orb.run": {
+			"loop": true,
+			"animation_length": 4,
+			"bones": {
+				"pet": {
+					"position": [0, "math.sin(query.life_time * 100) * 0.7", 0]
+				},
+				"orb": {
+					"rotation": [0, "query.life_time * 50", 0],
+					"scale": ["1 + math.sin(query.life_time * 150) * 0.07", "1 + math.sin(query.life_time * 150) * 0.07", "1 + math.sin(query.life_time * 150) * 0.07"]
+				},
+				"shell": {
+					"rotation": ["query.life_time * 38", "query.life_time * 55", "math.sin(query.life_time * 40) * 20"]
+				},
+				"ring_a": {
+					"rotation": [0, "query.life_time * 170", 0]
+				},
+				"ring_b": {
+					"rotation": [0, "query.life_time * -120", 0]
 				}
 			}
 		}

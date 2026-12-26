@@ -18,7 +18,19 @@ import java.util.List;
 public abstract class NameTagBesideMixin {
     @Redirect(method = "add", at = @At(value = "INVOKE", target = "Ljava/util/List;add(Ljava/lang/Object;)Z"))
     private boolean lumora$addBeside(List<Object> list, Object submit) {
-        boolean added = list.add(submit);
+        var fx = NameTagIcons.effect();
+        boolean added;
+        if (fx != null && submit instanceof SubmitNodeStorage.NameTagSubmit name) {
+            // animated name: the box alone, then the characters one by one
+            added = list.add(new SubmitNodeStorage.NameTagSubmit(name.pose(), name.x(), name.y(), name.text(), name.lightCoords(),
+                    dev.lumora.client.render.NameFxText.HIDDEN, name.backgroundColor(), name.distanceToCameraSq()));
+            dev.lumora.client.render.NameFxText.draw(net.minecraft.client.Minecraft.getInstance().font, name.text().getVisualOrderText(), fx,
+                    NameTagIcons.effectName(), name.x(), name.y(), name.color(), (glyph, style, gx, gy, z, c, main) ->
+                            list.add(new SubmitNodeStorage.NameTagSubmit(new org.joml.Matrix4f(name.pose()).translate(0, 0, z), gx, gy,
+                                    dev.lumora.client.render.NameFxText.component(glyph, style), name.lightCoords(), c, 0, name.distanceToCameraSq())));
+        } else {
+            added = list.add(submit);
+        }
         NameTagIcons.Text icon = NameTagIcons.current();
         if (icon != null && submit instanceof SubmitNodeStorage.NameTagSubmit name) {
             // the name starts at -width/2, so its end is at -x

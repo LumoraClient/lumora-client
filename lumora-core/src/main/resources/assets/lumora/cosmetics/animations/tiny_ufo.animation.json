@@ -1,0 +1,53 @@
+{
+	"format_version": "1.8.0",
+	"animations": {
+		"animation.lumora.tiny_ufo.idle": {
+			"loop": true,
+			"animation_length": 4,
+			"bones": {
+				"ship": {
+					"position": [0, "math.sin(query.life_time * 120) * 0.6", 0],
+					"rotation": ["0 + math.sin(query.life_time * 80) * 4", 0, "math.sin(query.life_time * 80 + 90) * 4"]
+				},
+				"lights": {
+					"rotation": [0, "query.life_time * 90", 0]
+				},
+				"pilot": {
+					"rotation": [0, "query.head_y_rotation * 1 + math.sin(query.life_time * 43) * 12", "math.sin(query.life_time * 95) * 5"]
+				}
+			}
+		},
+		"animation.lumora.tiny_ufo.walk": {
+			"loop": true,
+			"animation_length": 4,
+			"bones": {
+				"ship": {
+					"position": [0, "math.sin(query.life_time * 120) * 0.6", 0],
+					"rotation": ["9 + math.sin(query.life_time * 80) * 4", 0, "math.sin(query.life_time * 80 + 90) * 4"]
+				},
+				"lights": {
+					"rotation": [0, "query.life_time * 90", 0]
+				},
+				"pilot": {
+					"rotation": [-5, "query.head_y_rotation * 1 + math.sin(query.life_time * 43) * 12", "math.sin(query.life_time * 95) * 5"]
+				}
+			}
+		},
+		"animation.lumora.tiny_ufo.run": {
+			"loop": true,
+			"animation_length": 4,
+			"bones": {
+				"ship": {
+					"position": [0, "math.sin(query.life_time * 120) * 0.6", 0],
+					"rotation": ["18 + math.sin(query.life_time * 80) * 4", 0, "math.sin(query.life_time * 80 + 90) * 4"]
+				},
+				"lights": {
+					"rotation": [0, "query.life_time * 90", 0]
+				},
+				"pilot": {
+					"rotation": [-10, "query.head_y_rotation * 1 + math.sin(query.life_time * 43) * 12", "math.sin(query.life_time * 95) * 5"]
+				}
+			}
+		}
+	}
+}

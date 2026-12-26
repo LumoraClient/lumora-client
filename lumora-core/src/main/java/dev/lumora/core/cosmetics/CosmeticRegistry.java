@@ -121,7 +121,7 @@ public final class CosmeticRegistry {
                         register(new CosmeticDefinition(id, "lumora.cosmetics.item." + id, "lumora.cosmetics.item." + id + ".description",
                                 true, CosmeticCategory.NAMES, str(o, "type", ""), nameSlot(o, style), Rarity.of(str(o, "rarity", null)),
                                 !o.has("unlocked") || o.get("unlocked").getAsBoolean(), null, null, null, 0, 0, Map.of(), null,
-                                RenderMode.CUTOUT, 0, false, variants(o, null), style));
+                                RenderMode.CUTOUT, 0, false, variants(o, null), style, null));
                         continue;
                     }
                     if (id == null || modelText == null) {
@@ -136,7 +136,7 @@ public final class CosmeticRegistry {
                             Rarity.of(str(o, "rarity", null)), !o.has("unlocked") || o.get("unlocked").getAsBoolean(), model,
                             "lumora:textures/cosmetics/" + str(o, "texture", id) + ".png", null, 0, 0,
                             stateAnimations(o, available, id), overlay(o, available, id), RenderMode.of(str(o, "render", null)),
-                            o.has("previewYaw") ? o.get("previewYaw").getAsFloat() : 0, false, variants(o, str(o, "texture", id)), null));
+                            o.has("previewYaw") ? o.get("previewYaw").getAsFloat() : 0, false, variants(o, str(o, "texture", id)), null, follow(o)));
                 } catch (RuntimeException e) {
                     warn.accept("cosmetic skipped: " + e.getMessage());
                 }
@@ -188,7 +188,7 @@ public final class CosmeticRegistry {
 
     /**
      * Symbol ({@code "symbol": "★"}) or title ({@code "title": "text"}, or {@code true} for the cosmetic's name) at the
-     * player's name, {@code null} if {@code o} has neither.
+     * player's name, or an animation of the name itself ({@code "effect": "wave"}); {@code null} if {@code o} has none.
      */
     private static NameStyle nameStyle(JsonObject o) {
         String symbol = NameStyle.clean(str(o, "symbol", null), NameStyle.MAX_SYMBOL);
@@ -202,12 +202,22 @@ public final class CosmeticRegistry {
                 isTitle = text != null;
             }
         }
-        return symbol == null && !isTitle ? null
-                : new NameStyle(symbol, isTitle, text, NameStyle.Color.of(str(o, "color", ""), NameStyle.Color.WHITE));
+        NameFx.Effect effect = NameFx.Effect.of(str(o, "effect", null));
+        return symbol == null && !isTitle && effect == null ? null
+                : new NameStyle(symbol, isTitle, text, NameStyle.Color.of(str(o, "color", ""), NameStyle.Color.WHITE), effect);
+    }
+
+    /** {@code "follow": "ground"} or {@code "air"}: walks or floats after the player on its own. */
+    private static Follower.Mode follow(JsonObject o) {
+        return switch (str(o, "follow", "")) {
+            case "ground" -> Follower.Mode.GROUND;
+            case "air" -> Follower.Mode.AIR;
+            default -> null;
+        };
     }
 
     private static String nameSlot(JsonObject o, NameStyle style) {
-        return CosmeticSlot.normalize(str(o, "slot", (style.title() ? CosmeticSlot.TITLE : CosmeticSlot.NAME_TAG).id()));
+        return CosmeticSlot.normalize(str(o, "slot", (style.title() ? CosmeticSlot.TITLE : style.symbol() != null ? CosmeticSlot.NAME_TAG : CosmeticSlot.NAME_STYLE).id()));
     }
 
     private Map<String, Animation> stateAnimations(JsonObject o, Map<String, Animation> available, String id) {
@@ -300,7 +310,7 @@ public final class CosmeticRegistry {
             register(new CosmeticDefinition(id, str(o, "name", style.text() != null ? style.text() : pretty(folder)),
                     str(o, "description", ""), false, CosmeticCategory.NAMES, str(o, "type", ""), nameSlot(o, style),
                     Rarity.of(str(o, "rarity", null)), true, null, null, null, 0, 0, Map.of(), null, RenderMode.CUTOUT, 0, true,
-                    List.of(), style));
+                    List.of(), style, null));
             return;
         }
         Path model = file(dir, str(o, "model", null), ".geo.json");
@@ -324,7 +334,7 @@ public final class CosmeticRegistry {
         register(new CosmeticDefinition(id, str(o, "name", pretty(folder)), str(o, "description", ""), false,
                 CosmeticCategory.of(str(o, "category", null)), str(o, "type", ""), CosmeticSlot.normalize(str(o, "slot", id)), Rarity.of(str(o, "rarity", null)),
                 true, geo, null, pixels, size[0], size[1], states, overlay(o, available, id), RenderMode.of(str(o, "render", null)),
-                o.has("previewYaw") ? o.get("previewYaw").getAsFloat() : 0, true, List.of(), null));
+                o.has("previewYaw") ? o.get("previewYaw").getAsFloat() : 0, true, List.of(), null, follow(o)));
     }
 
     private static Path file(Path dir, String named, String suffix) throws IOException {

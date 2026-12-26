@@ -30,14 +30,14 @@ dann einen Platz anklicken. Ein Rechtsklick leert einen Platz. „Bearbeiten“ 
 
 **Variante und Versatz:** Beim gewählten Cosmetic stehen unter der Vorschau die Variante als Ausklappliste
 (Farbe, z. B. Schwarz, Beige, Oliv; das Mausrad über dem Feld blättert weiter) und der Versatz X/Y/Z in Pixeln (±8, halbe Pixel; Rechtsklick setzt auf 0). Beides gilt sofort für
-Vorschau, angelegtes Cosmetic und für andere Spieler.
+Vorschau, angelegtes Cosmetic und für andere Spieler. Beim Namensstil stehen dort statt des Versatzes Tempo und Stärke.
 
 Einstellungen: eigene Cosmetics zeigen, Cosmetics anderer Spieler zeigen, Sichtbar für, animierte Cosmetics, Emote beim Laufen beenden, Kamera beim Emote nach
 hinten (dritte Person, danach zurück), Plätze im Emote-Rad. Gespeichert in `config/lumora/cosmetics.json`.
 
 ## Plätze
 
-Jeder Platz trägt ein Cosmetic, alle 29 lassen sich gleichzeitig belegen. In der Seitenleiste des Menüs stehen sie unter
+Jeder Platz trägt ein Cosmetic, alle 30 lassen sich gleichzeitig belegen. In der Seitenleiste des Menüs stehen sie unter
 „Plätze“: Ein Klick zeigt, was dort passt, ein Punkt heißt belegt, ein Rechtsklick legt es ab. „Emotes & Posen“ am Ende
 öffnet das Emote-Menü.
 
@@ -48,12 +48,71 @@ Jeder Platz trägt ein Cosmetic, alle 29 lassen sich gleichzeitig belegen. In de
 | Arme und Beine | `arms`, `hands`, `legs`, `feet`, `shoes` |
 | Umgebung | `around`, `ground` (auch `underglow`), `aura`, `particles` (früher `trail`) |
 | Begleiter | `pet` (am Boden), `shoulder_pet` (früher `shoulder`), `companion` (schwebend) |
-| Name | `name_tag` (Symbol hinter dem Namen), `title` (über dem Namen, in der Tabliste dahinter) |
+| Name | `name_style` (auch `name_effect`: Farben und Bewegung des Namens selbst), `name_tag` (Symbol hinter dem Namen), `title` (über dem Namen, in der Tabliste dahinter) |
 
 **Name:** Symbole und Titel laufen über das Namensschild-Register des Kerns, in allen Versionen ohne eigenen Code. Symbole
 von Addons gehen vor, ihre Zeilen stehen neben dem Titel. Das eigene Namensschild zeigt Minecraft nur mit dem Modul
 „Name Tags“ (F5), in der Tabliste steht der Titel immer. Dafür fragt der Client auch die Spieler der Tabliste ab (mit denen in der Nähe
 höchstens 128).
+
+**Eingebaute Flügel, Hüte und Tiere** (fast alle mit Farbvarianten):
+
+| Art | Ids |
+| --- | --- |
+| Flügel | `angel_wings`, `dragon_wings`, `butterfly_wings`, `fairy_wings`, `crystal_wings`, `phoenix_wings`, `thorn_wings`, `mech_wings`, `shadow_wings` |
+| Neue Kopfbedeckungen | `straw_hat`, `propeller_cap`, `bucket_hat`, `safari_hat`, `flower_crown`, `pumpkin_head`, `mushroom_cap`, `panda_hat`, `fox_hat`, `frog_hat`, `sand_castle`, `miner_helmet`, `steampunk_goggles_hat`, `pirate_hat`, `viking_helmet`, `santa_hat`, `snow_beanie`, `turkey_hat`, `chef_hat` |
+| Augen und Taille | `cyber_visor`, `beach_sunglasses`, `swim_ring` |
+| Haustiere am Boden | `puppy`, `kitten`, `bunny`, `baby_penguin`, `slime` |
+| Schwebende Begleiter | `spirit_orb`, `mini_dragon`, `ghost`, `bee`, `tiny_ufo` |
+
+## Animierte Namen
+
+Der Platz `name_style` animiert den Spielernamen, Buchstabe für Buchstabe und mit frei gemischten Farben. Er lässt sich mit
+Symbol und Titel kombinieren. Ein solches Cosmetic hat kein Modell, sondern das Feld `effect`:
+
+| Art | `effect` |
+|---|---|
+| Farben | `gradient` (Verlauf, steht still), `scrolling`, `rainbow`, `shimmer`, `metallic`, `golden_shine`, `glowing`, `neon`, `fade`, `blinking`, `outline`, `shadow` |
+| Bewegung | `wave`, `bounce`, `shaking`, `iterating`, `flipping` |
+| Technik | `typewriter`, `glitch`, `chromatic`, `hologram`, `radar`, `binary`, `matrix`, `electric` |
+| Natur und Magie | `fire`, `ice`, `dragon`, `magic`, `galaxy`, `sakura`, `snowfall` |
+
+- **Farben:** Die Variante ist eine Palette: `lumora`, `mint`, `crimson`, `forest`, `sunrise`, `aqua`, `sunset`, `galaxy`,
+  `candy`, `ocean`, `toxic`, `silver`, `gold`. Eigene feste Farben haben `rainbow`, `golden_shine`, `fire`, `ice`,
+  `dragon` und `sakura`.
+- **Tempo und Stärke:** 25–400 % und 10–100 %, Standard 100 % und 50 %. Sie stehen in den ersten beiden Zahlen des
+  Versatzes (±8). Synchronisierung und Server brauchen dafür nichts Neues.
+- **Was animiert wird:** nur der Spielername. Rang und Clan-Tag vom Server behalten Aussehen und Platz. Steht der Name nicht im
+  Namensschild (Nickname), wird die ganze Zeile animiert.
+- **Wo:** am Namensschild in der Welt in allen Versionen gleich. In der Tabliste nur die Farben, die Buchstaben bleiben
+  stehen; 1.8.9 und 1.12.2 kennen dort nur die 16 Chat-Farben und nehmen die nächstliegende. Im Menü zeigen die Karten und
+  die Vorschau den Effekt.
+- Ohne „animierte Cosmetics“ steht der Effekt still.
+
+Gerechnet wird in `NameFx` (Kern), nur aus Zeit, Name und Auswahl. Pro Version zeichnet `render/NameFxText` die einzelnen
+Buchstaben.
+
+## Haustiere mit eigener Bewegung
+
+Mit `"follow": "ground"` oder `"follow": "air"` hängt ein Cosmetic nicht am Spieler, sondern hat einen eigenen Platz in der
+Welt (`Follower` im Kern):
+
+- **Am Boden (`ground`):** läuft hinterher, beschleunigt, bremst und dreht in Kurven, springt Blöcke hoch, fällt herunter und
+  bleibt vor Wänden stehen. Steht der Spieler, streift es umher, schaut ihn an oder setzt sich.
+- **In der Luft (`air`):** schwebt neben dem Kopf und schwingt weich nach.
+- **Weg und wieder da:** Es verschwindet kurz und erscheint wieder neben dem Spieler, wenn es weiter als 12 Blöcke weg ist oder
+  nicht vorbeikommt. Solange der Spieler schwimmt, mit Elytra fliegt, reitet oder schläft, ist es nicht da, ein Bodentier auch
+  nicht ohne Boden in der Nähe.
+- **Zustände:** `idle`, `walk`, `run`, `jump`, `fall`, `sit` nach der Bewegung des Tiers, nicht des Spielers (`air`: nur
+  `idle`, `walk`, `run`). Fehlt `sit`, gilt `idle`. Auch die Abfragen `ground_speed`, `vertical_speed`, `is_on_ground`
+  und `is_moving` meinen das Tier, `head_y_rotation` ist die Drehung zum Spieler (±60°). Andere Abfragen zum Spieler
+  sind 0, außer `life_time` und `anim_time`.
+- **Modell:** Vorderseite nach `-z`, an `root`. Am Boden Füße bei `[0, 0, 0]`, in der Luft die Körpermitte dort.
+- **Im Menü und im Inventar** steht es fest neben dem Spieler.
+- **Andere Spieler:** Jeder Client rechnet die Bewegung selbst, gesendet wird nichts. Zwei Spieler sehen dasselbe Tier daher an
+  leicht verschiedenen Stellen.
+- **Grenzen:** Es wird zusammen mit dem Spieler gezeichnet. In der ersten Person und wenn der Spieler selbst nicht im
+  Bild ist, sieht man es nicht.
 
 ## Technik
 
@@ -67,7 +126,7 @@ höchstens 128).
     gleichzeitig, additive Overlays, Events), `PoseBuffer`;
   - `model/`: `GeoModel`, `MeshBuilder`, `CosmeticMesh`;
   - `CosmeticRegistry` (eingebaute und eigene Inhalte), `CosmeticsState` (Speicherstand), `Cosmetics` (Laufzeit pro
-    gezeichnetem Spieler), `EmotePose`, `PlayerFrame`, `CosmeticsModule`;
+    gezeichnetem Spieler), `NameFx` (animierte Namen), `Follower` (Haustiere), `EmotePose`, `PlayerFrame`, `CosmeticsModule`;
   - `ui/`: Menü, Emote-Menü, Rad, Vorschau.
 - **Pro Version** nur ein kleiner Adapter (`render/CosmeticsRender`, `render/CosmeticsLayer`, Mixins `Cosmetics*`,
   `McExtras.drawPlayerPreview`/`playSoundEvent`):
@@ -132,6 +191,10 @@ Ordner `config/lumora/cosmetics/<name>/` (Minecraft-Ordner der Instanz):
 - **Eigener Titel oder eigenes Symbol:** nur eine `cosmetic.json`, ohne Modell und Textur, z. B.
   `{"title": "Chef", "color": "red"}` oder `{"symbol": "★", "color": "gold"}`. Titel bis 24 Zeichen, Symbol bis 2.
   Farben: `white`, `gold`, `yellow`, `red`, `green`, `cyan`, `blue`, `purple`, `pink`. Nur du siehst sie.
+- **Eigener animierter Name:** ebenso, z. B. `{"name": "Meine Welle", "effect": "wave"}`, auch zusammen mit `symbol` oder
+  `title`. Er nutzt die Palette `lumora` oder die festen Farben des Effekts.
+- **Eigenes Haustier:** `"follow": "ground"` oder `"air"` in der `cosmetic.json`, dazu `"slot": "pet"` oder `"companion"`
+  (Modell und Zustände siehe „Haustiere mit eigener Bewegung“).
 
 ## Eigene Emotes
 

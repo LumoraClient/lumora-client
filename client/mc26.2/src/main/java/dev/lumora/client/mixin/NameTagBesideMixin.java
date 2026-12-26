@@ -21,7 +21,11 @@ public abstract class NameTagBesideMixin {
     @Redirect(method = "submitNameTag", at = @At(value = "INVOKE",
             target = "Lnet/minecraft/client/renderer/feature/phase/SimpleFeatureRenderPhase;submit(Lnet/minecraft/client/renderer/feature/submit/SubmitNode;)V"))
     private void lumora$normalBeside(SimpleFeatureRenderPhase phase, SubmitNode submit) {
-        phase.submit(submit);
+        if (NameTagIcons.effect() != null && submit instanceof NameTagFeatureRenderer.Submit name) {
+            lumora$animated(name, phase::submit);
+        } else {
+            phase.submit(submit);
+        }
         var icon = lumora$beside(submit);
         if (icon != null) {
             phase.submit(icon);
@@ -38,7 +42,11 @@ public abstract class NameTagBesideMixin {
     @Redirect(method = "submitNameTag", at = @At(value = "INVOKE",
             target = "Lnet/minecraft/client/renderer/feature/phase/TranslucentFeatureRenderPhase;submit(Lnet/minecraft/client/renderer/feature/submit/TranslucentSubmit;)V"))
     private void lumora$seeThroughBeside(TranslucentFeatureRenderPhase phase, TranslucentSubmit submit) {
-        phase.submit(submit);
+        if (NameTagIcons.effect() != null && submit instanceof NameTagFeatureRenderer.Submit name) {
+            lumora$animated(name, phase::submit);
+        } else {
+            phase.submit(submit);
+        }
         var icon = lumora$beside(submit);
         if (icon != null) {
             phase.submit(icon);
@@ -50,6 +58,16 @@ public abstract class NameTagBesideMixin {
         for (var line : lumora$lines(submit)) {
             phase.submit(line);
         }
+    }
+
+    /** Animated name: the box alone, then the characters one by one. */
+    private static void lumora$animated(NameTagFeatureRenderer.Submit name, java.util.function.Consumer<NameTagFeatureRenderer.Submit> out) {
+        out.accept(new NameTagFeatureRenderer.Submit(name.pose(), name.x(), name.y(), name.text(), name.lightCoords(),
+                dev.lumora.client.render.NameFxText.HIDDEN, name.backgroundColor(), name.displayMode()));
+        dev.lumora.client.render.NameFxText.draw(net.minecraft.client.Minecraft.getInstance().font, name.text().getVisualOrderText(), NameTagIcons.effect(),
+                NameTagIcons.effectName(), name.x(), name.y(), name.color(), (glyph, style, gx, gy, z, c, main) ->
+                        out.accept(new NameTagFeatureRenderer.Submit(new org.joml.Matrix4f(name.pose()).translate(0, 0, z), gx, gy,
+                                dev.lumora.client.render.NameFxText.component(glyph, style), name.lightCoords(), c, 0, name.displayMode())));
     }
 
     /** The lines above and below the name (Lumora API 1.7 NameTags.Lines): like the name itself, with its box. */

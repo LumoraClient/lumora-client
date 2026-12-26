@@ -69,6 +69,13 @@ public final class CosmeticsRender {
         in.headYaw = state.yRot;
         in.headPitch = state.xRot;
         in.bodyYaw = state.bodyRot;
+        in.x = p.xOld + (p.getX() - p.xOld) * partial;
+        in.y = p.yOld + (p.getY() - p.yOld) * partial;
+        in.z = p.zOld + (p.getZ() - p.zOld) * partial;
+        in.scale = p.getScale();
+        in.riding = p.isPassenger() || p.isSleeping() || p.isDeadOrDying();
+        in.drop = in.sneaking ? 0.125f : 0;
+        in.blocks = CosmeticsRender::top;
         in.limbSwing = state.walkAnimationPos;
         in.limbAmount = state.walkAnimationSpeed;
         return c.frame(in);
@@ -118,6 +125,23 @@ public final class CosmeticsRender {
         if (p.rootRotX() != 0) {
             pose.mulPose(Axis.XP.rotation(p.rootRotX()));
         }
+    }
+
+    private static final net.minecraft.core.BlockPos.MutableBlockPos POS = new net.minecraft.core.BlockPos.MutableBlockPos();
+
+    /** How high one stands on this block, for pets: 0 without a collision shape, NaN while the chunk is not loaded. */
+    private static double top(int x, int y, int z) {
+        var level = Minecraft.getInstance().level;
+        var chunk = level == null ? null : level.getChunkSource().getChunkNow(x >> 4, z >> 4);
+        if (chunk == null) {
+            return Double.NaN;
+        }
+        var state = chunk.getBlockState(POS.set(x, y, z));
+        if (state.isAir()) {
+            return 0;
+        }
+        var shape = state.getCollisionShape(level, POS);
+        return shape.isEmpty() ? 0 : shape.max(net.minecraft.core.Direction.Axis.Y);
     }
 
     private static ModelPart partOf(PlayerModel model, AttachPoint point) {

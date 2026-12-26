@@ -10,8 +10,9 @@ import java.util.Locale;
  * @param title  whether it shows a title
  * @param text   the title; {@code null}: the cosmetic's (translated) name
  * @param color  colour if the cosmetic has no colour variants
+ * @param effect how the name itself is animated, {@code null} for not at all
  */
-public record NameStyle(String symbol, boolean title, String text, Color color) {
+public record NameStyle(String symbol, boolean title, String text, Color color, NameFx.Effect effect) {
     static final int MAX_SYMBOL = 2;
     static final int MAX_TITLE = 24;
 

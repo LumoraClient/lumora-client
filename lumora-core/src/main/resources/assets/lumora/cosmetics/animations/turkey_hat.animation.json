@@ -1,0 +1,29 @@
+{
+	"format_version": "1.8.0",
+	"animations": {
+		"animation.lumora.turkey_hat.steam": {
+			"loop": true,
+			"animation_length": 4,
+			"bones": {
+				"steam0": {
+					"position": ["math.sin(((query.life_time * 0.4 + 0) % 1) * 360) * 0.7", "((query.life_time * 0.4 + 0) % 1) * 5", 0],
+					"scale": ["math.sin(((query.life_time * 0.4 + 0) % 1) * 180)", "math.sin(((query.life_time * 0.4 + 0) % 1) * 180)", "math.sin(((query.life_time * 0.4 + 0) % 1) * 180)"]
+				},
+				"steam1": {
+					"position": ["math.sin(((query.life_time * 0.4 + 0.37) % 1) * 360) * 0.7", "((query.life_time * 0.4 + 0.37) % 1) * 5", 0],
+					"scale": ["math.sin(((query.life_time * 0.4 + 0.37) % 1) * 180)", "math.sin(((query.life_time * 0.4 + 0.37) % 1) * 180)", "math.sin(((query.life_time * 0.4 + 0.37) % 1) * 180)"]
+				},
+				"steam2": {
+					"position": ["math.sin(((query.life_time * 0.4 + 0.74) % 1) * 360) * 0.7", "((query.life_time * 0.4 + 0.74) % 1) * 5", 0],
+					"scale": ["math.sin(((query.life_time * 0.4 + 0.74) % 1) * 180)", "math.sin(((query.life_time * 0.4 + 0.74) % 1) * 180)", "math.sin(((query.life_time * 0.4 + 0.74) % 1) * 180)"]
+				},
+				"leg_left_roast": {
+					"rotation": ["math.sin(query.life_time * 330) * 1 * math.clamp(query.ground_speed, 0, 5)", 0, 0]
+				},
+				"leg_right_roast": {
+					"rotation": ["math.sin(query.life_time * 330 + 180) * 1 * math.clamp(query.ground_speed, 0, 5)", 0, 0]
+				}
+			}
+		}
+	}
+}

@@ -1,0 +1,714 @@
+package dev.lumora.core.cosmetics;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
+
+/**
+ * Animated player names: works out for one moment where every character of a name stands, which colour it has and what
+ * floats around it (sparks, petals, digits). The version adapter only draws the single characters it is given, so an
+ * effect looks the same in every Minecraft version. Pure functions of the time: nothing is kept between frames.
+ */
+public final class NameFx {
+    /** Drawn below the name (outlines, glow, shadow), the name itself, drawn above it (sparks). */
+    public static final int BELOW = 0;
+    public static final int MAIN = 1;
+    public static final int ABOVE = 2;
+
+    private static final String[] GLITCH = {"#", "%", "&", "$", "/", "=", "+", "?", "!", "x"};
+    private static final int DARK = 0x101014;
+
+    public enum Effect {
+        GRADIENT, SCROLLING, RAINBOW, WAVE, BOUNCE, SHAKING, GLOWING, GLITCH, TYPEWRITER, SHIMMER, FADE, BLINKING, NEON,
+        CHROMATIC, METALLIC, GOLDEN_SHINE, FIRE, ICE, OUTLINE, RADAR, BINARY, MATRIX, ELECTRIC, MAGIC, DRAGON, GALAXY,
+        HOLOGRAM, SAKURA, SNOWFALL, SHADOW, ITERATING, FLIPPING;
+
+        public String id() {
+            return name().toLowerCase(Locale.ROOT);
+        }
+
+        /** The effect with this id, or {@code null}. */
+        public static Effect of(String id) {
+            for (Effect e : values()) {
+                if (e.id().equals(id)) {
+                    return e;
+                }
+            }
+            return null;
+        }
+    }
+
+    /** Colours a name runs through. */
+    public enum Palette {
+        LUMORA(0x4F8DFF, 0xB06BFF),
+        MINT(0x18C5D9, 0x22D65B),
+        CRIMSON(0xFF6A62, 0xCE1C30),
+        FOREST(0x2CBB4A, 0x2FD3D6),
+        SUNRISE(0xFF9D1E, 0xF5E663),
+        AQUA(0x1FBFC9, 0x8FF3F0),
+        SUNSET(0xFF8A3D, 0xFF4F9A),
+        GALAXY(0x8A4DFF, 0x3FA9FF, 0xE05CFF),
+        CANDY(0xFF7FC8, 0x8FD8FF),
+        OCEAN(0x2B6BFF, 0x35E0FF),
+        TOXIC(0xC8FF3D, 0x2FBF4A),
+        SILVER(0xFFFFFF, 0x9AA6B8),
+        GOLD(0xFFF0A8, 0xE3A21A),
+        // of the effects with colours of their own
+        FLAME(0xFFE066, 0xFF8A1E, 0xF0351A),
+        FROST(0xFFFFFF, 0x9FE4FF, 0x5AB6F5),
+        BLOSSOM(0xFFD9EA, 0xFF8FC0);
+
+        private final int[] stops;
+
+        Palette(int... stops) {
+            this.stops = stops;
+        }
+
+        public static Palette of(String id) {
+            for (Palette p : values()) {
+                if (p.name().toLowerCase(Locale.ROOT).equals(id)) {
+                    return p;
+                }
+            }
+            return LUMORA;
+        }
+
+        /** From the first ({@code 0}) to the last colour ({@code 1}). */
+        public int at(double u) {
+            double s = Math.max(0, Math.min(1, u)) * (stops.length - 1);
+            int i = Math.min(stops.length - 2, (int) s);
+            return mix(stops[i], stops[i + 1], s - i);
+        }
+
+        /** There and back again, without a seam: {@code u} and {@code u + 1} are the same colour. */
+        public int loop(double u) {
+            double f = u - Math.floor(u);
+            return at(f < 0.5 ? f * 2 : 2 - f * 2);
+        }
+
+        public int first() {
+            return stops[0];
+        }
+
+        public int last() {
+            return stops[stops.length - 1];
+        }
+    }
+
+    /**
+     * What a player chose.
+     *
+     * @param speed     1 is normal
+     * @param intensity 0 to 1, how strong movement and particles are
+     */
+    public record Style(Effect effect, Palette palette, float speed, float intensity) {
+        /** How cosmetic {@code d} would look with these options, {@code null} if it does not animate the name. */
+        public static Style of(CosmeticDefinition d, CosmeticsState.Options o) {
+            if (d.nameStyle() == null || d.nameStyle().effect() == null) {
+                return null;
+            }
+            CosmeticDefinition.Variant v = d.variant(o.variant());
+            return of(d.nameStyle().effect(), v == null ? null : v.id(), o);
+        }
+
+        /** The options of the cosmetic: its colour variant, its first two numbers (-8 to 8) are speed and strength. */
+        static Style of(Effect effect, String variant, CosmeticsState.Options o) {
+            Palette p = switch (effect) {
+                case GOLDEN_SHINE -> Palette.GOLD;
+                case FIRE, DRAGON -> Palette.FLAME;
+                case ICE -> Palette.FROST;
+                case SAKURA -> Palette.BLOSSOM;
+                default -> Palette.of(variant);
+            };
+            return new Style(effect, p, (float) Math.pow(2, o.x() / 4), Math.max(0.1f, (o.y() + 8) / 16f));
+        }
+    }
+
+    /** Gets every character to draw. */
+    public interface Sink {
+        /**
+         * @param glyph one character
+         * @param index its place in the line, {@code -1} if it is not part of the name (sparks)
+         * @param x     from the start of the line, in text pixels
+         * @param y     from the normal height, down is positive
+         * @param argb  colour with its opacity
+         * @param layer {@link #BELOW}, {@link #MAIN} or {@link #ABOVE}
+         */
+        void glyph(String glyph, int index, float x, float y, int argb, int layer);
+    }
+
+    /** A line of text taken apart: every character with its own colour and place; {@code from} to {@code to} is animated. */
+    public static final class Line {
+        final String[] glyphs;
+        final int[] colors;
+        final float[] x;
+        final float width;
+        final int from;
+        final int to;
+
+        private Line(String[] glyphs, int[] colors, float[] x, float width, int from, int to) {
+            this.glyphs = glyphs;
+            this.colors = colors;
+            this.x = x;
+            this.width = width;
+            this.from = from;
+            this.to = to;
+        }
+
+        public float width() {
+            return width;
+        }
+
+        public int length() {
+            return glyphs.length;
+        }
+
+        /** Whether this character belongs to the animated part. */
+        public boolean animated(int i) {
+            return i >= from && i < to;
+        }
+
+        public String glyph(int i) {
+            return glyphs[i];
+        }
+    }
+
+    /** Collects the characters of a line; the adapter knows their widths and colours. */
+    public static final class LineBuilder {
+        private final List<String> glyphs = new ArrayList<>();
+        private final List<Integer> colors = new ArrayList<>();
+        private final List<Float> widths = new ArrayList<>();
+
+        public LineBuilder add(String glyph, int rgb, float width) {
+            glyphs.add(glyph);
+            colors.add(rgb & 0xFFFFFF);
+            widths.add(width);
+            return this;
+        }
+
+        /**
+         * Only {@code name} is animated: rank and clan tags a server puts around it keep their look. If the line does
+         * not contain it (nicknames), all of it is.
+         */
+        public Line build(String name) {
+            int n = glyphs.size();
+            float[] x = new float[n];
+            int[] c = new int[n];
+            float at = 0;
+            StringBuilder all = new StringBuilder();
+            int[] starts = new int[n];
+            for (int i = 0; i < n; i++) {
+                x[i] = at;
+                at += widths.get(i);
+                c[i] = colors.get(i);
+                starts[i] = all.length();
+                all.append(glyphs.get(i));
+            }
+            int from = 0;
+            int to = n;
+            int found = name == null || name.isEmpty() ? -1 : all.lastIndexOf(name);
+            if (found >= 0) {
+                from = n;
+                to = 0;
+                for (int i = 0; i < n; i++) {
+                    if (starts[i] >= found && starts[i] < found + name.length()) {
+                        from = Math.min(from, i);
+                        to = i + 1;
+                    }
+                }
+            }
+            return new Line(glyphs.toArray(new String[0]), c, x, at, from, to);
+        }
+    }
+
+    private NameFx() {
+    }
+
+    /** What a slider of the menu says: speed ({@code axis} 0, 100 is normal) or strength (1, 100 is the most). */
+    public static int percent(int axis, float value) {
+        return (int) Math.round(axis == 0 ? Math.pow(2, value / 4) * 100 : Math.max(0.1f, (value + 8) / 16f) * 100);
+    }
+
+    /** Draws {@code name} in a menu, starting at {@code x}. */
+    public static void draw(dev.lumora.api.render.HudGraphics g, String name, Style style, int x, int y) {
+        LineBuilder b = new LineBuilder();
+        name.codePoints().forEach(cp -> {
+            String s = new String(Character.toChars(cp));
+            b.add(s, 0xFFFFFF, g.textWidth(s));
+        });
+        draw(b.build(null), style, Cosmetics.nameTime(), (glyph, i, gx, gy, argb, layer) -> {
+            if (argb >>> 24 >= 8) {
+                g.push();
+                g.translate(x + gx, y + gy);
+                g.text(glyph, 0, 0, argb, false);
+                g.pop();
+            }
+        });
+    }
+
+    /** The colour of every character for places that cannot move them (tab list); hidden characters keep a colour. */
+    public static int[] colors(Line line, Style style, double time) {
+        int[] out = line.colors.clone();
+        for (int i = line.from; i < line.to; i++) {
+            out[i] = style.palette.at(part(line, i)); // of characters the effect leaves out right now
+        }
+        draw(line, style, time, (glyph, i, x, y, argb, layer) -> {
+            if (layer == MAIN && i >= line.from && i < line.to) {
+                double a = (argb >>> 24) / 255.0;
+                out[i] = mix(DARK, argb & 0xFFFFFF, 0.35 + 0.65 * a);
+            }
+        });
+        return out;
+    }
+
+    /** Draws the line as it looks at {@code time} (seconds). */
+    public static void draw(Line line, Style style, double time, Sink sink) {
+        for (int i = 0; i < line.glyphs.length; i++) {
+            if (i < line.from || i >= line.to) {
+                sink.glyph(line.glyphs[i], i, line.x[i], 0, 0xFF000000 | line.colors[i], MAIN);
+            }
+        }
+        int n = line.to - line.from;
+        if (n <= 0) {
+            return;
+        }
+        double t = time * style.speed;
+        double k = style.intensity * 2; // 1 at the default strength
+        Palette pal = style.palette;
+        float x0 = line.x[line.from];
+        float w = Math.max(1, (line.to < line.x.length ? line.x[line.to] : line.width) - x0);
+        switch (style.effect) {
+            case GRADIENT -> each(line, (i, j, p) -> put(sink, line, i, 0, 0, pal.at(p), 1));
+            case SCROLLING -> each(line, (i, j, p) -> put(sink, line, i, 0, 0, pal.loop(p * 0.6 - t * 0.35), 1));
+            case RAINBOW -> each(line, (i, j, p) -> put(sink, line, i, 0, 0, hue(p * 0.7 - t * 0.3), 1));
+            case WAVE -> each(line, (i, j, p) -> put(sink, line, i, 0, Math.sin(t * 5 - j * 0.65) * 1.8 * k, pal.at(p), 1));
+            case BOUNCE -> each(line, (i, j, p) -> {
+                double s = Math.max(0, Math.sin(t * 4.5 - j * 0.45));
+                put(sink, line, i, 0, -s * 3 * k, pal.at(p), 1);
+            });
+            case SHAKING -> {
+                long step = (long) Math.floor(t * 18);
+                each(line, (i, j, p) -> put(sink, line, i, (noise(step, j) - 0.5) * 1.2 * k, (noise(step, j + 99) - 0.5) * 1.8 * k, pal.at(p), 1));
+            }
+            case GLOWING -> {
+                double s = 0.5 + 0.5 * Math.sin(t * 2.4);
+                each(line, (i, j, p) -> {
+                    int c = pal.at(p);
+                    halo(sink, line, i, 0, 0, c, (0.12 + 0.3 * s) * Math.min(1.6, k));
+                    put(sink, line, i, 0, 0, mix(c, 0xFFFFFF, 0.55 * s), 1);
+                });
+            }
+            case GLITCH -> glitch(line, sink, pal, t, k);
+            case TYPEWRITER -> typewriter(line, sink, pal, t, n);
+            case SHIMMER -> {
+                double at = (t * 0.55) % 1.9 * 1.4 - 0.2;
+                each(line, (i, j, p) -> put(sink, line, i, 0, 0, mix(mix(pal.at(p), DARK, 0.12), 0xFFFFFF, bump(p - at, 0.16) * Math.min(1, 0.5 + k / 2)), 1));
+            }
+            case FADE -> {
+                double low = Math.max(0.2, 0.7 - 0.32 * k);
+                double a = low + (1 - low) * (0.5 + 0.5 * Math.sin(t * 2.2));
+                each(line, (i, j, p) -> put(sink, line, i, 0, 0, pal.at(p), a));
+            }
+            case BLINKING -> {
+                boolean on = frac(t * 1.1) < 0.55;
+                each(line, (i, j, p) -> put(sink, line, i, 0, 0, on ? mix(pal.at(p), 0xFFFFFF, 0.45) : mix(pal.at(p), DARK, 0.35), on ? 1 : 0.6));
+            }
+            case NEON -> neon(line, sink, pal, t, k);
+            case CHROMATIC -> {
+                double o = (0.7 + 0.5 * Math.sin(t * 2.3)) * k;
+                double up = 0.4 * Math.sin(t * 3.1) * k;
+                each(line, (i, j, p) -> {
+                    sink.glyph(line.glyphs[i], i, (float) (line.x[i] - o), (float) up, argb(0xFF2F4F, 0.6), BELOW);
+                    sink.glyph(line.glyphs[i], i, (float) (line.x[i] + o), (float) -up, argb(0x2FD8FF, 0.6), BELOW);
+                    put(sink, line, i, 0, 0, mix(pal.at(p), 0xFFFFFF, 0.6), 1);
+                });
+            }
+            case METALLIC -> each(line, (i, j, p) -> {
+                double s = Math.sin(p * 9 - t * 2.2) * 0.5 + 0.5 * Math.sin(p * 4 + t * 1.1);
+                int c = mix(pal.at(p), 0xB4BCC8, 0.35);
+                put(sink, line, i, 0, 0, s > 0 ? mix(c, 0xFFFFFF, s * 0.75) : mix(c, 0x3A4048, -s * 0.42), 1);
+            });
+            case GOLDEN_SHINE -> {
+                double at = frac(t * 0.38) * 1.9 - 0.2;
+                each(line, (i, j, p) -> put(sink, line, i, 0, 0, mix(pal.loop(p * 0.5 + 0.2), 0xFFFFFF, bump(p - at, 0.12)), 1));
+                if (at > 0 && at < 1) {
+                    spark(sink, "\u2726", x0 + at * w - 3, -7, 0xFFFBE0, 0.9 * bump(at - 0.5, 0.5));
+                }
+            }
+            case FIRE -> {
+                each(line, (i, j, p) -> put(sink, line, i, 0, -0.5 * k * noiseSmooth(t * 9, j),
+                        pal.at(0.15 + 0.8 * noiseSmooth(t * 6, j * 7 + 3)), 1));
+                embers(sink, pal, t, k, x0, w, 7);
+            }
+            case ICE -> {
+                each(line, (i, j, p) -> put(sink, line, i, 0, 0, mix(pal.loop(p * 0.7 + 0.1), 0xFFFFFF, 0.8 * bump(frac(p * 0.9 - t * 0.25) - 0.5, 0.12)), 1));
+                twinkle(sink, "\u2744", 0xD8F4FF, 0xFFFFFF, t * 0.7, k, x0, w, 3);
+            }
+            case OUTLINE -> {
+                double s = 0.5 + 0.5 * Math.sin(t * 2);
+                each(line, (i, j, p) -> {
+                    int c = mix(pal.loop(p * 0.5 - t * 0.25), DARK, 0.42);
+                    for (int d = 0; d < 4; d++) {
+                        sink.glyph(line.glyphs[i], i, line.x[i] + (d == 0 ? -1 : d == 1 ? 1 : 0), d == 2 ? -1 : d == 3 ? 1 : 0,
+                                argb(c, 0.8 + 0.2 * s), BELOW);
+                    }
+                    put(sink, line, i, 0, 0, 0xFFFFFF, 1);
+                });
+            }
+            case RADAR -> {
+                double run = frac(t * 0.32);
+                double at = run < 0.5 ? run * 2 : 2 - run * 2;
+                each(line, (i, j, p) -> {
+                    // since the beam came by on its way there or back: the glow stays when it turns round
+                    double since = Math.min(frac(run - p / 2), frac(run - 1 + p / 2));
+                    double lit = Math.exp(-since * 8);
+                    put(sink, line, i, 0, 0, mix(mix(pal.at(p), DARK, 0.42), mix(pal.at(p), 0xFFFFFF, 0.75), lit), 1);
+                });
+                sink.glyph("|", -1, (float) (x0 + at * w - 0.5), 0, argb(mix(pal.at(at), 0xFFFFFF, 0.6), 0.9), ABOVE);
+            }
+            case BINARY -> {
+                double at = frac(t * 0.22) * 1.8 - 0.3;
+                long step = (long) Math.floor(t * 12);
+                int[] run = {-1, -1};
+                each(line, (i, j, p) -> {
+                    if (Math.abs(p - at) < 0.06 + 0.17 * k) {
+                        run[0] = run[0] < 0 ? i : run[0];
+                        run[1] = i + 1;
+                    } else {
+                        put(sink, line, i, 0, 0, pal.at(p), 1);
+                    }
+                });
+                if (run[0] >= 0) {
+                    // digits are wider than an i or t: as many as fit in the place of these letters
+                    float start = line.x[run[0]];
+                    float room = (run[1] < line.x.length ? line.x[run[1]] : line.width) - start;
+                    int digits = Math.max(1, (int) ((room + 1.5f) / 6));
+                    for (int d = 0; d < digits; d++) {
+                        int i = run[0] + d * (run[1] - run[0]) / digits;
+                        sink.glyph(noise(step, i) < 0.5 ? "0" : "1", i, start + room * (d + 0.5f) / digits - 2.5f, 0,
+                                argb(mix(pal.at(part(line, i)), 0xFFFFFF, 0.55), 1), MAIN);
+                    }
+                }
+            }
+            case MATRIX -> {
+                long step = (long) Math.floor(t * 8);
+                each(line, (i, j, p) -> put(sink, line, i, 0, 0, mix(pal.at(p), 0xFFFFFF, noise(step / 2, j) > 0.8 ? 0.75 : 0.1), 1));
+                int count = count(7, k);
+                for (int s = 0; s < count; s++) {
+                    double life = frac(t * 0.6 + noise(s, 1));
+                    long turn = (long) Math.floor(t * 0.6 + noise(s, 1));
+                    double sx = x0 - 5 + spread(turn, s, count) * (w + 4);
+                    for (int tail = 0; tail < 3; tail++) {
+                        double y = -13 + life * 24 - tail * 5;
+                        double a = Math.sin(Math.PI * life) * (0.95 - tail * 0.28);
+                        behind(sink, noise(step + tail, s) < 0.5 ? "0" : "1", sx, y, tail == 0 ? mix(pal.last(), 0xFFFFFF, 0.5) : pal.last(), a);
+                    }
+                }
+            }
+            case ELECTRIC -> {
+                long step = (long) Math.floor(t * 14);
+                boolean surge = noise(step / 3, 5) > 0.55;
+                each(line, (i, j, p) -> {
+                    boolean hit = surge && noise(step, j) > 0.7;
+                    put(sink, line, i, hit ? (noise(step, j + 50) - 0.5) * 1.4 * k : 0, hit ? (noise(step, j + 70) - 0.5) * 1.8 * k : 0,
+                            hit ? 0xFFFFFF : pal.loop(p * 0.5 + t * 0.4), 1);
+                });
+                if (surge) {
+                    int count = count(4, k);
+                    for (int s = 0; s < count; s++) {
+                        boolean top = noise(step, s + 20) < 0.5;
+                        spark(sink, noise(step, s + 40) < 0.6 ? "\u26a1" : noise(step, s + 41) < 0.5 ? "/" : "\\", x0 - 3 + spread(step, s, count) * (w + 2),
+                                top ? -7 - noise(step, s + 9) * 2 : 6 + noise(step, s + 9) * 2, mix(pal.last(), 0xFFFFFF, 0.55), 0.95);
+                    }
+                }
+            }
+            case MAGIC -> {
+                each(line, (i, j, p) -> put(sink, line, i, 0, Math.sin(t * 2 - j * 0.4) * 0.6 * k, pal.loop(p * 0.5 - t * 0.2), 1));
+                twinkle(sink, "\u2726", mix(pal.first(), 0xFFFFFF, 0.4), mix(pal.last(), 0xFFFFFF, 0.6), t, k, x0, w, 7);
+            }
+            case DRAGON -> dragon(line, sink, pal, t, k, x0, w);
+            case GALAXY -> {
+                int count = count(9, k);
+                for (int s = 0; s < count; s++) {
+                    double sx = frac((s + noise(s, 3)) / count + t * (0.03 + 0.03 * noise(s, 4)));
+                    double a = Math.sin(Math.PI * sx) * (0.45 + 0.55 * Math.sin(t * 3 + s * 2.1));
+                    sink.glyph(s % 3 == 0 ? "\u2726" : ".", -1, (float) (x0 - 6 + sx * (w + 10)), (float) (-6 + noise(s, 5) * 11),
+                            argb(s % 2 == 0 ? 0xFFFFFF : mix(pal.last(), 0xFFFFFF, 0.5), Math.max(0, a)), BELOW);
+                }
+                each(line, (i, j, p) -> put(sink, line, i, 0, 0, mix(pal.loop(p * 0.6 - t * 0.15), 0xFFFFFF, 0.12), 1));
+            }
+            case HOLOGRAM -> {
+                long step = (long) Math.floor(t * 16);
+                double a = 0.72 + 0.28 * noise(step, 1);
+                double jump = noise(step / 2, 2) > 0.9 ? (noise(step, 3) - 0.5) * 4 * k : 0;
+                double scan = frac(t * 0.8);
+                each(line, (i, j, p) -> {
+                    int c = mix(pal.at(p), 0xBFF6FF, 0.3);
+                    sink.glyph(line.glyphs[i], i, (float) (line.x[i] + jump + 0.8 * k), 0, argb(c, 0.25), BELOW);
+                    put(sink, line, i, jump, 0, mix(c, 0xFFFFFF, 0.6 * bump(frac(p * 0.5 + scan) - 0.5, 0.12)), a);
+                });
+            }
+            case SAKURA -> {
+                each(line, (i, j, p) -> put(sink, line, i, 0, 0, pal.loop(p * 0.5 - t * 0.12), 1));
+                fall(sink, "\u2740", 0xFFB3D4, 0xFFFFFF, t * 0.45, k, x0, w, 6, 3);
+            }
+            case SNOWFALL -> {
+                each(line, (i, j, p) -> put(sink, line, i, 0, 0, mix(pal.at(p), 0xFFFFFF, 0.2), 1));
+                fall(sink, "\u2744", 0xFFFFFF, 0xCDEBFF, t * 0.4, k, x0, w, 7, 1.5);
+            }
+            case SHADOW -> {
+                double ox = Math.cos(t * 1.3) * 1.8 * k;
+                double oy = 0.9 + Math.sin(t * 1.3) * 0.9 * k;
+                each(line, (i, j, p) -> {
+                    sink.glyph(line.glyphs[i], i, (float) (line.x[i] + ox), (float) oy, argb(mix(pal.last(), 0, 0.65), 0.75), BELOW);
+                    put(sink, line, i, 0, 0, pal.at(p), 1);
+                });
+            }
+            case ITERATING -> {
+                double at = frac(t * 0.35) * (n + 3) - 1;
+                each(line, (i, j, p) -> {
+                    double s = bump(j - at, 1.2);
+                    put(sink, line, i, 0, -2.4 * k * s, mix(mix(pal.at(p), DARK, 0.2), 0xFFFFFF, 0.8 * s), 1);
+                });
+            }
+            case FLIPPING -> each(line, (i, j, p) -> {
+                double f = frac(t * 0.3 - j * 0.045) * 7; // one flip, then it rests
+                // the other side with the other colours comes up while it stands on edge
+                int c = ((long) Math.floor(t * 0.3 - j * 0.045) + (f < 0.5 ? 1 : 0) & 1) == 0 ? pal.at(p) : pal.at(1 - p);
+                if (f < 1) {
+                    boolean thin = f > 0.3 && f < 0.7;
+                    if (thin) {
+                        center(sink, line, i, "|", mix(c, 0xFFFFFF, 0.5), 1);
+                        return;
+                    }
+                    put(sink, line, i, 0, -Math.sin(Math.PI * f) * 1.5 * k, mix(c, DARK, 0.15), 1);
+                    return;
+                }
+                put(sink, line, i, 0, 0, c, 1);
+            });
+        }
+    }
+
+    // --- longer effects
+
+    private static void glitch(Line line, Sink sink, Palette pal, double t, double k) {
+        double phase = frac(t * 0.45);
+        boolean burst = phase < 0.16 || phase > 0.62 && phase < 0.7;
+        long step = (long) Math.floor(t * 20);
+        each(line, (i, j, p) -> {
+            int c = pal.at(p);
+            if (!burst) {
+                put(sink, line, i, 0, 0, c, 1);
+                return;
+            }
+            double slice = noise(step / 2, j / 3) > 0.5 ? (noise(step, j / 3) - 0.5) * 5 * k : 0;
+            sink.glyph(line.glyphs[i], i, (float) (line.x[i] + slice - 1.2 * k), 0, argb(0xFF2458, 0.55), BELOW);
+            sink.glyph(line.glyphs[i], i, (float) (line.x[i] + slice + 1.2 * k), 0, argb(0x24F0FF, 0.55), BELOW);
+            if (noise(step, j + 11) < 0.22 * Math.min(2, k)) {
+                center(sink, line, i, GLITCH[(int) (noise(step, j + 31) * GLITCH.length)], 0xFFFFFF, 1);
+            } else {
+                put(sink, line, i, slice, 0, mix(c, 0xFFFFFF, 0.25), 1);
+            }
+        });
+    }
+
+    private static void typewriter(Line line, Sink sink, Palette pal, double t, int n) {
+        double typing = n / 7.0;
+        double hold = 3.2;
+        double erase = n / 20.0;
+        double cycle = t % (typing + hold + erase + 0.5);
+        int shown;
+        if (cycle < typing) {
+            shown = (int) (cycle * 7) + 1;
+        } else if (cycle < typing + hold) {
+            shown = n;
+        } else {
+            shown = Math.max(0, n - (int) ((cycle - typing - hold) * 20) - 1);
+        }
+        int last = Math.min(n, shown);
+        each(line, (i, j, p) -> {
+            if (j < last) {
+                put(sink, line, i, 0, 0, pal.at(p), 1);
+            }
+        });
+        boolean writing = cycle < typing || cycle > typing + hold;
+        if (writing || frac(t * 1.4) < 0.5) {
+            int at = line.from + last;
+            float x = at < line.x.length ? line.x[at] : line.width;
+            sink.glyph("_", -1, x, 0, argb(mix(pal.last(), 0xFFFFFF, 0.4), 1), MAIN);
+        }
+    }
+
+    private static void neon(Line line, Sink sink, Palette pal, double t, double k) {
+        long step = (long) Math.floor(t * 15);
+        boolean flicker = noise(step / 12, 8) > 0.6 && noise(step, 9) > 0.55;
+        each(line, (i, j, p) -> {
+            boolean broken = noise(step / 40, j + 13) > 0.88 && noise(step, j) > 0.4;
+            double on = broken ? 0.15 : flicker ? 0.5 : 1;
+            int c = pal.at(p);
+            halo(sink, line, i, 0, 0, c, 0.26 * on * on * Math.min(1.6, k));
+            put(sink, line, i, 0, 0, mix(mix(c, DARK, 0.5), mix(c, 0xFFFFFF, 0.6), on), 1);
+        });
+    }
+
+    /** A small flame flies along the name and leaves it glowing. */
+    private static void dragon(Line line, Sink sink, Palette pal, double t, double k, float x0, float w) {
+        double run = frac(t * 0.24) * 1.6 - 0.15;
+        double cool = Math.max(0, Math.min(1, (1.45 - run) / 0.35)); // cold again before the next flight
+        each(line, (i, j, p) -> {
+            double behind = run - p;
+            double heat = behind < 0 ? 0 : Math.exp(-behind * 2.6) * cool;
+            int c = mix(0xC9502F, pal.at(0.9 - 0.8 * heat + 0.15 * noiseSmooth(t * 8, j)), 0.35 + 0.65 * heat);
+            put(sink, line, i, 0, -heat * 0.8 * k * noiseSmooth(t * 10, j + 4), c, 1);
+        });
+        if (run < 1.12) {
+            double hx = x0 + run * w;
+            double hy = -7 + Math.sin(run * 9) * 2;
+            double seen = Math.min(1, Math.min((run + 0.15) / 0.1, (1.12 - run) / 0.1));
+            double trail = Math.min(12, 0.3 * w);
+            int tail = count(10, k);
+            for (int s = tail; s >= 0; s--) {
+                double back = s / (double) tail;
+                double ty = -7 + Math.sin((run - back * trail / w) * 9) * 2 + (noiseSmooth(t * 12, s) - 0.5) * 2 * back;
+                spark(sink, back < 0.6 ? "\u2022" : ".", hx - back * trail - 1, ty, pal.at(back), (1 - back * 0.85) * seen);
+            }
+            spark(sink, "\u2726", hx - 2, hy, 0xFFF6C8, seen);
+        }
+    }
+
+    // --- particles
+
+    private static int count(int normal, double k) {
+        return Math.max(1, (int) Math.round(normal * k));
+    }
+
+    private static void embers(Sink sink, Palette pal, double t, double k, float x0, float w, int amount) {
+        int count = count(amount, k);
+        for (int s = 0; s < count; s++) {
+            double u = t * (0.7 + 0.4 * noise(s, 2)) + noise(s, 1);
+            double life = frac(u);
+            double sx = x0 - 2 + spread((long) Math.floor(u), s, count) * w + Math.sin(life * 6 + s) * 1.5;
+            spark(sink, s % 3 == 0 ? "\u2022" : ".", sx, -4 - life * 9, pal.at(life), Math.min(1, life * 6) * (1 - life) * 1.1);
+        }
+    }
+
+    private static void twinkle(Sink sink, String glyph, int a, int b, double t, double k, float x0, float w, int amount) {
+        int count = count(amount, k);
+        for (int s = 0; s < count; s++) {
+            double u = t * 0.55 + noise(s, 1);
+            double life = frac(u);
+            long turn = (long) Math.floor(u);
+            double sx = x0 - 6 + spread(turn, s, count) * (w + 6);
+            double y = ((s + turn & 1) == 0 ? -7 : 7) + noise(turn, s + 90) * 2 - life * 3;
+            behind(sink, glyph, sx, y, s % 2 == 0 ? a : b, Math.sin(Math.PI * life) * 0.95);
+        }
+    }
+
+    private static void fall(Sink sink, String glyph, int a, int b, double t, double k, float x0, float w, int amount, double sway) {
+        int count = count(amount, k);
+        for (int s = 0; s < count; s++) {
+            double u = t * (0.8 + 0.4 * noise(s, 2)) + noise(s, 1);
+            double life = frac(u);
+            double sx = x0 - 6 + spread((long) Math.floor(u), s, count) * (w + 6) + Math.sin(life * 5 + s) * sway;
+            behind(sink, glyph, sx, -12 + life * 22, s % 2 == 0 ? a : b, Math.min(1, Math.sin(Math.PI * life) * 1.4) * 0.9);
+        }
+    }
+
+    // --- drawing helpers
+
+    private interface Each {
+        /** @param i place in the line, {@code j} in the animated part, {@code p} from 0 to 1 along it */
+        void at(int i, int j, double p);
+    }
+
+    private static void each(Line line, Each e) {
+        for (int i = line.from; i < line.to; i++) {
+            e.at(i, i - line.from, part(line, i));
+        }
+    }
+
+    private static double part(Line line, int i) {
+        return line.to - line.from < 2 ? 0 : (i - line.from) / (double) (line.to - line.from - 1);
+    }
+
+    private static void put(Sink sink, Line line, int i, double dx, double dy, int rgb, double alpha) {
+        sink.glyph(line.glyphs[i], i, (float) (line.x[i] + dx), (float) dy, argb(rgb, alpha), MAIN);
+    }
+
+    /** Another character in the middle of the place of character {@code i} (digits are 6 px wide, "|" is 2). */
+    private static void center(Sink sink, Line line, int i, String glyph, int rgb, double alpha) {
+        float cell = (i + 1 < line.x.length ? line.x[i + 1] : line.width) - line.x[i];
+        float own = glyph.equals("|") || glyph.equals("!") ? 2 : 6;
+        sink.glyph(glyph, i, line.x[i] + (cell - own) / 2, 0, argb(rgb, alpha), MAIN);
+    }
+
+    private static void halo(Sink sink, Line line, int i, double dx, double dy, int rgb, double alpha) {
+        for (int d = 0; d < 4; d++) {
+            sink.glyph(line.glyphs[i], i, (float) (line.x[i] + dx + (d == 0 ? -1 : d == 1 ? 1 : 0)), (float) (dy + (d == 2 ? -1 : d == 3 ? 1 : 0)),
+                    argb(rgb, alpha), BELOW);
+        }
+    }
+
+    private static void spark(Sink sink, String glyph, double x, double y, int rgb, double alpha) {
+        if (alpha > 0.05) {
+            sink.glyph(glyph, -1, (float) x, (float) y, argb(rgb, alpha), ABOVE);
+        }
+    }
+
+    /** A spark behind the name, faint where it is: the letters stay readable. */
+    private static void behind(Sink sink, String glyph, double x, double y, int rgb, double alpha) {
+        double a = alpha * (0.4 + 0.6 * Math.min(1, Math.abs(y) / 8));
+        if (a > 0.05) {
+            sink.glyph(glyph, -1, (float) x, (float) y, argb(rgb, a), BELOW);
+        }
+    }
+
+    // --- numbers
+
+    private static int argb(int rgb, double alpha) {
+        return (int) Math.round(Math.max(0, Math.min(1, alpha)) * 255) << 24 | rgb & 0xFFFFFF;
+    }
+
+    static int mix(int a, int b, double t) {
+        double u = Math.max(0, Math.min(1, t));
+        int r = (int) Math.round((a >> 16 & 255) + ((b >> 16 & 255) - (a >> 16 & 255)) * u);
+        int g = (int) Math.round((a >> 8 & 255) + ((b >> 8 & 255) - (a >> 8 & 255)) * u);
+        int l = (int) Math.round((a & 255) + ((b & 255) - (a & 255)) * u);
+        return r << 16 | g << 8 | l;
+    }
+
+    private static int hue(double h) {
+        return java.awt.Color.HSBtoRGB((float) frac(h), 0.72f, 1) & 0xFFFFFF;
+    }
+
+    private static double frac(double v) {
+        return v - Math.floor(v);
+    }
+
+    /** 1 at 0, falling softly to 0 at {@code width} on both sides. */
+    private static double bump(double d, double width) {
+        double u = Math.abs(d) / width;
+        return u >= 1 ? 0 : 0.5 + 0.5 * Math.cos(Math.PI * u);
+    }
+
+    /** The same "random" number (0 to 1) for the same place and step. */
+    private static double noise(long step, long salt) {
+        long h = step * 0x9E3779B97F4A7C15L ^ (salt + 0x632BE59BD9B4E019L) * 0xC2B2AE3D27D4EB4FL;
+        h ^= h >>> 32;
+        h *= 0xD6E8FEB86659FD93L;
+        h ^= h >>> 29;
+        return (h >>> 11) * 0x1.0p-53;
+    }
+
+    /** A place from 0 to 1 for particle {@code s} of {@code count}: random, but not two in the same spot. */
+    private static double spread(long turn, int s, int count) {
+        return (s + noise(turn, s)) / count;
+    }
+
+    private static double noiseSmooth(double t, long salt) {
+        long i = (long) Math.floor(t);
+        double f = t - i;
+        f = f * f * (3 - 2 * f);
+        return noise(i, salt) * (1 - f) + noise(i + 1, salt) * f;
+    }
+}

@@ -40,10 +40,21 @@ final class McTabList implements TabListPlatform {
         private final String formatted;
         private final int width;
         private String plain;
+        /** Set for the name of a player: animated anew every time it is drawn (cosmetics). */
+        private final UUID player;
 
         Text(String formatted) {
+            this(formatted, null);
+        }
+
+        Text(String formatted, UUID player) {
+            this.player = player;
             this.formatted = formatted;
             this.width = MinecraftClient.getInstance().textRenderer.getStringWidth(formatted);
+        }
+
+        String now() {
+            return player == null ? formatted : dev.lumora.client.render.NameFxText.tab(formatted, player);
         }
 
         @Override
@@ -76,7 +87,7 @@ final class McTabList implements TabListPlatform {
         for (PlayerListEntry entry : entries) {
             UUID id = entry.getProfile().getId();
             Team team = entry.getScoreboardTeam();
-            out.add(new TabPlayer(id, entry.getProfile().getName(), new Text(name(mc, entry)),
+            out.add(new TabPlayer(id, entry.getProfile().getName(), new Text(name(mc, entry), id),
                     entry.getLatency(), mode(entry.getGameMode()), team == null ? "" : team.getName(),
                     team == null ? Optional.empty() : Optional.of(new Text(team.getDisplayName())),
                     team == null ? OptionalInt.empty() : color(mc.textRenderer, team),
@@ -164,7 +175,7 @@ final class McTabList implements TabListPlatform {
         // the font draws an alpha below 4 opaque
         if (text instanceof Text t && (color & 0xFC000000) != 0) {
             blend();
-            MinecraftClient.getInstance().textRenderer.draw(t.formatted, (float) x, (float) y, color, shadow);
+            MinecraftClient.getInstance().textRenderer.draw(t.now(), (float) x, (float) y, color, shadow);
             // the font leaves the colour of the last characters
             GlStateManager.color(1f, 1f, 1f, 1f);
         }

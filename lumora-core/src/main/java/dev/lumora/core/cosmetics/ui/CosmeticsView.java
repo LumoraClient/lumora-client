@@ -8,6 +8,7 @@ import dev.lumora.core.cosmetics.CosmeticDefinition;
 import dev.lumora.core.cosmetics.CosmeticNames;
 import dev.lumora.core.cosmetics.CosmeticSlot;
 import dev.lumora.core.cosmetics.Cosmetics;
+import dev.lumora.core.cosmetics.NameFx;
 import dev.lumora.core.cosmetics.Rarity;
 
 import java.util.ArrayList;
@@ -147,14 +148,17 @@ public final class CosmeticsView implements AddonView {
         // right: preview + info
         int px = x0 + pw - pv - 6;
         int infoH = Math.min(118, bodyH / 2);
-        int optH = selected == null ? 0 : selected.nameStyle() != null ? (selected.variants().isEmpty() ? 0 : 22)
+        int optH = selected == null ? 0 : selected.nameStyle() != null && selected.nameStyle().effect() == null ? (selected.variants().isEmpty() ? 0 : 22)
                 : selected.variants().isEmpty() ? 22 : 40;
         int previewH = bodyH - infoH - 4 - (optH > 0 ? optH + 4 : 0);
         // the name stands above the player, not on its head (and not behind the model, as 1.8.9 would draw it)
         CosmeticNames.Look look = host.previewName();
-        int headroom = look == null ? 0 : 4 + (look.title() == null ? 1 : 2) * (g.lineHeight() + 1);
+        NameFx.Style effect = host.previewEffect();
+        // an animated name gets room for what flies around it
+        int above = effect == null ? 0 : 6;
+        int headroom = look == null && effect == null ? 0 : 4 + 2 * above + (look == null || look.title() == null ? 1 : 2) * (g.lineHeight() + 1);
         preview.draw(g, host, px, top, pv, previewH, headroom, 0.85f, mx, my);
-        previewName(g, look, px, top, pv);
+        previewName(g, look, effect, px, top, pv, above);
         for (int[] s : sliders) {
             s[2] = 0; // drawn below only for cosmetics with a model
         }
@@ -166,19 +170,24 @@ public final class CosmeticsView implements AddonView {
     }
 
     /** Title and symbol of the tried cosmetics at the top of the preview, as the name tag shows them. */
-    private void previewName(HudGraphics g, CosmeticNames.Look l, int x, int y, int w) {
-        if (l == null) {
+    private void previewName(HudGraphics g, CosmeticNames.Look l, NameFx.Style effect, int x, int y, int w, int above) {
+        if (l == null && effect == null) {
             return;
         }
         int ty = y + 5;
-        if (l.title() != null) {
+        if (l != null && l.title() != null) {
             g.centeredText(Ui.fit(g, l.title(), w - 12), x + w / 2, ty, 0xFF000000 | l.titleColor().rgb, false);
             ty += g.lineHeight() + 1;
         }
         String name = tr("preview.name");
         int nw = g.textWidth(name);
-        g.text(name, x + (w - nw) / 2, ty, Ui.TEXT, false);
-        if (l.symbol() != null) {
+        ty += above;
+        if (effect != null) {
+            NameFx.draw(g, name, effect, x + (w - nw) / 2, ty);
+        } else {
+            g.text(name, x + (w - nw) / 2, ty, Ui.TEXT, false);
+        }
+        if (l != null && l.symbol() != null) {
             g.text(l.symbol(), x + (w + nw) / 2 + 4, ty, 0xFF000000 | l.symbolColor().rgb, false);
         }
     }
@@ -335,11 +344,17 @@ public final class CosmeticsView implements AddonView {
         g.card(x, y, w, CARD_H, 5, hot ? Ui.ROW_HOVER : Ui.CARD, sel ? Ui.ACCENT : inPreview ? Ui.ACCENT_DIM : Ui.BORDER);
         g.fill(x + 1, y + 4, x + 3, y + CARD_H - 4, d.rarity().color);
         g.text(Ui.fit(g, name(host, d), w - 22), x + 8, y + 6, Ui.TEXT, false);
-        String kind = place(d);
-        if (d.animated()) {
-            kind += " · " + tr("animated");
+        NameFx.Style effect = NameFx.Style.of(d, cosmetics.state().options(d.id()));
+        if (effect != null) {
+            // shows what it does instead of where it sits
+            NameFx.draw(g, Ui.fit(g, tr("preview.name"), w - 24), effect, x + 10, y + 19);
+        } else {
+            String kind = place(d);
+            if (d.animated()) {
+                kind += " · " + tr("animated");
+            }
+            g.text(Ui.fit(g, kind, w - 12), x + 8, y + 18, Ui.MUTED, false);
         }
-        g.text(Ui.fit(g, kind, w - 12), x + 8, y + 18, Ui.MUTED, false);
         g.text(Ui.fit(g, host.tr(K + "rarity." + d.rarity().id()), w - 30), x + 8, y + 31, d.rarity().color, false);
         boolean fav = cosmetics.state().isFavorite(d.id());
         Ui.star(g, x + w - 12, y + 6, fav);
@@ -372,7 +387,9 @@ public final class CosmeticsView implements AddonView {
         CosmeticDefinition d = selected;
         dev.lumora.core.cosmetics.CosmeticsState.Options o = cosmetics.state().options(d.id());
         int ry = y + 4;
-        int labelW = Math.max(g.textWidth(tr("option.variant")), g.textWidth(tr("option.offset"))) + 8;
+        boolean effect = d.nameStyle() != null && d.nameStyle().effect() != null;
+        String second = tr(effect ? "option.motion" : "option.offset");
+        int labelW = Math.max(g.textWidth(tr("option.variant")), g.textWidth(second)) + 8;
         if (!d.variants().isEmpty()) {
             CosmeticDefinition.Variant v = d.variant(o.variant());
             int idx = d.variants().indexOf(v);
@@ -391,15 +408,17 @@ public final class CosmeticsView implements AddonView {
             variantField = new int[] {bx, ry, bw, 14, idx};
             ry += 18;
         }
-        if (d.nameStyle() != null) {
+        if (d.nameStyle() != null && !effect) {
             return; // nothing to move
         }
-        g.text(tr("option.offset"), x + 6, ry + 4, Ui.MUTED, false);
+        g.text(second, x + 6, ry + 4, Ui.MUTED, false);
         int sx = x + 6 + labelW;
-        int sw = (w - 12 - labelW - 8) / 3;
+        // an animated name has two values instead of a place: how fast and how strong
+        int count = effect ? 2 : 3;
+        int sw = (w - 12 - labelW - 4 * (count - 1)) / count;
         float[] vals = {o.x(), o.y(), o.z()};
         String[] axes = {"X", "Y", "Z"};
-        for (int a = 0; a < 3; a++) {
+        for (int a = 0; a < count; a++) {
             int bx = sx + a * (sw + 4);
             sliders[a] = new int[] {bx, ry, sw, 14};
             boolean hot = Ui.hover(mx, my, bx, ry, sw, 14) || dragAxis == a;
@@ -407,7 +426,8 @@ public final class CosmeticsView implements AddonView {
             float max = dev.lumora.core.cosmetics.CosmeticsState.MAX_OFFSET;
             int kx = bx + 2 + Math.round((vals[a] + max) / (2 * max) * (sw - 6));
             g.fill(kx, ry + 2, kx + 2, ry + 12, vals[a] == 0 ? Ui.DIM : Ui.ACCENT);
-            String text = axes[a] + ": " + (vals[a] == Math.round(vals[a]) ? Integer.toString(Math.round(vals[a])) : Float.toString(vals[a]));
+            String text = effect ? tr(a == 0 ? "option.speed" : "option.strength") + " " + NameFx.percent(a, vals[a]) + " %"
+                    : axes[a] + ": " + (vals[a] == Math.round(vals[a]) ? Integer.toString(Math.round(vals[a])) : Float.toString(vals[a]));
             g.centeredText(Ui.fit(g, text, sw - 4), bx + sw / 2, ry + 3, Ui.TEXT, false);
         }
     }

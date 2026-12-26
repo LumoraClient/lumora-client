@@ -30,6 +30,18 @@ public final class PlayerInput {
     public float bodyYaw;
     public float limbSwing;
     public float limbAmount;
+    /** Where the player's feet are drawn in the world (between two ticks). */
+    public double x;
+    public double y;
+    public double z;
+    /** Sits in or on something, sleeps or is dead: pets are away meanwhile. */
+    public boolean riding;
+    /** How much lower than {@link #y} Minecraft draws the model (sneaking), in blocks. */
+    public float drop;
+    /** Size of the player (attribute "scale", Minecraft 1.20.5 and newer). */
+    public float scale = 1;
+    /** The blocks around the player, {@code null} if the version cannot tell. */
+    public Follower.Blocks blocks;
 
     /** Back to defaults before filling it for the next player. */
     public PlayerInput reset() {
@@ -51,6 +63,13 @@ public final class PlayerInput {
         bodyYaw = 0;
         limbSwing = 0;
         limbAmount = 0;
+        x = 0;
+        y = 0;
+        z = 0;
+        riding = false;
+        drop = 0;
+        scale = 1;
+        blocks = null;
         return this;
     }
 

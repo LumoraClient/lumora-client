@@ -40,10 +40,24 @@ final class McTabList implements TabListPlatform {
         private final FormattedCharSequence order;
         private final int width;
         private String plain;
+        /** Set for the name of a player: animated anew every time it is drawn (cosmetics). */
+        private Component name;
+        private UUID player;
 
         Text(FormattedCharSequence order) {
             this.order = order;
             this.width = Minecraft.getInstance().font.width(order);
+        }
+
+        Text(Component name, UUID player) {
+            this(name.getVisualOrderText());
+            this.name = name;
+            this.player = player;
+        }
+
+        FormattedCharSequence now() {
+            return player == null || dev.lumora.core.cosmetics.Cosmetics.nameEffect(player) == null ? order
+                    : dev.lumora.client.render.NameFxText.tab(name, player).getVisualOrderText();
         }
 
         @Override
@@ -85,7 +99,7 @@ final class McTabList implements TabListPlatform {
             UUID id = info.getProfile().getId();
             PlayerTeam team = info.getTeam();
             Integer color = team == null ? null : team.getColor().getColor();
-            out.add(new TabPlayer(id, info.getProfile().getName(), text(mc.gui.getTabList().getNameForDisplay(info)), info.getLatency(),
+            out.add(new TabPlayer(id, info.getProfile().getName(), new Text(mc.gui.getTabList().getNameForDisplay(info), id), info.getLatency(),
                     mode(info.getGameMode()), team == null ? "" : team.getName(),
                     team == null ? Optional.empty() : Optional.of(text(team.getDisplayName())),
                     color == null ? OptionalInt.empty() : OptionalInt.of(color),
@@ -149,7 +163,7 @@ final class McTabList implements TabListPlatform {
     public void drawText(HudGraphics graphics, StyledText text, int x, int y, int color, boolean shadow) {
         // the font draws an alpha below 4 opaque
         if (text instanceof Text t && (color & 0xFC000000) != 0) {
-            ((McHudGraphics) graphics).graphics().drawString(Minecraft.getInstance().font, t.order, x, y, color, shadow);
+            ((McHudGraphics) graphics).graphics().drawString(Minecraft.getInstance().font, t.now(), x, y, color, shadow);
         }
     }
 

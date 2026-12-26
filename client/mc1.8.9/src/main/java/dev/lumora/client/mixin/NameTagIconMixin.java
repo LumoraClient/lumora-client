@@ -37,7 +37,13 @@ public abstract class NameTagIconMixin {
     // 1.8.9 draws the label itself: see-through first, then normal
     @Redirect(method = "renderLabelIfPresent", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/font/TextRenderer;draw(Ljava/lang/String;III)I"))
     private int lumora$drawBeside(TextRenderer font, String text, int x, int y, int color) {
-        int result = lumora$text(font, text, x, y, color);
+        int result = 0;
+        if (NameTagIcons.effect() == null) {
+            result = lumora$text(font, text, x, y, color);
+        } else {
+            dev.lumora.client.render.NameFxText.draw(font, text, NameTagIcons.effect(), NameTagIcons.effectName(), x, y, color,
+                    NameTagsModule.shadow(false, (color >>> 24) != 0xFF));
+        }
         String icon = NameTagIcons.current();
         if (icon != null) {
             // the label starts at -width/2, so its end is at -x

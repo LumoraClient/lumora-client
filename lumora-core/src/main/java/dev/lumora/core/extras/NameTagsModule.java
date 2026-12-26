@@ -68,6 +68,11 @@ public final class NameTagsModule implements LumoraAddon {
         menu = drawing;
     }
 
+    /** {@code true} while Minecraft draws the player in the inventory. */
+    public static boolean inMenu() {
+        return menu;
+    }
+
     /** Whether the own name tag shows (third person only; the adapters check the camera), never in the inventory. */
     public static boolean showOwn() {
         NameTagsModule m = active;

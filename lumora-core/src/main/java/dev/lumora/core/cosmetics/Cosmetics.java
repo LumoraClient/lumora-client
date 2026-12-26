@@ -185,6 +185,29 @@ public final class Cosmetics {
         return out == null ? List.of() : out;
     }
 
+    /** How the name of {@code player} is animated, {@code null} for not at all. */
+    public static NameFx.Style nameEffect(UUID player) {
+        Cosmetics c = instance;
+        return c == null || player == null ? null : c.effect(c.names(player));
+    }
+
+    /** The first name animation among these. */
+    NameFx.Style effect(Iterable<WornDefinition> worn) {
+        for (WornDefinition w : worn) {
+            NameFx.Style s = NameFx.Style.of(w.definition(), w.options());
+            if (s != null) {
+                return s;
+            }
+        }
+        return null;
+    }
+
+    /** The clock of the name animations; stands still while animations are switched off. */
+    public static double nameTime() {
+        Cosmetics c = instance;
+        return c != null && !c.animate ? 1.35 : now();
+    }
+
     /** What the preview shows, with the chosen options. */
     public List<WornDefinition> previewWorn() {
         List<WornDefinition> out = new ArrayList<>();
@@ -448,9 +471,22 @@ public final class Cosmetics {
                 st.cosmetics.put(d.id(), c);
             }
             c.used = ms;
-            CosmeticMesh mesh = c.build(now, playerState, emoting, animate);
+            boolean follows = d.follow() != null;
+            boolean still = in.preview || dev.lumora.core.extras.NameTagsModule.inMenu();
+            if (follows && !still) {
+                c.follow(in, now);
+                if (c.follower.size() <= 0) {
+                    continue;
+                }
+            }
+            CosmeticMesh mesh = c.build(now, !follows ? playerState : still ? "idle" : c.follower.state(), emoting && !follows, animate);
             if (opts.hasOffset()) {
                 mesh.translate(opts.x() / 16f, -opts.y() / 16f, opts.z() / 16f);
+            }
+            if (follows && still) {
+                Follower.applyStill(d.follow(), mesh);
+            } else if (follows) {
+                c.follower.apply(mesh, in, st.frame.pose);
             }
             st.frame.add(d.id(), mesh, texture, d.render());
         }
@@ -553,14 +589,30 @@ public final class Cosmetics {
         final PoseBuffer pose;
         final AnimationController state;
         final AnimationController overlay;
+        /** Its own movement, {@code null} if it hangs on the player. */
+        final Follower follower;
+        private final Molang.Scope scope;
         long used;
 
-        CosmeticInstance(CosmeticDefinition def, Molang.Scope scope) {
+        CosmeticInstance(CosmeticDefinition def, Molang.Scope playerScope) {
             this.def = def;
+            // a pet's animations read its own speed, not the player's
+            this.scope = def.follow() == null ? playerScope : new Molang.Scope();
+            this.follower = def.follow() == null ? null : new Follower(def.follow(), System.nanoTime());
             this.builder = new MeshBuilder(def.model());
             this.pose = new PoseBuffer(def.model().boneNames());
             this.state = new AnimationController(scope);
             this.overlay = new AnimationController(scope);
+        }
+
+        void follow(PlayerInput in, double now) {
+            follower.update(in, now);
+            scope.set(Molang.Query.LIFE_TIME, in.age / 20.0);
+            scope.set(Molang.Query.GROUND_SPEED, follower.groundSpeed());
+            scope.set(Molang.Query.VERTICAL_SPEED, follower.verticalSpeed());
+            scope.set(Molang.Query.IS_ON_GROUND, follower.onGround() ? 1 : 0);
+            scope.set(Molang.Query.IS_MOVING, follower.groundSpeed() > 0.25 ? 1 : 0);
+            scope.set(Molang.Query.HEAD_Y_ROTATION, follower.look());
         }
 
         CosmeticMesh build(double now, String playerState, boolean emoting, boolean animate) {

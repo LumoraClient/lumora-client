@@ -35,6 +35,8 @@ public enum CosmeticSlot {
     PET(AttachPoint.ROOT),
     SHOULDER_PET(AttachPoint.BODY, "shoulder"),
     COMPANION(AttachPoint.ROOT),
+    /** How the player's name moves and which colours it has. */
+    NAME_STYLE(AttachPoint.ROOT, "name_effect"),
     /** A symbol behind the player's name. */
     NAME_TAG(AttachPoint.ROOT),
     /** A title above the name and in the tab list. */

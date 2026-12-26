@@ -21,7 +21,16 @@ public abstract class NameTagBesideMixin {
     @Redirect(method = "renderNameTag", at = @At(value = "INVOKE",
             target = "Lnet/minecraft/client/gui/Font;drawInBatch(Lnet/minecraft/network/chat/Component;FFIZLorg/joml/Matrix4f;Lnet/minecraft/client/renderer/MultiBufferSource;Lnet/minecraft/client/gui/Font$DisplayMode;II)V"))
     private void lumora$drawBeside(Font font, Component text, float x, float y, int color, boolean shadow, Matrix4f pose, MultiBufferSource buffers, Font.DisplayMode mode, int background, int light) {
-        font.drawInBatch(text, x, y, color, NameTagsModule.shadow(shadow, mode == Font.DisplayMode.SEE_THROUGH), pose, buffers, mode, NameTagsModule.background(background), light);
+        var fx = NameTagIcons.effect();
+        // animated name: Minecraft draws only the box, the characters follow one by one
+        font.drawInBatch(text, x, y, fx == null ? color : dev.lumora.client.render.NameFxText.HIDDEN, fx == null && NameTagsModule.shadow(shadow, mode == Font.DisplayMode.SEE_THROUGH), pose, buffers, mode, NameTagsModule.background(background), light);
+        if (fx != null) {
+            dev.lumora.client.render.NameFxText.draw(font, text.getVisualOrderText(), fx, NameTagIcons.effectName(), x, y, color, (glyph, style, gx, gy, z, c, main) -> {
+                Matrix4f at = new Matrix4f(pose).translate(0, 0, z);
+                font.drawInBatch(net.minecraft.util.FormattedCharSequence.forward(glyph, style), gx, gy, c,
+                        main && NameTagsModule.shadow(shadow, mode == Font.DisplayMode.SEE_THROUGH), at, buffers, mode, 0, light);
+            });
+        }
         NameTagIcons.Text icon = NameTagIcons.current();
         if (icon != null) {
             // the name starts at -width/2, so its end is at -x

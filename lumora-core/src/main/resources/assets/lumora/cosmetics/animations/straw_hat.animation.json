@@ -1,0 +1,14 @@
+{
+	"format_version": "1.8.0",
+	"animations": {
+		"animation.lumora.straw_hat.breeze": {
+			"loop": true,
+			"animation_length": 4,
+			"bones": {
+				"ribbon": {
+					"rotation": ["math.sin(query.life_time * 140) * 3 + math.clamp(query.ground_speed * 8, 0, 25)", "math.sin(query.life_time * 100 + 40) * 4", 0]
+				}
+			}
+		}
+	}
+}

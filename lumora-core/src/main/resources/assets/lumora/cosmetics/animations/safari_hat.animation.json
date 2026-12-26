@@ -1,0 +1,14 @@
+{
+	"format_version": "1.8.0",
+	"animations": {
+		"animation.lumora.safari_hat.feather": {
+			"loop": true,
+			"animation_length": 4,
+			"bones": {
+				"feather": {
+					"rotation": ["math.sin(query.life_time * 110) * 4", 0, "math.sin(query.life_time * 80 + 30) * 3"]
+				}
+			}
+		}
+	}
+}

@@ -27,7 +27,7 @@ public final class CosmeticsCheck {
     static final List<String> WEAR = List.of("top_hat", "ninja_mask", "sunglasses", "headphones", "forehead_gem", "halo",
             "sun_wreath", "scarf", "pauldrons", "amulet", "backpack", "angel_wings", "lumora_cape", "belt", "hip_pouch", "bracers",
             "gloves", "knee_pads", "winged_anklets", "sneakers", "rune_circle", "underglow", "flame_aura", "sparkle_trail", "puppy",
-            "shoulder_fox", "spirit_orb", "tag_star", "title_legend");
+            "shoulder_fox", "spirit_orb", "fx_wave", "tag_star", "title_legend");
 
     /** What the check needs from the version. */
     public interface Game {
@@ -173,10 +173,15 @@ public final class CosmeticsCheck {
         PlayerInput in = new PlayerInput();
         in.self = true;
         in.id = c.self();
+        // as in the menu: a frame without a place in the world would send the pets away
+        in.preview = true;
+        Set<String> tried = c.previewSet();
+        c.setPreview(c.state().equipped());
         PlayerFrame f = in.id == null ? null : c.frame(in);
         if (f == null || f.count() != models) {
             problems.add("cosmetics: " + (f == null ? 0 : f.count()) + " of " + models + " models in the frame");
         }
+        c.setPreview(tried);
     }
 
     /** The own symbol and title reach the name tags: symbol and line above in the world, both in the tab list. */
@@ -186,6 +191,9 @@ public final class CosmeticsCheck {
         if (tags == null || me == null) {
             problems.add("cosmetics: name tags not available");
             return;
+        }
+        if (Cosmetics.nameEffect(me) == null) {
+            problems.add("cosmetics: the name is not animated");
         }
         if (tags.icon(me, NameTags.Place.WORLD).isEmpty() || tags.icon(me, NameTags.Place.TAB_LIST).isEmpty() || tags.lines(me).isEmpty()) {
             problems.add("cosmetics: symbol or title missing at the name");

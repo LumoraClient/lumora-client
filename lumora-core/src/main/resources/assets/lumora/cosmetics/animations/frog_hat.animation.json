@@ -1,0 +1,23 @@
+{
+	"format_version": "1.8.0",
+	"animations": {
+		"animation.lumora.frog_hat.ears": {
+			"loop": true,
+			"animation_length": 4,
+			"bones": {
+				"cord_left": {
+					"rotation": ["math.sin(query.life_time * 330) * 1 * math.clamp(query.ground_speed * 4, 0, 14) + math.sin(query.life_time * 70) * 3", 0, "math.sin(query.life_time * 90) * 3"]
+				},
+				"cord_right": {
+					"rotation": ["math.sin(query.life_time * 330 + 150) * 1 * math.clamp(query.ground_speed * 4, 0, 14) + math.sin(query.life_time * 70 + 60) * 3", 0, "math.sin(query.life_time * 90 + 50) * 3"]
+				},
+				"eye_left": {
+					"scale": [1, "1 - math.max(0, math.sin(query.life_time * 95) - 0.985) * 40", 1]
+				},
+				"eye_right": {
+					"scale": [1, "1 - math.max(0, math.sin(query.life_time * 95) - 0.985) * 40", 1]
+				}
+			}
+		}
+	}
+}

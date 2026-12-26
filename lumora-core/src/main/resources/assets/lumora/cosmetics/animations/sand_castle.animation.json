@@ -1,0 +1,17 @@
+{
+	"format_version": "1.8.0",
+	"animations": {
+		"animation.lumora.sand_castle.flag": {
+			"loop": true,
+			"animation_length": 4,
+			"bones": {
+				"flag": {
+					"rotation": [0, "math.sin(query.life_time * 260) * 18", 0]
+				},
+				"flag_tip": {
+					"rotation": [0, "math.sin(query.life_time * 260 - 70) * 28", 0]
+				}
+			}
+		}
+	}
+}

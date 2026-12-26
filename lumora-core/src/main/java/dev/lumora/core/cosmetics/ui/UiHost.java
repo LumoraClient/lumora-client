@@ -22,6 +22,11 @@ public interface UiHost {
         return null;
     }
 
+    /** Animation of the name tried in the menu, {@code null} for none. */
+    default dev.lumora.core.cosmetics.NameFx.Style previewEffect() {
+        return null;
+    }
+
     /** {@code true} while playing in a world (emotes can be played). */
     boolean inWorld();
 

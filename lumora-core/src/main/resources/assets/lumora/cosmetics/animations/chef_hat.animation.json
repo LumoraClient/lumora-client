@@ -1,0 +1,15 @@
+{
+	"format_version": "1.8.0",
+	"animations": {
+		"animation.lumora.chef_hat.wobble": {
+			"loop": true,
+			"animation_length": 4,
+			"bones": {
+				"puff": {
+					"rotation": ["math.sin(query.life_time * 330) * 1 * math.clamp(query.ground_speed, 0, 4) + math.sin(query.life_time * 80) * 1", 0, "math.sin(query.life_time * 65 + 40) * 2"],
+					"scale": [1, "1 + math.sin(query.life_time * 110) * 0.02", 1]
+				}
+			}
+		}
+	}
+}

@@ -423,6 +423,9 @@ class CosmeticsTest {
         // variants of the start set exist as textures
         for (CosmeticDefinition d : r.cosmetics()) {
             for (CosmeticDefinition.Variant v : d.variants()) {
+                if (d.nameStyle() != null && d.nameStyle().effect() != null) {
+                    continue; // colours of its own (nameAnimationsAreBuiltIn)
+                }
                 if (d.nameStyle() != null) {
                     assertNotNull(NameStyle.Color.of(v.id(), null), d.id() + ": " + v.id() + " is no chat colour");
                     continue;
@@ -452,7 +455,7 @@ class CosmeticsTest {
         PlayerInput in = new PlayerInput();
         in.self = true;
         in.id = UUID.randomUUID();
-        assertEquals(slots - 2, c.frame(in).count(), "all but name tag and title are drawn at the model");
+        assertEquals(slots - 3, c.frame(in).count(), "all but the three places at the name are drawn at the model");
         // the whole outfit survives the server's rules and shows on another client
         CosmeticsSync sync = new CosmeticsSync(c, () -> null, () -> null);
         com.google.gson.JsonArray sent = dev.lumora.social.Rules.cosmetics(sync.ownLoadout());
@@ -464,11 +467,51 @@ class CosmeticsTest {
         viewerSync.loadout("0f8fad5bd9cb469fa16570867728950e", sent);
         in.reset();
         in.id = other;
-        assertEquals(slots - 2, viewer.frame(in).count());
-        assertEquals(2, viewer.names(other).size());
+        assertEquals(slots - 3, viewer.frame(in).count());
+        assertEquals(3, viewer.names(other).size());
         assertTrue(viewerSync.anyNames());
         viewer.options(true, false, true, true);
         assertTrue(viewer.names(other).isEmpty(), "cosmetics of others are hidden, names too");
+    }
+
+    /** All name animations are there, with their colours, and one of them is synced like any cosmetic. */
+    @Test
+    void nameAnimationsAreBuiltIn() {
+        CosmeticRegistry r = new CosmeticRegistry(null);
+        r.loadBuiltIn();
+        for (NameFx.Effect e : NameFx.Effect.values()) {
+            CosmeticDefinition d = r.cosmetic("fx_" + e.id());
+            assertNotNull(d, "no cosmetic for " + e);
+            assertEquals(e, d.nameStyle().effect());
+            assertEquals(CosmeticSlot.NAME_STYLE.id(), d.slot());
+            for (CosmeticDefinition.Variant v : d.variants()) {
+                assertEquals(v.id(), NameFx.Palette.of(v.id()).name().toLowerCase(java.util.Locale.ROOT), e + " has an unknown palette");
+            }
+        }
+        Cosmetics c = new Cosmetics(r, new CosmeticsState(null));
+        c.equip(r.cosmetic("fx_wave"));
+        c.state().setOptions("fx_wave", CosmeticsState.Options.DEFAULT.withVariant("sunrise").withOffset(4, 8, 0));
+        com.google.gson.JsonArray sent = dev.lumora.social.Rules.cosmetics(new CosmeticsSync(c, () -> null, () -> null).ownLoadout());
+        Cosmetics viewer = new Cosmetics(r, new CosmeticsState(null));
+        CosmeticsSync sync = new CosmeticsSync(viewer, () -> null, () -> null);
+        viewer.remote(sync);
+        UUID other = UUID.fromString("0f8fad5b-d9cb-469f-a165-70867728950e");
+        sync.loadout("0f8fad5bd9cb469fa16570867728950e", sent);
+        assertEquals(new NameFx.Style(NameFx.Effect.WAVE, NameFx.Palette.SUNRISE, 2, 1), viewer.effect(viewer.names(other)));
+        assertNull(viewer.effect(viewer.names(UUID.randomUUID())));
+    }
+
+    /** Pets move on their own in the world, but stand still beside the player in the menu. */
+    @Test
+    void petsFollowOnTheirOwn() {
+        CosmeticRegistry r = new CosmeticRegistry(null);
+        r.loadBuiltIn();
+        for (CosmeticDefinition d : r.cosmetics()) {
+            boolean follower = d.slot().equals(CosmeticSlot.PET.id()) || d.slot().equals(CosmeticSlot.COMPANION.id());
+            assertEquals(follower, d.follow() != null, d.id());
+        }
+        assertEquals(Follower.Mode.GROUND, r.cosmetic("puppy").follow());
+        assertEquals(Follower.Mode.AIR, r.cosmetic("spirit_orb").follow());
     }
 
     /** The in-game check wears something at every place. */

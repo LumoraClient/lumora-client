@@ -1,0 +1,18 @@
+{
+	"format_version": "1.8.0",
+	"animations": {
+		"animation.lumora.swim_ring.bob": {
+			"loop": true,
+			"animation_length": 4,
+			"bones": {
+				"ring": {
+					"position": [0, "math.sin(query.life_time * 120) * 0.25", 0],
+					"rotation": ["math.sin(query.life_time * 330) * 1 * math.clamp(query.ground_speed * 1.6, 0, 4) + math.sin(query.life_time * 100 + 20) * 1", 0, "math.sin(query.life_time * 75 + 90) * 1.5"]
+				},
+				"duck": {
+					"rotation": ["math.sin(query.life_time * 100 - 60) * 3", "math.sin(query.life_time * 43) * 9", "math.sin(query.life_time * 120 + 60) * 3"]
+				}
+			}
+		}
+	}
+}
