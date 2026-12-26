@@ -5,6 +5,7 @@ import dev.lumora.api.render.NameTags;
 import dev.lumora.api.tablist.StyledText;
 import dev.lumora.api.tablist.TabPlayer;
 import dev.lumora.client.mixin.PlayerTabOverlayAccessor;
+import dev.lumora.client.render.NameFxText;
 import dev.lumora.client.render.NameTagIcons;
 import dev.lumora.core.tablist.TabListPlatform;
 import net.minecraft.client.Minecraft;
@@ -38,8 +39,7 @@ final class McTabList implements TabListPlatform {
         private final FormattedCharSequence order;
         private final int width;
         private String plain;
-        /** Set for the name of a player: animated anew every time it is drawn (cosmetics). */
-        private Component name;
+        /** Set for the name of a player: it may be animated (cosmetics). */
         private UUID player;
 
         Text(FormattedCharSequence order) {
@@ -49,13 +49,7 @@ final class McTabList implements TabListPlatform {
 
         Text(Component name, UUID player) {
             this(name.getVisualOrderText());
-            this.name = name;
             this.player = player;
-        }
-
-        FormattedCharSequence now() {
-            return player == null || dev.lumora.core.cosmetics.Cosmetics.nameEffect(player) == null ? order
-                    : dev.lumora.client.render.NameFxText.tab(name, player).getVisualOrderText();
         }
 
         @Override
@@ -160,7 +154,11 @@ final class McTabList implements TabListPlatform {
     @Override
     public void drawText(HudGraphics graphics, StyledText text, int x, int y, int color, boolean shadow) {
         if (text instanceof Text t) {
-            ((McHudGraphics) graphics).graphics().text(Minecraft.getInstance().font, t.now(), x, y, color, shadow);
+            var g = ((McHudGraphics) graphics).graphics();
+            var font = Minecraft.getInstance().font;
+            if (t.player == null || !NameFxText.tab(g, font, t.order, t.player, x, y, color, shadow)) {
+                g.text(font, t.order, x, y, color, shadow);
+            }
         }
     }
 

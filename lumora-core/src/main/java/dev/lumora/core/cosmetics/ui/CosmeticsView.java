@@ -19,18 +19,25 @@ import java.util.Set;
 /**
  * The cosmetics menu: categories, the places on the player (with a dot where something is worn; right click takes it off), search, rarity filter, favourites, the list of cosmetics as cards and the live
  * preview on the right. Clicking a card adds it to (or removes it from) the preview, so combinations can be tried
- * without wearing anything; "Equip" wears the selected one, "Apply" wears the whole tried combination.
+ * without wearing anything; "Equip" wears the selected one, "Apply" wears the whole tried combination. The settings of
+ * the selected one ({@link OptionsPanel}) stand beside the cards in a wide window, otherwise "Customize" opens them in
+ * place of the cards; the preview stays visible.
  */
 public final class CosmeticsView implements AddonView {
     private static final String K = "lumora.cosmetics.";
     private static final int CARD_H = 48;
     private static final int GAP = 6;
+    /** From this width between sidebar and preview on, cards and settings both fit. */
+    private static final int WIDE = 380;
 
     private final Cosmetics cosmetics;
     private final UiHost host;
     private final Ui.Regions regions = new Ui.Regions();
     private final PreviewPanel preview = new PreviewPanel();
     private final Ui.TextBox search = new Ui.TextBox(32);
+    final OptionsPanel options;
+    /** The settings are open in place of the cards. */
+    boolean customize;
     private CosmeticCategory category;
     private CosmeticSlot slot;
     private int sideScroll;
@@ -53,6 +60,7 @@ public final class CosmeticsView implements AddonView {
     public CosmeticsView(Cosmetics cosmetics, UiHost host) {
         this.cosmetics = cosmetics;
         this.host = host;
+        this.options = new OptionsPanel(cosmetics, host);
         cosmetics.setPreview(cosmetics.state().equipped());
         cosmetics.previewEmote(null);
         preview.reset(20);
@@ -109,7 +117,7 @@ public final class CosmeticsView implements AddonView {
     @Override
     public void render(HudGraphics g, int width, int height, int mx, int my) {
         regions.clear();
-        variantField = null;
+        options.begin(selected);
         g.fill(0, 0, width, height, Ui.BACKDROP);
         int m = width < 520 ? 6 : 12;
         int x0 = m;
@@ -134,22 +142,44 @@ public final class CosmeticsView implements AddonView {
         int bodyH = ph - 34;
         int sb = Math.max(78, Math.min(112, pw / 6));
         int pv = Math.max(118, Math.min(210, pw * 3 / 10));
-        sidebar(g, x0 + 6, top, sb, bodyH, mx, my);
-
-        // center: search + rarity + grid
         int cx = x0 + 6 + sb + 6;
         int cw = pw - sb - pv - 24;
-        int rw = Math.min(90, cw / 3);
-        search.draw(g, cx, top, cw - rw - 4, 16, tr("search"), true);
-        String rLabel = rarity == null ? tr("rarity.all") : host.tr(K + "rarity." + rarity.id());
-        Ui.button(g, regions, cx + cw - rw, top, rw, 16, rLabel, false, true, mx, my, this::cycleRarity);
-        grid(g, cx, top + 22, cw, bodyH - 22, mx, my);
+        // the settings: beside the cards, instead of them, or (small window) instead of them and the sidebar
+        boolean has = selected != null && selected.customizable();
+        boolean beside = has && cw >= WIDE;
+        boolean instead = has && customize && !beside;
+        if (instead && cw < 170) {
+            sideW = 0;
+            options.draw(g, regions, x0 + 6, top, sb + 6 + cw, bodyH, () -> customize = false, mx, my);
+        } else {
+            sidebar(g, x0 + 6, top, sb, bodyH, mx, my);
+            if (instead) {
+                options.draw(g, regions, cx, top, cw, bodyH, () -> customize = false, mx, my);
+            }
+        }
+        if (instead) {
+            gridW = 0;
+        } else {
+            // center: search + rarity + grid
+            int ow = beside ? Math.min(190, cw * 2 / 5) : 0;
+            int gw = beside ? cw - ow - 8 : cw;
+            int rw = Math.min(90, gw / 3);
+            search.draw(g, cx, top, gw - rw - 4, 16, tr("search"), true);
+            String rLabel = rarity == null ? tr("rarity.all") : host.tr(K + "rarity." + rarity.id());
+            Ui.button(g, regions, cx + gw - rw, top, rw, 16, rLabel, false, true, mx, my, this::cycleRarity);
+            grid(g, cx, top + 22, gw, bodyH - 22, mx, my);
+            if (beside) {
+                options.draw(g, regions, cx + gw + 8, top, ow, bodyH, null, mx, my);
+            }
+        }
 
         // right: preview + info
         int px = x0 + pw - pv - 6;
-        int infoH = Math.min(118, bodyH / 2);
-        int optH = selected == null ? 0 : selected.nameStyle() != null && selected.nameStyle().effect() == null ? (selected.variants().isEmpty() ? 0 : 22)
-                : selected.variants().isEmpty() ? 22 : 40;
+        // with the settings open, their panel has the name and the preview needs the room
+        boolean stacked = stacked(g, pv);
+        int infoH = instead ? (stacked ? 66 : 46) : Math.min(118, bodyH / 2);
+        boolean variant = has && !beside && !instead && selected.variants().size() > 1 && bodyH >= 220;
+        int optH = !has || beside || instead ? 0 : variant ? 40 : 22;
         int previewH = bodyH - infoH - 4 - (optH > 0 ? optH + 4 : 0);
         // the name stands above the player, not on its head (and not behind the model, as 1.8.9 would draw it)
         CosmeticNames.Look look = host.previewName();
@@ -157,16 +187,34 @@ public final class CosmeticsView implements AddonView {
         // an animated name gets room for what flies around it
         int above = effect == null ? 0 : 6;
         int headroom = look == null && effect == null ? 0 : 4 + 2 * above + (look == null || look.title() == null ? 1 : 2) * (g.lineHeight() + 1);
-        preview.draw(g, host, px, top, pv, previewH, headroom, 0.85f, mx, my);
+        preview.draw(g, host, px, top, pv, previewH, headroom, tallHat() ? 0.56f : 0.85f, mx, my);
         previewName(g, look, effect, px, top, pv, above);
-        for (int[] s : sliders) {
-            s[2] = 0; // drawn below only for cosmetics with a model
-        }
         if (optH > 0) {
-            options(g, px, top + previewH + 4, pv, optH, mx, my);
+            int oy = top + previewH + 4;
+            g.card(px, oy, pv, optH, 6, Ui.CARD, Ui.BORDER);
+            if (variant) {
+                options.variantField(g, regions, px + 4, oy + 4, pv - 8, mx, my);
+            }
+            Ui.button(g, regions, px + 4, oy + optH - 18, pv - 8, 14, tr("option.customize"), false, true, mx, my, () -> customize = true);
         }
         info(g, px, top + bodyH - infoH, pv, infoH, mx, my);
-        variantList(g, height, mx, my);
+        options.popups(g, regions, height, mx, my);
+    }
+
+    /** Whether the preview needs room above the head. */
+    private boolean tallHat() {
+        for (Cosmetics.WornDefinition w : cosmetics.previewWorn()) {
+            CosmeticSlot s = CosmeticSlot.of(w.definition().slot());
+            if (s == CosmeticSlot.HEAD || s == CosmeticSlot.ABOVE_HEAD) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** Whether "Apply" and "Reset" do not fit beside each other. */
+    private boolean stacked(HudGraphics g, int w) {
+        return Math.max(g.textWidth(tr("apply")), g.textWidth(tr("reset"))) > (w - 12) / 2 - 8;
     }
 
     /** Title and symbol of the tried cosmetics at the top of the preview, as the name tag shows them. */
@@ -369,175 +417,22 @@ public final class CosmeticsView implements AddonView {
         }
     }
 
-    private void select(CosmeticDefinition d) {
+    void select(CosmeticDefinition d) {
         selected = d;
-        variantOpen = false;
         cosmetics.togglePreview(d);
         preview.face(d.previewYaw());
-    }
-
-    // --- variant and offset of the selected cosmetic (applied at once, also to what is worn and synced)
-
-    private int dragAxis = -1;
-    /** Slider rectangles per axis: x, y, w, h. */
-    private final int[][] sliders = new int[3][4];
-
-    private void options(HudGraphics g, int x, int y, int w, int h, int mx, int my) {
-        g.card(x, y, w, h, 6, Ui.CARD, Ui.BORDER);
-        CosmeticDefinition d = selected;
-        dev.lumora.core.cosmetics.CosmeticsState.Options o = cosmetics.state().options(d.id());
-        int ry = y + 4;
-        boolean effect = d.nameStyle() != null && d.nameStyle().effect() != null;
-        String second = tr(effect ? "option.motion" : "option.offset");
-        int labelW = Math.max(g.textWidth(tr("option.variant")), g.textWidth(second)) + 8;
-        if (!d.variants().isEmpty()) {
-            CosmeticDefinition.Variant v = d.variant(o.variant());
-            int idx = d.variants().indexOf(v);
-            g.text(tr("option.variant"), x + 6, ry + 4, Ui.MUTED, false);
-            int bx = x + 6 + labelW;
-            int bw = w - 12 - labelW;
-            // drop-down field: click opens the list (drawn last, over everything), the wheel steps through it
-            boolean many = d.variants().size() > 1;
-            boolean hot = many && Ui.hover(mx, my, bx, ry, bw, 14);
-            g.card(bx, ry, bw, 14, 3, hot ? Ui.ROW_HOVER : Ui.FIELD, variantOpen ? Ui.ACCENT : hot ? Ui.ACCENT_DIM : Ui.BORDER);
-            g.text(Ui.fit(g, variantName(d, v), bw - 18), bx + 5, ry + 3, Ui.TEXT, false);
-            if (many) {
-                g.text(variantOpen ? "▴" : "▾", bx + bw - 10, ry + 3, Ui.MUTED, false);
-                regions.add(bx, ry, bw, 14, () -> variantOpen = !variantOpen);
-            }
-            variantField = new int[] {bx, ry, bw, 14, idx};
-            ry += 18;
-        }
-        if (d.nameStyle() != null && !effect) {
-            return; // nothing to move
-        }
-        g.text(second, x + 6, ry + 4, Ui.MUTED, false);
-        int sx = x + 6 + labelW;
-        // an animated name has two values instead of a place: how fast and how strong
-        int count = effect ? 2 : 3;
-        int sw = (w - 12 - labelW - 4 * (count - 1)) / count;
-        float[] vals = {o.x(), o.y(), o.z()};
-        String[] axes = {"X", "Y", "Z"};
-        for (int a = 0; a < count; a++) {
-            int bx = sx + a * (sw + 4);
-            sliders[a] = new int[] {bx, ry, sw, 14};
-            boolean hot = Ui.hover(mx, my, bx, ry, sw, 14) || dragAxis == a;
-            g.card(bx, ry, sw, 14, 3, Ui.FIELD, hot ? Ui.ACCENT : Ui.BORDER);
-            float max = dev.lumora.core.cosmetics.CosmeticsState.MAX_OFFSET;
-            int kx = bx + 2 + Math.round((vals[a] + max) / (2 * max) * (sw - 6));
-            g.fill(kx, ry + 2, kx + 2, ry + 12, vals[a] == 0 ? Ui.DIM : Ui.ACCENT);
-            String text = effect ? tr(a == 0 ? "option.speed" : "option.strength") + " " + NameFx.percent(a, vals[a]) + " %"
-                    : axes[a] + ": " + (vals[a] == Math.round(vals[a]) ? Integer.toString(Math.round(vals[a])) : Float.toString(vals[a]));
-            g.centeredText(Ui.fit(g, text, sw - 4), bx + sw / 2, ry + 3, Ui.TEXT, false);
-        }
-    }
-
-    private boolean variantOpen;
-    /** Variant field: x, y, w, h, index of the current variant; {@code null} while no field is shown. */
-    private int[] variantField;
-
-    private String variantName(CosmeticDefinition d, CosmeticDefinition.Variant v) {
-        return d.translated() ? host.tr(v.name()) : v.name();
-    }
-
-    /** The open variant list below the field (above it when there is no room), on top of the whole menu. */
-    private void variantList(HudGraphics g, int height, int mx, int my) {
-        CosmeticDefinition d = selected;
-        int[] f = variantField;
-        if (!variantOpen || d == null || f == null || d.variants().size() < 2) {
-            variantOpen = false;
-            return;
-        }
-        int row = 14;
-        int n = d.variants().size();
-        int lh = n * row + 4;
-        int ly = f[1] + f[3] + 2 + lh <= height - 4 ? f[1] + f[3] + 2 : f[1] - 2 - lh;
-        // a click anywhere else only closes the list
-        regions.add(0, 0, 1 << 14, 1 << 14, () -> variantOpen = false, () -> variantOpen = false);
-        g.card(f[0], ly, f[2], lh, 4, Ui.CARD, Ui.ACCENT);
-        for (int i = 0; i < n; i++) {
-            CosmeticDefinition.Variant v = d.variants().get(i);
-            int ry = ly + 2 + i * row;
-            boolean hot = Ui.hover(mx, my, f[0] + 2, ry, f[2] - 4, row);
-            if (hot || i == f[4]) {
-                g.fill(f[0] + 2, ry, f[0] + f[2] - 2, ry + row, hot ? Ui.ROW_HOVER : Ui.ROW);
-            }
-            g.text(Ui.fit(g, variantName(d, v), f[2] - 18), f[0] + 6, ry + 3, i == f[4] ? Ui.ACCENT : Ui.TEXT, false);
-            if (i == f[4]) {
-                Ui.check(g, f[0] + f[2] - 12, ry + 3, Ui.ACCENT);
-            }
-            regions.add(f[0] + 2, ry, f[2] - 4, row, () -> {
-                setVariant(d, v);
-                variantOpen = false;
-            });
-        }
-    }
-
-    /** Mouse wheel over the variant field steps to the previous or next variant. */
-    private boolean variantScroll(double x, double y, double delta) {
-        int[] f = variantField;
-        CosmeticDefinition d = selected;
-        if (f == null || d == null || d.variants().size() < 2 || x < f[0] || x >= f[0] + f[2] || y < f[1] || y >= f[1] + f[3]) {
-            return false;
-        }
-        int n = d.variants().size();
-        setVariant(d, d.variants().get(((f[4] + (delta > 0 ? -1 : 1)) % n + n) % n));
-        return true;
-    }
-
-    private void setVariant(CosmeticDefinition d, CosmeticDefinition.Variant v) {
-        dev.lumora.core.cosmetics.CosmeticsState.Options o = cosmetics.state().options(d.id());
-        cosmetics.state().setOptions(d.id(), o.withVariant(v.id().equals(d.variants().get(0).id()) ? null : v.id()));
-    }
-
-    /** Left click on a slider sets and drags the value, right click resets it to 0. */
-    private boolean sliderPress(double x, double y, int button) {
-        if (selected == null) {
-            return false;
-        }
-        for (int a = 0; a < 3; a++) {
-            int[] s = sliders[a];
-            if (s[2] > 0 && x >= s[0] && x < s[0] + s[2] && y >= s[1] && y < s[1] + s[3]) {
-                if (button == 1) {
-                    setAxis(a, 0);
-                } else if (button == 0) {
-                    dragAxis = a;
-                    sliderSet(a, x);
-                }
-                return true;
-            }
-        }
-        return false;
-    }
-
-    private void sliderSet(int axis, double x) {
-        int[] s = sliders[axis];
-        float max = dev.lumora.core.cosmetics.CosmeticsState.MAX_OFFSET;
-        double t = Math.max(0, Math.min(1, (x - s[0] - 2) / Math.max(1, s[2] - 6)));
-        setAxis(axis, (float) (t * 2 * max - max));
-    }
-
-    private void setAxis(int axis, float value) {
-        if (selected == null) {
-            return;
-        }
-        dev.lumora.core.cosmetics.CosmeticsState.Options o = cosmetics.state().options(selected.id());
-        float[] v = {o.x(), o.y(), o.z()};
-        v[axis] = value;
-        if (dragAxis >= 0) {
-            cosmetics.state().setOptionsQuiet(selected.id(), o.withOffset(v[0], v[1], v[2]));
-        } else {
-            cosmetics.state().setOptions(selected.id(), o.withOffset(v[0], v[1], v[2]));
-        }
     }
 
     private void info(HudGraphics g, int x, int y, int w, int h, int mx, int my) {
         g.card(x, y, w, h, 6, Ui.CARD, Ui.BORDER);
         int ty = y + 6;
         // text only above the buttons (one row without a selection, two with one)
-        int textBottom = y + h - (selected == null ? 1 : 2) * (16 + 4) - 6;
+        boolean stacked = stacked(g, w);
+        int textBottom = y + h - ((selected == null ? 1 : 2) + (stacked ? 1 : 0)) * (16 + 4) - 6;
         int room = Math.max(1, (textBottom - ty) / (g.lineHeight() + 1));
-        if (selected == null) {
+        if (textBottom - ty < g.lineHeight()) {
+            // only the buttons
+        } else if (selected == null) {
             for (String line : Ui.wrap(g, tr("select_hint"), w - 12, Math.min(3, room))) {
                 g.text(line, x + 6, ty, Ui.MUTED, false);
                 ty += g.lineHeight() + 1;
@@ -556,9 +451,11 @@ public final class CosmeticsView implements AddonView {
         Set<String> equipped = cosmetics.state().equipped();
         Set<String> tried = cosmetics.previewSet();
         boolean changed = !equipped.equals(tried);
-        Ui.button(g, regions, x + 6, by, bw / 2 - 2, bh, tr("apply"), false, changed, mx, my, () -> cosmetics.setEquipped(tried));
-        Ui.button(g, regions, x + 6 + bw / 2 + 2, by, bw - bw / 2 - 2, bh, tr("reset"), false, changed, mx, my,
+        int rx = stacked ? x + 6 : x + 6 + bw / 2 + 2;
+        Ui.button(g, regions, rx, by, x + 6 + bw - rx, bh, tr("reset"), false, changed, mx, my,
                 () -> cosmetics.setPreview(cosmetics.state().equipped()));
+        by -= stacked ? bh + 4 : 0;
+        Ui.button(g, regions, x + 6, by, stacked ? bw : bw / 2 - 2, bh, tr("apply"), false, changed, mx, my, () -> cosmetics.setEquipped(tried));
         by -= bh + 4;
         if (selected != null) {
             CosmeticDefinition d = selected;
@@ -585,13 +482,10 @@ public final class CosmeticsView implements AddonView {
 
     @Override
     public boolean mouseClicked(double x, double y, int button) {
-        if (variantOpen) {
-            return regions.click(x, y, button);
-        }
-        if (preview.press(x, y, button)) {
+        if (options.press(x, y, button)) {
             return true;
         }
-        if (sliderPress(x, y, button)) {
+        if (!options.popup() && preview.press(x, y, button)) {
             return true;
         }
         return regions.click(x, y, button);
@@ -599,26 +493,17 @@ public final class CosmeticsView implements AddonView {
 
     @Override
     public boolean mouseDragged(double x, double y, int button) {
-        if (dragAxis >= 0) {
-            sliderSet(dragAxis, x);
-            return true;
-        }
-        return preview.drag(x, y);
+        return options.drag(x, y) || preview.drag(x, y);
     }
 
     @Override
     public boolean mouseReleased(double x, double y, int button) {
-        if (dragAxis >= 0) {
-            dragAxis = -1;
-            cosmetics.state().flush();
-            return true;
-        }
-        return preview.release();
+        return options.release() || preview.release();
     }
 
     @Override
     public boolean mouseScrolled(double x, double y, double delta) {
-        if (variantScroll(x, y, delta)) {
+        if (options.scroll(x, y, delta)) {
             return true;
         }
         if (preview.scroll(x, y, delta)) {
@@ -638,11 +523,13 @@ public final class CosmeticsView implements AddonView {
     @Override
     public boolean keyPressed(int key, boolean ctrl, boolean shift) {
         if (key == Keys.ESCAPE) {
-            if (variantOpen) {
-                variantOpen = false;
-                return true;
-            }
-            return false;
+            return options.closePopup();
+        }
+        if (options.key(key, ctrl)) {
+            return true;
+        }
+        if (gridW == 0) {
+            return false; // no search field to type into
         }
         if (search.key(key, ctrl, host.clipboard())) {
             scroll = 0;
@@ -653,6 +540,9 @@ public final class CosmeticsView implements AddonView {
 
     @Override
     public boolean charTyped(char ch) {
+        if (options.type(ch) || gridW == 0) {
+            return true;
+        }
         int before = search.text.length();
         search.append(String.valueOf(ch));
         if (search.text.length() != before) {
@@ -661,8 +551,22 @@ public final class CosmeticsView implements AddonView {
         return true;
     }
 
+    /** Escape closes what is open on top first: the variant list or the colour picker, then the settings. */
+    @Override
+    public boolean closeRequested() {
+        if (options.closePopup()) {
+            return false;
+        }
+        if (gridW == 0 && customize) {
+            customize = false;
+            return false;
+        }
+        return true;
+    }
+
     @Override
     public void removed() {
+        options.save();
         cosmetics.previewEmote(null);
     }
 }

@@ -45,6 +45,71 @@ public final class CosmeticMesh {
         }
     }
 
+    /**
+     * Where this part's vertices are: smallest x, y, z and largest x, y, z (blocks, y down); {@code false} if it has none.
+     */
+    public boolean bounds(AttachPoint point, float[] into) {
+        int p = point.ordinal();
+        for (int a = 0; a < 3; a++) {
+            into[a] = Float.MAX_VALUE;
+            into[a + 3] = -Float.MAX_VALUE;
+        }
+        for (int v = 0; v < vertices[p]; v++) {
+            for (int a = 0; a < 3; a++) {
+                float c = data[p][v * STRIDE + a];
+                into[a] = Math.min(into[a], c);
+                into[a + 3] = Math.max(into[a + 3], c);
+            }
+        }
+        return vertices[p] > 0;
+    }
+
+    /**
+     * Makes one part larger or smaller and turns it, both around a fixed point.
+     *
+     * @param scale 1 is normal
+     * @param lean  forward (radians): what is above the point moves to where the player looks
+     * @param turn  around the upright axis
+     * @param tilt  to the player's left
+     */
+    public void shape(AttachPoint point, float px, float py, float pz, float scale, float lean, float turn, float tilt) {
+        int p = point.ordinal();
+        if (vertices[p] == 0) {
+            return;
+        }
+        boolean turned = lean != 0 || turn != 0 || tilt != 0;
+        float cx = (float) Math.cos(lean);
+        float sx = (float) Math.sin(lean);
+        float cy = (float) Math.cos(turn);
+        float sy = (float) Math.sin(turn);
+        float cz = (float) Math.cos(tilt);
+        float sz = (float) Math.sin(tilt);
+        float[] d = data[p];
+        for (int v = 0; v < vertices[p]; v++) {
+            int o = v * STRIDE;
+            d[o] = (d[o] - px) * scale;
+            d[o + 1] = (d[o + 1] - py) * scale;
+            d[o + 2] = (d[o + 2] - pz) * scale;
+            if (turned) {
+                turn(d, o, cx, sx, cy, sy, cz, sz);
+                turn(d, o + 5, cx, sx, cy, sy, cz, sz);
+            }
+            d[o] += px;
+            d[o + 1] += py;
+            d[o + 2] += pz;
+        }
+    }
+
+    /** Around the upright axis first (a cap put on backwards), then forward, then to the side. */
+    private static void turn(float[] d, int o, float cx, float sx, float cy, float sy, float cz, float sz) {
+        float x = d[o] * cy + d[o + 2] * sy;
+        float z = -d[o] * sy + d[o + 2] * cy;
+        float y = d[o + 1] * cx - z * sx;
+        d[o + 2] = d[o + 1] * sx + z * cx;
+        d[o] = x * cz - y * sz;
+        d[o + 1] = x * sz + y * cz;
+    }
+
     /** Height of the feet in the model (Minecraft moves the model by 1.501). */
     private static final float FEET = 1.501f;
 
@@ -80,6 +145,38 @@ public final class CosmeticMesh {
                 d[o + 7] = -nx * s + nz * c;
             }
         }
+    }
+
+    /**
+     * Copies the model, made to stand in the middle of the player, as it stands in the world by itself: from its own feet,
+     * along the axes of the world (y up). The same picture as {@link #place} gives with the player's transform around it.
+     *
+     * @param out   filled with all {@link #totalVertices}, one part after the other; replaced if it is too short
+     * @param yaw   direction it looks (radians, Minecraft's yaw)
+     * @param scale blocks of the world per block of the model
+     */
+    public float[] standing(float[] out, float yaw, float scale) {
+        int n = totalVertices() * STRIDE;
+        float[] w = out.length < n ? new float[n] : out;
+        float c = (float) Math.cos(yaw);
+        float s = (float) Math.sin(yaw);
+        int k = 0;
+        for (int p = 0; p < data.length; p++) {
+            float[] d = data[p];
+            for (int o = 0; o < vertices[p] * STRIDE; o += STRIDE, k += STRIDE) {
+                float x = d[o] * scale;
+                float z = d[o + 2] * scale;
+                w[k] = x * c + z * s;
+                w[k + 1] = (FEET - d[o + 1]) * scale;
+                w[k + 2] = x * s - z * c;
+                w[k + 3] = d[o + 3];
+                w[k + 4] = d[o + 4];
+                w[k + 5] = d[o + 5] * c + d[o + 7] * s;
+                w[k + 6] = -d[o + 6];
+                w[k + 7] = d[o + 5] * s - d[o + 7] * c;
+            }
+        }
+        return w;
     }
 
     /** Takes back an emote's move of the whole player (translation, then turns around Z, Y and X at the feet). */

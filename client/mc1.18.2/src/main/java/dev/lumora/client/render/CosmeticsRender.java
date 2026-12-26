@@ -2,22 +2,31 @@ package dev.lumora.client.render;
 
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
+import dev.lumora.client.perf.FrameCounter;
 import dev.lumora.core.cosmetics.AttachPoint;
 import dev.lumora.core.cosmetics.Cosmetics;
+import dev.lumora.core.cosmetics.CosmeticsModule;
 import dev.lumora.core.cosmetics.EmotePose;
+import dev.lumora.core.cosmetics.PetFrame;
 import dev.lumora.core.cosmetics.PlayerFrame;
 import dev.lumora.core.cosmetics.PlayerInput;
 import dev.lumora.core.cosmetics.RenderMode;
 import dev.lumora.core.cosmetics.model.CosmeticMesh;
+import dev.lumora.core.perf.ShadowPass;
+import net.minecraft.client.Camera;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.model.PlayerModel;
 import net.minecraft.client.model.geom.ModelPart;
 import net.minecraft.client.player.AbstractClientPlayer;
+import net.minecraft.client.player.LocalPlayer;
+import net.minecraft.client.renderer.LevelRenderer;
 import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.RenderType;
 import net.minecraft.client.renderer.texture.OverlayTexture;
+import net.minecraft.core.BlockPos;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.util.Mth;
+import net.minecraft.world.phys.Vec3;
 
 import java.util.HashMap;
 import java.util.Map;
@@ -50,9 +59,13 @@ public final class CosmeticsRender {
         current = null;
         currentPlayer = p;
         Cosmetics c = Cosmetics.get();
-        if (c == null || p == null) {
-            return;
+        if (c != null && p != null) {
+            current = c.frame(input(p, partial));
         }
+    }
+
+    /** What the core wants to know about a player this frame. */
+    private static PlayerInput input(AbstractClientPlayer p, float partial) {
         Minecraft mc = Minecraft.getInstance();
         PlayerInput in = INPUT.reset();
         in.id = p.getUUID();
@@ -83,7 +96,8 @@ public final class CosmeticsRender {
         in.blocks = CosmeticsRender::top;
         in.limbSwing = p.animationPosition - p.animationSpeed * (1 - partial);
         in.limbAmount = Mth.lerp(partial, p.animationSpeedOld, p.animationSpeed);
-        current = c.frame(in);
+        in.frame = FrameCounter.current();
+        return in;
     }
 
     /** PlayerRenderer.render ends. */
@@ -195,13 +209,9 @@ public final class CosmeticsRender {
             if (mesh.isEmpty()) {
                 continue;
             }
-            ResourceLocation texture = IDS.computeIfAbsent(item.texture(), ResourceLocation::new);
-            RenderType type = switch (item.render()) {
-                case TRANSLUCENT -> RenderType.entityTranslucent(texture);
-                case EMISSIVE -> RenderType.eyes(texture);
-                default -> RenderType.entityCutoutNoCull(texture);
-            };
+            RenderType type = type(item.texture(), item.render());
             int l = item.render() == RenderMode.EMISSIVE ? FULL_BRIGHT : light;
+            int color = item.color();
             VertexConsumer vc = buffers.getBuffer(type);
             for (AttachPoint point : AttachPoint.values()) {
                 int n = mesh.vertices(point);
@@ -213,17 +223,57 @@ public final class CosmeticsRender {
                 if (part != null) {
                     part.translateAndRotate(pose);
                 }
-                emit(pose.last(), vc, mesh.data(point), n, l);
+                emit(pose.last(), vc, mesh.data(point), n, l, color);
                 pose.popPose();
             }
         }
     }
 
-    private static void emit(PoseStack.Pose p, VertexConsumer vc, float[] d, int n, int light) {
+    private static RenderType type(String id, RenderMode render) {
+        ResourceLocation texture = IDS.computeIfAbsent(id, ResourceLocation::new);
+        return switch (render) {
+            case TRANSLUCENT -> RenderType.entityTranslucent(texture);
+            case EMISSIVE -> RenderType.eyes(texture);
+            default -> RenderType.entityCutoutNoCull(texture);
+        };
+    }
+
+    /**
+     * In first person Minecraft leaves out the own player, and with it its pets: draw them by themselves then. Called after
+     * the entities of the level, {@code pose} is at the camera.
+     */
+    public static void pets(PoseStack pose, MultiBufferSource buffers, Camera camera, float partial) {
+        Minecraft mc = Minecraft.getInstance();
+        LocalPlayer p = mc.player;
+        Cosmetics c = Cosmetics.get();
+        if (c == null || p == null || mc.level == null || camera.isDetached() || camera.getEntity() != p || p.isSleeping() || p.isSpectator()
+                || p.isInvisible() || !CosmeticsModule.petsInFirstPerson() || ShadowPass.active()) {
+            return;
+        }
+        PetFrame f = c.pets(input(p, partial));
+        Vec3 cam = camera.getPosition();
+        for (int i = 0; i < f.count(); i++) {
+            PetFrame.Pet pet = f.pet(i);
+            int l = pet.render() == RenderMode.EMISSIVE ? FULL_BRIGHT : light(pet, p, partial);
+            pose.pushPose();
+            pose.translate(pet.x() - cam.x, pet.y() - cam.y, pet.z() - cam.z);
+            emit(pose.last(), buffers.getBuffer(type(pet.texture(), pet.render())), pet.data(), pet.vertices(), l, pet.color());
+            pose.popPose();
+        }
+    }
+
+    /** The light at the pet's own place; inside a block, where it is dark, the player's. */
+    private static int light(PetFrame.Pet pet, LocalPlayer p, float partial) {
+        Minecraft mc = Minecraft.getInstance();
+        int light = LevelRenderer.getLightColor(mc.level, new BlockPos(pet.x(), pet.y() + 0.3, pet.z()));
+        return light != 0 ? light : mc.getEntityRenderDispatcher().getPackedLightCoords(p, partial);
+    }
+
+    private static void emit(PoseStack.Pose p, VertexConsumer vc, float[] d, int n, int light, int color) {
         vertices += n;
         for (int v = 0; v < n; v++) {
             int o = v * CosmeticMesh.STRIDE;
-            vc.vertex(p.pose(), d[o], d[o + 1], d[o + 2]).color(255, 255, 255, 255).uv(d[o + 3], d[o + 4])
+            vc.vertex(p.pose(), d[o], d[o + 1], d[o + 2]).color(color >> 16 & 255, color >> 8 & 255, color & 255, color >>> 24).uv(d[o + 3], d[o + 4])
                     .overlayCoords(OverlayTexture.NO_OVERLAY).uv2(light).normal(p.normal(), d[o + 5], d[o + 6], d[o + 7]).endVertex();
         }
     }

@@ -51,6 +51,9 @@ public final class CosmeticsModule implements LumoraAddon {
     private CosmeticsSync sync;
     BooleanSetting animate;
     BooleanSetting stopOnMove;
+    BooleanSetting petsFirstPerson;
+    BooleanSetting namesInTab;
+    BooleanSetting namesInChat;
     BooleanSetting emoteCamera;
     IntegerSetting wheelSlots;
     private Translations translations;
@@ -87,6 +90,12 @@ public final class CosmeticsModule implements LumoraAddon {
         s.button("open_emotes", this::openEmotes).name(K + "setting.open_emotes");
         showOwn = s.toggle("show_own", true).name(K + "setting.show_own").description(K + "setting.show_own.description");
         animate = s.toggle("animate", true).name(K + "setting.animate").description(K + "setting.animate.description");
+        petsFirstPerson = s.toggle("pets_first_person", true).name(K + "setting.pets_first_person")
+                .description(K + "setting.pets_first_person.description");
+        namesInTab = s.toggle("names_in_tab", true).name(K + "setting.names_in_tab").description(K + "setting.names_in_tab.description")
+                .section(K + "section.names");
+        namesInChat = s.toggle("names_in_chat", true).name(K + "setting.names_in_chat")
+                .description(K + "setting.names_in_chat.description");
         stopOnMove = s.toggle("stop_on_move", true).name(K + "setting.stop_on_move").description(K + "setting.stop_on_move.description")
                 .section(K + "section.emotes");
         emoteCamera = s.toggle("emote_camera", true).name(K + "setting.emote_camera").description(K + "setting.emote_camera.description");
@@ -319,6 +328,24 @@ public final class CosmeticsModule implements LumoraAddon {
     /** The running module, {@code null} while switched off. */
     public static CosmeticsModule active() {
         return active;
+    }
+
+    /** Whether the own pets are drawn in first person. */
+    public static boolean petsInFirstPerson() {
+        CosmeticsModule m = active;
+        return m != null && m.petsFirstPerson.get();
+    }
+
+    /** Whether animated names are drawn in the tab list. */
+    public static boolean namesInTab() {
+        CosmeticsModule m = active;
+        return m != null && m.namesInTab.get();
+    }
+
+    /** Whether animated names are drawn in the chat. */
+    public static boolean namesInChat() {
+        CosmeticsModule m = active;
+        return m != null && m.namesInChat.get();
     }
 
     /** Opens the cosmetics menu. */

@@ -68,7 +68,7 @@ final class McChatText implements ChatText {
             ActiveTextCollector text = gg.textRenderer(GuiGraphicsExtractor.HoveredTextEffects.TOOLTIP_AND_CURSOR);
             float opacity = (color >>> 24) / 255f;
             text.accept(TextAlignment.LEFT, x, y, text.defaultParameters().withOpacity(opacity), seq);
-        } else {
+        } else if (!dev.lumora.client.render.NameFxText.chat(gg, mc().font, seq, x, y, color, shadow)) {
             gg.text(mc().font, seq, x, y, color, shadow);
         }
     }

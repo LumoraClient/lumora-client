@@ -2,6 +2,7 @@ package dev.lumora.client.mixin;
 
 import com.mojang.blaze3d.vertex.PoseStack;
 import dev.lumora.client.api.LumoraRuntime;
+import dev.lumora.client.render.NameFxText;
 import net.minecraft.client.gui.components.PlayerTabOverlay;
 import net.minecraft.world.scores.Objective;
 import net.minecraft.world.scores.Scoreboard;
@@ -15,6 +16,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 public abstract class TabListRenderMixin {
     @Inject(method = "render", at = @At("HEAD"), cancellable = true)
     private void lumora$replace(PoseStack pose, int width, Scoreboard scoreboard, Objective objective, CallbackInfo ci) {
+        NameFxText.tabStart();
         if (LumoraRuntime.renderTabList(pose)) {
             ci.cancel();
         }

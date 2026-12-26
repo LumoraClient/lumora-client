@@ -111,7 +111,9 @@ public abstract class ChatMixin {
     // dev jar: method_71991, game (Mojang names at runtime): lambda$render$1
     @Redirect(method = {"method_71991", "lambda$render$1"}, at = @At(value = "INVOKE", target = "Lnet/minecraft/client/gui/GuiGraphics;drawString(Lnet/minecraft/client/gui/Font;Lnet/minecraft/util/FormattedCharSequence;III)V"))
     private void lumora$text(net.minecraft.client.gui.GuiGraphics g, net.minecraft.client.gui.Font font, net.minecraft.util.FormattedCharSequence text, int x, int y, int color) {
-        g.drawString(font, text, x, y, color, ChatModule.textShadow());
+        if (!dev.lumora.client.render.NameFxText.chat(g, font, text, x, y, color, ChatModule.textShadow())) { // names with an animation (cosmetics)
+            g.drawString(font, text, x, y, color, ChatModule.textShadow());
+        }
     }
 
     // --- Lumora chat windows (tabs, windows, heads) instead of Minecraft's chat

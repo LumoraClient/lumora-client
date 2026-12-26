@@ -117,6 +117,9 @@ public abstract class ChatMixin {
 
     @Redirect(method = "render(Lcom/mojang/blaze3d/vertex/PoseStack;III)V", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/gui/Font;drawShadow(Lcom/mojang/blaze3d/vertex/PoseStack;Lnet/minecraft/util/FormattedCharSequence;FFI)I"))
     private int lumora$text(net.minecraft.client.gui.Font font, com.mojang.blaze3d.vertex.PoseStack pose, net.minecraft.util.FormattedCharSequence text, float x, float y, int color) {
+        if (dev.lumora.client.render.NameFxText.chat(pose, font, text, x, y, color, ChatModule.textShadow())) {
+            return 0; // names with an animation (cosmetics) stand in it
+        }
         return ChatModule.textShadow() ? font.drawShadow(pose, text, x, y, color) : font.draw(pose, text, x, y, color);
     }
 

@@ -4,6 +4,7 @@ import dev.lumora.api.render.HudGraphics;
 import dev.lumora.api.screen.AddonView;
 import dev.lumora.core.FakeGraphics;
 import dev.lumora.core.cosmetics.CosmeticNames;
+import dev.lumora.core.cosmetics.CosmeticOption;
 import dev.lumora.core.cosmetics.CosmeticRegistry;
 import dev.lumora.core.cosmetics.CosmeticSlot;
 import dev.lumora.core.cosmetics.Cosmetics;
@@ -76,9 +77,147 @@ class CosmeticsViewTest {
     }
 
     private List<String> draw() {
+        return draw(W, H).texts;
+    }
+
+    private FakeGraphics draw(int w, int h) {
         FakeGraphics g = new FakeGraphics();
-        view.render(g, W, H, 0, 0);
-        return g.texts;
+        view.render(g, w, h, 0, 0);
+        return g;
+    }
+
+    private CosmeticsState.Options options(String id) {
+        return cosmetics.state().options(id);
+    }
+
+    /** From GUI scale 4 on a small window to a large one: nothing leaves the window, every setting can be reached. */
+    @Test
+    void everySettingIsReachableInEveryWindow() {
+        for (int[] size : new int[][] {{320, 240}, {427, 240}, {480, 270}, {640, 360}, {960, 540}, {1920, 1080}}) {
+            for (dev.lumora.core.cosmetics.CosmeticDefinition d : registry.cosmetics()) {
+                view.customize = false;
+                view.select(d);
+                draw(size[0], size[1]);
+                view.customize = true;
+                FakeGraphics g = draw(size[0], size[1]);
+                if (!d.customizable()) {
+                    assertEquals(null, view.options.area(), d.id());
+                    continue;
+                }
+                Set<CosmeticOption> seen = new TreeSet<>();
+                for (int step = 0; step < 30; step++) {
+                    for (int[] r : g.rects) {
+                        assertTrue(r[0] >= 0 && r[2] <= size[0], d.id() + " " + size[0] + ": " + java.util.Arrays.toString(r));
+                    }
+                    for (CosmeticOption.Spec s : d.options()) {
+                        if (view.options.sliderAt(s.option()) != null) {
+                            seen.add(s.option());
+                        }
+                    }
+                    int[] a = view.options.area();
+                    assertTrue(a[3] >= 100, "room for the settings: " + a[3]);
+                    view.mouseScrolled(a[0] + 1, a[1] + 1, -1);
+                    g = draw(size[0], size[1]);
+                }
+                long sliders = d.options().stream().filter(s -> s.option().kind == CosmeticOption.Kind.SLIDER).count();
+                assertEquals(sliders, seen.size(), d.id() + " at " + size[0] + "x" + size[1]);
+            }
+        }
+    }
+
+    @Test
+    void slidersDragScrollAndReset() {
+        view.select(registry.cosmetic("top_hat"));
+        assertTrue(draw().contains("option.customize"));
+        view.customize = true;
+        List<String> texts = draw();
+        assertTrue(texts.indexOf("option.height") < texts.indexOf("option.side") && texts.contains("option.color") && texts.contains("option.done"), texts.toString());
+        assertFalse(texts.contains("option.speed"), "not animated");
+        int[] s = view.options.sliderAt(CosmeticOption.HEIGHT);
+        // drag to the right end: as high as it goes
+        assertTrue(view.mouseClicked(s[0] + s[2] / 2.0 + 20, s[1], 0));
+        assertTrue(options("top_hat").y() > 0);
+        assertTrue(view.mouseDragged(s[0] + s[2] + 50, s[1] + 40, 0));
+        assertEquals(CosmeticsState.MAX_OFFSET, options("top_hat").y());
+        assertTrue(view.mouseReleased(0, 0, 0));
+        assertTrue(draw().contains("+8 px"));
+        assertTrue(cosmetics.previewSet().contains("top_hat"));
+        // the wheel moves it by one step, a right click takes it back
+        view.mouseScrolled(s[0] + 5, s[1], -1);
+        assertEquals(7.5f, options("top_hat").y());
+        view.mouseClicked(s[0] + 5, s[1], 1);
+        assertEquals(CosmeticsState.Options.DEFAULT, options("top_hat"));
+        // forward is a smaller z
+        int[] f = view.options.sliderAt(CosmeticOption.DEPTH);
+        view.mouseClicked(f[0] + f[2] - 1, f[1], 0);
+        view.mouseReleased(0, 0, 0);
+        assertEquals(-CosmeticsState.MAX_OFFSET, options("top_hat").z());
+        int[] z = view.options.sliderAt(CosmeticOption.SIZE);
+        view.mouseClicked(z[0], z[1], 0);
+        view.mouseReleased(0, 0, 0);
+        assertEquals(50, options("top_hat").scale());
+        // reset all: the wide button at the bottom of the panel
+        int[] a = view.options.area();
+        draw();
+        view.mouseClicked(a[0] + a[2] / 2.0, a[1] + a[3] + 10, 0);
+        assertEquals(CosmeticsState.Options.DEFAULT, options("top_hat"));
+        // Escape closes the settings, then the menu
+        assertFalse(view.closeRequested());
+        assertFalse(view.customize);
+        draw();
+        assertTrue(view.closeRequested());
+    }
+
+    @Test
+    void colourPicker() {
+        view.select(registry.cosmetic("sunglasses"));
+        view.customize = true;
+        draw();
+        ColorPicker p = view.options.picker();
+        for (int y = view.options.area()[1]; y < view.options.area()[1] + view.options.area()[3] && !p.open(); y += 5) {
+            draw();
+            view.mouseClicked(view.options.area()[0] + 9, y, 0);
+            view.mouseReleased(0, 0, 0);
+        }
+        assertTrue(p.open(), "opened by a click on its row");
+        cosmetics.state().setOptions("sunglasses", null);
+        draw();
+        // the top right corner of the square is the pure hue
+        view.mouseClicked(p.x + 6 + 91, p.y + 6, 0);
+        int picked = options("sunglasses").color();
+        assertEquals(255, Math.max(picked >> 16 & 255, Math.max(picked >> 8 & 255, picked & 255)), Integer.toHexString(picked));
+        view.mouseDragged(p.x + 6, p.y + 6 + 63, 0);
+        assertEquals(0xFF000000, options("sunglasses").color(), "bottom: black, which is a colour too");
+        view.mouseReleased(0, 0, 0);
+        // hex by keyboard, not into the search
+        for (int i = 0; i < 7; i++) {
+            view.keyPressed(dev.lumora.api.input.Keys.BACKSPACE, false, false);
+        }
+        for (char c : "ff80x00".toCharArray()) {
+            view.charTyped(c);
+        }
+        assertEquals(0xFFFF8000, options("sunglasses").color());
+        assertTrue(draw().contains("#FF8000"));
+        // back to the original colours, then a click beside it closes it
+        view.mouseClicked(p.x + 100, p.y + ColorPicker.H - 12, 0);
+        assertEquals(0, options("sunglasses").color());
+        view.mouseClicked(p.x - 3, p.y, 0);
+        assertFalse(p.open());
+    }
+
+    /** Changing something shows it on the player, also when it was taken out of the preview before. */
+    @Test
+    void aChangeShowsTheCosmetic() {
+        view.select(registry.cosmetic("halo"));
+        view.select(registry.cosmetic("halo"));
+        assertFalse(cosmetics.previewSet().contains("halo"));
+        view.customize = true;
+        draw();
+        int[] s = view.options.sliderAt(CosmeticOption.HEIGHT);
+        view.mouseScrolled(s[0] + 5, s[1], 1);
+        assertTrue(cosmetics.previewSet().contains("halo"));
+        assertFalse(cosmetics.state().isEquipped("halo"), "only tried");
+        assertEquals(0.5f, options("halo").y());
     }
 
     /** Scrolled through, the sidebar shows every place; clicking each one lists only what fits there. */

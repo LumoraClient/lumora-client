@@ -6,6 +6,7 @@
     "CosmeticsLayerInvoker",
     "CosmeticsAvatarMixin",
     "CosmeticsModelMixin",
+    "OwnPetsMixin",
     "FlySpeedMixin",
     "FlySpeedVerticalMixin",
     "HiddenArmorMixin",

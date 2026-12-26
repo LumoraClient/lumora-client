@@ -13,6 +13,8 @@ public final class PlayerFrame {
         String texture;
         RenderMode render;
         String id;
+        int color = -1;
+        boolean follows;
 
         public CosmeticMesh mesh() {
             return mesh;
@@ -29,6 +31,16 @@ public final class PlayerFrame {
 
         public String id() {
             return id;
+        }
+
+        /** Colour every vertex is multiplied with, ARGB; -1 (white) leaves the texture as it is. */
+        public int color() {
+            return color;
+        }
+
+        /** A pet or companion with its own place in the world: also drawn where the player itself is not. */
+        public boolean follows() {
+            return follows;
         }
     }
 
@@ -58,7 +70,7 @@ public final class PlayerFrame {
         count = 0;
     }
 
-    void add(String id, CosmeticMesh mesh, String texture, RenderMode render) {
+    void add(String id, CosmeticMesh mesh, String texture, RenderMode render, int color, boolean follows) {
         if (count == items.length) {
             items = java.util.Arrays.copyOf(items, Math.max(4, count * 2));
             for (int i = count; i < items.length; i++) {
@@ -70,5 +82,7 @@ public final class PlayerFrame {
         it.mesh = mesh;
         it.texture = texture;
         it.render = render;
+        it.color = color;
+        it.follows = follows;
     }
 }

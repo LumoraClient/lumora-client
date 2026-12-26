@@ -48,7 +48,9 @@ final class McChatText implements ChatText {
 
     @Override
     public void draw(HudGraphics g, Object line, int x, int y, int color, boolean shadow) {
-        graphics(g).drawString(mc().font, (FormattedCharSequence) line, x, y, color, shadow);
+        if (!dev.lumora.client.render.NameFxText.chat(graphics(g), mc().font, (FormattedCharSequence) line, x, y, color, shadow)) {
+            graphics(g).drawString(mc().font, (FormattedCharSequence) line, x, y, color, shadow);
+        }
     }
 
     @Override

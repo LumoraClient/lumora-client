@@ -1,24 +1,33 @@
 package dev.lumora.client.render;
 
+import com.mojang.blaze3d.vertex.PoseStack;
+import com.mojang.blaze3d.vertex.Tesselator;
+import dev.lumora.api.game.WorldAccess;
+import dev.lumora.client.api.McHudGraphics;
 import dev.lumora.core.cosmetics.Cosmetics;
+import dev.lumora.core.cosmetics.CosmeticsModule;
+import dev.lumora.core.cosmetics.NameFinder;
 import dev.lumora.core.cosmetics.NameFx;
+import dev.lumora.core.cosmetics.NameRow;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
+import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.network.chat.Component;
-import net.minecraft.network.chat.MutableComponent;
 import net.minecraft.network.chat.Style;
-import net.minecraft.network.chat.TextComponent;
 import net.minecraft.network.chat.TextColor;
 import net.minecraft.util.FormattedCharSequence;
 
 import java.util.ArrayList;
+import java.util.IdentityHashMap;
 import java.util.List;
-import java.util.Optional;
+import java.util.Map;
 import java.util.UUID;
+import java.util.function.Function;
 
 /**
  * Animated player names ({@link NameFx}) for this Minecraft version: takes a name apart into its characters and hands
- * them out one by one, each with its place and colour; the name tag mixin draws them.
+ * them out one by one, each with its place and colour; the name tag mixin draws them. In the tab list and the chat only
+ * the name in the row is replaced ({@link NameRow}), everything around it is drawn as Minecraft would.
  */
 public final class NameFxText {
     /** Colour of a name that only draws its box: so transparent that Minecraft leaves out every pixel of the text. */
@@ -68,34 +77,218 @@ public final class NameFxText {
 
     /** One character as a component. */
     public static Component component(String glyph, Style style) {
-        return new TextComponent(glyph).withStyle(style);
+        return new net.minecraft.network.chat.TextComponent(glyph).withStyle(style);
     }
 
-    /** The name in the tab list: the same colours, but every character stays in its place. */
-    public static Component tab(Component name, UUID id) {
-        NameFx.Style fx = Cosmetics.nameEffect(id);
-        if (fx == null) {
-            return name;
+    // --- names in a row of text: tab list and chat
+
+    /** A piece of a row: a name to animate, or ({@code line} is {@code null}) the text around it. */
+    private record Part(FormattedCharSequence text, float x, NameFx.Line line, UUID player) {
+    }
+
+    /** A row with names taken apart, and the styles of all its characters. */
+    private record Row(Part[] parts, Style[] styles) {
+    }
+
+    /** Whose name a row of the tab list shows, and which of its characters come from the server (not icons or notes). */
+    private record TabName(UUID player, int from, int to) {
+    }
+
+    /** Draws one text of a row; higher layers lie on top. */
+    private interface Painter {
+        void text(FormattedCharSequence text, float x, float y, int color, boolean shadow, int layer);
+    }
+
+    private static final NameFinder<Row> CHAT = new NameFinder<>(true);
+    /** Names of the tab list drawn right now, by the very component Minecraft draws. */
+    private static final Map<Component, TabName> TAB = new IdentityHashMap<>();
+    private static int fontState;
+
+    /** Fonts changed: rows are measured again. */
+    static void clear() {
+        CHAT.clear();
+    }
+
+    /** Draws a line of the chat in which animated names stand; {@code false}: there are none, draw it as usual. */
+    public static boolean chat(PoseStack pose, Font font, FormattedCharSequence line, float x, float y, int color, boolean shadow) {
+        Row row = chatRow(font, line);
+        if (row == null) {
+            return false;
         }
-        var connection = Minecraft.getInstance().getConnection();
-        var info = connection == null ? null : connection.getPlayerInfo(id);
-        NameFx.LineBuilder b = new NameFx.LineBuilder();
-        List<Style> styles = new ArrayList<>();
-        name.visit((style, s) -> {
-            s.codePoints().forEach(cp -> {
-                TextColor c = style.getColor();
-                b.add(new String(Character.toChars(cp)), c == null ? 0xFFFFFF : c.getValue(), 6);
-                styles.add(style);
-            });
-            return Optional.empty();
-        }, Style.EMPTY);
-        NameFx.Line line = b.build(info == null ? null : info.getProfile().getName());
-        int[] colors = NameFx.colors(line, fx, Cosmetics.nameTime());
-        MutableComponent out = new TextComponent("");
-        for (int i = 0; i < line.length(); i++) {
-            Style style = styles.get(i);
-            out.append(component(line.glyph(i), line.animated(i) ? style.withColor(TextColor.fromRgb(colors[i])) : style));
+        draw(pose, font, row, x, y, color, shadow);
+        return true;
+    }
+
+    private static Row chatRow(Font font, FormattedCharSequence line) {
+        if (!CHAT.update(NameFxText::players)) {
+            return null;
+        }
+        int state = McHudGraphics.fontState();
+        if (state != fontState) {
+            fontState = state;
+            CHAT.clear();
+        }
+        return CHAT.line(line, () -> row(font, line, CHAT::find));
+    }
+
+    /** Everybody whose name may stand in the chat: the tab list and the players in the world (servers can hide them there). */
+    private static List<WorldAccess.TabEntry> players() {
+        List<WorldAccess.TabEntry> out = new ArrayList<>();
+        Minecraft mc = Minecraft.getInstance();
+        var connection = mc.getConnection();
+        if (connection != null) {
+            for (var info : connection.getOnlinePlayers()) {
+                out.add(new WorldAccess.TabEntry(info.getProfile().getId(), info.getProfile().getName()));
+            }
+        }
+        if (mc.level != null) {
+            for (var player : mc.level.players()) {
+                out.add(new WorldAccess.TabEntry(player.getUUID(), player.getScoreboardName()));
+            }
         }
         return out;
+    }
+
+    /** Whether the name of {@code player} is animated in the tab list. */
+    static boolean inTab(UUID player) {
+        return CosmeticsModule.namesInTab() && Cosmetics.nameEffect(player) != null;
+    }
+
+    /** Minecraft starts drawing its tab list: the rows of the last frame are gone. */
+    public static void tabStart() {
+        TAB.clear();
+    }
+
+    /** {@code row} is about to be drawn in the tab list; {@code name} is the part from the server, {@code before} stands in front of it. */
+    static void tabRow(Component row, UUID player, Component before, Component name) {
+        int from = before == null ? 0 : length(before) + 1;
+        TAB.put(row, new TabName(player, from, from + length(name)));
+    }
+
+    /** Draws a row of Minecraft's tab list with an animated name; {@code false}: draw it as usual. */
+    public static boolean tab(PoseStack pose, Font font, Component row, float x, float y, int color) {
+        TabName t = TAB.get(row);
+        return t != null && tab(pose, font, row.getVisualOrderText(), t, x, y, color, true);
+    }
+
+    /** The same for the tab list of an addon, which draws nothing but the name. */
+    public static boolean tab(PoseStack pose, Font font, FormattedCharSequence name, UUID player, float x, float y, int color, boolean shadow) {
+        return inTab(player) && tab(pose, font, name, new TabName(player, 0, Integer.MAX_VALUE), x, y, color, shadow);
+    }
+
+    private static boolean tab(PoseStack pose, Font font, FormattedCharSequence text, TabName t, float x, float y, int color, boolean shadow) {
+        var connection = Minecraft.getInstance().getConnection();
+        var info = connection == null ? null : connection.getPlayerInfo(t.player);
+        String name = info == null ? null : info.getProfile().getName();
+        Row row = row(font, text, chars -> List.of(NameFinder.in(chars, t.from, t.to, name, t.player)));
+        if (row == null) {
+            return false;
+        }
+        draw(pose, font, row, x, y, color, shadow);
+        return true;
+    }
+
+    private static int length(Component text) {
+        int[] n = {0};
+        text.getVisualOrderText().accept((i, style, cp) -> {
+            n[0]++;
+            return true;
+        });
+        return n[0];
+    }
+
+    /** Takes {@code text} apart at the names in it; {@code null} if there are none. */
+    private static Row row(Font font, FormattedCharSequence text, Function<int[], List<NameFinder.Match>> names) {
+        List<Integer> found = new ArrayList<>();
+        List<Style> of = new ArrayList<>();
+        text.accept((i, style, cp) -> {
+            found.add(cp);
+            of.add(style);
+            return true;
+        });
+        int[] chars = found.stream().mapToInt(Integer::intValue).toArray();
+        Style[] styles = of.toArray(new Style[0]);
+        List<NameFinder.Match> matches = new ArrayList<>(names.apply(chars));
+        matches.removeIf(m -> m.from() >= m.to() || of.subList(m.from(), m.to()).stream().anyMatch(Style::isObfuscated));
+        if (matches.isEmpty()) {
+            return null;
+        }
+        NameFx.LineBuilder line = new NameFx.LineBuilder();
+        float[] x = new float[chars.length + 1];
+        for (int i = 0; i < chars.length; i++) {
+            float width = font.getSplitter().stringWidth(FormattedCharSequence.codepoint(chars[i], styles[i]));
+            line.add(new String(Character.toChars(chars[i])), 0xFFFFFF, width);
+            x[i + 1] = x[i] + width;
+        }
+        List<Part> parts = new ArrayList<>();
+        int at = 0;
+        for (NameFinder.Match m : matches) {
+            if (m.from() > at) {
+                parts.add(new Part(piece(chars, styles, at, m.from()), x[at], null, null));
+            }
+            parts.add(new Part(piece(chars, styles, m.from(), m.to()), x[m.from()], line.build(m.from(), m.to()), m.player()));
+            at = m.to();
+        }
+        if (at < chars.length) {
+            parts.add(new Part(piece(chars, styles, at, chars.length), x[at], null, null));
+        }
+        return new Row(parts.toArray(new Part[0]), styles);
+    }
+
+    private static FormattedCharSequence piece(int[] chars, Style[] styles, int from, int to) {
+        return sink -> {
+            for (int i = from; i < to; i++) {
+                if (!sink.accept(i - from, styles[i], chars[i])) {
+                    return false;
+                }
+            }
+            return true;
+        };
+    }
+
+    private static void draw(Row row, float x, float y, int color, boolean shadow, Painter out) {
+        float opacity = (color >>> 24) / 255f;
+        double time = Cosmetics.nameTime();
+        for (Part part : row.parts) {
+            NameFx.Style fx = part.line == null ? null : Cosmetics.nameEffect(part.player);
+            if (fx == null) {
+                out.text(part.text, x + part.x, y, color, shadow, NameFx.BELOW);
+                continue;
+            }
+            for (NameRow.Run run : NameRow.runs(part.line, fx, time)) {
+                int c = run.color(opacity);
+                if (c != 0) {
+                    out.text(glyphs(run, row.styles), x + run.x(), y + run.y(), c, shadow && run.layer() == NameFx.MAIN, run.layer());
+                }
+            }
+        }
+    }
+
+    /** The characters of a run, each in its colour and otherwise in the style it has in the row (bold, font). */
+    private static FormattedCharSequence glyphs(NameRow.Run run, Style[] styles) {
+        Style[] own = new Style[run.size()];
+        for (int i = 0; i < own.length; i++) {
+            own[i] = (run.index(i) < 0 ? Style.EMPTY : styles[run.index(i)]).withColor(TextColor.fromRgb(run.rgb(i)));
+        }
+        return sink -> {
+            for (int i = 0; i < own.length; i++) {
+                if (!sink.accept(i, own[i], run.codePoint(i))) {
+                    return false;
+                }
+            }
+            return true;
+        };
+    }
+
+    /** Draws a row with names; everything in one batch. */
+    private static void draw(PoseStack pose, Font font, Row row, float x, float y, int color, boolean shadow) {
+        MultiBufferSource.BufferSource buffers = MultiBufferSource.immediate(Tesselator.getInstance().getBuilder());
+        draw(row, x, y, color, shadow, (text, gx, gy, c, s, layer) -> {
+            pose.pushPose();
+            pose.translate(0, 0, 0.1f * layer); // a shadow lifts its text: sparks would vanish behind the letters
+            font.drawInBatch(text, gx, gy, c, s, pose.last().pose(), buffers, false, 0, 0xF000F0);
+            pose.popPose();
+        });
+        buffers.endBatch();
     }
 }
