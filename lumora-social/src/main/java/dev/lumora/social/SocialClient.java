@@ -3,7 +3,10 @@ package dev.lumora.social;
 import com.google.gson.JsonObject;
 import dev.lumora.social.model.ChatMessage;
 import dev.lumora.social.model.ConversationInfo;
+import dev.lumora.social.model.Folder;
 import dev.lumora.social.model.Friend;
+import dev.lumora.social.model.FriendMeta;
+import dev.lumora.social.model.FriendMetas;
 import dev.lumora.social.model.FriendRequest;
 import dev.lumora.social.model.Group;
 import dev.lumora.social.model.Party;
@@ -11,8 +14,10 @@ import dev.lumora.social.model.PartyInvite;
 import dev.lumora.social.model.PlayerCard;
 import dev.lumora.social.model.Member;
 import dev.lumora.social.model.Presence;
+import dev.lumora.social.model.Privacy;
 import dev.lumora.social.model.Profile;
 import dev.lumora.social.model.Role;
+import dev.lumora.social.model.StatusText;
 
 import java.io.IOException;
 import java.net.URI;
@@ -94,7 +99,7 @@ public final class SocialClient implements AutoCloseable {
     private static final long HISTORY_RETRY_MS = 10_000;
 
     /** What this client understands beyond the first version of the protocol ({@code hello.caps}). */
-    private static final List<String> CAPS = List.of("account");
+    private static final List<String> CAPS = List.of("account", "privacy", "friend.meta", "status", "report");
 
     private final URI uri;
     private final Identity identity;
@@ -128,6 +133,18 @@ public final class SocialClient implements AutoCloseable {
     private Limits limits = Limits.STANDARD;
     private long mutedUntil;
     private long deletionDue;
+    /** What the server can beyond the first version ({@code welcome.caps}). */
+    private Set<String> serverCaps = Set.of();
+    /** Null until the server told it after the login. */
+    private Privacy privacy;
+    private FriendMetas metas = FriendMetas.EMPTY;
+    private StatusText ownStatusText;
+    /** Whether nobody touches the game; told again after every login. */
+    private boolean afk;
+    /** {@link #friends()} and {@link #groups()} as they are, null once something changed: views ask for them all the time. */
+    private List<Friend> friendList;
+    private List<Group> groupList;
+    private volatile long revision;
     private final Map<String, Group> groups = new LinkedHashMap<>();
     private final Map<String, ConversationInfo> convs = new HashMap<>();
     private final Map<String, List<ChatMessage>> messages = new HashMap<>();
@@ -460,6 +477,7 @@ public final class SocialClient implements AutoCloseable {
                     for (Friend f : list) {
                         friends.put(f.profile.uuid, f);
                     }
+                    friendList = null;
                 }
                 fire(SocialEvent.of(SocialEvent.Kind.FRIENDS));
             }
@@ -472,21 +490,35 @@ public final class SocialClient implements AutoCloseable {
             }
             case "presence" -> {
                 String uuid = Rules.uuid(Js.str(o, "uuid", null));
-                Presence p = Presence.read(Js.obj(o, "presence"));
                 synchronized (this) {
                     Friend f = uuid == null ? null : friends.get(uuid);
                     if (f == null) {
                         return;
                     }
-                    friends.put(uuid, f.withPresence(p));
+                    friends.put(uuid, f.withPush(o));
+                    friendList = null;
                 }
                 fire(SocialEvent.of(SocialEvent.Kind.FRIENDS));
+            }
+            case "privacy" -> {
+                Privacy p = Privacy.read(o);
+                synchronized (this) {
+                    privacy = p;
+                }
+                fire(SocialEvent.of(SocialEvent.Kind.PRIVACY));
+            }
+            case "friend.meta" -> {
+                synchronized (this) {
+                    metas = metas.with(o);
+                }
+                fire(SocialEvent.of(SocialEvent.Kind.META));
             }
             case "group" -> {
                 Group g = Group.read(Js.obj(o, "group"));
                 if (g != null) {
                     synchronized (this) {
                         groups.put(g.id, g);
+                        groupList = null;
                     }
                     fire(SocialEvent.of(SocialEvent.Kind.GROUPS));
                 }
@@ -495,6 +527,7 @@ public final class SocialClient implements AutoCloseable {
                 String id = Js.str(o, "id", "");
                 synchronized (this) {
                     groups.remove(id);
+                    groupList = null;
                     String conv = Conv.group(id);
                     convs.remove(conv);
                     messages.remove(conv);
@@ -510,6 +543,7 @@ public final class SocialClient implements AutoCloseable {
                 if (c != null) {
                     synchronized (this) {
                         convs.put(c.conv, c);
+                        groupList = null;
                     }
                     fire(new SocialEvent(SocialEvent.Kind.CONVERSATION, c.conv, null, null));
                 }
@@ -633,8 +667,11 @@ public final class SocialClient implements AutoCloseable {
         String focus;
         Map<String, String[]> ownStatuses;
         String ownCosmetics;
+        boolean away;
         synchronized (this) {
             self = me;
+            friendList = null;
+            groupList = null;
             friends.clear();
             for (Friend f : fl) {
                 friends.put(f.profile.uuid, f);
@@ -647,6 +684,10 @@ public final class SocialClient implements AutoCloseable {
             // told right after this; an older server knows neither
             mutedUntil = 0;
             deletionDue = 0;
+            serverCaps = Rules.caps(o.get("caps"));
+            privacy = null;
+            metas = FriendMetas.EMPTY;
+            away = afk && serverCaps.contains("status");
             groups.clear();
             for (Group g : gl) {
                 groups.put(g.id, g);
@@ -669,6 +710,9 @@ public final class SocialClient implements AutoCloseable {
         }
         setStatus(Status.ONLINE, SocialText.NONE);
         sendRaw(Js.op("presence").put("presence", p.json()).toString());
+        if (away) {
+            sendRaw(Js.op("presence.afk").put("afk", true).toString());
+        }
         ownStatuses.forEach((key, st) -> sendRaw(statusOp(key, st[0], st[1]).toString()));
         if (ownCosmetics != null) {
             sendRaw(ownCosmetics);
@@ -729,6 +773,7 @@ public final class SocialClient implements AutoCloseable {
                 default -> "online";
             };
             showBadge = Js.bool(st, "showBadge", true);
+            ownStatusText = StatusText.read(Js.obj(st, "statusText"));
         }
         blocked = bl == null ? List.of() : List.copyOf(bl);
     }
@@ -826,6 +871,76 @@ public final class SocialClient implements AutoCloseable {
         }
     }
 
+    /** Tells that nobody has touched the game for a while, or that somebody does again. */
+    public void setAfk(boolean away) {
+        synchronized (this) {
+            if (afk == away) {
+                return;
+            }
+            afk = away;
+            if (status != Status.ONLINE || !serverCaps.contains("status")) {
+                return; // told after the login
+            }
+        }
+        sendRaw(Js.op("presence.afk").put("afk", away).toString());
+    }
+
+    /** What you write about yourself; empty text and emoji clear it. {@code until} in epoch milliseconds, 0 = stays. */
+    public CompletableFuture<Void> setStatusText(String text, String emoji, long until) {
+        return action(Js.op("status.text.set").put("text", Rules.clean(text, Rules.STATUS_TEXT_MAX, false))
+                .put("emoji", Rules.emoji(emoji)).put("until", until));
+    }
+
+    public CompletableFuture<Void> setPrivacy(Privacy.Key key, Privacy.Level level) {
+        return action(Js.op("privacy.set").put("key", key.id).put("level", level.id));
+    }
+
+    /** A rule for one player that counts before the level; null removes it. */
+    public CompletableFuture<Void> setPrivacyException(String uuid, Privacy.Key key, Boolean allow) {
+        return action(Js.op("privacy.exception").put("uuid", uuid).put("key", key.id)
+                .put("allow", allow == null ? com.google.gson.JsonNull.INSTANCE : new com.google.gson.JsonPrimitive(allow)));
+    }
+
+    /** All levels as at the beginning, no rules for single players. */
+    public CompletableFuture<Void> resetPrivacy() {
+        return action(Js.op("privacy.reset"));
+    }
+
+    /** Sorts a friend; only the server's answer ({@link SocialEvent.Kind#META}) changes {@link #metas()}. */
+    public CompletableFuture<Void> saveMeta(String uuid, FriendMeta meta) {
+        JsonObject m = metas().of(uuid).changes(meta);
+        if (m.entrySet().isEmpty()) {
+            return CompletableFuture.completedFuture(null);
+        }
+        m.addProperty("uuid", uuid);
+        return action(Js.op("friend.meta").putAll(m));
+    }
+
+    /** Spreads the positions of all friends anew in this order. */
+    public CompletableFuture<Void> orderFriends(List<String> uuids) {
+        return action(Js.op("friend.order").put("uuids", Js.array(uuids, Js::prim)));
+    }
+
+    /** Creates a folder ({@code id} 0) or changes one; completes with its id. */
+    public CompletableFuture<Integer> saveFolder(int id, int position, int color, String icon) {
+        Js.Obj o = Js.op("friend.folder.save").put("position", Rules.position(position)).put("color", Rules.markColor(color))
+                .put("icon", Rules.icon(icon));
+        if (id != 0) {
+            o.put("id", id);
+        }
+        return call(o).thenApply(r -> Folder.id(Js.num(r, "id", id)));
+    }
+
+    public CompletableFuture<Void> deleteFolder(int id) {
+        return action(Js.op("friend.folder.delete").put("id", id));
+    }
+
+    /** Reports a player to the Lumora team ({@code reason} of {@link Rules#REPORT_REASONS}); completes with the number. */
+    public CompletableFuture<Long> report(String uuid, String reason, String text) {
+        return call(Js.op("report").put("uuid", uuid).put("reason", reason).put("text", Rules.clean(text, Rules.REPORT_TEXT_MAX, true)))
+                .thenApply(r -> Js.num(r, "id", 0));
+    }
+
     public CompletableFuture<Void> addFriend(String name) {
         String n = name == null ? "" : name.strip();
         if (!Rules.validName(n)) {
@@ -876,7 +991,7 @@ public final class SocialClient implements AutoCloseable {
 
     /** Changes the text of one of your messages (everybody in the conversation sees "bearbeitet"). */
     public CompletableFuture<Void> editMessage(String conv, long id, String text) {
-        String t = Rules.clean(text, Rules.MESSAGE_MAX, true);
+        String t = Rules.clean(text, limits().message, true);
         if (t.isEmpty()) {
             return CompletableFuture.failedFuture(new SocialException(SocialText.client("empty_message")));
         }
@@ -1175,7 +1290,7 @@ public final class SocialClient implements AutoCloseable {
 
     /** Sends a message; it shows as pending until the server confirms it (also across a reconnect). */
     public void send(String conv, String text) {
-        String t = Rules.clean(text, Rules.MESSAGE_MAX, true);
+        String t = Rules.clean(text, limits().message, true);
         if (t.isEmpty()) {
             return;
         }
@@ -1310,6 +1425,7 @@ public final class SocialClient implements AutoCloseable {
             }
             id = newest;
             convs.put(conv, c.read(id));
+            groupList = null;
         }
         if (status() == Status.ONLINE) {
             sendRaw(Js.op("msg.read").put("conv", conv).put("id", id).toString());
@@ -1331,6 +1447,9 @@ public final class SocialClient implements AutoCloseable {
     }
 
     private void fire(SocialEvent e) {
+        synchronized (this) {
+            revision++;
+        }
         for (Consumer<SocialEvent> l : listeners) {
             try {
                 l.accept(e);
@@ -1358,12 +1477,40 @@ public final class SocialClient implements AutoCloseable {
         return presence;
     }
 
-    /** Friends: online first (in game before launcher), then by name. */
+    /** Counts up with every change, so that a view knows without a lock whether it has to look again. */
+    public long revision() {
+        return revision;
+    }
+
+    /** Whether the server knows {@code cap} ("privacy", "friend.meta", "status", "report"). */
+    public synchronized boolean can(String cap) {
+        return serverCaps.contains(cap);
+    }
+
+    /** Your levels and rules, or null as long as the server has not told them (an older one never does). */
+    public synchronized Privacy privacy() {
+        return privacy;
+    }
+
+    /** How you sorted your friends. */
+    public synchronized FriendMetas metas() {
+        return metas;
+    }
+
+    /** What you wrote about yourself, or null. */
+    public synchronized StatusText ownStatusText() {
+        return ownStatusText;
+    }
+
+    /** Friends: online first (in game before launcher), then by name. The same unchangeable list until something changes. */
     public synchronized List<Friend> friends() {
-        List<Friend> l = new ArrayList<>(friends.values());
-        l.sort(Comparator.<Friend>comparingInt(f -> -f.presence.state.rank())
-                .thenComparing(f -> f.profile.name.toLowerCase(Locale.ROOT)));
-        return l;
+        if (friendList == null) {
+            List<Friend> l = new ArrayList<>(friends.values());
+            l.sort(Comparator.<Friend>comparingInt(f -> -f.presence.state.rank())
+                    .thenComparing(f -> f.profile.name, String.CASE_INSENSITIVE_ORDER));
+            friendList = java.util.Collections.unmodifiableList(l);
+        }
+        return friendList;
     }
 
     public synchronized Friend friend(String uuid) {
@@ -1384,14 +1531,18 @@ public final class SocialClient implements AutoCloseable {
         return partyInvites;
     }
 
-    /** Groups, most recent activity first. */
+    /** Groups, most recent activity first; the same unchangeable list until something changes. */
     public synchronized List<Group> groups() {
+        if (groupList != null) {
+            return groupList;
+        }
         List<Group> l = new ArrayList<>(groups.values());
         l.sort(Comparator.<Group>comparingLong(g -> {
             ConversationInfo c = convs.get(g.conv());
             return -(c != null && c.last != null ? c.last.at : g.created);
         }).thenComparing(g -> g.name.toLowerCase(Locale.ROOT)));
-        return l;
+        groupList = java.util.Collections.unmodifiableList(l);
+        return groupList;
     }
 
     public synchronized Group group(String id) {

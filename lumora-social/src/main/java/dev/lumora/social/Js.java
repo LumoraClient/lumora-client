@@ -127,6 +127,11 @@ public final class Js {
             return this;
         }
 
+        public Obj putAll(JsonObject from) {
+            from.entrySet().forEach(e -> o.add(e.getKey(), e.getValue()));
+            return this;
+        }
+
         public JsonObject json() {
             return o;
         }
