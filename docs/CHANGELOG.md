@@ -30,6 +30,8 @@ Das Modul „Performance“ spart jetzt auch bei Partikeln, Funktionsblöcken un
 
 ### Launcher
 - **Grafik-Profile:** Sie setzen in den neuen Minecraft-Versionen (ab 1.21.11) jetzt auch Laub, Transparenz, Wetter-Radius, Wolken-Entfernung und Texturfilter.
+- **Builds aufgeräumt:** Unter Einstellungen › Builds stehen nur noch die neueste Lumora-Version und die davor. Ältere löscht der Launcher von selbst, damit sie keinen Platz belegen. Verwendest du gerade eine ältere, bleibt sie, bis du wechselst. Die Auswahl, wie viele bleiben, und das Schloss zum Schützen gibt es nicht mehr.
+- **Snapshot:** Es gibt immer nur einen, den neuesten. Der Launcher lädt ihn beim Start.
 
 ## 0.4.5 (2026-12-25)
 

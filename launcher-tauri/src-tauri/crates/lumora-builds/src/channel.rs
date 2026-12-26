@@ -13,19 +13,32 @@ pub fn newest(builds: &[BuildInfo]) -> Option<&BuildInfo> {
 }
 
 impl BuildManager {
+    /// The open snapshot keeps its id until it is released, new content comes with a higher number: whether the server
+    /// has newer content for this installed build. Released versions never change.
+    pub fn replaced(&self, channel: Channel, offered: &BuildInfo) -> bool {
+        channel == Channel::Snapshot && self.manifest(channel, &offered.build_id).is_ok_and(|have| have.build_number < offered.build_number)
+    }
+
+    /// Whether games start with exactly this build.
+    pub fn in_use(&self, channel: Channel, offered: &BuildInfo) -> bool {
+        self.channel(channel).active.as_ref() == Some(&offered.build_id) && !self.replaced(channel, offered)
+    }
+
     /// Asks the server for the builds of a channel and remembers what it says about the installed ones (withdrawn,
     /// blocked, known bugs), so that also counts without a connection.
     pub async fn refresh(&self, api: &ReleaseApi, channel: Channel) -> Result<Vec<BuildInfo>> {
         let builds = api.builds(channel).await?;
+        // what it says about newer content does not describe the installed one
+        let same: Vec<&BuildInfo> = builds.iter().filter(|b| !self.replaced(channel, b)).collect();
         let changed = {
             let s = self.state();
-            builds.iter().any(|b| s.build(channel, &b.build_id).is_some_and(|have| have.info != *b))
+            same.iter().any(|b| s.build(channel, &b.build_id).is_some_and(|have| have.info != **b))
         };
         if changed {
             self.change(|s| {
-                for b in &builds {
+                for b in &same {
                     if let Some(have) = s.builds.get_mut(&State::key(channel, &b.build_id)) {
-                        have.info = b.clone();
+                        have.info = (*b).clone();
                     }
                 }
             })?;
@@ -51,7 +64,7 @@ impl BuildManager {
         let api = from.api.ok_or(Error::NotFound)?;
         let builds = self.refresh(api, channel).await?;
         let now = self.channel(channel);
-        let Some(target) = newest(&builds).filter(|b| now.active.as_ref() != Some(&b.build_id)) else { return Ok(None) };
+        let Some(target) = newest(&builds).filter(|b| !self.in_use(channel, b)) else { return Ok(None) };
         if now.mode == Mode::Manual {
             return Ok(None);
         }

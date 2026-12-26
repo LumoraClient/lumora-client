@@ -17,8 +17,13 @@
   let message = $state<{ title: string; text: string; kind: "error" | "warning"; options: string[]; then?: () => void } | null>(null);
 
   const channel = $derived(builds.state?.channels.find((c) => c.id === (shown ?? builds.state?.channel)) ?? builds.state?.channels[0]);
-  /** The files shipped with the launcher: only shown while no build of the same version is there. */
-  const shipped = $derived(channel?.id === "production" && builds.state && !channel.builds.some((b) => b.buildId === builds.state?.shipped && b.installed));
+  /** The files shipped with the launcher take the place of the same version while that is not installed; an older one only if it is in use. */
+  const offersShipped = $derived(!!channel?.builds.some((b) => b.buildId === builds.state?.shipped));
+  const shipped = $derived(
+    channel?.id === "production" && !channel.builds.some((b) => b.buildId === builds.state?.shipped && b.installed) && (!channel.active || offersShipped || channel.builds.length < 2),
+  );
+  /** Never more than the two latest versions, apart from an older one in use. */
+  const rows = $derived((channel?.builds ?? []).filter((b, i) => !shipped || (b.buildId !== builds.state?.shipped && (b.active || b.running || i < (offersShipped ? 2 : 1)))));
   const isDefault = $derived(channel?.id === builds.state?.channel);
 
   onMount(async () => {
@@ -90,21 +95,18 @@
 
     <div class="card settings">
       <div class="line">
-        <div class="what">
-          <b>{t("builds.automatic")}</b>
-          <span class="hint">{t(channel.automatic ? "builds.automatic.on" : "builds.automatic.off")}</span>
-        </div>
-        <ToggleSwitch checked={channel.automatic} title={t("builds.automatic")} disabled={working || !!builds.state.loading} onchange={(on) => run(() => builds.automatic(channel.id, on))} />
-      </div>
-      <div class="line">
-        <div class="what">
-          <b>{t("builds.keep")}</b>
-          <span class="hint">{t("builds.keep.hint")}</span>
-        </div>
-        <select aria-label={t("builds.keep")} value={builds.state.keep} disabled={working} onchange={(e) => { const n = +e.currentTarget.value; run(() => builds.setKeep(n)); }}>
-          {#each [2, 3, 5] as n (n)}<option value={n}>{t("builds.keep.count", n)}</option>{/each}
-          <option value={0}>{t("builds.keep.all")}</option>
-        </select>
+        {#if channel.id === "snapshot"}
+          <div class="what">
+            <b>{t("builds.snapshot")}</b>
+            <span class="hint">{t("builds.snapshot.hint")}</span>
+          </div>
+        {:else}
+          <div class="what">
+            <b>{t("builds.automatic")}</b>
+            <span class="hint">{t(channel.automatic ? "builds.automatic.on" : "builds.automatic.off")}</span>
+          </div>
+          <ToggleSwitch checked={channel.automatic} title={t("builds.automatic")} disabled={working || !!builds.state.loading} onchange={(on) => run(() => builds.automatic(channel.id, on))} />
+        {/if}
       </div>
       {#if !isDefault}
         <div class="line">
@@ -132,7 +134,7 @@
           </div>
         </div>
       {/if}
-      {#each channel.builds as b (b.buildId)}
+      {#each rows as b (b.buildId)}
         <div class="card build" class:active={b.active}>
           <div class="row">
             <button class="plain name" aria-expanded={open === b.buildId} onclick={() => (open = open === b.buildId ? null : b.buildId)}>
@@ -140,7 +142,6 @@
               {#if b.active}<span class="chip">{t("builds.default")}</span>{/if}
               {#if b.newest}<span class="chip new">{t("builds.newest")}</span>{/if}
               {#if b.status !== "active"}<span class="chip bad">{t(`builds.status.${b.status}`)}</span>{/if}
-              {#if b.protected}<span class="keep" title={t("builds.protected")}><Icon kind="lock" size={14} /></span>{/if}
               <span class="hint">
                 {[channel.id === "snapshot" ? `#${b.buildNumber}` : "", channel.id === "snapshot" ? b.version : "", date(b.created), b.commit.slice(0, 8), b.installed ? t("builds.installed") : ""].filter(Boolean).join("  ·  ")}
               </span>
@@ -149,8 +150,7 @@
               <span class="hint">{percent} %</span>
               <button onclick={builds.cancel}>{t("common.cancel")}</button>
             {:else if b.installed}
-              <button class="icon" title={t(b.protected ? "builds.unprotect" : "builds.protect")} aria-label={t(b.protected ? "builds.unprotect" : "builds.protect")} aria-pressed={b.protected} disabled={working} onclick={() => run(() => builds.protect(channel.id, b.buildId, !b.protected))}><Icon kind="lock" size={16} /></button>
-              {#if !b.active && !b.protected && !b.running}
+              {#if !b.active && !b.running}
                 <button class="icon" title={t("builds.remove")} aria-label={t("builds.remove")} disabled={working} onclick={() => remove(b)}><Icon kind="trash" size={16} /></button>
               {/if}
               {#if b.status !== "blocked"}
@@ -158,7 +158,7 @@
                 <button class="primary" disabled={working} onclick={() => start(b)}>{t("builds.start")}</button>
               {/if}
             {:else}
-              <button class="with-icon" disabled={working || !!builds.state.loading} onclick={() => run(() => builds.install(channel.id, b.buildId))}><Icon kind="download" size={16} />{t("builds.install")}</button>
+              <button class="with-icon" disabled={working || !!builds.state.loading} onclick={() => run(() => builds.install(channel.id, b.buildId))}><Icon kind="download" size={16} />{t(b.active ? "builds.update" : "builds.install")}</button>
             {/if}
           </div>
           {#if loading(b)}<div class="bar" role="progressbar" aria-valuenow={percent} aria-valuemin="0" aria-valuemax="100"><div style:width="{percent}%"></div></div>{/if}
@@ -290,10 +290,6 @@
   .chip.bad {
     background: color-mix(in srgb, var(--fail) 20%, transparent);
     color: var(--fail);
-  }
-
-  .keep {
-    color: var(--muted);
   }
 
   .bar {

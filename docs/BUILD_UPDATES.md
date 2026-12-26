@@ -31,7 +31,7 @@ Neue Bibliothek `launcher-tauri/src-tauri/crates/lumora-builds`, ohne Abhängigk
 | `ReleaseChannelManager` | Production/Snapshot, automatisch oder festgelegt, neuester Build |
 | `RollbackManager` | Status (zurückgezogen, gesperrt), vorherigen Build anbieten |
 | `PlayerDataManager` | getrennte Lumora-Einstellungen, Datenformat, Sicherungen |
-| `StorageManager` | aufräumen ohne geschützte und benutzte Builds |
+| `StorageManager` | nur die angebotenen Builds behalten, dazu den benutzten |
 | `RecoveryManager` | letzter funktionierender Build, Fehlstarts, Reste abgebrochener Installationen |
 
 `game/install.rs` bekommt statt des festen Ordners `bundled/` den Ordner des gewählten Builds. Der Rest des Spielstarts
@@ -47,7 +47,7 @@ Unter dem vorhandenen Datenverzeichnis:
 builds/{production,snapshot}/<build-id>/   manifest.json, manifest.sig, files/…
 cache/files/sha256/<ab>/<hash>             geteilter Speicher; builds/ verweist per Hardlink darauf (sonst Kopie)
 cache/downloads/<hash>.part                angefangene Downloads
-state/builds.json                          installiert, gewählt, geschützt, zuletzt funktioniert, Fehlstarts
+state/builds.json                          installiert, gewählt, zuletzt funktioniert, Fehlstarts
 data/shared/                               Lumora-Einstellungen für Production (wie bisher)
 data/snapshot/                             eigene Lumora-Einstellungen für Snapshot (Instanzen mit eigenem Ordner: snapshot/ darin)
 data/backups/                              Sicherungen vor einer Umstellung des Datenformats
@@ -141,9 +141,17 @@ Bricht etwas ab, ist der bisherige Build unverändert startbar. Ein laufendes Sp
 ## 7. Oberfläche
 
 Neue Seite **Builds**: Kanäle (Snapshot nur mit Berechtigung), Liste mit Status, Datum, Release Notes, Commit und bekannten
-Fehlern, Knöpfe Installieren, Starten, Als Standard, Schützen, Löschen, dazu Automatisch/Manuell. Den Release Channel wählt man
+Fehlern, Knöpfe Installieren, Starten, Als Standard, Löschen, dazu Automatisch/Manuell (nur
+Production). Den Release Channel wählt man
 auch unter Einstellungen → Allgemein (nur mit Berechtigung sichtbar; eine neu vergebene Rolle gilt nach einem Neustart des Launchers). Auf der Startseite steht der
 gewählte Build und ein Hinweis, wenn ein Update bereitliegt. Alle Texte stehen in den Sprachdateien.
+
+Seit 0.4.6 zeigt und behält der Launcher feste Mengen, ohne Einstellung: bei **Production die neueste Version und die davor**, bei
+**Snapshot genau einen, immer den neuesten**. Ältere löscht er nach einem Update und beim Aktualisieren der Liste. Eine ältere
+Production-Version bleibt nur, solange sie Standard ist oder ein Spiel damit läuft.
+
+Ein Snapshot darf unter derselben ID neuen Inhalt bekommen, erkennbar an der höheren `buildNumber`. Der Launcher ersetzt ihn
+dann in einem Schritt (nie zurück auf eine niedrigere Nummer) und wartet damit, solange ein Spiel damit läuft. Launcher bis 0.4.5 können das nicht.
 
 ## 8. Rollback und Spielerdaten
 

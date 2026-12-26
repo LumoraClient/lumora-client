@@ -280,7 +280,7 @@ async fn withdrawn_and_blocked_builds() {
 }
 
 #[tokio::test]
-async fn removing_keeps_shared_active_and_protected_files() {
+async fn removing_keeps_shared_and_active_files() {
     let (s, d) = (Server::start().await, tempfile::tempdir().unwrap());
     let (m, api) = (manager(d.path()), s.api());
     for (i, id) in ["1.0", "1.1", "1.2"].into_iter().enumerate() {
@@ -288,9 +288,7 @@ async fn removing_keeps_shared_active_and_protected_files() {
         s.list().await;
         m.update(P, &all(), &from(&api)).await.unwrap();
     }
-    m.protect(P, "1.0", true).unwrap();
     assert!(matches!(m.remove(P, "1.2", &[]).await, Err(Error::Kept(_))), "active");
-    assert!(matches!(m.remove(P, "1.0", &[]).await, Err(Error::Kept(_))), "protected");
     assert!(matches!(m.remove(P, "1.1", &["1.1".into()]).await, Err(Error::Kept(_))), "used");
     assert!(m.remove(P, "../1.1", &[]).await.is_err());
     m.remove(P, "1.1", &[]).await.unwrap();
@@ -300,6 +298,33 @@ async fn removing_keeps_shared_active_and_protected_files() {
     want.sort();
     assert_eq!(left, want);
     m.ready(P, "1.0", &all()).await.unwrap();
+}
+
+#[tokio::test]
+async fn the_open_snapshot_goes_on_under_its_id() {
+    const SNAP: Channel = Channel::Snapshot;
+    let (s, d) = (Server::start().await, tempfile::tempdir().unwrap());
+    let (m, api) = (manager(d.path()), s.api());
+    let info = |n| BuildInfo { build_id: "abc12".into(), build_number: n, status: Status::Active, ..Default::default() };
+    for f in [b"same".as_slice(), b"first", b"second"] {
+        s.file(f).await;
+    }
+    let one = Server::signed(SNAP, "abc12", 5, &[("same.jar", b"same"), ("a.jar", b"first")], &key(2));
+    let two = Server::signed(SNAP, "abc12", 7, &[("same.jar", b"same"), ("a.jar", b"second")], &key(2));
+    m.install(SNAP, "abc12", (&one.0, &one.1), &all(), &from(&api)).await.unwrap();
+    m.activate(SNAP, "abc12", &all()).await.unwrap();
+    m.failed(SNAP, "abc12").unwrap();
+    assert!(m.in_use(SNAP, &info(5)) && !m.replaced(SNAP, &info(5)));
+    assert!(!m.in_use(SNAP, &info(7)) && m.replaced(SNAP, &info(7)), "newer content under the same id");
+
+    m.install(SNAP, "abc12", (&two.0, &two.1), &all(), &from(&api)).await.unwrap();
+    let (manifest, files) = m.ready(SNAP, "abc12", &all()).await.unwrap();
+    assert_eq!((manifest.build_number, std::fs::read(files.join("a.jar")).unwrap()), (7, b"second".to_vec()));
+    assert_eq!(s.loaded().await.len(), 3, "the unchanged file is not loaded again");
+    let now = &m.installed(SNAP)[..];
+    assert!(now.len() == 1 && now[0].active && now[0].state.failures == 0 && now[0].state.info.build_number == 7);
+    assert_eq!(FileStore::new(Layout::new(d.path()).store()).list().len(), 2, "the old content is gone");
+    assert!(matches!(m.install(SNAP, "abc12", (&one.0, &one.1), &all(), &from(&api)).await, Err(Error::Changed(_))), "never back");
 }
 
 #[tokio::test]
@@ -336,7 +361,7 @@ fn leftovers_and_broken_state() {
 }
 
 #[tokio::test]
-async fn clean_up_keeps_what_is_still_needed() {
+async fn clean_up_keeps_only_the_offered_builds() {
     let (s, d) = (Server::start().await, tempfile::tempdir().unwrap());
     let (m, api) = (manager(d.path()), s.api());
     for (i, id) in ["1.0", "1.1", "1.2", "1.3", "1.4", "1.5"].into_iter().enumerate() {
@@ -349,11 +374,10 @@ async fn clean_up_keeps_what_is_still_needed() {
     }
     assert_eq!((m.failed(P, "1.5").unwrap(), m.failed(P, "1.5").unwrap()), (1, 2));
     assert_eq!(m.fallback(P, "1.5", &[]).unwrap().build_id, "1.1", "the one that worked last");
-    m.protect(P, "1.2", true).unwrap();
-    assert_eq!(m.clean_up(P, 1, &["1.3".into()]).await, ["1.0"]);
-    assert_eq!(m.clean_up(P, 1, &[]).await, ["1.3"]);
+    assert_eq!(m.clean_up(P, &["1.5".into(), "1.4".into()], &["1.3".into()]).await, ["1.2", "1.1", "1.0"]);
+    assert_eq!(m.clean_up(P, &["1.4".into()], &[]).await, ["1.3"], "the active one always stays");
     let left: Vec<_> = m.installed(P).into_iter().map(|b| b.manifest.build_id).collect();
-    assert_eq!(left, ["1.5", "1.4", "1.2", "1.1"], "active, previous, protected, worked last");
+    assert_eq!(left, ["1.5", "1.4"]);
     // files of an installed build are completed with its own manifest
     let (_, files) = m.ready(P, "1.5", &all()).await.unwrap();
     std::fs::remove_file(files.join("a.jar")).unwrap();

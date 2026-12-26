@@ -142,10 +142,12 @@ impl BuildManager {
         if let Some(need) = manifest.min_launcher_version.as_deref().filter(|v| !version_at_least(&self.launcher_version, v)) {
             return Err(Error::LauncherTooOld(need.into()));
         }
-        let present = match self.manifest(channel, id) {
+        let (present, replaced) = match self.manifest(channel, id) {
+            // the open snapshot goes on under its id, but never back to an older state
+            Ok(have) if channel == Channel::Snapshot && have.build_number < manifest.build_number => (false, true),
             Ok(have) if have != manifest => return Err(Error::Changed(id.into())),
-            Ok(_) => true,
-            Err(_) => false, // not there, or its manifest is damaged: a fresh installation replaces it
+            Ok(_) => (true, false),
+            Err(_) => (false, false), // not there, or its manifest is damaged: a fresh installation replaces it
         };
         self.fetch(channel, &manifest, present, selection, from).await?;
         if from.cancel.is_cancelled() {
@@ -162,10 +164,19 @@ impl BuildManager {
                 self.place(&manifest, selection, &staging.join(FILES), false).await?;
                 write_atomically(&staging.join(MANIFEST), signed.0)?;
                 write_atomically(&staging.join(SIGNATURE), signed.1.as_bytes())?;
-                if dir.exists() {
-                    std::fs::rename(&dir, self.leaving(channel, id))?;
+                let old = dir.exists().then(|| self.leaving(channel, id));
+                if let Some(old) = &old {
+                    std::fs::rename(&dir, old)?;
                 }
-                std::fs::rename(&staging, &dir)?;
+                if let Err(e) = std::fs::rename(&staging, &dir) {
+                    if let Some(old) = &old {
+                        let _ = std::fs::rename(old, &dir); // the build used so far still works
+                    }
+                    return Err(e.into());
+                }
+                if let Some(old) = old {
+                    let _ = std::fs::remove_dir_all(old); // the rest goes at the next start
+                }
                 Ok(())
             };
             let r: Result<()> = ready.await;
@@ -177,6 +188,9 @@ impl BuildManager {
         }
         self.change(|s| {
             let b = s.builds.entry(State::key(channel, id)).or_default();
+            if replaced {
+                *b = Default::default(); // failed starts and known bugs belong to the content before
+            }
             if b.info.build_id.is_empty() {
                 b.info.build_id = id.into();
                 b.info.build_number = manifest.build_number;
@@ -187,6 +201,9 @@ impl BuildManager {
                 b.info.minecraft_versions = manifest.minecraft_versions.clone();
             }
         })?;
+        if replaced {
+            self.prune_store();
+        }
         Ok(manifest)
     }
 
@@ -292,11 +309,6 @@ impl BuildManager {
         })
     }
 
-    pub fn protect(&self, channel: Channel, id: &str, protected: bool) -> Result<()> {
-        self.manifest(channel, id)?;
-        self.change(|s| s.builds.entry(State::key(channel, id)).or_default().protected = protected)
-    }
-
     /// The game started with this build and reached its menu.
     pub fn worked(&self, channel: Channel, id: &str) -> Result<()> {
         let now = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
@@ -316,17 +328,12 @@ impl BuildManager {
         })
     }
 
-    /// Keeps the newest `keep` builds of a channel and removes older ones, except the active one, the one before it,
-    /// the one that worked last, protected ones and those in `used`. Returns the removed ids.
-    pub async fn clean_up(&self, channel: Channel, keep: usize, used: &[String]) -> Vec<String> {
-        let all = self.installed(channel);
-        let mut stay: Vec<String> = used.to_vec();
-        stay.extend(self.channel(channel).previous);
-        stay.extend(all.iter().filter(|b| b.state.last_worked > 0).max_by_key(|b| b.state.last_worked).map(|b| b.manifest.build_id.clone()));
+    /// Removes every installed build of a channel that is not in `stay`, except the active one and those in `used` (a
+    /// running game). Returns the removed ids.
+    pub async fn clean_up(&self, channel: Channel, stay: &[String], used: &[String]) -> Vec<String> {
         let mut gone = Vec::new();
-        for b in all.into_iter().skip(keep) {
-            let id = b.manifest.build_id;
-            match self.remove(channel, &id, &stay).await {
+        for id in self.installed(channel).into_iter().map(|b| b.manifest.build_id).filter(|id| !stay.contains(id)) {
+            match self.remove(channel, &id, used).await {
                 Ok(()) => gone.push(id),
                 Err(Error::Kept(_)) => {}
                 Err(e) => log::warn!("Build {id} could not be removed: {e}"),
@@ -335,8 +342,8 @@ impl BuildManager {
         gone
     }
 
-    /// Removes a build and the stored files no other build uses. The active build, protected builds and builds in
-    /// `used` (a running game, an instance tied to it) stay.
+    /// Removes a build and the stored files no other build uses. The active build and builds in `used` (a running game)
+    /// stay.
     pub async fn remove(&self, channel: Channel, id: &str, used: &[String]) -> Result<()> {
         if !valid_id(id) {
             return Err(Error::NotFound);
@@ -344,7 +351,7 @@ impl BuildManager {
         let _busy = self.busy.lock().await;
         {
             let s = self.state();
-            if s.channel(channel).active.as_deref() == Some(id) || s.build(channel, id).is_some_and(|b| b.protected) || used.iter().any(|u| u == id) {
+            if s.channel(channel).active.as_deref() == Some(id) || used.iter().any(|u| u == id) {
                 return Err(Error::Kept(id.into()));
             }
         }

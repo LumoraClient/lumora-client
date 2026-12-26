@@ -20,7 +20,6 @@ export interface Build {
   installed: boolean;
   listed: boolean;
   active: boolean;
-  protected: boolean;
   running: boolean;
   newest: boolean;
   failures: number;
@@ -39,7 +38,6 @@ export interface Channel {
 export interface BuildsState {
   channel: ChannelId;
   shipped: string;
-  keep: number;
   channels: Channel[];
   loading: [ChannelId, string] | null;
 }
@@ -61,7 +59,8 @@ class Builds {
   readonly update = $derived.by(() => {
     const newest = this.current?.builds.find((b) => b.newest);
     const active = this.current?.builds.find((b) => b.active);
-    if (!newest || newest.active || (active && active.buildNumber >= newest.buildNumber)) return null;
+    // a snapshot keeps its id: newer content on the server makes it count as not installed
+    if (!newest || (newest.active && newest.installed) || (active && !newest.active && active.buildNumber >= newest.buildNumber)) return null;
     return newest.buildId === this.state?.shipped && !active ? null : newest.buildId;
   });
 
@@ -100,10 +99,8 @@ class Builds {
   use = (channel: ChannelId, id: string, pin = true) => invoke("builds_use", { channel, id, pin });
   useShipped = () => invoke("builds_use_shipped");
   automatic = (channel: ChannelId, on: boolean) => invoke("builds_automatic", { channel, on });
-  protect = (channel: ChannelId, id: string, on: boolean) => invoke("builds_protect", { channel, id, on });
   remove = (channel: ChannelId, id: string) => invoke("builds_remove", { channel, id });
   setChannel = (channel: ChannelId) => invoke("builds_set_channel", { channel });
-  setKeep = (keep: number) => invoke("builds_set_keep", { keep });
   dataChoice = (backup: boolean) => invoke("builds_data_choice", { backup });
 }
 

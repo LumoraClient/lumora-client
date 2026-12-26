@@ -29,8 +29,14 @@ const SNAPSHOT_KEYS: &str = include_str!("../../resources/snapshot-keys.pub");
 const SNAPSHOT_ACCESS: &str = "lumora.channel.snapshot.access";
 /// Failed starts in a row after which the launcher offers another build.
 const FAILURES: u32 = 3;
-/// How many builds of a channel stay installed; 0: all.
-const KEEP: &[i64] = &[3, 2, 5, 0];
+/// How many builds of a channel there are for the player, on the page and on the disk: the released version and the one
+/// before it, and the one open snapshot.
+const fn kept(channel: Channel) -> usize {
+    match channel {
+        Channel::Production => 2,
+        Channel::Snapshot => 1,
+    }
+}
 
 type CmdResult<T> = Result<T, UiError>;
 
@@ -120,8 +126,15 @@ fn explain(e: Error) -> GameError {
 impl Builds {
     pub fn open(root: &Path, shipped: &Path) -> Self {
         let (addr, http, keys) = server();
+        let manager = BuildManager::open(Layout::new(root), keys, crate::VERSION);
+        // launchers up to 0.4.5 let the player stay with an old snapshot
+        if manager.channel(Channel::Snapshot).mode == Mode::Manual {
+            if let Err(e) = manager.set_mode(Channel::Snapshot, Mode::Automatic) {
+                log::warn!("State of the snapshots not saved: {e}");
+            }
+        }
         Self {
-            manager: BuildManager::open(Layout::new(root), keys, crate::VERSION),
+            manager,
             api: ReleaseApi::new(http, &addr).expect("address of the release server"),
             root: root.to_path_buf(),
             shipped: shipped.to_path_buf(),
@@ -245,6 +258,42 @@ impl Builds {
         Ok(())
     }
 
+    /// The builds the player sees, newest first: only the latest ones of a channel ([`kept`]), and an older released
+    /// version as long as games start with it.
+    fn rows(&self, channel: Channel, running: &[String]) -> Vec<BuildRow> {
+        let active = self.manager.channel(channel).active;
+        let known = lock(&self.known).get(&channel).cloned().unwrap_or_default();
+        let newest = lumora_builds::channel::newest(&known).map(|b| b.build_id.clone());
+        let row = |info: BuildInfo, listed: bool, i: Option<&lumora_builds::Installed>| BuildRow {
+            // a snapshot with newer content on the server has to be loaded again
+            installed: i.is_some_and(|i| channel == Channel::Production || i.manifest.build_number >= info.build_number),
+            listed,
+            active: active.as_ref() == Some(&info.build_id),
+            running: running.contains(&info.build_id),
+            newest: newest.as_ref() == Some(&info.build_id),
+            failures: i.map_or(0, |i| i.state.failures),
+            info,
+        };
+        let installed = self.manager.installed(channel);
+        let mut rows: Vec<BuildRow> = known
+            .iter()
+            .map(|k| row(k.clone(), true, installed.iter().find(|i| i.manifest.build_id == k.build_id)))
+            .filter(|r| r.installed || !matches!(r.info.status, Status::Archived | Status::Blocked | Status::Draft))
+            .collect();
+        for i in &installed {
+            if !rows.iter().any(|r| r.info.build_id == i.manifest.build_id) {
+                rows.push(row(i.state.info.clone(), false, Some(i)));
+            }
+        }
+        rows.sort_by_key(|r| std::cmp::Reverse(r.info.build_number));
+        let mut place = 0;
+        rows.retain(|r| {
+            place += 1;
+            place <= kept(channel) || channel == Channel::Production && (r.active || r.running)
+        });
+        rows
+    }
+
     fn snapshot_allowed(&self) -> bool {
         lock(&self.access).as_ref().is_some_and(|a| a.snapshot)
     }
@@ -272,7 +321,6 @@ pub struct BuildRow {
     /// On the server's list; others exist only on this computer.
     listed: bool,
     active: bool,
-    protected: bool,
     running: bool,
     /// The build the server recommends.
     newest: bool,
@@ -297,7 +345,6 @@ pub struct BuildsView {
     channel: &'static str,
     /// Version of the files shipped with the launcher.
     shipped: &'static str,
-    keep: i64,
     channels: Vec<ChannelView>,
     loading: Option<(&'static str, String)>,
 }
@@ -308,10 +355,6 @@ struct LoadProgress {
     id: String,
     done: u64,
     total: u64,
-}
-
-fn keep(config: &Config) -> i64 {
-    config.get::<i64>("buildsKeep").filter(|k| KEEP.contains(k)).unwrap_or(KEEP[0])
 }
 
 fn running(state: &AppState, channel: Channel) -> Vec<String> {
@@ -330,37 +373,12 @@ fn view(state: &AppState) -> BuildsView {
         .into_iter()
         .map(|c| {
             let cs = b.manager.channel(c);
-            let running = running(state, c);
-            let known = lock(&b.known).get(&c).cloned();
-            let newest = known.as_deref().and_then(lumora_builds::channel::newest).map(|b| b.build_id.clone());
-            let row = |info: BuildInfo, listed: bool, i: Option<&lumora_builds::Installed>| BuildRow {
-                installed: i.is_some(),
-                listed,
-                active: cs.active.as_ref() == Some(&info.build_id),
-                protected: i.is_some_and(|i| i.state.protected),
-                running: running.contains(&info.build_id),
-                newest: newest.as_ref() == Some(&info.build_id),
-                failures: i.map_or(0, |i| i.state.failures),
-                info,
-            };
-            let installed = b.manager.installed(c);
-            let mut builds: Vec<BuildRow> = known
-                .iter()
-                .flatten()
-                .map(|k| row(k.clone(), true, installed.iter().find(|i| i.manifest.build_id == k.build_id)))
-                .filter(|r| r.installed || !matches!(r.info.status, Status::Archived | Status::Blocked | Status::Draft))
-                .collect();
-            for i in &installed {
-                if !builds.iter().any(|r| r.info.build_id == i.manifest.build_id) {
-                    builds.push(row(i.state.info.clone(), false, Some(i)));
-                }
-            }
-            builds.sort_by_key(|r| std::cmp::Reverse(r.info.build_number));
-            ChannelView { id: c.id(), automatic: cs.mode == Mode::Automatic, active: cs.active, builds, online: known.is_some() }
+            let online = lock(&b.known).contains_key(&c);
+            ChannelView { id: c.id(), automatic: c == Channel::Snapshot || cs.mode == Mode::Automatic, active: cs.active, builds: b.rows(c, &running(state, c)), online }
         })
         .collect();
     let loading = lock(&b.loading).as_ref().map(|l| (l.build.channel.id(), l.build.id.clone()));
-    BuildsView { channel: selected.id(), shipped: crate::VERSION, keep: keep(&config), channels, loading }
+    BuildsView { channel: selected.id(), shipped: crate::VERSION, channels, loading }
 }
 
 /// Signs the active account in at the release server, once per session and account. Without an account, or when that
@@ -463,13 +481,21 @@ fn take_slot<'a>(app: &AppHandle, b: &'a Builds, build: BuildRef) -> CmdResult<(
     Ok((Slot(b, app.clone()), from))
 }
 
-/// Installs the newest build of a channel in automatic mode and removes old ones the player does not keep.
+/// Installs the newest build of a channel in automatic mode and removes the ones that are no longer offered.
 async fn update(app: &AppHandle, channel: Channel) -> CmdResult<()> {
     let state = app.state::<AppState>();
     let b = state.game.builds();
-    let now = b.manager.channel(channel);
-    let newest = lock(&b.known).get(&channel).and_then(|l| lumora_builds::channel::newest(l)).map(|b| b.build_id.clone());
-    let Some(newest) = newest.filter(|n| now.mode == Mode::Automatic && now.active.as_ref() != Some(n)) else { return Ok(()) };
+    let newest = lock(&b.known).get(&channel).and_then(|l| lumora_builds::channel::newest(l)).cloned();
+    let automatic = b.manager.channel(channel).mode == Mode::Automatic;
+    let Some(newest) = newest.filter(|n| automatic && !b.manager.in_use(channel, n)) else {
+        clean_up(&state, channel).await;
+        return Ok(());
+    };
+    if waits(&state, channel, &newest) {
+        log::info!("{}/{} has newer content, but a game uses it", channel.id(), newest.build_id);
+        return Ok(());
+    }
+    let newest = newest.build_id;
     let (slot, from) = take_slot(app, b, BuildRef { channel, id: newest })?;
     let selection = Selection::Only(state.game.lumora_needs());
     let updated = b.manager.update(channel, &selection, &from).await.map_err(explain)?;
@@ -482,11 +508,18 @@ async fn update(app: &AppHandle, channel: Channel) -> CmdResult<()> {
     Ok(())
 }
 
+/// Newer content of an installed snapshot has to wait: the files of a running game cannot be replaced.
+fn waits(state: &AppState, channel: Channel, offered: &BuildInfo) -> bool {
+    state.game.builds().manager.replaced(channel, offered) && (state.game.is_preparing() || running(state, channel).contains(&offered.build_id))
+}
+
 async fn clean_up(state: &AppState, channel: Channel) {
-    let keep = keep(&state.game.config().0);
-    // a start in progress may be about to use a build
-    if keep > 0 && !state.game.is_preparing() {
-        let gone = state.game.builds().manager.clean_up(channel, keep as usize, &running(state, channel)).await;
+    let b = state.game.builds();
+    // without the server's list nobody knows which ones are the latest; a start in progress may be about to use a build
+    if lock(&b.known).contains_key(&channel) && !state.game.is_preparing() {
+        let running = running(state, channel);
+        let stay: Vec<String> = b.rows(channel, &running).into_iter().map(|r| r.info.build_id).collect();
+        let gone = b.manager.clean_up(channel, &stay, &running).await;
         if !gone.is_empty() {
             log::info!("Old builds removed: {}", gone.join(", "));
         }
@@ -506,7 +539,9 @@ pub async fn builds_refresh(app: AppHandle, state: State<'_, AppState>) -> CmdRe
     b.refresh(Channel::Production).await.map_err(explain)?;
     if b.snapshot_allowed() {
         b.refresh(Channel::Snapshot).await.map_err(explain)?;
+        clean_up(&state, Channel::Snapshot).await;
     }
+    clean_up(&state, Channel::Production).await;
     Ok(view(&state))
 }
 
@@ -530,8 +565,14 @@ pub async fn builds_auto(app: AppHandle, state: State<'_, AppState>) -> CmdResul
 pub async fn builds_install(app: AppHandle, state: State<'_, AppState>, channel: String, id: String) -> CmdResult<()> {
     let (b, channel) = (state.game.builds(), channel_of(&channel)?);
     let Some(info) = b.info(channel, &id) else { return Err(explain(Error::NotFound).into()) };
+    if waits(&state, channel, &info) {
+        return Err(GameError::new("builds.error.running", &[]).into());
+    }
     if info.status == Status::Blocked {
         return Err(b.blocked(channel, &id).into());
+    }
+    if channel == Channel::Snapshot {
+        return update(&app, channel).await; // there is only one, and it is always the one in use
     }
     let (_slot, from) = take_slot(&app, b, BuildRef { channel, id })?;
     let selection = Selection::Only(state.game.lumora_needs());
@@ -551,7 +592,7 @@ pub fn builds_cancel(state: State<'_, AppState>) {
 pub async fn builds_use(app: AppHandle, state: State<'_, AppState>, channel: String, id: String, pin: bool) -> CmdResult<()> {
     let (b, channel) = (state.game.builds(), channel_of(&channel)?);
     let nothing = Selection::Only(Vec::new());
-    let used = if pin { b.manager.choose(channel, &id, &nothing).await } else { b.manager.activate(channel, &id, &nothing).await };
+    let used = if pin && channel == Channel::Production { b.manager.choose(channel, &id, &nothing).await } else { b.manager.activate(channel, &id, &nothing).await };
     match used {
         Err(Error::Blocked(_)) => return Err(b.blocked(channel, &id).into()),
         r => r.map_err(explain)?,
@@ -573,17 +614,10 @@ pub fn builds_use_shipped(app: AppHandle, state: State<'_, AppState>) -> CmdResu
 #[tauri::command]
 pub async fn builds_automatic(app: AppHandle, state: State<'_, AppState>, channel: String, on: bool) -> CmdResult<()> {
     let channel = channel_of(&channel)?;
-    let mode = if on { Mode::Automatic } else { Mode::Manual };
+    let mode = if on || channel == Channel::Snapshot { Mode::Automatic } else { Mode::Manual };
     state.game.builds().manager.set_mode(channel, mode).map_err(explain)?;
     changed(&app);
     update(&app, channel).await
-}
-
-#[tauri::command]
-pub fn builds_protect(app: AppHandle, state: State<'_, AppState>, channel: String, id: String, on: bool) -> CmdResult<()> {
-    state.game.builds().manager.protect(channel_of(&channel)?, &id, on).map_err(explain)?;
-    changed(&app);
-    Ok(())
 }
 
 #[tauri::command]
@@ -616,21 +650,6 @@ pub async fn builds_set_channel(app: AppHandle, state: State<'_, AppState>, chan
     set_channel(&state, channel)?;
     changed(&app);
     update(&app, channel).await
-}
-
-#[tauri::command]
-pub async fn builds_set_keep(app: AppHandle, state: State<'_, AppState>, keep: i64) -> CmdResult<()> {
-    if !KEEP.contains(&keep) {
-        return Err(GameError::plain(format!("Unknown value {keep}")).into());
-    }
-    let (mut config, _) = state.game.config();
-    config.set("buildsKeep", keep);
-    config.save().map_err(GameError::from)?;
-    for c in Channel::ALL {
-        clean_up(&state, c).await;
-    }
-    changed(&app);
-    Ok(())
 }
 
 /// The answer to "your settings come from a newer build": the backup or separate settings, for the next start.
@@ -681,6 +700,21 @@ mod tests {
         lock(&b.known).insert(Channel::Production, vec![info]);
         let e = b.for_start(&config(d.path(), "{}"), Some(("26.3".into(), None)), &silent(), CancellationToken::new()).await.err().unwrap();
         assert_eq!((e.key, e.args[1].as_str()), ("builds.error.blocked", "\n• Welten"));
+    }
+
+    #[test]
+    fn only_the_latest_builds_are_shown() {
+        let d = tempfile::tempdir().unwrap();
+        let b = Builds::open(d.path(), d.path());
+        let info = |id: &str, n: u64, status| BuildInfo { build_id: id.into(), build_number: n, status, ..Default::default() };
+        let list = || vec![info("0.4.3", 3, Status::Active), info("0.4.6", 6, Status::Active), info("0.4.7", 7, Status::Blocked), info("0.4.4", 4, Status::Active), info("0.4.5", 5, Status::Active)];
+        lock(&b.known).insert(Channel::Production, list());
+        lock(&b.known).insert(Channel::Snapshot, list());
+        let ids = |c, running: &[String]| b.rows(c, running).into_iter().map(|r| r.info.build_id).collect::<Vec<_>>();
+        assert_eq!(ids(Channel::Production, &[]), ["0.4.6", "0.4.5"]);
+        assert_eq!(ids(Channel::Production, &["0.4.3".into()]), ["0.4.6", "0.4.5", "0.4.3"], "a game still runs with it");
+        assert_eq!(ids(Channel::Snapshot, &["0.4.3".into()]), ["0.4.6"]);
+        assert!(b.rows(Channel::Production, &[])[0].newest);
     }
 
     #[test]

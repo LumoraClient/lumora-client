@@ -36,8 +36,6 @@ pub struct ChannelState {
 #[serde(default, rename_all = "camelCase")]
 pub struct BuildState {
     pub info: BuildInfo,
-    /// Never removed by the automatic clean-up.
-    pub protected: bool,
     /// Last successful game start, seconds since 1970; 0: never.
     pub last_worked: u64,
     /// Failed game starts in a row.
