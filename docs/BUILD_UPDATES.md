@@ -79,7 +79,8 @@ Je Build ein unveränderliches Dokument, Schema-Version `1`:
 - **Prüfungen:** Kanal und Build-ID müssen zur Anfrage passen, Pfade bestehen nur aus einfachen Namen, doppelte Pfade, falsche
   Hashes und übergroße Angaben werden abgelehnt. Downloadadressen bestimmt nicht das Manifest, sondern die feste API-Adresse
   und der Hash.
-- **Snapshot-ID:** 5 bis 8 zufällige Zeichen (`a-z0-9`), sortiert wird nach `buildNumber`.
+- **Snapshot-ID:** 5 bis 8 zufällige Zeichen (`a-z0-9`). Sie bleibt, bis die Version veröffentlicht ist; welcher Inhalt neuer ist, sagt
+  die `buildNumber`.
 
 Status, Beschreibung, bekannte Fehler und Release Notes gehören nicht ins Manifest, weil sie sich ändern dürfen. Sie kommen von
 der API.
@@ -97,6 +98,7 @@ wie bisher). Kein neuer offener Port.
 | `GET /api/v1/files/{sha256}` | Dateien veröffentlichter Production-Builds alle, sonst mit Berechtigung; `Range` erlaubt |
 | `POST /api/v1/session/challenge`, `POST /api/v1/session` | Anmeldung über den Mojang-Sitzungsdienst wie bei Lumora Social |
 | `PUT /api/v1/admin/files/{sha256}`, `POST /api/v1/admin/builds` | Berechtigung zum Hochladen |
+| `GET /api/v1/admin/snapshot` | Berechtigung zum Hochladen; nur die ID des offenen Snapshots |
 | `POST /api/v1/admin/builds/{channel}/{id}/{status,recommend,texts}` | Berechtigung zum Verwalten |
 | `GET /api/v1/launcher`, `/launcher/{version}/{datei}` | alle; Entwürfe nur mit Berechtigung zum Verwalten |
 | `POST /api/v1/admin/launcher` | Berechtigung zum Hochladen (legt einen Entwurf an) |
@@ -107,9 +109,12 @@ Tabellen (Migration `V2`): `builds`, `build_files`, `release_files`, `role_permi
 Verwaltungsaktion steht in `audit_logs`. Manifest und Dateien eines veröffentlichten Builds lassen sich nicht ändern, nur Status
 und Texte.
 
-Aufräumen: Es gibt immer nur **einen** Snapshot. Ein neuer ersetzt ihn, sobald er angemeldet ist; wird ein älterer Build erst
-danach fertig, nimmt der Server ihn nicht an (`superseded`). Nur gesperrte bleiben zusätzlich stehen, damit die Launcher davon
-erfahren. Den ersetzten Snapshot vergisst der Server samt der Dateien, die kein anderer Build und keine Launcher-Version mehr braucht. Dateien, die
+Snapshot: Es gibt höchstens **einen**, und er bleibt offen, bis seine Version veröffentlicht ist. Jedes Hochladen ersetzt seinen Inhalt
+unter derselben ID, eine andere ID lehnt der Server ab (`snapshot_open`). Wird der Production-Build mit derselben oder einer
+höheren `buildNumber` freigegeben, löscht der Server den Snapshot, und erst das nächste Hochladen öffnet einen neuen. Ein älterer
+Build, der später fertig wird, und ein schon veröffentlichter Stand kommen nicht mehr hinein (`superseded`).
+
+Aufräumen: Der Server vergisst Dateien, die kein Build, kein Addon und keine Launcher-Version mehr braucht. Dateien, die
 jünger als 24 Stunden sind, bleiben immer, weil ihr Build noch angemeldet werden kann. Production-Builds, Launcher-Versionen
 und Addons löscht der Server nie. Auf den Rechnern der Spieler ändert sich dadurch nichts.
 

@@ -238,25 +238,33 @@ final class ReleaseStore implements AutoCloseable {
     }
 
     /**
-     * Forgets snapshots beyond the newest {@code keep}, except a recommended one and blocked ones (launchers have to
-     * learn about those), then every file that nothing uses any more. Files added after {@code before} stay: their
-     * build may be about to be registered. Production builds, launcher versions and addons are never touched.
+     * Forgets every file that nothing uses any more. Files added after {@code before} stay: their build may be about to
+     * be registered.
      *
      * @return the forgotten files, to be deleted from the disk
      */
-    List<String> cleanUp(int keep, long before) throws SQLException {
-        return tx(c -> {
-            List<String> old = strings(c, "SELECT build_id FROM builds WHERE channel = 'snapshot' AND NOT recommended AND status <> 'blocked' "
-                    + "AND build_number NOT IN (SELECT build_number FROM builds WHERE channel = 'snapshot' ORDER BY build_number DESC LIMIT ?)", keep);
-            for (String id : old) {
-                update(c, "DELETE FROM build_files WHERE channel = 'snapshot' AND build_id = ?", id);
-                update(c, "DELETE FROM builds WHERE channel = 'snapshot' AND build_id = ?", id);
-                audit(c, null, "build_cleanup", "snapshot/" + id, null);
-            }
-            return strings(c, "DELETE FROM release_files r WHERE added < ? AND NOT EXISTS (SELECT 1 FROM build_files f WHERE f.sha256 = r.sha256) "
-                    + "AND NOT EXISTS (SELECT 1 FROM launcher_files l WHERE l.sha256 = r.sha256) "
-                    + "AND NOT EXISTS (SELECT 1 FROM addon_versions a WHERE a.sha256 = r.sha256) AND NOT EXISTS (SELECT 1 FROM addons i WHERE i.icon = r.sha256) RETURNING sha256", before);
-        });
+    List<String> cleanUp(long before) throws SQLException {
+        return tx(c -> strings(c, "DELETE FROM release_files r WHERE added < ? AND NOT EXISTS (SELECT 1 FROM build_files f WHERE f.sha256 = r.sha256) "
+                + "AND NOT EXISTS (SELECT 1 FROM launcher_files l WHERE l.sha256 = r.sha256) "
+                + "AND NOT EXISTS (SELECT 1 FROM addon_versions a WHERE a.sha256 = r.sha256) AND NOT EXISTS (SELECT 1 FROM addons i WHERE i.icon = r.sha256) RETURNING sha256", before));
+    }
+
+    /** The id of the open snapshot, or null: the next upload goes there. */
+    String openSnapshot() throws SQLException {
+        return tx(ReleaseStore::openSnapshot);
+    }
+
+    private static String openSnapshot(Connection c) throws SQLException {
+        return strings(c, "SELECT build_id FROM builds WHERE channel = 'snapshot' ORDER BY build_number DESC LIMIT 1").stream().findFirst().orElse(null);
+    }
+
+    /** Snapshots up to this build number are gone: their content is released or replaced by newer content. */
+    private static void forgetSnapshots(Connection c, long number, String actor, String why) throws SQLException {
+        for (String id : strings(c, "SELECT build_id FROM builds WHERE channel = 'snapshot' AND build_number <= ?", number)) {
+            update(c, "DELETE FROM build_files WHERE channel = 'snapshot' AND build_id = ?", id);
+            update(c, "DELETE FROM builds WHERE channel = 'snapshot' AND build_id = ?", id);
+            audit(c, actor, "build_cleanup", "snapshot/" + id, why);
+        }
     }
 
     // ---------------------------------------------------------------- the launcher itself
@@ -477,26 +485,42 @@ final class ReleaseStore implements AutoCloseable {
         });
     }
 
-    enum Registered { NEW, SAME, SUPERSEDED, CONFLICT, FILE_MISSING }
+    enum Registered { NEW, SAME, SUPERSEDED, CONFLICT, SNAPSHOT_OPEN, FILE_MISSING }
 
-    /** Registers a build with all its files. An existing build is never changed; a snapshot older than the one there is left out. */
+    /**
+     * Registers a build with all its files. A production build is never changed. There is at most one snapshot, and it is
+     * open until its version is released: newer content replaces it under its id, another id is refused. A snapshot
+     * older than the open one or than the released version is left out (two pipelines may finish in the other order).
+     */
     Registered register(ReleaseManifest m, byte[] manifest, String signature, String status, JsonObject texts, String actor, String by) throws SQLException {
         return tx(c -> {
-            try (PreparedStatement ps = prepare(c, "SELECT manifest FROM builds WHERE channel = ? AND (build_id = ? OR build_number = ?)", m.channel, m.buildId, m.buildNumber);
+            boolean snapshot = m.channel.equals("snapshot");
+            if (snapshot && !strings(c, "SELECT build_id FROM builds WHERE (channel = 'snapshot' AND build_number > ?) "
+                    + "OR (channel = 'production' AND status <> 'draft' AND build_number >= ?) LIMIT 1", m.buildNumber, m.buildNumber).isEmpty()) {
+                return Registered.SUPERSEDED;
+            }
+            try (PreparedStatement ps = prepare(c, "SELECT manifest, build_number FROM builds WHERE channel = ? AND (build_id = ? OR build_number = ?)", m.channel, m.buildId, m.buildNumber);
                  ResultSet rs = ps.executeQuery()) {
                 if (rs.next()) {
-                    return java.util.Arrays.equals(rs.getBytes(1), manifest) ? Registered.SAME : Registered.CONFLICT;
+                    if (java.util.Arrays.equals(rs.getBytes(1), manifest)) {
+                        return Registered.SAME;
+                    }
+                    if (!snapshot || rs.getLong(2) == m.buildNumber) {
+                        return Registered.CONFLICT;
+                    }
                 }
             }
-            // two pipelines may finish in the other order
-            if (m.channel.equals("snapshot")
-                    && !strings(c, "SELECT build_id FROM builds WHERE channel = 'snapshot' AND build_number > ? LIMIT 1", m.buildNumber).isEmpty()) {
-                return Registered.SUPERSEDED;
+            String open = snapshot ? openSnapshot(c) : null;
+            if (open != null && !open.equals(m.buildId)) {
+                return Registered.SNAPSHOT_OPEN;
             }
             for (ReleaseManifest.Entry f : m.files) {
                 if (!strings(c, "SELECT size FROM release_files WHERE sha256 = ?", f.sha256()).equals(List.of(Long.toString(f.size())))) {
                     return Registered.FILE_MISSING;
                 }
+            }
+            if (snapshot) {
+                forgetSnapshots(c, m.buildNumber, actor, by + ": newer content");
             }
             update(c, "INSERT INTO builds (channel, build_id, build_number, version, commit_hash, created, data_schema_version, minecraft_versions, "
                             + "manifest, signature, status, registered) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", m.channel, m.buildId, m.buildNumber,
@@ -550,6 +574,10 @@ final class ReleaseStore implements AutoCloseable {
             update(c, "UPDATE builds SET status = ?, recommended = recommended AND ? = 'active' WHERE channel = ? AND build_id = ?", status, status, channel, id);
             if (old.get(0).equals("draft") && status.equals("active")) {
                 newest(c, channel, id);
+            }
+            if (channel.equals("production") && status.equals("active")) {
+                long number = Long.parseLong(strings(c, "SELECT build_number FROM builds WHERE channel = ? AND build_id = ?", channel, id).get(0));
+                forgetSnapshots(c, number, actor, by + ": released as " + id);
             }
             audit(c, actor, "build_status", channel + "/" + id, by + ": " + old.get(0) + " -> " + status);
             return true;

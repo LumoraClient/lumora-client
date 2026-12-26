@@ -2,6 +2,7 @@
 //
 //   node scripts/builds.mjs publish --channel snapshot|production [--description text] [--notes file.md]
 //        [--min-launcher version]                                             older launchers do not install it
+//        A snapshot goes to the open one and keeps its id; a new one starts only after that version was released.
 //   node scripts/builds.mjs promote <snapshot build id> [--notes file.md]     the tested files as a production draft
 //   node scripts/builds.mjs status <channel>/<id> active|deprecated|withdrawn|blocked|archived
 //   node scripts/builds.mjs recommend <channel>/<id>                          an older one: central rollback
@@ -145,6 +146,13 @@ async function register(m) {
   if (b.status === "draft") console.log(`Release it with: node scripts/builds.mjs status ${m.channel}/${m.buildId} active`);
 }
 
+/** The id of the open snapshot; a new one if its version was released. */
+async function snapshotId() {
+  const r = await fetch(`${server}/admin/snapshot`, { headers: { Authorization: `Bearer ${token()}` }, redirect: "error" });
+  if (r.ok) return (await r.json()).buildId ?? randomId();
+  return r.status === 404 ? randomId() : fail(`GET admin/snapshot: HTTP ${r.status}`); // 404: a server without this
+}
+
 async function publish() {
   const channel = option("channel");
   if (channel !== "snapshot" && channel !== "production") fail("--channel snapshot or production");
@@ -152,7 +160,7 @@ async function publish() {
   if (git("rev-parse", "--is-shallow-repository") === "true") fail("The whole history is needed for the build number");
   const list = files();
   const number = Number(git("rev-list", "--count", "HEAD"));
-  const m = manifest(channel, channel === "production" ? property("lumora.version") : randomId(), number, list.map((f) => f.entry));
+  const m = manifest(channel, channel === "production" ? property("lumora.version") : await snapshotId(), number, list.map((f) => f.entry));
   signed(m); // a missing key ends this before anything is uploaded
   await upload(list.map((f) => ({ file: f.file, sha256: f.entry.sha256, size: f.entry.size })));
   await register(m);

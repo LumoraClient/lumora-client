@@ -346,15 +346,14 @@ class ReleaseServiceTest {
     }
 
     @Test
-    void aNewSnapshotReplacesTheOldOneAndNothingElse() throws Exception {
+    void theOpenSnapshotGoesOnUntilItsVersionIsReleased() throws Exception {
         String ci = pipeline(ReleaseStore.UPLOAD);
         String founder = account(1, "founder");
-        json(publish(ci, "snapshot", "blocked", 1, "blocked"));
-        json(post("admin/builds/snapshot/blocked/status", founder, obj("status", "blocked")));
-        json(publish(ci, "snapshot", "chosen", 2, "chosen"));
-        json(post("admin/builds/snapshot/chosen/recommend", founder, new JsonObject()));
-        json(publish(ci, "snapshot", "old", 3, "old"));
-        json(publish(ci, "snapshot", "shared", 4, "shared"));
+        assertEquals(403, get("admin/snapshot", account(2, "team")));
+        assertTrue(json(send("GET", "admin/snapshot", ci, null)).get("buildId").isJsonNull(), "nothing open yet");
+        json(publish(ci, "snapshot", "abc12", 3, "old"));
+        json(post("admin/builds/snapshot/abc12/status", founder, obj("status", "blocked")));
+        assertEquals("abc12", json(send("GET", "admin/snapshot", ci, null)).get("buildId").getAsString());
         json(publish(ci, "production", "1.0", 1, "shared"));
         byte[] setup = "setup".getBytes();
         assertEquals(204, send("PUT", "admin/files/" + sha(setup), ci, setup).statusCode());
@@ -367,24 +366,32 @@ class ReleaseServiceTest {
         JsonObject ask = JsonParser.parseString("{\"sha256\":[\"" + sha("asked".getBytes()) + "\"]}").getAsJsonObject();
         assertEquals(0, json(post("admin/files/missing", ci, ask)).getAsJsonArray("missing").size());
 
-        assertEquals(200, get("builds/snapshot/shared", founder), "the current one");
-        json(publish(ci, "snapshot", "s5", 5, "content 5"));
-        assertEquals(404, get("builds/snapshot/chosen", founder), "a newer build ended its recommendation");
-        assertEquals(200, get("builds/snapshot/blocked", founder));
-        assertEquals(404, get("builds/snapshot/old", founder));
-        assertEquals(404, get("builds/snapshot/shared", founder));
-        assertEquals(200, get("builds/snapshot/s5", founder));
-        assertEquals(2, json(send("GET", "builds?channel=snapshot", founder, null)).getAsJsonArray("builds").size(), "the new one and the blocked one");
+        assertEquals(409, publish(ci, "snapshot", "other", 5, "content 5").statusCode(), "only one is open");
+        JsonObject now = json(publish(ci, "snapshot", "abc12", 5, "content 5"));
+        assertEquals("abc12 5 active", now.get("buildId").getAsString() + " " + now.get("buildNumber") + " " + now.get("status").getAsString());
+        assertEquals(1, json(send("GET", "builds?channel=snapshot", founder, null)).getAsJsonArray("builds").size());
+        assertEquals(409, publish(ci, "snapshot", "abc12", 5, "changed").statusCode(), "the same number with other content");
         assertFalse(onDisk("old") || onDisk("never"));
-        assertTrue(onDisk("blocked") && onDisk("shared") && onDisk("setup") && onDisk("waiting") && onDisk("asked") && onDisk("content 5"));
+        assertTrue(onDisk("shared") && onDisk("setup") && onDisk("waiting") && onDisk("asked") && onDisk("content 5"));
         assertEquals(200, get("builds/production/1.0", founder));
 
         // an older pipeline that ends later changes nothing
-        assertEquals("superseded", json(publish(ci, "snapshot", "late", 4, "late")).get("status").getAsString());
-        assertEquals(404, get("builds/snapshot/late", founder));
-        assertEquals(200, get("builds/snapshot/s5", founder));
+        assertEquals("superseded", json(publish(ci, "snapshot", "abc12", 4, "late")).get("status").getAsString());
+        assertEquals("5", json(send("GET", "builds/snapshot/abc12", founder, null)).get("buildNumber").getAsString());
         // a file that was forgotten can come again
-        json(publish(ci, "snapshot", "again", 6, "old"));
+        json(publish(ci, "snapshot", "abc12", 6, "old"));
         assertTrue(onDisk("old"));
+
+        // an older version, and a draft of this one, leave the snapshot open
+        json(post("admin/builds/production/1.0/status", founder, obj("status", "active")));
+        json(publish(ci, "production", "1.1", 6, "old"));
+        assertEquals(200, get("builds/snapshot/abc12", founder));
+        json(post("admin/builds/production/1.1/status", founder, obj("status", "active")));
+        assertEquals(404, get("builds/snapshot/abc12", founder), "released");
+        assertTrue(json(send("GET", "admin/snapshot", ci, null)).get("buildId").isJsonNull());
+        assertTrue(onDisk("old"), "the released version has the same file");
+        assertEquals("superseded", json(publish(ci, "snapshot", "late1", 6, "old")).get("status").getAsString(), "already released");
+        json(publish(ci, "snapshot", "new34", 7, "next"));
+        assertEquals("new34", json(send("GET", "admin/snapshot", ci, null)).get("buildId").getAsString());
     }
 }

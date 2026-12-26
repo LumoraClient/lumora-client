@@ -48,8 +48,7 @@ final class ReleaseService implements AutoCloseable {
     private static final long MAX_FILE = 512L << 20;
     private static final int CHALLENGES_PER_MINUTE = 20;
     private static final int MAX_CHALLENGES = 20_000;
-    /** There is one snapshot, a new one replaces it; and how long a file waits for its build. */
-    static final int KEPT_SNAPSHOTS = 1;
+    /** How long a file waits for its build. */
     static final long UNUSED_MS = 24 * 3_600_000L;
     private static final String SUMS = "SHA256SUMS.txt";
     private static final Pattern VERSION = Pattern.compile("[0-9][A-Za-z0-9.-]{0,39}");
@@ -429,6 +428,11 @@ final class ReleaseService implements AutoCloseable {
             missing(x);
         } else if (m.equals("POST") && p.length == 2 && p[1].equals("builds")) {
             register(x, need(x, ReleaseStore.UPLOAD));
+        } else if (m.equals("GET") && p.length == 2 && p[1].equals("snapshot")) {
+            need(x, ReleaseStore.UPLOAD); // only the id: the pipeline may not read the build
+            JsonObject o = new JsonObject();
+            o.addProperty("buildId", store.openSnapshot());
+            json(x, 200, o);
         } else if (m.equals("POST") && p.length == 2 && p[1].equals("launcher")) {
             registerLauncher(x, need(x, ReleaseStore.UPLOAD));
         } else if (m.equals("POST") && p.length == 4 && p[1].equals("launcher") && p[3].equals("status")) {
@@ -475,6 +479,9 @@ final class ReleaseService implements AutoCloseable {
                 throw new Refused(404, "not_found");
             }
             Log.info("Releases: " + p[4] + " of " + p[2] + "/" + p[3] + " changed by " + c.name);
+            if (p[4].equals("status")) {
+                cleanUp();
+            }
             json(x, 200, found(store.build(p[2], p[3], true)));
         } else {
             throw new Refused(404, "not_found");
@@ -575,6 +582,8 @@ final class ReleaseService implements AutoCloseable {
                 return;
             }
             case CONFLICT -> throw new Refused(409, "build_exists");
+            // a new one may start when the version of the open one is released
+            case SNAPSHOT_OPEN -> throw new Refused(409, "snapshot_open");
             case FILE_MISSING -> throw new Refused(409, "file_missing");
         }
         json(x, 200, found(store.build(m.channel, m.buildId, true)));
@@ -689,19 +698,19 @@ final class ReleaseService implements AutoCloseable {
         x.sendResponseHeaders(204, -1);
     }
 
-    /** Old snapshots and files nothing uses any more, at the start and after every new build. */
+    /** Files nothing uses any more, at the start and after every new or released build. */
     private void cleanUp() {
         try {
             int files = 0;
             synchronized (disk) {
-                for (String sha256 : store.cleanUp(KEPT_SNAPSHOTS, System.currentTimeMillis() - UNUSED_MS)) {
+                for (String sha256 : store.cleanUp(System.currentTimeMillis() - UNUSED_MS)) {
                     if (Files.deleteIfExists(path(sha256))) {
                         files++;
                     }
                 }
             }
             if (files > 0) {
-                Log.info("Releases: " + files + " files of old snapshots deleted");
+                Log.info("Releases: " + files + " unused files deleted");
             }
         } catch (SQLException | IOException e) {
             Log.warn("Releases: clean-up: " + e.getMessage());

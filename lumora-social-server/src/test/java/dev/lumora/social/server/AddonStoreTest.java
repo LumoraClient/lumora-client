@@ -296,7 +296,7 @@ class AddonStoreTest {
         assertEquals(204, post("admin/addons/mein-addon/1.0.0/status", manager, status("withdrawn")).statusCode());
         byte[] unused = "unused".getBytes();
         upload(unused);
-        assertEquals(java.util.List.of(sha(unused)), store.cleanUp(20, Long.MAX_VALUE));
+        assertEquals(java.util.List.of(sha(unused)), store.cleanUp(Long.MAX_VALUE));
         assertTrue(Files.exists(dir.resolve(sha(jar).substring(0, 2)).resolve(sha(jar))));
     }
 }
