@@ -28,11 +28,25 @@ in der Vorschau in einer Schleife. Darunter liegen die Plätze des Emote-Rads (4
 dann einen Platz anklicken. Ein Rechtsklick leert einen Platz. „Bearbeiten“ öffnet das Rad mit allen Seiten: ein Platz
 öffnet ein Fenster mit kleinem Rad und einer durchsuchbaren Liste aller Emotes zum Tauschen.
 
-**Variante und Versatz:** Beim gewählten Cosmetic stehen unter der Vorschau die Variante als Ausklappliste
-(Farbe, z. B. Schwarz, Beige, Oliv; das Mausrad über dem Feld blättert weiter) und der Versatz X/Y/Z in Pixeln (±8, halbe Pixel; Rechtsklick setzt auf 0). Beides gilt sofort für
-Vorschau, angelegtes Cosmetic und für andere Spieler. Beim Namensstil stehen dort statt des Versatzes Tempo und Stärke.
+**Einstellungen je Cosmetic:** Jedes Cosmetic hat eigene Einstellungen, in breiten Fenstern neben den Karten, sonst über
+„Anpassen“. Das Menü zeigt nur, was beim gewählten Cosmetic etwas bewirkt:
 
-Einstellungen: eigene Cosmetics zeigen, Cosmetics anderer Spieler zeigen, Sichtbar für, animierte Cosmetics, Emote beim Laufen beenden, Kamera beim Emote nach
+| Einstellung | Bereich |
+|---|---|
+| Variante | Ausklappliste, das Mausrad blättert weiter |
+| Höhe, zur Seite, nach vorn | ±8 Pixel in halben Pixeln |
+| Größe | 50–150 % |
+| Drehung, Neigung nach vorn und zur Seite | ±180°, ±45° |
+| Farbe | frei: Farbfeld, Farbton, Hex-Wert, Vorgaben, „Original“. Ersetzt die Variante. Graue, weiße und schwarze Stellen bleiben |
+| Deckkraft | 30–100 %, nur bei durchscheinenden |
+| Leuchten | an oder aus |
+| Tempo | 25–200 %, nur bei animierten |
+
+Haustiere haben Höhe, Größe, Farbe, Leuchten und Tempo, animierte Namen Farbe, Tempo und Stärke, Symbole und Titel nur ihre
+Varianten. Ziehen oder Mausrad ändert einen Wert, ein Rechtsklick setzt ihn zurück. Alles gilt sofort für Vorschau und
+angelegtes Cosmetic, für andere Spieler kurz nach der letzten Änderung.
+
+Einstellungen: eigene Cosmetics zeigen, Cosmetics anderer Spieler zeigen, Sichtbar für, animierte Cosmetics, Haustiere in der Ego-Ansicht, animierte Namen in der Tab-Liste und im Chat, Emote beim Laufen beenden, Kamera beim Emote nach
 hinten (dritte Person, danach zurück), Plätze im Emote-Rad. Gespeichert in `config/lumora/cosmetics.json`.
 
 ## Plätze
@@ -81,12 +95,16 @@ Symbol und Titel kombinieren. Ein solches Cosmetic hat kein Modell, sondern das 
   `candy`, `ocean`, `toxic`, `silver`, `gold`. Eigene feste Farben haben `rainbow`, `golden_shine`, `fire`, `ice`,
   `dragon` und `sakura`.
 - **Tempo und Stärke:** 25–400 % und 10–100 %, Standard 100 % und 50 %. Sie stehen in den ersten beiden Zahlen des
-  Versatzes (±8). Synchronisierung und Server brauchen dafür nichts Neues.
+  Versatzes (±8).
+- **Eigene Farbe:** Aus der gewählten Farbe entsteht eine Palette (nicht bei `rainbow` und `dragon`).
 - **Was animiert wird:** nur der Spielername. Rang und Clan-Tag vom Server behalten Aussehen und Platz. Steht der Name nicht im
   Namensschild (Nickname), wird die ganze Zeile animiert.
-- **Wo:** am Namensschild in der Welt in allen Versionen gleich. In der Tabliste nur die Farben, die Buchstaben bleiben
-  stehen; 1.8.9 und 1.12.2 kennen dort nur die 16 Chat-Farben und nehmen die nächstliegende. Im Menü zeigen die Karten und
-  die Vorschau den Effekt.
+- **Wo:** am Namensschild in der Welt, in der Tabliste und im Chat (beides einzeln abschaltbar), in allen Versionen gleich und in
+  echten Farben. In Zeilen bewegen sich die Buchstaben nur etwa einen Pixel, damit nichts in die Nachbarzeile ragt. Im Menü
+  zeigen die Karten und die Vorschau den Effekt.
+- **Chat:** Animiert wird jeder Name aus der Tabliste, der als ganzes Wort in der Zeile steht, erst beim Zeichnen (`NameFinder`,
+  `NameRow`): Kopieren, Klicken, Suche und Verlauf behalten den Text. Ohne Effekt bleiben Namen, die über zwei Zeilen
+  umbrechen, Nicknames und Spieler, die den Server verlassen haben.
 - Ohne „animierte Cosmetics“ steht der Effekt still.
 
 Gerechnet wird in `NameFx` (Kern), nur aus Zeit, Name und Auswahl. Pro Version zeichnet `render/NameFxText` die einzelnen
@@ -114,8 +132,9 @@ Welt (`Follower` im Kern):
 - **Hinter Wänden:** „Entity Culling“ lässt Spieler und Tier erst weg, wenn beide verdeckt sind: Geprüft wird bei Spielern mit
   Tier auch der Bereich 3,5 Blöcke um sie herum, und solange das Tier weiter weg ist, bleibt der Spieler gezeichnet
   (`OcclusionCuller.hiddenPlayer`).
-- **Grenzen:** Es wird zusammen mit dem Spieler gezeichnet. In der ersten Person und wenn der Spieler selbst nicht im
-  Bild ist, sieht man es nicht.
+- **Erste Person:** Das eigene Tier wird dort allein gezeichnet (`Cosmetics.pets`, `PetFrame`, Mixin `OwnPetsMixin`; abschaltbar).
+  Begleiter in der Luft fliegen dann schräg links vor dem Spieler am Bildrand. Nicht als Zuschauer, unsichtbar oder schlafend.
+- **Grenzen:** Tiere anderer Spieler werden zusammen mit ihrem Spieler gezeichnet. Ist er nicht im Bild, sieht man sie nicht.
 
 ## Technik
 
@@ -143,7 +162,7 @@ Welt (`Follower` im Kern):
   Alle anderen Teile behalten die Bewegung von Minecraft: Beim Winken laufen die Beine weiter. `root` bewegt den
   ganzen Spieler (sitzen, liegen, drehen), nur im Bild. Hitbox, Bewegung und Server bleiben unberührt. Cosmetics
   hängen an den Modellteilen und folgen damit auch Emotes. In der ersten Person werden sie nicht gezeichnet (wie das
-  Spielermodell).
+  Spielermodell), außer Haustieren und Begleitern.
 - **Leistung:** Gerechnet wird nur für Spieler, die gerade gezeichnet werden, und nur im Frame, in dem sie gezeichnet
   werden. Puffer werden wiederverwendet. Zustände von Spielern, die 10 s nicht gezeichnet wurden, fallen weg, ebenso
   alle beim Verlassen der Welt. Ohne Daten kostet ein Spieler einen Map-Zugriff.
@@ -195,7 +214,10 @@ Ordner `config/lumora/cosmetics/<name>/` (Minecraft-Ordner der Instanz):
   `{"title": "Chef", "color": "red"}` oder `{"symbol": "★", "color": "gold"}`. Titel bis 24 Zeichen, Symbol bis 2.
   Farben: `white`, `gold`, `yellow`, `red`, `green`, `cyan`, `blue`, `purple`, `pink`. Nur du siehst sie.
 - **Eigener animierter Name:** ebenso, z. B. `{"name": "Meine Welle", "effect": "wave"}`, auch zusammen mit `symbol` oder
-  `title`. Er nutzt die Palette `lumora` oder die festen Farben des Effekts.
+  `title`. Er nutzt die Palette `lumora`, eine im Menü gewählte Farbe oder die festen Farben des Effekts.
+- **Eigene Einstellungen:** `"options"` in der `cosmetic.json` nimmt Einstellungen weg, fügt sie hinzu oder begrenzt sie, z. B.
+  `"options": {"turn": true, "color": false, "size": {"min": 80, "max": 120}}`. Namen: `height`, `side`, `depth`, `size`,
+  `turn`, `lean`, `tilt`, `color`, `opacity`, `glow`, `speed` (`CosmeticOption`).
 - **Eigenes Haustier:** `"follow": "ground"` oder `"air"` in der `cosmetic.json`, dazu `"slot": "pet"` oder `"companion"`
   (Modell und Zustände siehe „Haustiere mit eigener Bewegung“).
 
@@ -231,10 +253,11 @@ gezeichnet.
 
 | Nachricht | Inhalt |
 |---|---|
-| `cosmetics.set` | eigene Ausrüstung: bis zu 32 Einträge (Server vor diesem Stand: 16) `{id, variant?, offset?: [x, y, z]}` und `scope` (`all`, `friends`, `none`). Nur eingebaute Cosmetics, eigene Dateien bleiben lokal. Nach jeder Anmeldung erneut gesendet. Der Server hält sie nur, solange die Verbindung steht. |
+| `cosmetics.set` | eigene Ausrüstung: bis zu 32 Einträge (Server vor diesem Stand: 16) `{id, variant?, offset?: [x, y, z], scale?, rot?: [vor, drehen, seite], color?: "#RRGGBB", opacity?, glow?, speed?}` und `scope` (`all`, `friends`, `none`). Nur eingebaute Cosmetics, eigene Dateien bleiben lokal. Nach jeder Anmeldung erneut gesendet. Der Server hält sie nur, solange die Verbindung steht. |
 | `cosmetics.watch` | die Spieler in der Nähe (bis zu 128 UUIDs, nur wenn sich die Liste ändert, höchstens alle 2 s). Antwort: deren sichtbare Ausrüstung. Spätere Änderungen schiebt der Server als `cosmetics` `{uuid, loadout}`. |
 | `emote.play` / `emote.stop` | Start oder Ende des eigenen Emotes an die Spieler im Umkreis von 48 Blöcken (bis zu 64). Der Server leitet als `emote` `{uuid, id}` an deren Spielsitzungen weiter, die es sehen dürfen, und speichert nichts. |
 
-Der Server prüft und kürzt alles (`Rules.cosmetics`: gültige IDs, Varianten, Versatz ±8 in halben Pixeln) und
+Der Server prüft und kürzt alles (`Rules.cosmetics`: gültige IDs, Varianten, Versatz ±8 in halben Pixeln, die übrigen
+Einstellungen in ihren Grenzen; ein älterer Server lässt sie weg, andere sehen dann die Vorgabe) und
 begrenzt die Rate (30 Änderungen, 60 Abfragen und 40 Emotes pro Minute). Unbekannte IDs zeichnet der Empfänger
 einfach nicht. Ältere Clients ignorieren die neuen Nachrichten.

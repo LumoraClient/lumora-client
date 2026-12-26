@@ -5,6 +5,7 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import dev.lumora.core.io.AtomicFiles;
 import dev.lumora.core.io.Json;
+import dev.lumora.social.Rules;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -26,22 +27,135 @@ public final class CosmeticsState {
     /** Pages of the emote wheel, each with up to {@link #MAX_SLOTS} slots. */
     public static final int MAX_PAGES = 8;
     /** Largest cosmetic offset in pixels per axis (as the sync server allows). */
-    public static final float MAX_OFFSET = 8;
+    public static final float MAX_OFFSET = (float) Rules.COSMETIC_OFFSET_MAX;
 
-    /** Options of one cosmetic: variant id ({@code null}: default) and offset in Bedrock pixels (y up). */
-    public record Options(String variant, float x, float y, float z) {
+    /**
+     * Options of one cosmetic: variant id ({@code null}: default) and offset in Bedrock pixels (y up). Which of them a
+     * cosmetic offers says {@link CosmeticOption}.
+     *
+     * @param scale   size in percent
+     * @param lean    turned forward (degrees), {@code turn} around the player's axis, {@code tilt} to the side
+     * @param color   colour chosen instead of the texture's own ones, {@code 0}: none, otherwise opaque ARGB
+     * @param opacity percent
+     * @param speed   of the animation, percent
+     * @param glow    1 drawn with full light, -1 not (although made to glow), 0 as it is made
+     */
+    public record Options(String variant, float x, float y, float z, int scale, int lean, int turn, int tilt, int color,
+                          int opacity, int speed, int glow) {
         public static final Options DEFAULT = new Options(null, 0, 0, 0);
+
+        public Options {
+            scale = Math.max(Rules.COSMETIC_SCALE_MIN, Math.min(Rules.COSMETIC_SCALE_MAX, scale));
+            lean = Math.max(-Rules.COSMETIC_TILT_MAX, Math.min(Rules.COSMETIC_TILT_MAX, lean));
+            turn = Math.max(-Rules.COSMETIC_TURN_MAX, Math.min(Rules.COSMETIC_TURN_MAX, turn));
+            tilt = Math.max(-Rules.COSMETIC_TILT_MAX, Math.min(Rules.COSMETIC_TILT_MAX, tilt));
+            color = color == 0 ? 0 : color | 0xFF000000;
+            opacity = Math.max(Rules.COSMETIC_OPACITY_MIN, Math.min(100, opacity));
+            speed = Math.max(Rules.COSMETIC_SPEED_MIN, Math.min(Rules.COSMETIC_SPEED_MAX, speed));
+            glow = Integer.signum(glow);
+        }
+
+        public Options(String variant, float x, float y, float z) {
+            this(variant, x, y, z, 100, 0, 0, 0, 0, 100, 100, 0);
+        }
 
         public boolean hasOffset() {
             return x != 0 || y != 0 || z != 0;
         }
 
+        /** Whether the mesh gets another size or direction. */
+        public boolean hasShape() {
+            return scale != 100 || lean != 0 || turn != 0 || tilt != 0;
+        }
+
         public Options withVariant(String v) {
-            return new Options(v, x, y, z);
+            return new Options(v, x, y, z, scale, lean, turn, tilt, color, opacity, speed, glow);
         }
 
         public Options withOffset(float nx, float ny, float nz) {
-            return new Options(variant, clamp(nx), clamp(ny), clamp(nz));
+            return new Options(variant, clamp(nx), clamp(ny), clamp(nz), scale, lean, turn, tilt, color, opacity, speed, glow);
+        }
+
+        public Options withScale(int percent) {
+            return new Options(variant, x, y, z, percent, lean, turn, tilt, color, opacity, speed, glow);
+        }
+
+        public Options withRotation(int nlean, int nturn, int ntilt) {
+            return new Options(variant, x, y, z, scale, nlean, nturn, ntilt, color, opacity, speed, glow);
+        }
+
+        /** {@code rgb} 0 with alpha 0 takes the colour away again. */
+        public Options withColor(int argb) {
+            return new Options(variant, x, y, z, scale, lean, turn, tilt, argb, opacity, speed, glow);
+        }
+
+        public Options withOpacity(int percent) {
+            return new Options(variant, x, y, z, scale, lean, turn, tilt, color, percent, speed, glow);
+        }
+
+        public Options withSpeed(int percent) {
+            return new Options(variant, x, y, z, scale, lean, turn, tilt, color, opacity, percent, glow);
+        }
+
+        public Options withGlow(int g) {
+            return new Options(variant, x, y, z, scale, lean, turn, tilt, color, opacity, speed, g);
+        }
+
+        /** How the texture is drawn with these options, for a cosmetic made for {@code made}. */
+        public RenderMode render(RenderMode made) {
+            if (glow > 0) {
+                return RenderMode.EMISSIVE;
+            }
+            return glow < 0 && made == RenderMode.EMISSIVE || opacity < 100 && made == RenderMode.CUTOUT ? RenderMode.TRANSLUCENT : made;
+        }
+
+        /** Everything but the variant that is not the default, as the file and the server have it. */
+        void write(JsonObject to) {
+            if (hasOffset()) {
+                to.add("offset", numbers(x, y, z));
+            }
+            JsonObject all = new JsonObject();
+            all.addProperty("scale", scale);
+            all.addProperty("opacity", opacity);
+            all.addProperty("speed", speed);
+            all.add("rot", numbers(lean, turn, tilt));
+            if (color != 0) {
+                all.addProperty("color", String.format("#%06X", color & 0xFFFFFF));
+            }
+            if (glow != 0) {
+                all.addProperty("glow", glow > 0);
+            }
+            Rules.cosmeticOptions(all, to); // leaves out what is the default
+        }
+
+        /** Reads what {@link #write} wrote; missing, unknown and broken values are the default. */
+        static Options read(String variant, JsonObject from) {
+            float[] off = new float[3];
+            if (from.has("offset") && from.get("offset").isJsonArray()) {
+                JsonArray a = from.getAsJsonArray("offset");
+                for (int i = 0; i < 3 && i < a.size(); i++) {
+                    off[i] = a.get(i).isJsonPrimitive() && a.get(i).getAsJsonPrimitive().isNumber() ? a.get(i).getAsFloat() : 0;
+                }
+            }
+            JsonObject o = new JsonObject();
+            Rules.cosmeticOptions(from, o);
+            JsonArray rot = o.has("rot") ? o.getAsJsonArray("rot") : numbers(0, 0, 0);
+            return new Options(variant, clamp(off[0]), clamp(off[1]), clamp(off[2]), number(o, "scale"),
+                    rot.get(0).getAsInt(), rot.get(1).getAsInt(), rot.get(2).getAsInt(),
+                    o.has("color") ? 0xFF000000 | Integer.parseInt(o.get("color").getAsString().substring(1), 16) : 0,
+                    number(o, "opacity"), number(o, "speed"), !o.has("glow") ? 0 : o.get("glow").getAsBoolean() ? 1 : -1);
+        }
+
+        private static int number(JsonObject o, String percent) {
+            return o.has(percent) ? o.get(percent).getAsInt() : 100;
+        }
+
+        private static JsonArray numbers(Number... values) {
+            JsonArray a = new JsonArray();
+            for (Number n : values) {
+                a.add(new com.google.gson.JsonPrimitive(n));
+            }
+            return a;
         }
 
         static float clamp(float v) {
@@ -56,6 +170,7 @@ public final class CosmeticsState {
     private final Set<String> emoteFavorites = new LinkedHashSet<>();
     private final String[] wheel = new String[MAX_PAGES * MAX_SLOTS];
     private final java.util.Map<String, Options> options = new java.util.LinkedHashMap<>();
+    private volatile long touched;
 
     public CosmeticsState(Path file) {
         this.file = file;
@@ -137,8 +252,14 @@ public final class CosmeticsState {
         return o == null ? Options.DEFAULT : o;
     }
 
+    /** When an option was changed last ({@link System#currentTimeMillis}); the sync waits until it stays as it is. */
+    long touched() {
+        return touched;
+    }
+
     /** Like {@link #setOptions} but without writing the file yet (while a slider is dragged); {@link #flush} writes. */
     public synchronized void setOptionsQuiet(String id, Options o) {
+        touched = System.currentTimeMillis();
         if (o == null || o.equals(Options.DEFAULT)) {
             options.remove(id);
         } else {
@@ -159,6 +280,7 @@ public final class CosmeticsState {
         } else if (o.equals(options.put(id, o))) {
             return;
         }
+        touched = System.currentTimeMillis();
         save();
     }
 
@@ -215,14 +337,7 @@ public final class CosmeticsState {
                     }
                     JsonObject op = e.getValue().getAsJsonObject();
                     String variant = op.has("variant") && op.get("variant").isJsonPrimitive() ? op.get("variant").getAsString() : null;
-                    float[] off = new float[3];
-                    if (op.has("offset") && op.get("offset").isJsonArray()) {
-                        JsonArray a = op.getAsJsonArray("offset");
-                        for (int i = 0; i < 3 && i < a.size(); i++) {
-                            off[i] = a.get(i).getAsFloat();
-                        }
-                    }
-                    Options opt = new Options(variant, 0, 0, 0).withOffset(off[0], off[1], off[2]);
+                    Options opt = Options.read(variant, op);
                     if (!opt.equals(Options.DEFAULT)) {
                         options.put(e.getKey(), opt);
                     }
@@ -270,13 +385,7 @@ public final class CosmeticsState {
             if (e.getValue().variant() != null) {
                 op.addProperty("variant", e.getValue().variant());
             }
-            if (e.getValue().hasOffset()) {
-                JsonArray a = new JsonArray();
-                a.add(new com.google.gson.JsonPrimitive(e.getValue().x()));
-                a.add(new com.google.gson.JsonPrimitive(e.getValue().y()));
-                a.add(new com.google.gson.JsonPrimitive(e.getValue().z()));
-                op.add("offset", a);
-            }
+            e.getValue().write(op);
             opts.add(e.getKey(), op);
         }
         o.add("options", opts);

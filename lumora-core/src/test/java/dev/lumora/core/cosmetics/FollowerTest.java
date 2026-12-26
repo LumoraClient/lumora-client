@@ -183,6 +183,165 @@ class FollowerTest {
         assertEquals(end[0], end[1], 0.15);
     }
 
+    /** The player's own state: crouching counts in the air too, swimming and gliding come before it. */
+    @Test
+    void crouchingInTheAirIsSneaking() {
+        PlayerInput in = new PlayerInput();
+        in.onGround = false;
+        in.verticalSpeed = 0.3f;
+        assertEquals("jump", in.state());
+        in.sneaking = true;
+        assertEquals("sneak", in.state());
+        in.verticalSpeed = -0.3f;
+        assertEquals("sneak", in.state());
+        in.gliding = true;
+        assertEquals("fly", in.state());
+        in.swimming = true;
+        assertEquals("swim", in.state());
+    }
+
+    /** First person: only the pets, where third person has them, and the figure in the inventory changes nothing. */
+    @Test
+    void ownPetsWithoutTheirPlayer() throws InterruptedException {
+        CosmeticRegistry r = new CosmeticRegistry(null);
+        r.loadBuiltIn();
+        Cosmetics c = new Cosmetics(r, new CosmeticsState(null));
+        PlayerInput in = player(FollowerTest::flat);
+        in.self = true;
+        in.id = java.util.UUID.randomUUID();
+        in.firstPerson = true;
+        c.setEquipped(java.util.List.of("crown"));
+        assertEquals(0, c.pets(in).count());
+        c.setEquipped(java.util.List.of("crown", "puppy", "bee"));
+        for (int i = 0; i < 30; i++) {
+            in.frame++;
+            c.pets(in);
+            Thread.sleep(5);
+        }
+        in.frame++;
+        PetFrame pets = c.pets(in);
+        assertEquals(2, pets.count());
+        double x = pets.pet(0).x();
+        double z = pets.pet(0).z();
+        float[] data = pets.pet(0).data().clone();
+        assertTrue(Math.hypot(x - in.x, z - in.z) > 0.9);
+        dev.lumora.core.extras.NameTagsModule.menu(true);
+        try {
+            assertEquals(3, c.frame(in).count());
+        } finally {
+            dev.lumora.core.extras.NameTagsModule.menu(false);
+        }
+        org.junit.jupiter.api.Assertions.assertArrayEquals(data, pets.pet(0).data());
+        // outside again in the same picture: the same place
+        in.firstPerson = false;
+        PlayerFrame frame = c.frame(in);
+        assertEquals(3, frame.count());
+        assertEquals(2, java.util.stream.IntStream.range(0, 3).filter(i -> frame.item(i).follows()).count());
+        in.firstPerson = true;
+        assertEquals(x, c.pets(in).pet(0).x(), 1e-9);
+        c.options(false, true, true, true);
+        assertEquals(0, c.pets(in).count());
+    }
+
+    private static final double[][] LOOKS = {{0, 0}, {35, 0}, {-160, 40}, {90, -45}};
+
+    /** Angle between where the player looks and the pet, to the sides (degrees). */
+    private static double angle(Follower f, PlayerInput in) {
+        double to = Math.toDegrees(Math.atan2(-(f.x() - in.x), f.z() - in.z));
+        double d = (to - in.bodyYaw - in.headYaw) % 360;
+        return Math.abs(d > 180 ? d - 360 : d < -180 ? d + 360 : d);
+    }
+
+    /** In first person the flying one stays at the edge of the picture, also while the player runs. */
+    @Test
+    void staysAtTheEdgeOfThePictureInFirstPerson() {
+        for (double speed : new double[]{0, 4.3, 7.1}) {
+            for (double[] look : LOOKS) {
+                Follower f = new Follower(Follower.Mode.AIR, 5);
+                PlayerInput in = player(FollowerTest::flat);
+                in.firstPerson = true;
+                in.bodyYaw = (float) look[0];
+                in.headYaw = (float) look[1];
+                double a = Math.toRadians(look[0]);
+                for (int i = 0; i < 60 * 20; i++) {
+                    in.x -= Math.sin(a) * speed * FRAME;
+                    in.z += Math.cos(a) * speed * FRAME;
+                    frame(f, in);
+                    if (i > 90) {
+                        assertTrue(angle(f, in) > 35 && angle(f, in) < 60, speed + ": at " + angle(f, in));
+                        assertTrue(distance(f, in) > 1.5 && distance(f, in) < 2.3, speed + ": " + distance(f, in));
+                    }
+                }
+            }
+        }
+    }
+
+    /** Turning around, changing the camera again and again: no jump, and never into the eyes. */
+    @Test
+    void movesOverSoftlyBetweenTheCameras() {
+        Follower f = new Follower(Follower.Mode.AIR, 5);
+        PlayerInput in = player(FollowerTest::flat);
+        java.util.Random random = new java.util.Random(4);
+        for (int i = 0; i < 60 * 120; i++) {
+            if (i % 100 == 0) {
+                in.firstPerson = !in.firstPerson;
+            }
+            if (i % 70 == 0) {
+                in.bodyYaw = random.nextInt(360);
+                in.headYaw = random.nextInt(100) - 50;
+            }
+            double was = Math.hypot(f.x() - in.x, f.z() - in.z);
+            frame(f, in);
+            if (in.firstPerson && i % 100 > 80) {
+                assertTrue(distance(f, in) > 0.94, "in the eyes: " + distance(f, in) + " after " + was);
+            }
+        }
+        // beside the head again when seen from outside
+        in.firstPerson = false;
+        for (int i = 0; i < 180; i++) {
+            frame(f, in);
+        }
+        assertEquals(1, distance(f, in), 0.35);
+    }
+
+    /** Beside a wall it comes nearer instead of flying inside. */
+    @Test
+    void comesNearerBesideAWall() {
+        Follower.Blocks walls = (x, y, z) -> y < 64 || Math.abs(x) >= 2 ? 1 : 0;
+        Follower f = new Follower(Follower.Mode.AIR, 5);
+        PlayerInput in = player(walls);
+        in.x = 0.9;
+        in.firstPerson = true;
+        for (int i = 0; i < 60 * 20; i++) {
+            frame(f, in);
+            if (i > 90) {
+                assertTrue(f.x() < 2, "in the wall: " + f.x());
+                assertTrue(distance(f, in) > 0.94);
+            }
+        }
+    }
+
+    /** Drawn twice in one picture (shadows of a shader pack) it moves once. */
+    @Test
+    void movesOncePerPicture() {
+        for (Follower.Mode mode : Follower.Mode.values()) {
+            Follower once = new Follower(mode, 9);
+            Follower twice = new Follower(mode, 9);
+            PlayerInput in = player(FollowerTest::flat);
+            for (int i = 0; i < 300; i++) {
+                now += FRAME;
+                in.frame++;
+                in.z += 5 * FRAME;
+                once.update(in, now);
+                twice.update(in, now);
+                twice.update(in, now + FRAME / 3);
+            }
+            assertEquals(once.x(), twice.x(), 1e-9);
+            assertEquals(once.y(), twice.y(), 1e-9);
+            assertEquals(once.z(), twice.z(), 1e-9);
+        }
+    }
+
     private static final String MODEL = """
             {"format_version": "1.12.0", "minecraft:geometry": [{"description": {"identifier": "geometry.t", "texture_width": 16, "texture_height": 16},
               "bones": [{"name": "pet", "pivot": [0, 0, 0], "cubes": [{"origin": [1, 0, -9], "size": [2, 4, 3], "uv": [0, 0]}]}]}]}""";
@@ -220,6 +379,55 @@ class FollowerTest {
                 assertEquals(1 + 2 / 16.0 * unit, sy, 1e-3);
             }
         }
+    }
+
+    /** First person draws the pet without the player around it: every vertex must be where it is with the player. */
+    @Test
+    void standsAtTheSamePlaceInBothCameras() {
+        MeshBuilder builder = new MeshBuilder(GeoModel.parse(MODEL, AttachPoint.ROOT));
+        for (Follower.Mode mode : Follower.Mode.values()) {
+            for (float scale : new float[]{1, 0.6f, 2}) {
+                for (float body : new float[]{0, 90, -137}) {
+                    Follower f = new Follower(mode, 5);
+                    PlayerInput in = player(FollowerTest::flat);
+                    in.bodyYaw = body;
+                    in.scale = scale;
+                    in.drop = 0.125f;
+                    for (int i = 0; i < 100; i++) {
+                        in.x += 0.05;
+                        in.z -= 0.03;
+                        frame(f, in);
+                        if (i != 8 && i != 99) {
+                            continue; // growing, and at its full size
+                        }
+                        float[] w = f.standing(builder.build(null), new float[0]);
+                        CosmeticMesh mesh = builder.build(null);
+                        f.apply(mesh, in, new EmotePose());
+                        float[] d = mesh.data(AttachPoint.ROOT);
+                        int n = mesh.vertices(AttachPoint.ROOT);
+                        assertEquals(24, n);
+                        for (int o = 0; o < n * 8; o += 8) {
+                            double[] p = drawn(d[o], d[o + 1] - 1.501, d[o + 2], body, 0.9375 * scale);
+                            assertEquals(in.x + p[0], f.x() + w[o], 2e-4);
+                            assertEquals(in.y - in.drop * scale + p[1], f.y() + w[o + 1], 2e-4);
+                            assertEquals(in.z + p[2], f.z() + w[o + 2], 2e-4);
+                            assertEquals(d[o + 3], w[o + 3]);
+                            assertEquals(d[o + 4], w[o + 4]);
+                            double[] normal = drawn(d[o + 5], d[o + 6], d[o + 7], body, 1);
+                            for (int k = 0; k < 3; k++) {
+                                assertEquals(normal[k], w[o + 5 + k], 1e-4);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /** Minecraft's transform of a player without an emote: turn by 180 - body yaw, scale, mirror. */
+    private static double[] drawn(double x, double y, double z, float body, double s) {
+        double b = Math.toRadians(180 - body);
+        return new double[]{(-x * Math.cos(b) + z * Math.sin(b)) * s, -y * s, (x * Math.sin(b) + z * Math.cos(b)) * s};
     }
 
     private static double[] world(double x, double y, double z, float body) {

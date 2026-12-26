@@ -38,39 +38,86 @@ public final class NameFx {
         }
     }
 
-    /** Colours a name runs through. */
-    public enum Palette {
-        LUMORA(0x4F8DFF, 0xB06BFF),
-        MINT(0x18C5D9, 0x22D65B),
-        CRIMSON(0xFF6A62, 0xCE1C30),
-        FOREST(0x2CBB4A, 0x2FD3D6),
-        SUNRISE(0xFF9D1E, 0xF5E663),
-        AQUA(0x1FBFC9, 0x8FF3F0),
-        SUNSET(0xFF8A3D, 0xFF4F9A),
-        GALAXY(0x8A4DFF, 0x3FA9FF, 0xE05CFF),
-        CANDY(0xFF7FC8, 0x8FD8FF),
-        OCEAN(0x2B6BFF, 0x35E0FF),
-        TOXIC(0xC8FF3D, 0x2FBF4A),
-        SILVER(0xFFFFFF, 0x9AA6B8),
-        GOLD(0xFFF0A8, 0xE3A21A),
+    /** Colours a name runs through: one of the named ones or one made from a colour the player picked. */
+    public static final class Palette {
+        private static final List<Palette> NAMED = new ArrayList<>();
+        public static final Palette LUMORA = named("LUMORA", 0x4F8DFF, 0xB06BFF);
+        public static final Palette MINT = named("MINT", 0x18C5D9, 0x22D65B);
+        public static final Palette CRIMSON = named("CRIMSON", 0xFF6A62, 0xCE1C30);
+        public static final Palette FOREST = named("FOREST", 0x2CBB4A, 0x2FD3D6);
+        public static final Palette SUNRISE = named("SUNRISE", 0xFF9D1E, 0xF5E663);
+        public static final Palette AQUA = named("AQUA", 0x1FBFC9, 0x8FF3F0);
+        public static final Palette SUNSET = named("SUNSET", 0xFF8A3D, 0xFF4F9A);
+        public static final Palette GALAXY = named("GALAXY", 0x8A4DFF, 0x3FA9FF, 0xE05CFF);
+        public static final Palette CANDY = named("CANDY", 0xFF7FC8, 0x8FD8FF);
+        public static final Palette OCEAN = named("OCEAN", 0x2B6BFF, 0x35E0FF);
+        public static final Palette TOXIC = named("TOXIC", 0xC8FF3D, 0x2FBF4A);
+        public static final Palette SILVER = named("SILVER", 0xFFFFFF, 0x9AA6B8);
+        public static final Palette GOLD = named("GOLD", 0xFFF0A8, 0xE3A21A);
         // of the effects with colours of their own
-        FLAME(0xFFE066, 0xFF8A1E, 0xF0351A),
-        FROST(0xFFFFFF, 0x9FE4FF, 0x5AB6F5),
-        BLOSSOM(0xFFD9EA, 0xFF8FC0);
+        public static final Palette FLAME = named("FLAME", 0xFFE066, 0xFF8A1E, 0xF0351A);
+        public static final Palette FROST = named("FROST", 0xFFFFFF, 0x9FE4FF, 0x5AB6F5);
+        public static final Palette BLOSSOM = named("BLOSSOM", 0xFFD9EA, 0xFF8FC0);
 
+        /** Made from picked colours, looked up for every drawn name. */
+        private static final java.util.Map<Integer, Palette> PICKED = new java.util.concurrent.ConcurrentHashMap<>();
+
+        private final String name;
         private final int[] stops;
 
-        Palette(int... stops) {
+        private Palette(String name, int... stops) {
+            this.name = name;
             this.stops = stops;
         }
 
+        private static Palette named(String name, int... stops) {
+            Palette p = new Palette(name, stops);
+            NAMED.add(p);
+            return p;
+        }
+
         public static Palette of(String id) {
-            for (Palette p : values()) {
-                if (p.name().toLowerCase(Locale.ROOT).equals(id)) {
+            for (Palette p : NAMED) {
+                if (p.name.toLowerCase(Locale.ROOT).equals(id)) {
                     return p;
                 }
             }
             return LUMORA;
+        }
+
+        /** Around one colour: from a lighter shade through the colour itself to a neighbour on the colour wheel. */
+        public static Palette of(int rgb) {
+            int key = rgb & 0xFFFFFF;
+            Palette p = PICKED.get(key);
+            if (p == null) {
+                if (PICKED.size() >= 256) {
+                    PICKED.clear(); // dragging through the picker makes many
+                }
+                float[] hsb = java.awt.Color.RGBtoHSB(key >> 16 & 255, key >> 8 & 255, key & 255, null);
+                int beside = java.awt.Color.HSBtoRGB(hsb[0] + 0.07f, hsb[1], Math.max(0.25f, hsb[2] * 0.85f)) & 0xFFFFFF;
+                p = new Palette(String.format("#%06X", key), mix(key, 0xFFFFFF, 0.4), key, beside);
+                PICKED.put(key, p);
+            }
+            return p;
+        }
+
+        public String name() {
+            return name;
+        }
+
+        @Override
+        public boolean equals(Object o) {
+            return o instanceof Palette p && p.name.equals(name);
+        }
+
+        @Override
+        public int hashCode() {
+            return name.hashCode();
+        }
+
+        @Override
+        public String toString() {
+            return name;
         }
 
         /** From the first ({@code 0}) to the last colour ({@code 1}). */
@@ -111,9 +158,12 @@ public final class NameFx {
             return of(d.nameStyle().effect(), v == null ? null : v.id(), o);
         }
 
-        /** The options of the cosmetic: its colour variant, its first two numbers (-8 to 8) are speed and strength. */
+        /**
+         * The options of the cosmetic: its colour variant or a picked colour, its first two numbers (-8 to 8) are speed
+         * and strength.
+         */
         static Style of(Effect effect, String variant, CosmeticsState.Options o) {
-            Palette p = switch (effect) {
+            Palette p = o.color() != 0 ? Palette.of(o.color()) : switch (effect) {
                 case GOLDEN_SHINE -> Palette.GOLD;
                 case FIRE, DRAGON -> Palette.FLAME;
                 case ICE -> Palette.FROST;
@@ -219,6 +269,12 @@ public final class NameFx {
             }
             return new Line(glyphs.toArray(new String[0]), c, x, at, from, to);
         }
+
+        /** Only the characters {@code from} to before {@code to} are animated. */
+        public Line build(int from, int to) {
+            Line all = build(null);
+            return new Line(all.glyphs, all.colors, all.x, all.width, from, to);
+        }
     }
 
     private NameFx() {
@@ -246,7 +302,7 @@ public final class NameFx {
         });
     }
 
-    /** The colour of every character for places that cannot move them (tab list); hidden characters keep a colour. */
+    /** The colour of every character for places that cannot move them; hidden characters keep a colour. */
     public static int[] colors(Line line, Style style, double time) {
         int[] out = line.colors.clone();
         for (int i = line.from; i < line.to; i++) {

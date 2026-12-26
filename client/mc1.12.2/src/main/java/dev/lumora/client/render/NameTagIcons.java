@@ -42,6 +42,7 @@ public final class NameTagIcons {
     /** Resources were reloaded (font): texts are measured again. */
     public static void clearCaches() {
         clearTexts();
+        NameFxText.clear();
         memoFrame = -1;
     }
 
@@ -170,9 +171,16 @@ public final class NameTagIcons {
      * {@code name} unchanged.
      */
     public static String decorate(String name, UUID player, NameTags.Place place) {
-        String animated = place == NameTags.Place.TAB_LIST ? NameFxText.tab(name, player) : name;
-        String out = suffix(player, place).map(s -> animated + " " + s).orElse(animated);
-        return leadingGlyph(player, place).map(lead -> lead + " " + out).orElse(out);
+        String out = suffix(player, place).map(s -> name + " " + s).orElse(name);
+        Optional<String> lead = leadingGlyph(player, place);
+        String row = lead.map(l -> l + " " + out).orElse(out);
+        if (place == NameTags.Place.TAB_LIST) {
+            NameFxText.tabStart();
+            if (NameFxText.inTab(player)) {
+                NameFxText.tabRow(row, player, lead.orElse(null), name);
+            }
+        }
+        return row;
     }
 
     /** The core's icon before the name of {@code player} (e.g. the Lumora Badge) as fallback text, or empty. */

@@ -86,6 +86,7 @@ public final class NameTagIcons {
     /** Resources were reloaded (fonts, language): texts are measured and ordered again. */
     public static void clearCaches() {
         clearTexts();
+        NameFxText.clear();
         memoFrame = -1;
     }
 
@@ -207,11 +208,14 @@ public final class NameTagIcons {
      */
     public static Component decorate(Component name, UUID player, NameTags.Place place) {
         // an empty root, so the text of the addons does not take the style of the name
-        Component animated = place == NameTags.Place.TAB_LIST ? NameFxText.tab(name, player) : name;
-        Component out = suffix(player, place).<Component>map(s -> new net.minecraft.network.chat.TextComponent("").append(animated).append(" ").append(s)).orElse(animated);
+        Component out = suffix(player, place).<Component>map(s -> new net.minecraft.network.chat.TextComponent("").append(name).append(" ").append(s)).orElse(name);
         Optional<Text> lead = leadingIcon(player, place).flatMap(icon -> build(icon, place));
         // an empty root, so the name does not take the font of the icon
-        return lead.<Component>map(t -> new net.minecraft.network.chat.TextComponent("").append(t.component).append(" ").append(out)).orElse(out);
+        Component row = lead.<Component>map(t -> new net.minecraft.network.chat.TextComponent("").append(t.component).append(" ").append(out)).orElse(out);
+        if (place == NameTags.Place.TAB_LIST && NameFxText.inTab(player)) {
+            NameFxText.tabRow(row, player, lead.map(t -> t.component).orElse(null), name);
+        }
+        return row;
     }
 
     /** Gap between the end of the name and the icon: the name tag box reaches 1 px past the text. */

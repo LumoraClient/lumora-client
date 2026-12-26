@@ -32,6 +32,7 @@ import java.util.function.Consumer;
  * <li>{@code config/lumora/emotes/*.animation.json}: every animation in it becomes an emote (category "special").</li>
  * </ul>
  * A {@code cosmetic.json} with {@code "symbol"} or {@code "title"} needs no model: it decorates the player's name.
+ * {@code "options"} changes what the player can set for it, see {@link CosmeticOption}.
  * New content needs only these files, no code. Broken files are skipped with a warning.
  */
 public final class CosmeticRegistry {
@@ -121,7 +122,7 @@ public final class CosmeticRegistry {
                         register(new CosmeticDefinition(id, "lumora.cosmetics.item." + id, "lumora.cosmetics.item." + id + ".description",
                                 true, CosmeticCategory.NAMES, str(o, "type", ""), nameSlot(o, style), Rarity.of(str(o, "rarity", null)),
                                 !o.has("unlocked") || o.get("unlocked").getAsBoolean(), null, null, null, 0, 0, Map.of(), null,
-                                RenderMode.CUTOUT, 0, false, variants(o, null), style, null));
+                                RenderMode.CUTOUT, 0, false, variants(o, null), style, null, options(o, style, null, Map.of(), null)));
                         continue;
                     }
                     if (id == null || modelText == null) {
@@ -131,12 +132,16 @@ public final class CosmeticRegistry {
                     AttachPoint attach = attach(o);
                     GeoModel model = GeoModel.parse(modelText, attach);
                     Map<String, Animation> available = o.has("animationFile") ? anim.apply(str(o, "animationFile", id)) : Map.of();
+                    Map<String, Animation> states = stateAnimations(o, available, id);
+                    Animation overlay = overlay(o, available, id);
+                    String slot = CosmeticSlot.normalize(str(o, "slot", id));
                     register(new CosmeticDefinition(id, "lumora.cosmetics.item." + id, "lumora.cosmetics.item." + id + ".description",
-                            true, CosmeticCategory.of(str(o, "category", null)), str(o, "type", ""), CosmeticSlot.normalize(str(o, "slot", id)),
+                            true, CosmeticCategory.of(str(o, "category", null)), str(o, "type", ""), slot,
                             Rarity.of(str(o, "rarity", null)), !o.has("unlocked") || o.get("unlocked").getAsBoolean(), model,
                             "lumora:textures/cosmetics/" + str(o, "texture", id) + ".png", null, 0, 0,
-                            stateAnimations(o, available, id), overlay(o, available, id), RenderMode.of(str(o, "render", null)),
-                            o.has("previewYaw") ? o.get("previewYaw").getAsFloat() : 0, false, variants(o, str(o, "texture", id)), null, follow(o)));
+                            states, overlay, RenderMode.of(str(o, "render", null)),
+                            o.has("previewYaw") ? o.get("previewYaw").getAsFloat() : 0, false, variants(o, str(o, "texture", id)), null, follow(o),
+                            options(o, null, slot, states, overlay)));
                 } catch (RuntimeException e) {
                     warn.accept("cosmetic skipped: " + e.getMessage());
                 }
@@ -161,6 +166,12 @@ public final class CosmeticRegistry {
                 }
             }
         }
+    }
+
+    /** What can be set for it: what suits its kind, changed by its own {@code "options"} block. */
+    private static List<CosmeticOption.Spec> options(JsonObject o, NameStyle style, String slot, Map<String, Animation> states, Animation overlay) {
+        return CosmeticOption.specs(CosmeticOption.defaults(style, slot, RenderMode.of(str(o, "render", null)),
+                overlay != null || !states.isEmpty(), follow(o)), o.get("options"));
     }
 
     /** Built-in variants: the first uses the base texture, the others {@code <texture>_<variant>.png}. */
@@ -310,7 +321,7 @@ public final class CosmeticRegistry {
             register(new CosmeticDefinition(id, str(o, "name", style.text() != null ? style.text() : pretty(folder)),
                     str(o, "description", ""), false, CosmeticCategory.NAMES, str(o, "type", ""), nameSlot(o, style),
                     Rarity.of(str(o, "rarity", null)), true, null, null, null, 0, 0, Map.of(), null, RenderMode.CUTOUT, 0, true,
-                    List.of(), style, null));
+                    List.of(), style, null, options(o, style, null, Map.of(), null)));
             return;
         }
         Path model = file(dir, str(o, "model", null), ".geo.json");
@@ -331,10 +342,13 @@ public final class CosmeticRegistry {
         if (states.isEmpty() && !available.isEmpty() && !o.has("animations")) {
             states = Map.of("idle", available.values().iterator().next()); // one animation file, no mapping: always play it
         }
+        Animation overlay = overlay(o, available, id);
+        String slot = CosmeticSlot.normalize(str(o, "slot", id));
         register(new CosmeticDefinition(id, str(o, "name", pretty(folder)), str(o, "description", ""), false,
-                CosmeticCategory.of(str(o, "category", null)), str(o, "type", ""), CosmeticSlot.normalize(str(o, "slot", id)), Rarity.of(str(o, "rarity", null)),
-                true, geo, null, pixels, size[0], size[1], states, overlay(o, available, id), RenderMode.of(str(o, "render", null)),
-                o.has("previewYaw") ? o.get("previewYaw").getAsFloat() : 0, true, List.of(), null, follow(o)));
+                CosmeticCategory.of(str(o, "category", null)), str(o, "type", ""), slot, Rarity.of(str(o, "rarity", null)),
+                true, geo, null, pixels, size[0], size[1], states, overlay, RenderMode.of(str(o, "render", null)),
+                o.has("previewYaw") ? o.get("previewYaw").getAsFloat() : 0, true, List.of(), null, follow(o),
+                options(o, null, slot, states, overlay)));
     }
 
     private static Path file(Path dir, String named, String suffix) throws IOException {

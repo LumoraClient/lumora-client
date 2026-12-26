@@ -42,6 +42,13 @@ public final class PlayerInput {
     public float scale = 1;
     /** The blocks around the player, {@code null} if the version cannot tell. */
     public Follower.Blocks blocks;
+    /**
+     * Number of the picture being drawn, 0 if unknown. A player can be drawn more than once in one (shadows of a shader
+     * pack), but its pets move on only once.
+     */
+    public int frame;
+    /** Only the pets are wanted ({@link Cosmetics#pets}). */
+    boolean petsOnly;
 
     /** Back to defaults before filling it for the next player. */
     public PlayerInput reset() {
@@ -70,6 +77,8 @@ public final class PlayerInput {
         drop = 0;
         scale = 1;
         blocks = null;
+        frame = 0;
+        petsOnly = false;
         return this;
     }
 
@@ -81,11 +90,12 @@ public final class PlayerInput {
         if (gliding) {
             return "fly";
         }
-        if (!onGround) {
-            return verticalSpeed > 0.02f ? "jump" : "fall";
-        }
+        // before the air: crouching bends the body there too, wings raised for a jump would reach above the head
         if (sneaking) {
             return "sneak";
+        }
+        if (!onGround) {
+            return verticalSpeed > 0.02f ? "jump" : "fall";
         }
         if (groundSpeed > 0.2f || sprinting && groundSpeed > 0.05f) {
             return "run";

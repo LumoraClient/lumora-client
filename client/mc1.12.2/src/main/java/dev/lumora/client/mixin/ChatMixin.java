@@ -160,6 +160,9 @@ public abstract class ChatMixin {
 
     @Redirect(method = "render(I)V", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/font/TextRenderer;drawWithShadow(Ljava/lang/String;FFI)I"))
     private int lumora$text(net.minecraft.client.font.TextRenderer font, String text, float x, float y, int color) {
+        if (dev.lumora.client.render.NameFxText.chat(font, text, x, y, color, ChatModule.textShadow())) {
+            return 0; // names with an animation (cosmetics) stand in it
+        }
         return font.draw(text, x, y, color, ChatModule.textShadow());
     }
 

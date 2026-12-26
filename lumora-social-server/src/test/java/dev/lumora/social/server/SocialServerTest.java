@@ -427,7 +427,7 @@ class SocialServerTest {
     void cosmeticsAndEmotesReachWatchingPlayers() throws Exception {
         startServer();
         com.google.gson.JsonArray wings = dev.lumora.social.Js.object(
-                "{\"l\":[{\"id\":\"angel_wings\",\"variant\":\"gold\",\"offset\":[0,99,0.26]},{\"id\":\"Bad Id!\"},{\"id\":\"halo\"}]}")
+                "{\"l\":[{\"id\":\"angel_wings\",\"variant\":\"gold\",\"offset\":[0,99,0.26],\"scale\":300,\"color\":\"#ff8000\"},{\"id\":\"Bad Id!\"},{\"id\":\"halo\"}]}")
                 .getAsJsonArray("l");
         // set before the login: sent with it
         SocialClient max = connect(MAX, "game", c -> c.setCosmetics(wings, "all"));
@@ -453,6 +453,8 @@ class SocialServerTest {
         assertEquals("gold", l.get(0).getAsJsonObject().get("variant").getAsString());
         assertEquals(8.0, l.get(0).getAsJsonObject().getAsJsonArray("offset").get(1).getAsDouble(), 1e-9, "offset clamped");
         assertEquals(0.5, l.get(0).getAsJsonObject().getAsJsonArray("offset").get(2).getAsDouble(), 1e-9, "half pixels");
+        assertEquals(150, l.get(0).getAsJsonObject().get("scale").getAsInt(), "size clamped");
+        assertEquals("#FF8000", l.get(0).getAsJsonObject().get("color").getAsString());
 
         // a change is pushed to the watcher
         max.setCosmetics(dev.lumora.social.Js.object("{\"l\":[{\"id\":\"crown\"}]}").getAsJsonArray("l"), "all");

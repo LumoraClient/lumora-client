@@ -44,7 +44,10 @@ final class McChatText implements ChatText {
     @Override
     public void draw(HudGraphics g, Object line, int x, int y, int color, boolean shadow) {
         GlStateManager.enableBlend();
-        mc().textRenderer.draw(((Text) line).asFormattedString(), (float) x, (float) y, color, shadow);
+        String text = ((Text) line).asFormattedString();
+        if (!dev.lumora.client.render.NameFxText.chat(mc().textRenderer, text, x, y, color, shadow)) {
+            mc().textRenderer.draw(text, (float) x, (float) y, color, shadow);
+        }
         // like Minecraft's chat: the text renderer turns the alpha test on, which would drop the see-through backgrounds
         GlStateManager.disableAlphaTest();
         GlStateManager.disableBlend();

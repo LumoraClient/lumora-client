@@ -3,6 +3,17 @@
 ## 0.4.6 (2026-12-26)
 
 ### Client
+Alles gilt für 1.8.9 bis 26.3.
+
+**Cosmetics & Emotes**
+- **Einstellungen für jedes Cosmetic:** Höhe, Position, Größe, Drehung, eigene Farbe mit Farbwähler, Deckkraft, Leuchten und Tempo, je nachdem, was zum Cosmetic passt. Die Vorschau zeigt alles sofort, ein Rechtsklick setzt einen Wert zurück.
+- **Haustiere in der ersten Person:** Du siehst deine Haustiere und Begleiter jetzt auch, wenn du aus deinen eigenen Augen schaust. Fliegende Begleiter bleiben dabei am Bildrand. Abschaltbar.
+- **Animierte Namen in Tab-Liste und Chat:** Namen bewegen sich jetzt auch dort, beides einzeln abschaltbar. In 1.8.9 und 1.12.2 zeigt die Tab-Liste nun echte Farben statt der 16 Chat-Farben.
+- **Kleinere Flügel:** Alle neun Flügel ragen nicht mehr über den Kopf hinaus, auch nicht beim Springen, Fallen und Fliegen.
+
+## 0.4.6 (2026-12-26)
+
+### Client
 Das Modul „Performance“ spart jetzt auch bei Partikeln, Funktionsblöcken und Spielern. Alles gilt für 1.8.9 bis 26.3, wenn nichts anderes dabeisteht.
 - **Partikel-Optimierung:** Partikel außerhalb des Blickfelds werden nicht mehr gezeichnet (ab 1.21.11 macht das Minecraft schon selbst), und ihr Licht wird nur noch einmal pro Tick berechnet statt in jedem Frame.
 - **Funktionsblöcke im Blickfeld:** Truhen, Schilder, Köpfe, Banner und andere Funktionsblöcke außerhalb des Bildschirms werden nicht mehr gezeichnet.

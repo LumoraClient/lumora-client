@@ -52,7 +52,12 @@ final class PreviewPanel {
                 ty += g.lineHeight() + 1;
             }
         }
-        g.centeredText(Ui.fit(g, host.tr("lumora.cosmetics.preview.hint"), w - 8), x + w / 2, y + h - 12,
+        String hint = host.tr("lumora.cosmetics.preview.hint");
+        int part = hint.indexOf(" · ");
+        if (part > 0 && g.textWidth(hint) > w - 8) {
+            hint = hint.substring(0, part);
+        }
+        g.centeredText(Ui.fit(g, hint, w - 8), x + w / 2, y + h - 12,
                 Ui.hover(mx, my, x, y, w, h) ? Ui.MUTED : Ui.DIM, false);
     }
 

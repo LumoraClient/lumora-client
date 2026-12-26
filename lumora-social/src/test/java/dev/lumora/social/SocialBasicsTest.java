@@ -18,6 +18,19 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class SocialBasicsTest {
+    @Test
+    void cosmeticSettingsAreClampedAndUnknownOnesDropped() {
+        assertEquals(Js.object("{\"l\":[{\"id\":\"halo\",\"offset\":[0.0,8.0,0.5],\"scale\":150,\"opacity\":30,\"speed\":200,"
+                        + "\"rot\":[45,-180,3],\"color\":\"#AB12EF\",\"glow\":false}]}").get("l").toString(),
+                Rules.cosmetics(Js.object("{\"l\":[{\"id\":\"halo\",\"offset\":[0,99,0.4],\"scale\":1e9,\"opacity\":0,\"speed\":201.4,"
+                        + "\"rot\":[46,-999,2.6],\"color\":\"#ab12ef\",\"glow\":false,\"evil\":\"x\"}]}").get("l")).toString());
+        // the default, the wrong type or a broken value: as if it were not there
+        for (String bad : List.of("\"scale\":100", "\"scale\":\"120\"", "\"scale\":[1]", "\"rot\":[0,0,0]", "\"rot\":[1,2]", "\"rot\":5",
+                "\"color\":\"#FFF\"", "\"color\":\"#12345678\"", "\"color\":123456", "\"glow\":\"yes\"", "\"glow\":1", "\"speed\":null")) {
+            assertEquals("[{\"id\":\"halo\"}]", Rules.cosmetics(Js.object("{\"l\":[{\"id\":\"halo\"," + bad + "}]}").get("l")).toString(), bad);
+        }
+    }
+
     static final String A = "0123456789abcdef0123456789abcdef";
     static final String B = "fedcba9876543210fedcba9876543210";
 

@@ -107,12 +107,14 @@ public abstract class ChatMixin {
     private void lumora$drawStart(net.minecraft.client.gui.GuiGraphics graphics, net.minecraft.client.gui.Font font, int ticks,
                                   int mouseX, int mouseY, boolean focused, boolean insertions, CallbackInfo ci) {
         ChatModule.renderingChat(true);
+        dev.lumora.client.render.NameFxText.drawingChat(true);
         if (ChatModule.drawsChat()) {
             // Lumora's chat windows (tabs, heads) instead of Minecraft's chat
             try {
                 ChatModule.renderChat(dev.lumora.client.api.LumoraRuntime.graphics(graphics), graphics.guiWidth(), graphics.guiHeight(), focused);
             } finally {
                 ChatModule.renderingChat(false);
+                dev.lumora.client.render.NameFxText.drawingChat(false);
             }
             ci.cancel();
         }
@@ -137,5 +139,6 @@ public abstract class ChatMixin {
     @Inject(method = "render(Lnet/minecraft/client/gui/GuiGraphics;Lnet/minecraft/client/gui/Font;IIIZZ)V", at = @At("RETURN"))
     private void lumora$drawEnd(CallbackInfo ci) {
         ChatModule.renderingChat(false);
+        dev.lumora.client.render.NameFxText.drawingChat(false);
     }
 }

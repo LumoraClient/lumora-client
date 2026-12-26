@@ -117,6 +117,9 @@ public abstract class ChatMixin {
 
     @Redirect(method = "render(Lnet/minecraft/client/gui/GuiGraphics;III)V", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/gui/GuiGraphics;drawString(Lnet/minecraft/client/gui/Font;Lnet/minecraft/util/FormattedCharSequence;III)I"))
     private int lumora$text(net.minecraft.client.gui.GuiGraphics g, net.minecraft.client.gui.Font font, net.minecraft.util.FormattedCharSequence text, int x, int y, int color) {
+        if (dev.lumora.client.render.NameFxText.chat(g, font, text, x, y, color, ChatModule.textShadow())) {
+            return 0; // names with an animation (cosmetics) stand in it
+        }
         return g.drawString(font, text, x, y, color, ChatModule.textShadow());
     }
 

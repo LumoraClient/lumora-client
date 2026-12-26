@@ -24,8 +24,9 @@ import java.util.function.Supplier;
  * an own emote goes to the players nearby, nothing is stored. Players without Lumora or on another social server
  * simply have no data and are drawn as usual. The local preview never goes through here.
  * <p>
- * Network use: the own loadout when it changes (and once after a login), the list of nearby players when it
- * changes (checked every second, at most every two seconds), one message per emote start or stop.
+ * Network use: the own loadout when it changes (and once after a login; while a setting of a cosmetic is being
+ * changed only after a moment of rest), the list of nearby players when it changes (checked every second, at most
+ * every two seconds), one message per emote start or stop.
  */
 public final class CosmeticsSync implements Cosmetics.RemoteSource, SocialClient.CosmeticsListener {
     /** Players further away do not get an emote (blocks). */
@@ -33,6 +34,10 @@ public final class CosmeticsSync implements Cosmetics.RemoteSource, SocialClient
     /** Nearest players watched at most; the rest up to the server's limit is filled from the tab list (titles). */
     static final int WATCH_LIMIT = 64;
     static final long WATCH_MIN_MS = 2000;
+    /** A changed option is sent when nothing was changed for this long (a slider is dragged). */
+    static final long QUIET_MS = 1500;
+    /** At least this long between two loadouts: the server takes 30 a minute. */
+    static final long PUBLISH_MIN_MS = 2500;
 
     private final Cosmetics cosmetics;
     private final Supplier<SocialClient> client;
@@ -42,6 +47,9 @@ public final class CosmeticsSync implements Cosmetics.RemoteSource, SocialClient
     private SocialClient listening;
     private Set<String> watched;
     private long lastWatch;
+    private JsonArray published;
+    private String publishedScope;
+    private long lastPublish;
     private int ticks;
     private volatile String scope = "all";
     private volatile boolean enabled = true;
@@ -134,8 +142,26 @@ public final class CosmeticsSync implements Cosmetics.RemoteSource, SocialClient
             listening = c;
             watched = null;
         }
-        c.setCosmetics(enabled ? ownLoadout() : new JsonArray(), enabled ? scope : "none");
+        JsonArray own = enabled ? ownLoadout() : new JsonArray();
+        String to = enabled ? scope : "none";
+        if (mayPublish(own, to, System.currentTimeMillis())) {
+            c.setCosmetics(own, to);
+        }
         watchNearby(c);
+    }
+
+    /** Whether to hand this loadout to the server now; it only sends what is new. */
+    boolean mayPublish(JsonArray own, String to, long now) {
+        if (!own.equals(published) || !to.equals(publishedScope)) {
+            // who may see them counts at once
+            if (to.equals(publishedScope) && (now - cosmetics.state().touched() < QUIET_MS || now - lastPublish < PUBLISH_MIN_MS)) {
+                return false; // asked again with the next second
+            }
+            published = own;
+            publishedScope = to;
+            lastPublish = now;
+        }
+        return true;
     }
 
     private void watchNearby(SocialClient c) {
@@ -244,13 +270,7 @@ public final class CosmeticsSync implements Cosmetics.RemoteSource, SocialClient
             if (v != null && !v.id().equals(d.variants().get(0).id())) {
                 o.addProperty("variant", v.id());
             }
-            if (opt.hasOffset()) {
-                JsonArray off = new JsonArray();
-                off.add(new com.google.gson.JsonPrimitive(opt.x()));
-                off.add(new com.google.gson.JsonPrimitive(opt.y()));
-                off.add(new com.google.gson.JsonPrimitive(opt.z()));
-                o.add("offset", off);
-            }
+            opt.write(o);
             a.add(o);
         }
         return a;
@@ -261,15 +281,7 @@ public final class CosmeticsSync implements Cosmetics.RemoteSource, SocialClient
         for (JsonElement e : Rules.cosmetics(loadout)) {
             JsonObject o = e.getAsJsonObject();
             String variant = o.has("variant") ? o.get("variant").getAsString() : null;
-            float[] off = new float[3];
-            if (o.has("offset")) {
-                JsonArray a = o.getAsJsonArray("offset");
-                for (int i = 0; i < 3; i++) {
-                    off[i] = a.get(i).getAsFloat();
-                }
-            }
-            out.add(new Cosmetics.Worn(o.get("id").getAsString(),
-                    new CosmeticsState.Options(variant, 0, 0, 0).withOffset(off[0], off[1], off[2])));
+            out.add(new Cosmetics.Worn(o.get("id").getAsString(), CosmeticsState.Options.read(variant, o)));
         }
         return List.copyOf(out);
     }

@@ -35,11 +35,20 @@ public final class Rules {
     public static final int LUMORA_LOOKUP_MAX = 256;
     /** Largest cosmetic offset in pixels per axis. */
     public static final double COSMETIC_OFFSET_MAX = 8;
+    /** Size, opacity and animation speed of a cosmetic in percent (100 is normal), its turns in degrees. */
+    public static final int COSMETIC_SCALE_MIN = 50;
+    public static final int COSMETIC_SCALE_MAX = 150;
+    public static final int COSMETIC_OPACITY_MIN = 30;
+    public static final int COSMETIC_SPEED_MIN = 25;
+    public static final int COSMETIC_SPEED_MAX = 200;
+    public static final int COSMETIC_TILT_MAX = 45;
+    public static final int COSMETIC_TURN_MAX = 180;
     /** Who sees a shared status: every Lumora player, only friends, nobody (cleared). */
     public static final List<String> STATUS_SCOPES = List.of("all", "friends", "none");
     private static final Pattern STATUS_KEY = Pattern.compile("[a-z0-9_.-]{1,64}");
     private static final Pattern COSMETIC_ID = Pattern.compile("[a-z0-9_./-]{1,64}");
     private static final Pattern VARIANT_ID = Pattern.compile("[a-z0-9_-]{1,32}");
+    private static final Pattern COSMETIC_COLOR = Pattern.compile("#[0-9A-Fa-f]{6}");
     public static final int HISTORY_PAGE = 50;
     /** Messages kept per conversation on the server. */
     public static final int HISTORY_KEPT = 1000;
@@ -140,8 +149,8 @@ public final class Rules {
 
     /**
      * A cleaned loadout: at most {@link #COSMETICS_MAX} entries {@code {"id", "variant"?, "offset"?: [x, y, z]}} with
-     * valid ids, valid variants and offsets clamped to {@link #COSMETIC_OFFSET_MAX} in half pixels; anything else is
-     * dropped. Never null.
+     * valid ids, valid variants and offsets clamped to {@link #COSMETIC_OFFSET_MAX} in half pixels, plus the
+     * {@link #cosmeticOptions other settings}; anything else is dropped. Never null.
      */
     public static com.google.gson.JsonArray cosmetics(com.google.gson.JsonElement in) {
         com.google.gson.JsonArray out = new com.google.gson.JsonArray();
@@ -182,9 +191,58 @@ public final class Rules {
                     c.add("offset", off);
                 }
             }
+            cosmeticOptions(o, c);
             out.add(c);
         }
         return out;
+    }
+
+    /**
+     * Copies the valid settings of one cosmetic that differ from the default, whole numbers clamped to their range:
+     * {@code "scale"}, {@code "opacity"}, {@code "speed"} (percent), {@code "rot": [forward, turn, sideways]} (degrees),
+     * {@code "color": "#RRGGBB"} and {@code "glow": true|false}.
+     */
+    public static void cosmeticOptions(com.google.gson.JsonObject from, com.google.gson.JsonObject to) {
+        percent(from, to, "scale", COSMETIC_SCALE_MIN, COSMETIC_SCALE_MAX);
+        percent(from, to, "opacity", COSMETIC_OPACITY_MIN, 100);
+        percent(from, to, "speed", COSMETIC_SPEED_MIN, COSMETIC_SPEED_MAX);
+        if (from.has("rot") && from.get("rot").isJsonArray() && from.getAsJsonArray("rot").size() == 3) {
+            com.google.gson.JsonArray rot = new com.google.gson.JsonArray();
+            boolean any = false;
+            for (int i = 0; i < 3; i++) {
+                int max = i == 1 ? COSMETIC_TURN_MAX : COSMETIC_TILT_MAX;
+                int v = whole(from.getAsJsonArray("rot").get(i), 0, -max, max);
+                any |= v != 0;
+                rot.add(new com.google.gson.JsonPrimitive(v));
+            }
+            if (any) {
+                to.add("rot", rot);
+            }
+        }
+        com.google.gson.JsonElement color = from.get("color");
+        if (color != null && color.isJsonPrimitive() && COSMETIC_COLOR.matcher(color.getAsString()).matches()) {
+            to.addProperty("color", color.getAsString().toUpperCase(Locale.ROOT));
+        }
+        com.google.gson.JsonElement glow = from.get("glow");
+        if (glow != null && glow.isJsonPrimitive() && glow.getAsJsonPrimitive().isBoolean()) {
+            to.addProperty("glow", glow.getAsBoolean());
+        }
+    }
+
+    private static void percent(com.google.gson.JsonObject from, com.google.gson.JsonObject to, String key, int min, int max) {
+        int v = whole(from.get(key), 100, min, max);
+        if (v != 100) {
+            to.addProperty(key, v);
+        }
+    }
+
+    /** A number rounded and clamped, {@code fallback} for anything else. */
+    private static int whole(com.google.gson.JsonElement e, int fallback, int min, int max) {
+        if (e == null || !e.isJsonPrimitive() || !e.getAsJsonPrimitive().isNumber()) {
+            return fallback;
+        }
+        double d = e.getAsDouble();
+        return Double.isNaN(d) || Double.isInfinite(d) ? fallback : (int) Math.round(Math.max(min, Math.min(max, d)));
     }
 
     /** A known status scope, "none" for anything else. */

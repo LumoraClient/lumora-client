@@ -32,6 +32,8 @@ public final class Follower {
     private static final double CLIMB = 1.26;
     /** Farther away than this it comes back beside the player. */
     private static final double LOST = 12;
+    /** Nothing comes nearer to the eyes than this in first person. */
+    private static final double NEAR = 0.95;
     /** The player model is drawn a little smaller than its pixels say. */
     private static final float MODEL_SCALE = 0.9375f;
 
@@ -67,6 +69,13 @@ public final class Follower {
     private double pvx;
     private double pvz;
     private double look;
+    private int frame;
+    /** 1 while the player looks out of its own eyes, 0 while it is seen from outside; in between it moves over. */
+    private double front;
+    /** Where "ahead" is for its place in the air. */
+    private double facing;
+    /** How much of its distance in first person there is room for. */
+    private double room = 1;
 
     Follower(Mode mode, long seed) {
         this.mode = mode;
@@ -86,14 +95,20 @@ public final class Follower {
 
     void update(PlayerInput in, double now) {
         if (now - last > 1) {
-            placed = false; // not drawn for a while (first person, out of sight)
+            placed = false; // not drawn for a while (out of sight)
         }
+        if (placed && in.frame != 0 && in.frame == frame) {
+            return; // the same picture once more
+        }
+        frame = in.frame;
         double dt = placed ? Math.max(0, Math.min(0.25, now - last)) : 0;
         boolean away = in.swimming || in.gliding || in.riding;
         if (!placed) {
             placed = true;
             px = in.x;
             pz = in.z;
+            pvx = pvz = playerSpeed = 0;
+            front = in.firstPerson ? 1 : 0;
             place(in);
             size = 0.02; // grows from here
             last = now;
@@ -109,6 +124,7 @@ public final class Follower {
         playerSpeed = Math.hypot(pvx, pvz);
         px = in.x;
         pz = in.z;
+        front += ((in.firstPerson ? 1 : 0) - front) * (1 - Math.exp(-3 * dt));
         double distance = Math.hypot(in.x - x, in.z - z);
         if (away || distance > LOST || Math.abs(in.y - y) > LOST || stuck > 1.6 && distance > 3) {
             back = true;
@@ -138,7 +154,8 @@ public final class Follower {
     /** Behind the player, standing; {@code false} if there is no ground (the player flies or falls). */
     private boolean place(PlayerInput in) {
         boolean ground = true;
-        double[] p = beside(in, 1.1, 0.7);
+        facing = mode == Mode.AIR && in.firstPerson ? in.bodyYaw + in.headYaw : in.bodyYaw;
+        double[] p = mode == Mode.AIR && in.firstPerson ? beside(in, facing, -1.3, 1.4) : beside(in, in.bodyYaw, 1.1, 0.7);
         x = p[0];
         z = p[1];
         y = mode == Mode.AIR ? in.y + 1.5 : in.y;
@@ -162,9 +179,9 @@ public final class Follower {
         return ground;
     }
 
-    /** A place {@code behind} the player and to the side the pet prefers right now. */
-    private double[] beside(PlayerInput in, double behind, double aside) {
-        double a = Math.toRadians(in.bodyYaw);
+    /** A place {@code behind} the player, who looks to {@code yaw}, and to the side the pet prefers right now. */
+    private double[] beside(PlayerInput in, double yaw, double behind, double aside) {
+        double a = Math.toRadians(yaw);
         double fx = -Math.sin(a);
         double fz = Math.cos(a);
         return new double[]{in.x - fx * behind + fz * aside * side, in.z - fz * behind - fx * aside * side};
@@ -218,7 +235,7 @@ public final class Follower {
             side = random.nextBoolean() ? 1 : -1;
         }
         if (following) {
-            double[] p = beside(in, 1.2, 0.8);
+            double[] p = beside(in, in.bodyYaw, 1.2, 0.8);
             // a little ahead of that place while the player moves: at the same speed it is exactly there
             tx = p[0] + pvx * 0.3;
             tz = p[1] + pvz * 0.3;
@@ -328,37 +345,62 @@ public final class Follower {
     }
 
     private double turn(double dx, double dz) {
-        double target = Math.toDegrees(Math.atan2(-dx, dz));
-        double d = (target - yaw) % 360;
+        return wrap(Math.toDegrees(Math.atan2(-dx, dz)) - yaw);
+    }
+
+    private static double wrap(double degrees) {
+        double d = degrees % 360;
         return d > 180 ? d - 360 : d < -180 ? d + 360 : d;
     }
 
-    /** A damped spring to a place beside the player's head that wanders a little. */
+    /**
+     * A damped spring to a place beside the player's head that wanders a little. In first person the place is farther away
+     * and ahead to the side: at the edge of the picture, on the side of the empty hand.
+     */
     private void hover(PlayerInput in, double dt, double now) {
         double wander = Math.sin(now * 0.37 + side) * 0.35;
-        double[] p = beside(in, 0.55 + wander * 0.6, 0.85 + 0.2 * Math.sin(now * 0.53));
+        double sway = Math.sin(now * 0.53);
         double ty = in.y + (in.sneaking ? 1.35 : 1.65) + Math.sin(now * 0.8) * 0.12;
+        double behind = 0.55 + wander * 0.6;
+        double aside = 0.85 + 0.2 * sway;
+        if (in.firstPerson) {
+            // with the eyes, but not faster than it can fly around the player
+            double off = wrap(in.bodyYaw + in.headYaw - facing);
+            facing += Math.max(-240 * dt, Math.min(240 * dt, off * (1 - Math.exp(-6 * dt))));
+            double[] far = beside(in, facing, -1.3, 1.4);
+            double fy = Math.floor(ty);
+            boolean wall = in.blocks != null
+                    && in.blocks.top((int) Math.floor(far[0]), (int) fy, (int) Math.floor(far[1])) > ty - fy;
+            room += ((wall ? 0.65 : 1) - room) * (1 - Math.exp(-4 * dt));
+        } else {
+            facing = in.bodyYaw;
+            room = 1;
+        }
+        behind += ((-1.3 + wander * 0.3) * room - behind) * front;
+        aside += ((1.4 + 0.1 * sway) * room - aside) * front;
+        double[] p = beside(in, facing, behind, aside);
         double pull = 26;
         double drag = 7.2; // a little less than critical: it swings past once
-        vx += ((p[0] - x) * pull - vx * drag) * dt;
+        // in first person it keeps up with the player instead of falling back out of the picture
+        vx += ((p[0] - x) * pull - (vx - pvx * front) * drag) * dt;
         vy += ((ty - y) * pull - vy * drag) * dt;
-        vz += ((p[1] - z) * pull - vz * drag) * dt;
+        vz += ((p[1] - z) * pull - (vz - pvz * front) * drag) * dt;
         x += vx * dt;
         y += vy * dt;
         z += vz * dt;
+        double d = Math.hypot(x - in.x, z - in.z);
+        if (d < NEAR * front && d > 1e-3) {
+            x = in.x + (x - in.x) / d * NEAR * front;
+            z = in.z + (z - in.z) / d * NEAR * front;
+        }
         double v = Math.hypot(vx, vz);
-        double off = v > 1.2 ? turn(vx, vz) : turnTo(in.bodyYaw + in.headYaw);
+        double off = v > 1.2 ? turn(vx, vz) : wrap(in.bodyYaw + in.headYaw - yaw);
         yaw += off * (1 - Math.exp(-5 * dt));
-    }
-
-    private double turnTo(double target) {
-        double d = (target - yaw) % 360;
-        return d > 180 ? d - 360 : d < -180 ? d + 360 : d;
     }
 
     /** Moves the mesh from the player's model (feet in the middle, looking ahead) to its own place. */
     void apply(CosmeticMesh mesh, PlayerInput in, EmotePose pose) {
-        double s = size * size * (3 - 2 * size);
+        double s = shown();
         double unit = MODEL_SCALE * in.scale; // a big or small player does not change the pet
         mesh.place((float) ((x - in.x) / unit), (float) (((y - in.y) / in.scale + in.drop) / MODEL_SCALE), (float) ((z - in.z) / unit),
                 (float) Math.toRadians(yaw), (float) Math.toRadians(in.bodyYaw), (float) (s / in.scale));
@@ -366,6 +408,16 @@ public final class Follower {
             // sitting, lying or spinning moves the whole player, but not the pet
             mesh.undoRoot(pose.rootX() / MODEL_SCALE, pose.rootY() / MODEL_SCALE, pose.rootZ() / MODEL_SCALE, pose.rootRotX(), pose.rootRotY(), pose.rootRotZ());
         }
+    }
+
+    /** The mesh as it stands at its own place in the world, without a player around it ({@link CosmeticMesh#standing}). */
+    float[] standing(CosmeticMesh mesh, float[] out) {
+        return mesh.standing(out, (float) Math.toRadians(yaw), (float) (shown() * MODEL_SCALE));
+    }
+
+    /** Its size, growing and shrinking softly. */
+    private double shown() {
+        return size * size * (3 - 2 * size);
     }
 
     /** In the menu: at a fixed place beside the player. */
