@@ -55,6 +55,15 @@ class AccountPgTest extends AccountTest {
         }
     }
 
+    /** As the release service writes it, with the name of the account. */
+    @Override
+    void actOnReleases(Profile p) throws Exception {
+        try (Connection c = DriverManager.getConnection(url, TestPostgres.USER, null); Statement st = c.createStatement()) {
+            assertEquals(1, st.executeUpdate("INSERT INTO audit_logs (at, actor, action, target, detail) VALUES (1, '" + p.uuid
+                    + "', 'build_status', 'snapshot/x', '" + p.name + ": active')"));
+        }
+    }
+
     @Override
     void checkNothingIsLeft(String uuid) throws Exception {
         try (Connection c = DriverManager.getConnection(url, TestPostgres.USER, null); Statement st = c.createStatement()) {
@@ -66,6 +75,7 @@ class AccountPgTest extends AccountTest {
                 assertEquals(0, SocialServerPgTest.count(st, "SELECT COUNT(*) FROM " + where + " = '" + uuid + "'"), where);
             }
             assertEquals(0, SocialServerPgTest.count(st, "SELECT COUNT(*) FROM conversations WHERE id LIKE '%" + uuid + "%'"));
+            assertEquals(0, SocialServerPgTest.count(st, "SELECT COUNT(*) FROM audit_logs WHERE detail LIKE '%" + SocialServerTest.TOBY.name + "%'"));
         }
     }
 }

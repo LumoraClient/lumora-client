@@ -29,6 +29,8 @@ final class AccountService {
     private Map<String, Rank> ranks = Map.of();
     /** uuid -> punishments in force (those that ended are removed after a second). */
     private final Map<String, List<Persistence.Sanction>> sanctions = new HashMap<>();
+    /** uuid -> {@link #mutedUntil} as the player was told last; a mute may end at any moment, also between two looks at it. */
+    private final Map<String, Long> toldMutes = new HashMap<>();
     private boolean refreshFailed;
     /** Invisible players who came with a new name; told to friends once they are visible. */
     private final Set<String> hiddenRenames = new HashSet<>();
@@ -72,18 +74,11 @@ final class AccountService {
     private void apply(Persistence.Accounts a) {
         hub.limits.apply(a.settings());
         hub.deletions.apply(a.deletions());
-        Map<String, Long> mutes = new HashMap<>();
-        sanctions.keySet().forEach(u -> mutes.put(u, mutedUntil(u)));
         sanctions.clear();
         for (Persistence.Sanction s : a.sanctions()) {
             sanctions.computeIfAbsent(s.uuid(), k -> new ArrayList<>()).add(s);
-            mutes.putIfAbsent(s.uuid(), 0L);
         }
-        mutes.forEach((u, before) -> {
-            if (before != mutedUntil(u)) {
-                muteChanged(u);
-            }
-        });
+        tellMutes();
         banned = Set.copyOf(a.banned());
         Set<String> out = new HashSet<>(banned);
         out.addAll(sanctions.keySet());
@@ -174,7 +169,7 @@ final class AccountService {
         sanctions.computeIfAbsent(s.uuid(), k -> new ArrayList<>()).add(s);
         switch (s.kind()) {
             case "ban" -> hub.end(s.uuid(), "account.banned");
-            case "mute" -> muteChanged(s.uuid());
+            case "mute" -> tellMutes();
             default -> hub.notice(s.uuid(), "account.warned", s.reason());
         }
     }
@@ -182,32 +177,34 @@ final class AccountService {
     /** A punishment was ended early. */
     void lifted(Persistence.Sanction s) {
         sanctions.getOrDefault(s.uuid(), new ArrayList<>()).remove(s);
-        if (s.kind().equals("mute")) {
-            muteChanged(s.uuid());
-        }
+        tellMutes();
     }
 
     /** Every second: forgets those that are over and tells the players who may write again. */
     void endSanctions() {
         long now = System.currentTimeMillis();
-        for (String uuid : List.copyOf(sanctions.keySet())) {
-            List<Persistence.Sanction> l = sanctions.get(uuid);
-            boolean mute = l.stream().anyMatch(s -> !s.inForce(now) && s.kind().equals("mute"));
+        sanctions.values().removeIf(l -> {
             l.removeIf(s -> !s.inForce(now));
-            if (l.isEmpty()) {
-                sanctions.remove(uuid);
-            }
-            if (mute) {
-                muteChanged(uuid);
-            }
-        }
+            return l.isEmpty();
+        });
+        tellMutes();
     }
 
-    private void muteChanged(String uuid) {
-        if (mutedUntil(uuid) != 0) {
-            hub.sessions(uuid).forEach(c -> c.statuses.clear()); // shared lines are texts to others as well
+    /** Tells every player whose mute began, ended or has another end. */
+    private void tellMutes() {
+        Set<String> all = new HashSet<>(toldMutes.keySet());
+        all.addAll(sanctions.keySet());
+        for (String uuid : all) {
+            long until = mutedUntil(uuid);
+            Long told = until == 0 ? toldMutes.remove(uuid) : toldMutes.put(uuid, until);
+            if (until == (told == null ? 0 : told)) {
+                continue;
+            }
+            if (until != 0) {
+                hub.sessions(uuid).forEach(c -> c.statuses.clear()); // shared lines are texts to others as well
+            }
+            send(uuid);
         }
-        send(uuid);
     }
 
     /** What is only kept while a punishment is in force goes with it. Off the hub's lock, must not throw. */

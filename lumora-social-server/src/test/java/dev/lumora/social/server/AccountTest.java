@@ -4,6 +4,7 @@ import com.google.gson.JsonObject;
 import dev.lumora.social.Conv;
 import dev.lumora.social.Js;
 import dev.lumora.social.model.ChatMessage;
+import dev.lumora.social.model.Profile;
 import dev.lumora.social.model.Role;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
@@ -25,6 +26,10 @@ class AccountTest extends ServerFixture {
     @AfterEach
     void standard() {
         DeletionService.graceMs = GRACE;
+    }
+
+    /** Leaves an entry of the release service, which only exists with a database. */
+    void actOnReleases(Profile p) throws Exception {
     }
 
     /** Whether the store still knows anything of the account; for the PostgreSQL test. */
@@ -175,7 +180,8 @@ class AccountTest extends ServerFixture {
     void aDeletionIsRepeatedAfterACrashInTheMiddle() throws Exception {
         String shared = prepare()[0];
         RawClient toby = login(TOBY);
-        DeletionService.graceMs = 1_500;
+        actOnReleases(TOBY);
+        DeletionService.graceMs = 4_000; // enough to break the store before
         api.requestDeletion(TOBY.uuid);
         store.broken = true;
         toby.await("rejected");
@@ -196,7 +202,7 @@ class AccountTest extends ServerFixture {
     @Test
     void aDeletionWaitsForTheStoreAndThenEnds() throws Exception {
         String shared = prepare()[0];
-        DeletionService.graceMs = 1_000;
+        DeletionService.graceMs = 4_000;
         api.requestDeletion(TOBY.uuid);
         store.broken = true;
         SocialServerTest.await(() -> api.me(TOBY.uuid) == null, "gone from the memory");

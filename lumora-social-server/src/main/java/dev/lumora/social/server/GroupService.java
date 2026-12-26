@@ -99,11 +99,15 @@ final class GroupService {
         if (!manages(g, r.me())) {
             throw new Hub.Refusal("group.manage_edit");
         }
-        String name = Rules.clean(Js.str(o, "name", g.name), hub.limits.size(LimitService.Limit.GROUP_NAME), false);
+        // only what was sent: a lowered limit must not cut the texts of a group that changes its colour
+        String name = Rules.clean(Js.str(o, "name", ""), hub.limits.size(LimitService.Limit.GROUP_NAME), false);
         if (!name.isEmpty()) {
             g.name = name;
         }
-        g.description = Rules.clean(Js.str(o, "description", g.description), hub.limits.size(LimitService.Limit.GROUP_DESCRIPTION), true);
+        String description = Js.str(o, "description", null);
+        if (description != null) {
+            g.description = Rules.clean(description, hub.limits.size(LimitService.Limit.GROUP_DESCRIPTION), true);
+        }
         g.icon = Rules.icon(Js.str(o, "icon", g.icon));
         g.color = Rules.color(Js.num(o, "color", g.color));
         changed(g);

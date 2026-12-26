@@ -162,15 +162,20 @@ public final class Main {
         Log.info("Lumora Social server listening on " + bind + ":" + r.port() + (tls != null ? " (TLS)" : " (no TLS)")
                 + ", data: " + where);
         ReleaseService releases = releasesPort == 0 ? null : releases(releasesPort, data, dev);
-        releases.social(r.hub());
+        if (releases != null) {
+            releases.social(r.hub());
+        }
         CountDownLatch stop = new CountDownLatch(1);
         Runtime.getRuntime().addShutdownHook(new Thread(() -> {
             Log.info("Stopping");
-            if (releases != null) {
-                releases.close(); // first: its requests need the hub
+            try {
+                if (releases != null) {
+                    releases.close(); // first: its requests need the hub
+                }
+            } finally {
+                r.close(); // saves, whatever became of the other
+                stop.countDown();
             }
-            r.close();
-            stop.countDown();
         }));
         stop.await();
     }

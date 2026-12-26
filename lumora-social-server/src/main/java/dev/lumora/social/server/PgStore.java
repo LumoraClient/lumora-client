@@ -1042,8 +1042,8 @@ final class PgStore implements Persistence {
             update(c, "UPDATE account_sanctions SET issued_by = NULL WHERE issued_by = ?", uuid);
             update(c, "UPDATE account_sanctions SET lifted_by = NULL WHERE lifted_by = ?", uuid);
             update(c, "UPDATE settings_global SET changed_by = NULL WHERE changed_by = ?", uuid);
-            // the detail of a login can be the name
-            update(c, "UPDATE audit_logs SET detail = NULL WHERE actor = ? AND action = 'login'", uuid);
+            // the detail of a login and of everything the release service writes can be the name
+            update(c, "UPDATE audit_logs SET detail = NULL WHERE actor = ? AND action ~ '^(login$|launcher_|addon_|build_)'", uuid);
             update(c, "UPDATE audit_logs SET actor = NULL WHERE actor = ?", uuid);
             update(c, "UPDATE audit_logs SET target = NULL WHERE target = ?", uuid);
             update(c, "DELETE FROM conversations WHERE kind = 'dm' AND (id LIKE ? OR id LIKE ?)", "dm:" + uuid + ":%", "dm:%:" + uuid);
