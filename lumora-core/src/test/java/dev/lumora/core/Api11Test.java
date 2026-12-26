@@ -237,7 +237,7 @@ class Api11Test {
     void sessionHidesTheTokenAndJoinsWithUndashedUuid() throws Exception {
         UUID id = UUID.fromString("069a79f4-44e9-4726-a5be-fca90e38aaf5");
         List<String> joins = new ArrayList<>();
-        var texts = new dev.lumora.core.social.SocialTexts(platform.translations());
+        var texts = new dev.lumora.core.social.SocialTexts(new FakePlatform(dir).translations());
         var service = new dev.lumora.core.session.SessionServiceImpl(
                 () -> Optional.of(new GameSession("Notch", id.toString().replace("-", ""), () -> "token-123")),
                 (token, uuid, hash) -> joins.add(token + "/" + uuid + "/" + hash), texts);
