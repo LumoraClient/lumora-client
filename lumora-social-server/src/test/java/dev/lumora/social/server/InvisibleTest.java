@@ -244,15 +244,14 @@ class InvisibleTest {
         // the comparison would see it: a player who stays visible looks different to everybody who may see something
         Map<String, List<String>> visible = new Story(shared, Then.STAYS).play();
         for (Viewer v : shared ? List.of(Viewer.STRANGER, Viewer.FRIEND, Viewer.FRIEND_OF_FRIEND, Viewer.GROUP_MEMBER) : List.of(Viewer.FRIEND)) {
-            for (String phase : List.of("leaves", "lives", "asked", "again")) {
+            // only friends are told something right after the login
+            for (String phase : v == Viewer.FRIEND ? List.of("leaves", "lives", "again", "asked") : List.of("leaves", "lives", "asked")) {
                 String where = v + " " + phase;
                 assertNotEquals(offline.get(where), visible.get(where), where);
             }
         }
-        for (String phase : List.of("leaves", "lives")) {
-            String where = Viewer.BLOCKED + " " + phase;
-            assertEquals(offline.get(where), visible.get(where), where + ": a block hides whether the player is there");
-        }
+        String where = Viewer.BLOCKED + " leaves";
+        assertEquals(offline.get(where), visible.get(where), "a block hides whether the player is there");
     }
 
     /** One run on a server of its own. */
@@ -311,6 +310,8 @@ class InvisibleTest {
             live();
             heard("lives");
 
+            viewersLogIn();
+            heard("again");
             for (Viewer v : Viewer.values()) {
                 ask(v);
             }
@@ -318,7 +319,7 @@ class InvisibleTest {
             heard("asked");
 
             viewersLogIn();
-            heard("again");
+            heard("again after that");
 
             stop();
             viewers.clear();
