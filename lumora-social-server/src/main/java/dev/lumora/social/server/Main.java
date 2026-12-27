@@ -16,6 +16,7 @@ import java.security.PublicKey;
 import java.util.HashMap;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.CountDownLatch;
 
 /**
@@ -48,6 +49,11 @@ public final class Main {
 
         public int onlineUsers() {
             return hub.onlineUsers();
+        }
+
+        /** The operations clients can send. */
+        Set<String> ops() {
+            return hub.ops();
         }
 
         /** For the REST service. */
@@ -257,6 +263,7 @@ public final class Main {
                 pg.append(m, null);
             }
         }
+        s.reports.values().stream().filter(Persistence.Report::open).forEach(pg::addReport);
         pg.save(s);
         Log.info("Imported " + s.users.size() + " players, " + s.groups.size() + " groups and " + pg.messageCount()
                 + " messages from " + dir.toAbsolutePath());

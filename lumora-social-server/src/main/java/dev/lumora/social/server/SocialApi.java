@@ -44,6 +44,19 @@ interface SocialApi {
      */
     boolean lift(String by, long id) throws IOException;
 
+    /**
+     * {@code {reports: [{id, reporter: {uuid, name} | null, target: {uuid, name}, reason, text, created, status, closed,
+     * closedBy: {uuid, name} | null, note}], more}}: what players reported, newest first, at most 50.
+     *
+     * @param by     the moderator, who sees nothing about the own account nor about one of the same or a higher rank
+     * @param open   those still to be looked at, or the ones that were
+     * @param before only older ones than the one with this id
+     */
+    JsonObject reports(String by, boolean open, long before) throws IOException;
+
+    /** Notes that somebody looked at a report; gives it as in {@link #reports}, null if there is no open one the moderator sees. */
+    JsonObject closeReport(String by, long id, String note) throws IOException;
+
     /** {@code {settings: [{key, value, default, min, max}]}}, sorted by key. */
     JsonObject settings();
 

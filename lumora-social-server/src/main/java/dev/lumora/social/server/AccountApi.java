@@ -18,6 +18,7 @@ import java.io.StringReader;
 import java.nio.charset.StandardCharsets;
 import java.sql.SQLException;
 import java.util.Set;
+import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 import static dev.lumora.social.server.RestApi.found;
@@ -38,6 +39,8 @@ final class AccountApi implements RestApi.Area {
     private static final Limit MODERATION = new Limit("moderation", 60, 60_000);
 
     private static final int REASON_MAX = 500;
+    private static final int NOTE_MAX = 500;
+    private static final Pattern REPORTS_QUERY = Pattern.compile("status=(open|closed)(?:&before=([1-9][0-9]{0,17}))?");
     private static final Set<String> KINDS = Set.of("warning", "mute", "ban");
     private static final Pattern KEY = Pattern.compile("[A-Za-z0-9._-]{1,64}");
     private static final Pattern NUMBER = Pattern.compile("-?(0|[1-9][0-9]{0,18})");
@@ -128,7 +131,8 @@ final class AccountApi implements RestApi.Area {
             default -> "";
         };
         String permission = switch (route) {
-            case "GET users/{uuid}/sanctions", "POST users/{uuid}/sanctions", "DELETE sanctions/{id}" -> MODERATE;
+            case "GET users/{uuid}/sanctions", "POST users/{uuid}/sanctions", "DELETE sanctions/{id}", "GET reports",
+                 "PATCH reports/{id}" -> MODERATE;
             case "GET settings", "PATCH settings" -> SETTINGS;
             default -> throw new Refused(404, "not_found");
         };
@@ -141,15 +145,21 @@ final class AccountApi implements RestApi.Area {
             case "GET users/{uuid}/sanctions" -> sanctions(uuid(p[3]));
             case "POST users/{uuid}/sanctions" -> sanction(x, by, uuid(p[3]));
             case "DELETE sanctions/{id}" -> {
-                long id = number(p[3]);
-                if (id < 1) {
-                    throw invalid();
-                }
+                long id = id(p[3]);
                 if (!ask(() -> api.lift(by, id))) {
                     throw new Refused(404, "not_found");
                 }
                 yield value("lifted", new JsonPrimitive(true));
             }
+            case "GET reports" -> {
+                Matcher q = REPORTS_QUERY.matcher(String.valueOf(x.getRequestURI().getRawQuery()));
+                if (!q.matches()) {
+                    throw invalid();
+                }
+                long before = q.group(2) == null ? Long.MAX_VALUE : Long.parseLong(q.group(2));
+                yield ask(() -> api.reports(by, q.group(1).equals("open"), before));
+            }
+            case "PATCH reports/{id}" -> closeReport(x, by, id(p[3]));
             case "PATCH settings" -> {
                 JsonObject b = body(x, Set.of("key", "value"));
                 String key = string(b, "key");
@@ -190,7 +200,24 @@ final class AccountApi implements RestApi.Area {
         return ask(() -> api.sanction(by, uuid, kind, reason, expires));
     }
 
+    private JsonObject closeReport(HttpExchange x, String by, long id) throws IOException, Refused {
+        JsonObject b = body(x, Set.of("status", "note"));
+        String note = Rules.clean(string(b, "note"), NOTE_MAX + 2, true); // see the reason above
+        if (!string(b, "status").equals("closed") || note.codePointCount(0, note.length()) > NOTE_MAX) {
+            throw invalid();
+        }
+        return found(ask(() -> api.closeReport(by, id, note)));
+    }
+
     // ---------------------------------------------------------------- helpers
+
+    private static long id(String s) throws Refused {
+        long id = number(s);
+        if (id < 1) {
+            throw invalid();
+        }
+        return id;
+    }
 
     /** The signed-in account, if it has not asked too often. */
     private String account(HttpExchange x, Limit limit) throws SQLException, Refused {

@@ -16,7 +16,7 @@ import java.util.Map;
 /**
  * The plain German text next to every code the server sends, from {@code /lang/de_de.json}. Current clients show their
  * own text for the code; this one is for older clients and for codes a client does not know. {@code {0}} is the first
- * argument, {@code {0:time}} the same as a time in epoch milliseconds.
+ * argument, {@code {0:time}} the same as a time in epoch milliseconds, {@code {0:duration}} as a time span in milliseconds.
  */
 final class Texts {
     private static final Map<String, String> DE = load();
@@ -33,9 +33,22 @@ final class Texts {
             if (t.contains(time)) {
                 t = t.replace(time, TIME.format(Instant.ofEpochMilli(Long.parseLong(args[i]))));
             }
+            String duration = "{" + i + ":duration}";
+            if (t.contains(duration)) {
+                t = t.replace(duration, duration(Long.parseLong(args[i])));
+            }
             t = t.replace("{" + i + "}", args[i]);
         }
         return t;
+    }
+
+    /** "23 Std. 5 Min.", rounded up, so that it is never too early. */
+    private static String duration(long ms) {
+        long minutes = Math.max(1, (ms + 59_999) / 60_000);
+        long hours = minutes / 60;
+        String rest = DE.get("duration.minutes").replace("{0}", String.valueOf(minutes % 60));
+        String h = DE.get("duration.hours").replace("{0}", String.valueOf(hours));
+        return hours == 0 ? rest : minutes % 60 == 0 ? h : h + " " + rest;
     }
 
     static boolean has(String code) {

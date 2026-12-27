@@ -30,10 +30,10 @@ import java.util.function.Predicate;
 /**
  * Files of a server instance in the data directory:
  * <ul>
- *   <li>{@code state.json}: players, friendships, requests, groups, read positions (written atomically),</li>
+ *   <li>{@code state.json}: players, friendships, requests, groups, read positions, privacy (written atomically),</li>
  *   <li>{@code messages/<conversation>.jsonl}: one message per line, appended; on start the newest
  *       {@link Rules#HISTORY_KEPT} are loaded and longer files are shortened.</li>
- *   <li>{@code accounts.json}: changed limits, punishments, deletions asked for and the names players had,</li>
+ *   <li>{@code accounts.json}: changed limits, punishments, reports, deletions asked for and the names players had,</li>
  *   <li>{@code audit.jsonl}: the protocol of security-relevant actions,</li>
  *   <li>{@code ranks.json} and {@code banned.json}, optional and only read: Lumora ranks for tests,
  *       {@code {"<uuid>": "founder"}}, and accounts that are locked out.</li>
@@ -49,6 +49,9 @@ final class FileStore implements Persistence {
     private final Map<String, Deletion> deletions = new HashMap<>();
     private final Map<String, Map<String, Long>> names = new HashMap<>();
     private long nextSanction = 1;
+    private final List<Report> reports = new ArrayList<>();
+    /** There is a name or a report accounts.json does not have yet. */
+    private boolean unwritten;
     /** Accounts to delete with the next write. */
     private final Set<String> deleted = new HashSet<>();
 
@@ -72,6 +75,9 @@ final class FileStore implements Persistence {
         sanctions.addAll(Js.list(o, "sanctions", s -> new Sanction(Js.num(s, "id", 0), Js.str(s, "uuid", ""), Js.str(s, "kind", ""),
                 Js.str(s, "reason", ""), Js.str(s, "by", null), Js.num(s, "issued", 0), Js.num(s, "expires", 0),
                 Js.num(s, "lifted", 0), Js.str(s, "liftedBy", null))));
+        reports.addAll(Js.list(o, "reports", r -> new Report(Js.num(r, "id", 0), Js.str(r, "reporter", null), Js.str(r, "target", ""),
+                Js.str(r, "reason", ""), Js.str(r, "text", ""), Js.num(r, "created", 0), Js.num(r, "closed", 0), Js.str(r, "closedBy", null),
+                Js.str(r, "note", ""))));
         for (JsonObject x : Js.list(o, "deletions", x -> x)) {
             deletions.put(Js.str(x, "uuid", ""), new Deletion(Js.num(x, "requested", 0), Js.num(x, "due", 0)));
         }
@@ -100,16 +106,20 @@ final class FileStore implements Persistence {
                 .put("sanctions", Js.array(sanctions, s -> Js.obj().put("id", s.id()).put("uuid", s.uuid()).put("kind", s.kind())
                         .put("reason", s.reason()).put("by", s.by()).put("issued", s.issued()).put("expires", s.expires())
                         .put("lifted", s.lifted()).put("liftedBy", s.liftedBy()).json()))
+                .put("reports", Js.array(reports, r -> Js.obj().put("id", r.id()).put("reporter", r.reporter()).put("target", r.target())
+                        .put("reason", r.reason()).put("text", r.text()).put("created", r.created()).put("closed", r.closed())
+                        .put("closedBy", r.closedBy()).put("note", r.note()).json()))
                 .put("deletions", Js.array(List.copyOf(deletions.entrySet()), e -> Js.obj().put("uuid", e.getKey())
                         .put("requested", e.getValue().requested()).put("due", e.getValue().due()).json()))
                 .put("names", n.json()).toString());
+        unwritten = false;
     }
 
     @Override
     public synchronized Accounts accounts() throws IOException {
         long now = System.currentTimeMillis();
         return new Accounts(values("ranks.json"), values("banned.json").keySet(), sanctions.stream().filter(s -> s.inForce(now)).toList(),
-                Map.copyOf(deletions), Map.copyOf(settings));
+                Map.copyOf(deletions), Map.copyOf(settings), PERMISSIONS);
     }
 
     @Override
@@ -161,6 +171,44 @@ final class FileStore implements Persistence {
     }
 
     @Override
+    public synchronized void addReport(Report r) {
+        reports.add(r);
+        unwritten = true;
+    }
+
+    @Override
+    public synchronized List<Report> reports(boolean open, long before, int max) {
+        return reports.stream().filter(r -> r.open() == open && r.id() < before)
+                .sorted(Comparator.comparingLong(Report::id).reversed()).limit(max).toList();
+    }
+
+    @Override
+    public synchronized Report closeReport(long id, String by, String note, long at) throws IOException {
+        for (int i = 0; i < reports.size(); i++) {
+            Report r = reports.get(i);
+            if (r.id() == id && r.open()) {
+                Report closed = new Report(id, r.reporter(), r.target(), r.reason(), r.text(), r.created(), at, by, note);
+                reports.set(i, closed);
+                try {
+                    writeAccounts();
+                } catch (IOException e) {
+                    reports.set(i, r);
+                    throw e;
+                }
+                return closed;
+            }
+        }
+        return null;
+    }
+
+    @Override
+    public synchronized void forgetReports(long time) throws IOException {
+        if (reports.removeIf(r -> !r.open() && r.closed() < time)) {
+            writeAccounts();
+        }
+    }
+
+    @Override
     public synchronized void deleteAccount(String uuid) {
         deleted.add(uuid);
     }
@@ -195,6 +243,9 @@ final class FileStore implements Persistence {
         sanctions.removeIf(s -> uuids.contains(s.uuid()) && (s.kind().equals("warning") || !s.inForce(now)));
         sanctions.replaceAll(s -> new Sanction(s.id(), s.uuid(), s.kind(), s.reason(), uuids.contains(s.by()) ? null : s.by(), s.issued(),
                 s.expires(), s.lifted(), uuids.contains(s.liftedBy()) ? null : s.liftedBy()));
+        reports.removeIf(r -> uuids.contains(r.target()) || uuids.contains(r.reporter()) && !r.open());
+        reports.replaceAll(r -> new Report(r.id(), uuids.contains(r.reporter()) ? null : r.reporter(), r.target(), r.reason(), r.text(),
+                r.created(), r.closed(), uuids.contains(r.closedBy()) ? null : r.closedBy(), r.note()));
         names.keySet().removeAll(uuids);
         deletions.keySet().removeAll(uuids);
         writeAccounts();
@@ -239,7 +290,8 @@ final class FileStore implements Persistence {
                 audits.add(new Audit(Js.num(o, "at", 0), Js.str(o, "action", ""), Js.str(o, "target", null), Js.str(o, "detail", null)));
             }
         });
-        return new Stored(new LinkedHashMap<>(names.getOrDefault(uuid, Map.of())), messages, audits);
+        return new Stored(new LinkedHashMap<>(names.getOrDefault(uuid, Map.of())), messages, audits,
+                reports.stream().filter(r -> uuid.equals(r.reporter())).toList());
     }
 
     private static void each(Path f, Consumer<JsonObject> then) throws IOException {
@@ -281,7 +333,7 @@ final class FileStore implements Persistence {
     }
 
     @Override
-    public State load() throws IOException {
+    public synchronized State load() throws IOException {
         Path f = dir.resolve("state.json");
         State s = Files.isRegularFile(f) ? State.read(Js.object(Files.readString(f, StandardCharsets.UTF_8))) : new State();
         try (DirectoryStream<Path> ds = Files.newDirectoryStream(messagesDir, "*.jsonl")) {
@@ -314,6 +366,14 @@ final class FileStore implements Persistence {
                 }
             }
         }
+        long day = System.currentTimeMillis() - ReportService.DAY;
+        for (Report r : reports) {
+            if (r.open() || r.created() > day) {
+                s.reports.put(r.id(), r);
+            }
+            s.nextReportId = Math.max(s.nextReportId, r.id() + 1);
+        }
+        s.settle();
         return s;
     }
 
@@ -321,18 +381,16 @@ final class FileStore implements Persistence {
     public synchronized Write prepare(State s) {
         s.takeChanged(); // always written as a whole
         String json = s.json().toString();
-        boolean renamed = false;
         for (State.User u : s.users.values()) {
-            renamed |= names.computeIfAbsent(u.uuid, k -> new LinkedHashMap<>()).putIfAbsent(u.name, System.currentTimeMillis()) == null;
+            unwritten |= names.computeIfAbsent(u.uuid, k -> new LinkedHashMap<>()).putIfAbsent(u.name, System.currentTimeMillis()) == null;
         }
-        boolean writeNames = renamed;
         Set<String> gone = new HashSet<>(deleted);
         return () -> {
             synchronized (this) {
                 writeAtomically(dir.resolve("state.json"), json);
                 delete(gone);
                 deleted.removeAll(gone);
-                if (writeNames) {
+                if (unwritten) { // still so after a failure
                     writeAccounts();
                 }
             }

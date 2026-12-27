@@ -90,10 +90,15 @@ interface Persistence extends AutoCloseable {
      * @param sanctions those in force
      * @param deletions uuid to the deletion the account asked for
      * @param settings  limits that differ from the standard, unchecked
+     * @param permissions role to what it may do here ({@code lumora.social.*})
      */
     record Accounts(Map<String, String> ranks, Set<String> banned, List<Sanction> sanctions, Map<String, Deletion> deletions,
-                    Map<String, Long> settings) {
+                    Map<String, Long> settings, Map<String, Set<String>> permissions) {
     }
+
+    /** What the roles may do without a database that says so; the same as in the migrations. */
+    Map<String, Set<String>> PERMISSIONS = Map.of("team", Set.of(AccountApi.MODERATE),
+            "founder", Set.of(AccountApi.MODERATE, AccountApi.SETTINGS));
 
     /**
      * The administrator changes ranks and bans in the store while the server runs ({@code --set-role}, {@code --ban}), so
@@ -101,7 +106,7 @@ interface Persistence extends AutoCloseable {
      * below that writes at once: it is stored when the method returns.
      */
     default Accounts accounts() throws IOException {
-        return new Accounts(Map.of(), Set.of(), List.of(), Map.of(), Map.of());
+        return new Accounts(Map.of(), Set.of(), List.of(), Map.of(), Map.of(), PERMISSIONS);
     }
 
     /** @param value null for the standard */
@@ -124,6 +129,38 @@ interface Persistence extends AutoCloseable {
         throw new UnsupportedOperationException();
     }
 
+    /**
+     * Something a player told the moderation about another one.
+     *
+     * @param reporter null if that account is gone
+     * @param closed   when a moderator dealt with it, 0 while it is open
+     */
+    record Report(long id, String reporter, String target, String reason, String text, long created, long closed, String closedBy,
+                  String note) {
+        boolean open() {
+            return closed == 0;
+        }
+    }
+
+    /** A new one, stored with the next {@link #prepare}. Called under the hub's lock. */
+    default void addReport(Report r) {
+        throw new UnsupportedOperationException();
+    }
+
+    /** Newest first, only ids below {@code before}. */
+    default List<Report> reports(boolean open, long before, int max) throws IOException {
+        throw new UnsupportedOperationException();
+    }
+
+    /** Null if there is no open one with this id. */
+    default Report closeReport(long id, String by, String note, long at) throws IOException {
+        throw new UnsupportedOperationException();
+    }
+
+    /** Removes reports that were closed before {@code time}. */
+    default void forgetReports(long time) throws IOException {
+    }
+
     default void addDeletion(String uuid, Deletion d) throws IOException {
         throw new UnsupportedOperationException();
     }
@@ -134,8 +171,8 @@ interface Persistence extends AutoCloseable {
 
     /**
      * Deletes everything about an account and its deletion job with the next {@link #prepare}, after the changes of the
-     * state: all of it or nothing. Punishments in force stay, entries of the protocol lose the account. Called under the
-     * hub's lock, after the account is gone from the state.
+     * state: all of it or nothing. Punishments in force stay, entries of the protocol and open reports of the account lose it.
+     * Called under the hub's lock, after the account is gone from the state.
      */
     default void deleteAccount(String uuid) {
         throw new UnsupportedOperationException();
@@ -154,8 +191,9 @@ interface Persistence extends AutoCloseable {
      *
      * @param names    every name it was seen with, and since when
      * @param messages all of its own ones, also those the state does not keep
+     * @param reports  those it made
      */
-    record Stored(Map<String, Long> names, List<ChatMessage> messages, List<Audit> audits) {
+    record Stored(Map<String, Long> names, List<ChatMessage> messages, List<Audit> audits, List<Report> reports) {
     }
 
     /** Called off the hub's lock; may take a while but never holds up saving. */

@@ -3,7 +3,11 @@ package dev.lumora.social.server;
 import dev.lumora.social.Conv;
 import dev.lumora.social.Rules;
 import dev.lumora.social.model.ChatMessage;
+import dev.lumora.social.model.Folder;
+import dev.lumora.social.model.FriendMeta;
+import dev.lumora.social.model.Privacy;
 import dev.lumora.social.model.Role;
+import dev.lumora.social.model.StatusText;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -20,6 +24,7 @@ import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
+import java.util.EnumMap;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Iterator;
@@ -30,6 +35,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Properties;
 import java.util.Set;
+import java.util.TreeMap;
 import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
 
@@ -53,7 +59,7 @@ import java.util.concurrent.TimeUnit;
 final class PgStore implements Persistence {
     /** Migrations in order; each runs once, inside a transaction. */
     private static final String[] MIGRATIONS = {"V1__init.sql", "V2__releases.sql", "V3__launcher.sql", "V4__addons.sql",
-            "V5__message_ids.sql", "V6__foundation.sql"};
+            "V5__message_ids.sql", "V6__foundation.sql", "V7__friends_status_privacy.sql"};
     /** Parts of a full comparison; the hub asks for one every ten seconds. */
     private static final int CHECKS = 60;
     /** Exports read a lot, each on a connection of its own. */
@@ -99,9 +105,11 @@ final class PgStore implements Persistence {
         final Set<String> convDeletes = new HashSet<>();
         final Set<String> accountDeletes = new HashSet<>();
         final List<Object[]> audits = new ArrayList<>();
+        final List<Report> reports = new ArrayList<>();
 
         boolean isEmpty() {
-            return inserts.isEmpty() && updates.isEmpty() && convDeletes.isEmpty() && accountDeletes.isEmpty() && audits.isEmpty();
+            return inserts.isEmpty() && updates.isEmpty() && convDeletes.isEmpty() && accountDeletes.isEmpty() && audits.isEmpty()
+                    && reports.isEmpty();
         }
     }
 
@@ -347,11 +355,13 @@ final class PgStore implements Persistence {
             Connection c = connection();
             State s = new State();
             try (Statement st = c.createStatement()) {
-                try (ResultSet rs = st.executeQuery("SELECT uuid, name, first_seen, last_seen FROM users")) {
+                try (ResultSet rs = st.executeQuery("SELECT uuid, name, first_seen, last_seen, last_visible, next_folder FROM users")) {
                     while (rs.next()) {
                         State.User u = new State.User(rs.getString(1).strip(), rs.getString(2));
                         u.firstSeen = rs.getLong(3);
                         u.lastSeen = rs.getLong(4);
+                        u.lastVisible = rs.getLong(5);
+                        u.nextFolder = Math.max(1, rs.getInt(6));
                         s.users.put(u.uuid, u);
                     }
                 }
@@ -364,6 +374,13 @@ final class PgStore implements Persistence {
                     }
                 }
                 pairs(st, "SELECT from_uuid, to_uuid, created FROM friend_requests", s.requests);
+                // one without an end was made by a server that knew none
+                pairs(st, "SELECT from_uuid, to_uuid, COALESCE(expires, created + " + FriendService.requestMs + ") FROM friend_requests",
+                        s.requestEnds);
+                pairs(st, "SELECT from_uuid, to_uuid, until FROM friend_request_cooldowns", s.cooldowns);
+                loadSorting(st, s);
+                loadPrivacy(st, s);
+                loadReports(st, s);
                 pairs(st, "SELECT blocker, blocked, created FROM blocked_users", s.blocks);
                 try (ResultSet rs = st.executeQuery("SELECT id, name, description, icon, color, owner, created FROM user_groups")) {
                     while (rs.next()) {
@@ -400,7 +417,7 @@ final class PgStore implements Persistence {
                         conversations.add(rs.getString(1));
                     }
                 }
-                try (ResultSet rs = st.executeQuery("SELECT conv, uuid, last_read, muted FROM conversation_members")) {
+                try (ResultSet rs = st.executeQuery("SELECT conv, uuid, last_read, muted, shown_read FROM conversation_members")) {
                     while (rs.next()) {
                         String conv = rs.getString(1);
                         String uuid = rs.getString(2).strip();
@@ -409,6 +426,9 @@ final class PgStore implements Persistence {
                         }
                         if (rs.getBoolean(4)) {
                             s.muted.computeIfAbsent(uuid, k -> new HashSet<>()).add(conv);
+                        }
+                        if (rs.getLong(5) >= 0) {
+                            s.shownReads.computeIfAbsent(uuid, k -> new HashMap<>()).put(conv, rs.getLong(5));
                         }
                     }
                 }
@@ -451,6 +471,7 @@ final class PgStore implements Persistence {
             written.clear();
             written.putAll(snapshot(s));
             known = ids(written.keySet());
+            s.settle();
             return s;
         } catch (SQLException e) {
             rollbackQuietly();
@@ -462,6 +483,78 @@ final class PgStore implements Persistence {
         try (ResultSet rs = st.executeQuery(sql)) {
             while (rs.next()) {
                 into.computeIfAbsent(rs.getString(1).strip(), k -> new HashMap<>()).put(rs.getString(2).strip(), rs.getLong(3));
+            }
+        }
+    }
+
+    private static void loadSorting(Statement st, State s) throws SQLException {
+        // left by a server that ended a friendship without knowing of it
+        st.executeUpdate("DELETE FROM friend_meta m WHERE NOT EXISTS (SELECT 1 FROM friendships f "
+                + "WHERE f.user_a = LEAST(m.owner, m.friend) AND f.user_b = GREATEST(m.owner, m.friend))");
+        try (ResultSet rs = st.executeQuery("SELECT owner, id, position, color, icon FROM friend_folders")) {
+            while (rs.next()) {
+                Folder f = new Folder(rs.getInt(2), rs.getInt(3), rs.getInt(4), rs.getString(5));
+                s.folders.computeIfAbsent(rs.getString(1).strip(), k -> new TreeMap<>()).put(f.id, f);
+            }
+        }
+        Map<String, List<Integer>> in = new HashMap<>();
+        try (ResultSet rs = st.executeQuery("SELECT owner, friend, folder FROM friend_folder_members ORDER BY folder")) {
+            while (rs.next()) {
+                in.computeIfAbsent(rs.getString(1) + rs.getString(2), k -> new ArrayList<>()).add(rs.getInt(3));
+            }
+        }
+        try (ResultSet rs = st.executeQuery("SELECT owner, friend, favorite, pinned, position, color FROM friend_meta")) {
+            while (rs.next()) {
+                s.metas.computeIfAbsent(rs.getString(1).strip(), k -> new HashMap<>()).put(rs.getString(2).strip(),
+                        new FriendMeta(rs.getBoolean(3), rs.getBoolean(4), rs.getInt(5), rs.getInt(6),
+                                in.getOrDefault(rs.getString(1) + rs.getString(2), List.of())));
+            }
+        }
+    }
+
+    /** Keys only a newer server knows are left alone: nobody asks for them. */
+    private static void loadPrivacy(Statement st, State s) throws SQLException {
+        try (ResultSet rs = st.executeQuery("SELECT uuid, key, level FROM user_privacy")) {
+            while (rs.next()) {
+                Privacy.Key key = Privacy.Key.of(rs.getString(2));
+                if (key != null) {
+                    s.levels.computeIfAbsent(rs.getString(1).strip(), k -> new EnumMap<>(Privacy.Key.class))
+                            .put(key, State.stored(key, rs.getString(3)));
+                }
+            }
+        }
+        try (ResultSet rs = st.executeQuery("SELECT uuid, player, key, allowed FROM user_privacy_exceptions")) {
+            while (rs.next()) {
+                Privacy.Key key = Privacy.Key.of(rs.getString(3));
+                if (key != null) {
+                    s.exceptions.computeIfAbsent(rs.getString(1).strip(), k -> new HashMap<>())
+                            .computeIfAbsent(rs.getString(2).strip(), k -> new EnumMap<>(Privacy.Key.class)).put(key, rs.getBoolean(4));
+                }
+            }
+        }
+        try (ResultSet rs = st.executeQuery("SELECT uuid, text, emoji, until, shown_text, shown_emoji, shown_until FROM user_status")) {
+            while (rs.next()) {
+                s.statuses.put(rs.getString(1).strip(), new State.Status(text(rs, 2), text(rs, 5)));
+            }
+        }
+    }
+
+    private static StatusText text(ResultSet rs, int column) throws SQLException {
+        StatusText t = new StatusText(rs.getString(column), rs.getString(column + 1), rs.getLong(column + 2));
+        return t.isEmpty() ? null : t;
+    }
+
+    private static void loadReports(Statement st, State s) throws SQLException {
+        try (ResultSet rs = st.executeQuery(REPORTS + "WHERE status = 'open' OR created > " + (System.currentTimeMillis() - ReportService.DAY))) {
+            while (rs.next()) {
+                Report r = report(rs);
+                s.reports.put(r.id(), r);
+            }
+        }
+        try (ResultSet rs = st.executeQuery("SELECT GREATEST((SELECT COALESCE(MAX(id), 0) + 1 FROM user_reports), "
+                + "(SELECT value FROM counters WHERE name = 'next_report_id'))")) {
+            if (rs.next()) {
+                s.nextReportId = Math.max(1, rs.getLong(1));
             }
         }
     }
@@ -508,8 +601,14 @@ final class PgStore implements Persistence {
             }
             List<Sanction> sanctions = query(db, SANCTIONS + "WHERE lifted IS NULL AND (expires IS NULL OR expires > ?)",
                     PgStore::sanction, System.currentTimeMillis());
+            Map<String, Set<String>> permissions = new HashMap<>();
+            try (ResultSet r = st.executeQuery("SELECT role, permission FROM role_permissions WHERE permission LIKE 'lumora.social.%'")) {
+                while (r.next()) {
+                    permissions.computeIfAbsent(r.getString(1), k -> new HashSet<>()).add(r.getString(2));
+                }
+            }
             db.commit();
-            return new Accounts(ranks, banned, sanctions, deletions, settings);
+            return new Accounts(ranks, banned, sanctions, deletions, settings, permissions);
         } catch (SQLException e) {
             rollbackQuietly();
             throw new IOException(e.getMessage(), e);
@@ -628,6 +727,59 @@ final class PgStore implements Persistence {
         transaction(c -> update(c, "DELETE FROM deletion_jobs WHERE uuid = ?", uuid));
     }
 
+    private static final String REPORT = "id, reporter, target, reason, text, created, closed, closed_by, note";
+    private static final String REPORTS = "SELECT " + REPORT + " FROM user_reports ";
+
+    private static Report report(ResultSet rs) throws SQLException {
+        return new Report(rs.getLong(1), strip(rs.getString(2)), rs.getString(3).strip(), rs.getString(4), rs.getString(5), rs.getLong(6),
+                rs.getLong(7), strip(rs.getString(8)), rs.getString(9));
+    }
+
+    @Override
+    public void addReport(Report r) {
+        synchronized (lock) {
+            queue.reports.add(r);
+        }
+    }
+
+    private static void writeReports(Connection c, List<Report> reports, boolean single) throws SQLException {
+        if (reports.isEmpty()) {
+            return;
+        }
+        long next = 0;
+        try (Rows r = new Rows(c, "user_reports", "INSERT INTO user_reports (id, reporter, target, reason, text, created) "
+                + "VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (id) DO NOTHING", single)) {
+            for (Report x : reports) {
+                int i = 1;
+                for (Object v : new Object[]{x.id(), x.reporter(), x.target(), x.reason(), x.text(), x.created()}) {
+                    set(r.ps, i++, v);
+                }
+                r.add();
+                next = Math.max(next, x.id() + 1);
+            }
+            r.send();
+        }
+        update(c, "UPDATE counters SET value = GREATEST(value, ?) WHERE name = 'next_report_id'", next);
+    }
+
+    @Override
+    public List<Report> reports(boolean open, long before, int max) throws IOException {
+        return transaction(c -> query(c, REPORTS + "WHERE status = ? AND id < ? ORDER BY id DESC LIMIT ?", PgStore::report,
+                open ? "open" : "closed", before, max));
+    }
+
+    @Override
+    public Report closeReport(long id, String by, String note, long at) throws IOException {
+        List<Report> closed = transaction(c -> query(c, "UPDATE user_reports SET status = 'closed', closed = ?, closed_by = ?, note = ? "
+                + "WHERE id = ? AND status = 'open' RETURNING " + REPORT, PgStore::report, at, by, note, id));
+        return closed.isEmpty() ? null : closed.get(0);
+    }
+
+    @Override
+    public void forgetReports(long time) throws IOException {
+        transaction(c -> update(c, "DELETE FROM user_reports WHERE status = 'closed' AND closed < ?", time));
+    }
+
     /** What is left once a punishment is over; {@code ?} is the time. */
     private static final String OVER = "(kind = 'warning' OR lifted IS NOT NULL OR expires <= ?)";
 
@@ -657,8 +809,9 @@ final class PgStore implements Persistence {
                     + "WHERE sender = ? ORDER BY id", PgStore::message, uuid);
             List<Audit> audits = query(c, "SELECT at, action, target, detail FROM audit_logs WHERE actor = ? ORDER BY id",
                     rs -> new Audit(rs.getLong(1), rs.getString(2), rs.getString(3), rs.getString(4)), uuid);
+            List<Report> reports = query(c, REPORTS + "WHERE reporter = ? ORDER BY id", PgStore::report, uuid);
             c.commit();
-            return new Stored(names, messages, audits);
+            return new Stored(names, messages, audits, reports);
         } catch (SQLException e) {
             throw new IOException("Database: " + e.getMessage(), e);
         } finally {
@@ -785,6 +938,7 @@ final class PgStore implements Persistence {
             q.convDeletes.addAll(queue.convDeletes);
             q.accountDeletes.addAll(queue.accountDeletes);
             q.audits.addAll(queue.audits);
+            q.reports.addAll(queue.reports);
             if (q.audits.size() > AUDITS_MAX) {
                 q.audits.subList(0, q.audits.size() - AUDITS_MAX).clear();
             }
@@ -969,9 +1123,9 @@ final class PgStore implements Persistence {
         }
         newConvs.removeAll(conversations);
         // parents first: players, groups, conversations
-        upsert(c, d, single, "users", "INSERT INTO users (uuid, name, first_seen, last_seen) VALUES (?, ?, ?, ?) "
-                + "ON CONFLICT (uuid) DO UPDATE SET name = EXCLUDED.name, first_seen = EXCLUDED.first_seen, "
-                + "last_seen = EXCLUDED.last_seen", 1);
+        upsert(c, d, single, "users", "INSERT INTO users (uuid, name, first_seen, last_seen, last_visible, next_folder) VALUES "
+                + "(?, ?, ?, ?, ?, ?) ON CONFLICT (uuid) DO UPDATE SET name = EXCLUDED.name, first_seen = EXCLUDED.first_seen, "
+                + "last_seen = EXCLUDED.last_seen, last_visible = EXCLUDED.last_visible, next_folder = EXCLUDED.next_folder", 1);
         insertNames(c, d.names, single);
         upsert(c, d, single, "groups", "INSERT INTO user_groups (id, name, description, icon, color, owner, created) VALUES "
                 + "(?, ?, ?, ?, ?, ?, ?) ON CONFLICT (id) DO UPDATE SET name = EXCLUDED.name, description = "
@@ -985,10 +1139,19 @@ final class PgStore implements Persistence {
         delete(c, d, single, "members", "DELETE FROM group_members WHERE group_id = ? AND uuid = ?", 2);
         delete(c, d, single, "convMembers", "DELETE FROM conversation_members WHERE conv = ? AND uuid = ?", 2);
         delete(c, d, single, "settings", "DELETE FROM user_settings WHERE uuid = ?", 1);
+        delete(c, d, single, "cooldowns", "DELETE FROM friend_request_cooldowns WHERE from_uuid = ? AND to_uuid = ?", 2);
+        delete(c, d, single, "folderMembers", "DELETE FROM friend_folder_members WHERE owner = ? AND friend = ? AND folder = CAST(? AS INTEGER)", 3);
+        delete(c, d, single, "metas", "DELETE FROM friend_meta WHERE owner = ? AND friend = ?", 2);
+        delete(c, d, single, "folders", "DELETE FROM friend_folders WHERE owner = ? AND id = CAST(? AS INTEGER)", 2);
+        delete(c, d, single, "levels", "DELETE FROM user_privacy WHERE uuid = ? AND key = ?", 2);
+        delete(c, d, single, "exceptions", "DELETE FROM user_privacy_exceptions WHERE uuid = ? AND player = ? AND key = ?", 3);
+        delete(c, d, single, "statuses", "DELETE FROM user_status WHERE uuid = ?", 1);
         upsert(c, d, single, "friendships", "INSERT INTO friendships (user_a, user_b, since) VALUES (?, ?, ?) "
                 + "ON CONFLICT (user_a, user_b) DO UPDATE SET since = EXCLUDED.since", 2);
-        upsert(c, d, single, "requests", "INSERT INTO friend_requests (from_uuid, to_uuid, created) VALUES (?, ?, ?) "
-                + "ON CONFLICT (from_uuid, to_uuid) DO UPDATE SET created = EXCLUDED.created", 2);
+        upsert(c, d, single, "requests", "INSERT INTO friend_requests (from_uuid, to_uuid, created, expires) VALUES (?, ?, ?, NULLIF(?, 0)) "
+                + "ON CONFLICT (from_uuid, to_uuid) DO UPDATE SET created = EXCLUDED.created, expires = EXCLUDED.expires", 2);
+        upsert(c, d, single, "cooldowns", "INSERT INTO friend_request_cooldowns (from_uuid, to_uuid, until) VALUES (?, ?, ?) "
+                + "ON CONFLICT (from_uuid, to_uuid) DO UPDATE SET until = EXCLUDED.until", 2);
         upsert(c, d, single, "blocks", "INSERT INTO blocked_users (blocker, blocked, created) VALUES (?, ?, ?) "
                 + "ON CONFLICT (blocker, blocked) DO UPDATE SET created = EXCLUDED.created", 2);
         upsert(c, d, single, "roles", "INSERT INTO group_roles (group_id, role_id, name, icon, color, manage, position) VALUES "
@@ -997,11 +1160,27 @@ final class PgStore implements Persistence {
         upsert(c, d, single, "members", "INSERT INTO group_members (group_id, uuid, role, joined, position) VALUES (?, ?, ?, ?, ?) "
                 + "ON CONFLICT (group_id, uuid) DO UPDATE SET role = EXCLUDED.role, joined = EXCLUDED.joined, "
                 + "position = EXCLUDED.position", 2);
-        upsert(c, d, single, "convMembers", "INSERT INTO conversation_members (conv, uuid, last_read, muted) VALUES (?, ?, ?, ?) "
-                + "ON CONFLICT (conv, uuid) DO UPDATE SET last_read = EXCLUDED.last_read, muted = EXCLUDED.muted", 2);
+        upsert(c, d, single, "convMembers", "INSERT INTO conversation_members (conv, uuid, last_read, muted, shown_read) VALUES "
+                + "(?, ?, ?, ?, ?) ON CONFLICT (conv, uuid) DO UPDATE SET last_read = EXCLUDED.last_read, muted = EXCLUDED.muted, "
+                + "shown_read = EXCLUDED.shown_read", 2);
         upsert(c, d, single, "settings", "INSERT INTO user_settings (uuid, request_policy, presence_mode, updated, show_badge) VALUES "
                 + "(?, ?, ?, ?, ?) ON CONFLICT (uuid) DO UPDATE SET request_policy = EXCLUDED.request_policy, "
                 + "presence_mode = EXCLUDED.presence_mode, updated = EXCLUDED.updated, show_badge = EXCLUDED.show_badge", 1);
+        upsert(c, d, single, "folders", "INSERT INTO friend_folders (owner, id, position, color, icon) VALUES (?, CAST(? AS INTEGER), ?, ?, ?) "
+                + "ON CONFLICT (owner, id) DO UPDATE SET position = EXCLUDED.position, color = EXCLUDED.color, icon = EXCLUDED.icon", 2);
+        upsert(c, d, single, "metas", "INSERT INTO friend_meta (owner, friend, favorite, pinned, position, color) VALUES (?, ?, ?, ?, ?, ?) "
+                + "ON CONFLICT (owner, friend) DO UPDATE SET favorite = EXCLUDED.favorite, pinned = EXCLUDED.pinned, "
+                + "position = EXCLUDED.position, color = EXCLUDED.color", 2);
+        upsert(c, d, single, "folderMembers", "INSERT INTO friend_folder_members (owner, friend, folder) VALUES (?, ?, CAST(? AS INTEGER)) "
+                + "ON CONFLICT (owner, friend, folder) DO NOTHING", 3);
+        upsert(c, d, single, "levels", "INSERT INTO user_privacy (uuid, key, level) VALUES (?, ?, ?) "
+                + "ON CONFLICT (uuid, key) DO UPDATE SET level = EXCLUDED.level", 2);
+        upsert(c, d, single, "exceptions", "INSERT INTO user_privacy_exceptions (uuid, player, key, allowed) VALUES (?, ?, ?, ?) "
+                + "ON CONFLICT (uuid, player, key) DO UPDATE SET allowed = EXCLUDED.allowed", 3);
+        upsert(c, d, single, "statuses", "INSERT INTO user_status (uuid, text, emoji, until, shown_text, shown_emoji, shown_until) VALUES "
+                + "(?, ?, ?, ?, ?, ?, ?) ON CONFLICT (uuid) DO UPDATE SET text = EXCLUDED.text, emoji = EXCLUDED.emoji, until = EXCLUDED.until, "
+                + "shown_text = EXCLUDED.shown_text, shown_emoji = EXCLUDED.shown_emoji, shown_until = EXCLUDED.shown_until", 1);
+        writeReports(c, q.reports, single);
         writeMessages(c, q, refused, single);
         if (nextId != writtenNextId) {
             update(c, "UPDATE counters SET value = ? WHERE name = 'next_message_id'", nextId);
@@ -1042,6 +1221,9 @@ final class PgStore implements Persistence {
             update(c, "UPDATE account_sanctions SET issued_by = NULL WHERE issued_by = ?", uuid);
             update(c, "UPDATE account_sanctions SET lifted_by = NULL WHERE lifted_by = ?", uuid);
             update(c, "UPDATE settings_global SET changed_by = NULL WHERE changed_by = ?", uuid);
+            // an open report is still to be looked at, without the reporter; those about the account go with it
+            update(c, "DELETE FROM user_reports WHERE reporter = ? AND status = 'closed'", uuid);
+            update(c, "UPDATE user_reports SET closed_by = NULL WHERE closed_by = ?", uuid);
             // the detail of a login and of everything the release service writes can be the name
             update(c, "UPDATE audit_logs SET detail = NULL WHERE actor = ? AND action ~ '^(login$|launcher_|addon_|build_)'", uuid);
             update(c, "UPDATE audit_logs SET actor = NULL WHERE actor = ?", uuid);
@@ -1237,14 +1419,20 @@ final class PgStore implements Persistence {
             return rows;
         }
         switch (k.part()) {
-            case USER -> rows.put(new Row("users", id), List.of(u.name, u.firstSeen, u.lastSeen));
+            case USER -> rows.put(new Row("users", id), List.of(u.name, u.firstSeen, u.lastSeen, u.lastVisible, u.nextFolder));
             case RELATIONS -> {
                 s.friends.getOrDefault(id, Map.of()).forEach((b, since) -> {
                     if (id.compareTo(b) < 0 && s.users.containsKey(b)) { // stored once, with the smaller uuid
                         rows.put(new Row("friendships", id + "|" + b), List.of(since));
                     }
                 });
-                pairRows(s, id, s.requests, "requests", rows);
+                Map<String, Long> ends = s.requestEnds.getOrDefault(id, Map.of());
+                s.requests.getOrDefault(id, Map.of()).forEach((b, at) -> {
+                    if (!id.equals(b) && s.users.containsKey(b)) {
+                        rows.put(new Row("requests", id + "|" + b), List.of(at, ends.getOrDefault(b, 0L)));
+                    }
+                });
+                pairRows(s, id, s.cooldowns, "cooldowns", rows);
                 pairRows(s, id, s.blocks, "blocks", rows);
             }
             case READS -> {
@@ -1255,7 +1443,8 @@ final class PgStore implements Persistence {
                 for (String conv : convs) {
                     long read = reads.getOrDefault(conv, 0L);
                     if ((read > 0 || muted.contains(conv)) && (Conv.isDm(conv) || Conv.isGroup(conv))) {
-                        rows.put(new Row("convMembers", conv + "|" + id), List.of(read, muted.contains(conv)));
+                        rows.put(new Row("convMembers", conv + "|" + id), List.of(read, muted.contains(conv),
+                                s.shownReads.getOrDefault(id, Map.of()).getOrDefault(conv, -1L)));
                     }
                 }
             }
@@ -1263,6 +1452,35 @@ final class PgStore implements Persistence {
                 State.Settings x = s.settings.get(id);
                 if (x != null) {
                     rows.put(new Row("settings", id), List.of(x.requestPolicy, x.presenceMode, x.updated, x.showBadge));
+                }
+            }
+            case META -> {
+                Map<Integer, Folder> folders = s.foldersOf(id);
+                folders.forEach((n, f) -> rows.put(new Row("folders", id + "|" + n), List.of(f.position, f.color, f.icon)));
+                s.metas.getOrDefault(id, Map.of()).forEach((b, m) -> {
+                    if (s.users.containsKey(b)) {
+                        rows.put(new Row("metas", id + "|" + b), List.of(m.favorite, m.pinned, m.position, m.color));
+                        m.folders.stream().filter(folders::containsKey)
+                                .forEach(n -> rows.put(new Row("folderMembers", id + "|" + b + "|" + n), List.of()));
+                    }
+                });
+            }
+            case PRIVACY -> {
+                s.levels.getOrDefault(id, Map.of()).forEach((key, l) -> rows.put(new Row("levels", id + "|" + key.id), List.of(l.id)));
+                s.exceptions.getOrDefault(id, Map.of()).forEach((b, rules) -> {
+                    if (s.users.containsKey(b)) {
+                        rules.forEach((key, allow) -> rows.put(new Row("exceptions", id + "|" + b + "|" + key.id), List.of(allow)));
+                    }
+                });
+            }
+            case STATUS -> {
+                State.Status x = s.statuses.get(id);
+                if (x != null) {
+                    List<Object> values = new ArrayList<>();
+                    for (StatusText t : new StatusText[]{x.own(), x.shown()}) {
+                        values.addAll(t == null ? List.of("", "", 0L) : List.of(t.text, t.emoji, t.until));
+                    }
+                    rows.put(new Row("statuses", id), values);
                 }
             }
             default -> throw new IllegalArgumentException(k.toString());

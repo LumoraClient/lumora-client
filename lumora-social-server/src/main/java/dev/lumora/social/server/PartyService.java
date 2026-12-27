@@ -64,7 +64,8 @@ final class PartyService {
             throw new Hub.Refusal("party.self");
         }
         State.User u = hub.state.users.get(other);
-        if (u == null) {
+        // whoever may neither invite the player nor know of the account hears the same as if there were none
+        if (u == null || !hub.privacy.mayInviteToParty(me, other) && !hub.privacy.friends(me, other) && !hub.privacy.seesProfile(me, other)) {
             throw new Hub.Refusal("player.unknown");
         }
         PartyRec p = partyOf(me);
@@ -74,7 +75,7 @@ final class PartyService {
         if (p != null && p.members.contains(other)) {
             throw new Hub.Refusal("party.already_member", u.name);
         }
-        // offline, invisible and blocked get the same answer: it must not tell which of them it is
+        // offline, invisible, blocked and not allowed get the same answer: it must not tell which of them it is
         if (!hub.online(other) || !hub.privacy.mayInviteToParty(me, other)) {
             throw new Hub.Refusal("party.unavailable", u.name);
         }
@@ -206,12 +207,33 @@ final class PartyService {
         }
     }
 
-    /** A player went offline: invitations to them end. */
-    void dropInvites(String uuid) {
+    /** A player went offline or became invisible: leaves the party, and invitations to them end. */
+    void gone(String uuid) {
+        leave(uuid);
+        dropInvites(uuid);
+    }
+
+    /** A player set who may invite them: the invitations of others end. */
+    void recheck(String uuid) {
         for (PartyRec p : new ArrayList<>(parties.values())) {
-            if (p.invited.remove(uuid) != null && !dissolveIfAlone(p)) {
-                send(p);
+            if (p.invited.containsKey(uuid) && !hub.privacy.mayInviteToParty(p.leader, uuid)) {
+                withdraw(p, uuid);
             }
+        }
+    }
+
+    private void dropInvites(String uuid) {
+        boolean any = false;
+        for (PartyRec p : new ArrayList<>(parties.values())) {
+            if (p.invited.remove(uuid) != null) {
+                any = true;
+                if (!dissolveIfAlone(p)) {
+                    send(p);
+                }
+            }
+        }
+        if (any) {
+            sendInvites(uuid);
         }
     }
 
@@ -284,7 +306,7 @@ final class PartyService {
         }
     }
 
-    void sendInvites(String uuid) {
+    private void sendInvites(String uuid) {
         hub.sendTo(uuid, Js.op("party.invites").put("invites", invitesJson(uuid)).toString());
     }
 }
