@@ -30,7 +30,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * What the privacy settings do to what others are told and may do, over the protocol: every key with every level and
- * exception, for a friend, a friend of a friend and a stranger. {@link PrivacyTest} has the rules alone.
+ * exception, for a friend, a friend of a friend and a stranger. {@link PrivacyMatrixTest} has the rules alone.
  */
 @Timeout(240)
 class PrivacyEffectTest {
@@ -60,6 +60,9 @@ class PrivacyEffectTest {
     private final List<TestPlayer> open = new ArrayList<>();
     private final Map<Viewer, TestPlayer> viewers = new LinkedHashMap<>();
     private TestPlayer target;
+    /** What {@link #each} has set. */
+    private Privacy.Level level;
+    private Boolean exception;
 
     @BeforeAll
     static void quiet() {
@@ -121,7 +124,9 @@ class PrivacyEffectTest {
     private void each(Privacy.Key k, List<Viewer> who, Check check) throws Exception {
         for (Privacy.Level l : k.levels) {
             level(k, l);
+            level = l;
             for (Boolean allow : Arrays.asList(null, true, false)) {
+                exception = allow;
                 for (Viewer v : who) {
                     exception(v, k, allow);
                 }
@@ -176,7 +181,9 @@ class PrivacyEffectTest {
         each(Privacy.Key.ONLINE, ALL, (v, by, allowed, what) -> {
             JsonObject card = card(v, by, what);
             assertEquals(allowed, presence(card).online(), what + ": " + card);
-            assertEquals(allowed, by.ok("{'op':'lumora.who','uuids':['" + TARGET.uuid + "']}").toString().contains(TARGET.uuid), what);
+            // the badge in the game is for everybody as long as the state is not hidden from everybody or from this player
+            assertEquals(exception != null ? exception : level != Privacy.Level.NOBODY,
+                    by.ok("{'op':'lumora.who','uuids':['" + TARGET.uuid + "']}").toString().contains(TARGET.uuid), what);
             assertEquals(allowed || v == Viewer.FRIEND, card.has("presence"), what + ": only friends are told offline");
         });
     }
@@ -270,7 +277,7 @@ class PrivacyEffectTest {
         // it takes both
         TestPlayer friend = viewers.get(Viewer.FRIEND);
         friend.ok("{'op':'privacy.set','key':'friend_list','level':'nobody'}");
-        assertEquals(0, friend.card(TARGET).getAsJsonArray("mutual").size());
+        assertFalse(friend.card(TARGET).toString().contains(BRIDGE.uuid));
     }
 
     // ------------------------------------------------------------------ what is allowed
@@ -377,7 +384,7 @@ class PrivacyEffectTest {
             assertFalse(presence(card).online(), card.toString());
             assertFalse(card.has("presence"), "a friend would see: offline");
             assertTrue(Js.obj(card, "statusText") == null && Js.num(card, "lastSeen", 0) == 0, card.toString());
-            assertEquals(0, card.getAsJsonArray("mutual").size());
+            assertFalse(card.toString().contains(BRIDGE.uuid), card.toString());
             assertEquals("party.unavailable", by.code("{'op':'party.invite','uuid':'" + other.uuid + "'}"));
             assertFalse(by.ok("{'op':'lumora.who','uuids':['" + other.uuid + "']}").toString().contains(other.uuid));
             assertFalse("ok".equals(by.code("{'op':'msg.send','conv':'" + Conv.dm(friend.profile.uuid, TARGET.uuid) + "','text':'x','nonce':'b'}")));
