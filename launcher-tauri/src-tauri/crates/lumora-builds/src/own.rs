@@ -66,13 +66,27 @@ impl ReleaseApi {
     /// what was asked but its answer says nothing readable.
     pub async fn own(&self, uuid: &str, what: Own) -> Result<Option<Box<RawValue>>> {
         let (max, time) = what.limits();
-        tokio::time::timeout(time, self.ask(uuid, what, max)).await.map_err(|_| Error::Network("no answer".into()))?
+        let (method, path) = what.route();
+        let answer = self.ask(uuid, method, path, None, matches!(what, Own::Delete | Own::Keep), max);
+        tokio::time::timeout(time, answer).await.map_err(|_| Error::Network("no answer".into()))?
     }
 
-    async fn ask(&self, uuid: &str, what: Own, max: usize) -> Result<Option<Box<RawValue>>> {
+    /// `changes`: the request does something on the server, not only ask.
+    pub(crate) async fn ask(
+        &self,
+        uuid: &str,
+        method: Method,
+        path: &str,
+        json: Option<&serde_json::Value>,
+        changes: bool,
+        max: usize,
+    ) -> Result<Option<Box<RawValue>>> {
         let token = self.token_of(uuid).ok_or(Error::NotSignedIn)?;
-        let (method, path) = what.route();
-        let res = send(self.request(method, path)?.bearer_auth(&token)).await?;
+        let mut request = self.request(method, path)?.bearer_auth(&token);
+        if let Some(json) = json {
+            request = request.json(json);
+        }
+        let res = send(request).await?;
         match res.status().as_u16() {
             200..=299 => {}
             401 => {
@@ -82,10 +96,10 @@ impl ReleaseApi {
             _ => return Err(refusal(res).await),
         }
         let answer = body(res, max).await.and_then(|b| serde_json::from_slice::<Answer>(&b).map_err(Error::unreadable));
-        match (answer, what) {
+        match answer {
             // done on the server, whatever became of the answer
-            (Err(_), Own::Delete | Own::Keep) => Ok(None),
-            (answer, _) => Ok(answer?.data),
+            Err(_) if changes => Ok(None),
+            answer => Ok(answer?.data),
         }
     }
 }

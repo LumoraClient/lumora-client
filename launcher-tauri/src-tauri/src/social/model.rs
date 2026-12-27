@@ -58,11 +58,12 @@ pub struct Limits {
     pub message: usize,
     pub group_name: usize,
     pub group_description: usize,
+    pub friends: usize,
 }
 
 impl Default for Limits {
     fn default() -> Self {
-        Self { message: 500, group_name: 32, group_description: 300 }
+        Self { message: 500, group_name: 32, group_description: 300, friends: 300 }
     }
 }
 
@@ -77,6 +78,7 @@ impl Limits {
             message: limit("message", rules::MESSAGE_CAP, old.message),
             group_name: limit("groupName", rules::GROUP_NAME_CAP, old.group_name),
             group_description: limit("groupDescription", rules::GROUP_DESCRIPTION_CAP, old.group_description),
+            friends: limit("friends", rules::FRIENDS_CAP, old.friends),
         }
     }
 }
@@ -188,6 +190,10 @@ pub struct Presence {
     pub detail: String,
     pub version: String,
     pub mode: &'static str,
+    /// Since when nobody has touched the running game (ms), 0 if somebody does.
+    pub afk: i64,
+    /// False if the friend does not say what he is doing: then the state is `Menu`, which means nothing.
+    pub activity: bool,
 }
 
 impl Presence {
@@ -209,21 +215,154 @@ impl Presence {
                 "away" => "away",
                 _ => "online",
             },
+            afk: num(o, "afk").max(0),
+            activity: o.get("activity").and_then(Value::as_bool).unwrap_or(true),
         }
     }
 }
 
+/// What a player wrote about himself. `emoji` is a gemoji name or empty, `until` the end (ms), 0 if it stays.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct StatusText {
+    pub text: String,
+    pub emoji: String,
+    pub until: i64,
+}
+
+impl StatusText {
+    pub fn read(o: Option<&Value>) -> Option<Self> {
+        let o = o?;
+        let written = rules::clean(text(o, "text"), rules::STATUS_TEXT_MAX, false);
+        let s = Self { text: written, emoji: rules::emoji(text(o, "emoji")).to_string(), until: num(o, "until").max(0) };
+        (!s.text.is_empty() || !s.emoji.is_empty()).then_some(s)
+    }
+}
+
 #[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Friend {
     #[serde(flatten)]
     pub profile: Profile,
     pub presence: Presence,
     pub since: i64,
+    pub status_text: Option<StatusText>,
+    /// When the friend was last seen online (ms), 0 if that is unknown or not to be told.
+    pub last_seen: i64,
 }
 
 impl Friend {
     pub fn read(o: &Value) -> Option<Self> {
-        Some(Self { profile: Profile::read(o.get("profile")?)?, presence: Presence::read(o.get("presence")), since: num(o, "since") })
+        Some(Self {
+            profile: Profile::read(o.get("profile")?)?,
+            presence: Presence::read(o.get("presence")),
+            since: num(o, "since"),
+            status_text: StatusText::read(o.get("statusText")),
+            last_seen: num(o, "lastSeen").max(0),
+        })
+    }
+
+    /// The push `presence`: without `statusText` or `lastSeen` the old one stays, null or 0 clears it.
+    pub fn update(&mut self, o: &Value) {
+        self.presence = Presence::read(o.get("presence"));
+        if o.get("statusText").is_some() {
+            self.status_text = StatusText::read(o.get("statusText"));
+        }
+        if o.get("lastSeen").is_some() {
+            self.last_seen = num(o, "lastSeen").max(0);
+        }
+    }
+}
+
+/// How the player sorted one friend; nobody else sees it. The position counts for every view, `color` 0 = none.
+#[derive(Clone, Debug, Default, PartialEq, Serialize)]
+pub struct FriendMeta {
+    pub favorite: bool,
+    pub pinned: bool,
+    pub position: i64,
+    pub color: u32,
+    pub folders: Vec<u32>,
+}
+
+impl FriendMeta {
+    /// This with the fields of `o`; a missing or mistyped one stays as it is.
+    pub fn with(mut self, o: &Value) -> Self {
+        let switch = |key: &str, old: bool| o.get(key).and_then(Value::as_bool).unwrap_or(old);
+        self.favorite = switch("favorite", self.favorite);
+        self.pinned = switch("pinned", self.pinned);
+        if let Some(p) = o.get("position").and_then(Value::as_i64) {
+            self.position = rules::position(p);
+        }
+        if let Some(c) = o.get("color").and_then(Value::as_i64) {
+            self.color = rules::mark_color(c);
+        }
+        if let Some(a) = o.get("folders").and_then(Value::as_array) {
+            self.folders.clear();
+            for id in a.iter().filter_map(Value::as_i64).filter_map(rules::folder_id) {
+                if !self.folders.contains(&id) && self.folders.len() < rules::FOLDERS_MAX {
+                    self.folders.push(id);
+                }
+            }
+        }
+        self
+    }
+}
+
+/// A folder for friends, seen only by its owner. Its name stays on this computer (`notes`).
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct Folder {
+    pub id: u32,
+    pub position: i64,
+    pub color: u32,
+    pub icon: &'static str,
+}
+
+impl Folder {
+    pub fn read(o: &Value) -> Option<Self> {
+        Some(Self {
+            id: rules::folder_id(num(o, "id"))?,
+            position: rules::position(num(o, "position")),
+            color: rules::mark_color(num(o, "color")),
+            icon: rules::icon(text(o, "icon")),
+        })
+    }
+}
+
+/// A key of the privacy settings: the chosen level, those that can be chosen, and the standard.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct PrivacySetting {
+    pub key: &'static str,
+    pub level: &'static str,
+    pub levels: &'static [&'static str],
+    pub standard: &'static str,
+}
+
+/// A rule for one player, which counts before the level.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct PrivacyException {
+    pub profile: Profile,
+    pub key: &'static str,
+    pub allow: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct Privacy {
+    pub settings: Vec<PrivacySetting>,
+    pub exceptions: Vec<PrivacyException>,
+}
+
+impl Privacy {
+    pub fn read(o: &Value) -> Self {
+        let chosen = |key: &str| o.get("levels").and_then(|l| l.get(key)).and_then(Value::as_str);
+        let settings = rules::PRIVACY_KEYS.iter().map(|&(key, levels, standard)| {
+            // a newer server may know a level this version does not: the narrowest one instead of a wrong promise
+            let level = chosen(key).map_or(standard, |c| levels.iter().find(|l| **l == c).copied().unwrap_or(rules::NOBODY));
+            PrivacySetting { key, level, levels, standard }
+        });
+        let exception = |e: &Value| {
+            let key = rules::privacy_key(text(e, "key"))?.0;
+            Some(PrivacyException { profile: Profile::read(e.get("profile")?)?, key, allow: flag(e, "allow") })
+        };
+        Self { settings: settings.collect(), exceptions: list(o, "exceptions", exception) }
     }
 }
 
@@ -234,11 +373,14 @@ pub struct FriendRequest {
     pub profile: Profile,
     pub incoming: bool,
     pub at: i64,
+    /// When the request goes away by itself (ms), 0 if the server does not say.
+    pub expires: i64,
 }
 
 impl FriendRequest {
     pub fn read(o: &Value) -> Option<Self> {
-        Some(Self { profile: Profile::read(o.get("profile")?)?, incoming: flag(o, "incoming"), at: num(o, "at") })
+        let profile = Profile::read(o.get("profile")?)?;
+        Some(Self { profile, incoming: flag(o, "incoming"), at: num(o, "at"), expires: num(o, "expires").max(0) })
     }
 }
 

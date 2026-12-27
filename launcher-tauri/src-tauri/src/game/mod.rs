@@ -798,6 +798,7 @@ impl Game {
             props.push("-Dlumora.hangDump=true".into());
         }
         props.push(format!("-Dlumora.diagnosticsDir={}", abs(&diagnostics)));
+        props.push(format!("-Dlumora.socialDir={}", abs(&crate::social::notes_dir(paths.root()))));
         // the game reports menu / singleplayer / server there; a stale file of the last run goes first
         let status_file = layout.status_file(&slot.suffix());
         let _ = std::fs::remove_file(&status_file);

@@ -8,7 +8,11 @@ use regex::Regex;
 /// Protocol version; a server rejects clients with another major version.
 pub const PROTOCOL: u32 = 1;
 /// What this client understands beyond the first version of the protocol (`hello.caps`).
-pub const CAPS: &[&str] = &["account"];
+pub const CAPS: &[&str] = &["account", PRIVACY, FRIEND_META, STATUS, REPORT];
+pub const PRIVACY: &str = "privacy";
+pub const FRIEND_META: &str = "friend.meta";
+pub const STATUS: &str = "status";
+pub const REPORT: &str = "report";
 /// The highest limits a server may set; texts it sends are cut there, whatever its limits are.
 pub const MESSAGE_CAP: usize = 4000;
 pub const GROUP_NAME_CAP: usize = 64;
@@ -16,6 +20,40 @@ pub const GROUP_DESCRIPTION_CAP: usize = 2000;
 pub const ROLE_NAME_MAX: usize = 20;
 pub const PRESENCE_DETAIL_MAX: usize = 64;
 pub const HISTORY_PAGE: u32 = 50;
+pub const FRIENDS_CAP: usize = 2000;
+pub const STATUS_TEXT_MAX: usize = 80;
+pub const FOLDERS_MAX: usize = 50;
+pub const MUTUAL_MAX: usize = 100;
+/// Gap between the positions of two friends, so that moving one of them changes only that one.
+pub const POSITION_STEP: i64 = 1024;
+const POSITION_LIMIT: i64 = 1_000_000_000;
+pub const REPORT_TEXT_MAX: usize = 1000;
+pub const REPORT_REASONS: &[&str] = &["spam", "insult", "cheating", "name", "skin", "other"];
+/// What stays on this computer (see `notes`), in characters.
+pub const NOTE_MAX: usize = 500;
+pub const TAGS_MAX: usize = 10;
+pub const TAG_MAX: usize = 24;
+pub const FOLDER_NAME_MAX: usize = 32;
+
+const ALL_LEVELS: &[&str] = &["everyone", "friends_of_friends", "friends", NOBODY];
+const STRANGERS: &[&str] = &["everyone", "friends_of_friends", NOBODY];
+const FRIENDS_ONLY: &[&str] = &["friends", NOBODY];
+pub const NOBODY: &str = "nobody";
+/// Who may do or see what (`dev.lumora.social.model.Privacy`): the key, the levels that have an effect, the standard.
+pub const PRIVACY_KEYS: &[(&str, &[&str], &str)] = &[
+    ("online", ALL_LEVELS, "friends"),
+    ("last_seen", ALL_LEVELS, "friends"),
+    ("activity", ALL_LEVELS, "friends"),
+    ("server", ALL_LEVELS, "friends"),
+    ("status_text", ALL_LEVELS, "friends"),
+    ("profile", ALL_LEVELS, "everyone"),
+    ("friend_list", ALL_LEVELS, NOBODY),
+    ("requests", STRANGERS, "everyone"),
+    ("search", STRANGERS, "everyone"),
+    ("messages", FRIENDS_ONLY, "friends"),
+    ("groups", FRIENDS_ONLY, "friends"),
+    ("party", ALL_LEVELS, "friends"),
+];
 
 /// Icons a group or role may use; unknown keys fall back to "circle".
 const ICONS: &[&str] = &["circle", "crown", "shield", "sword", "star", "bow", "pickaxe", "heart", "flame", "bolt", "gem", "flag"];
@@ -49,7 +87,8 @@ pub fn clean(s: &str, max: usize, multiline: bool) -> String {
             space = false;
             continue;
         }
-        if c.is_whitespace() {
+        // the same characters as in Java: launcher and game clean the same file
+        if matches!(c, '\u{1c}'..='\u{1f}') || (c.is_whitespace() && c != '\u{85}') {
             space = true;
             continue;
         }
@@ -104,6 +143,34 @@ pub fn color(rgb: i64) -> u32 {
     }
 }
 
+/// The color of a friend or folder: one of the palette, 0 (none) for anything else.
+pub fn mark_color(rgb: i64) -> u32 {
+    u32::try_from(rgb).ok().filter(|c| COLORS.contains(c)).unwrap_or(0)
+}
+
+/// The gemoji name of an emoji, "" for anything else.
+pub fn emoji(name: &str) -> &str {
+    let ok = |b: u8| b.is_ascii_lowercase() || b.is_ascii_digit() || matches!(b, b'_' | b'+' | b'-');
+    if name.len() <= 40 && name.bytes().all(ok) {
+        name
+    } else {
+        ""
+    }
+}
+
+pub fn position(p: i64) -> i64 {
+    p.clamp(-POSITION_LIMIT, POSITION_LIMIT)
+}
+
+/// The id of a folder: a small number that counts up per account.
+pub fn folder_id(id: i64) -> Option<u32> {
+    u32::try_from(id).ok().filter(|i| (1..=i32::MAX as u32).contains(i))
+}
+
+pub fn privacy_key(key: &str) -> Option<&'static (&'static str, &'static [&'static str], &'static str)> {
+    PRIVACY_KEYS.iter().find(|(k, ..)| *k == key)
+}
+
 /// An id the server hands out (group, role): lower case letters and digits.
 pub fn id(s: &str, max: usize) -> bool {
     (1..=max).contains(&s.len()) && s.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit())
@@ -138,6 +205,7 @@ mod tests {
         assert_eq!(clean("abcdef", 3, false), "abc");
         assert_eq!(clean("äöü🎉x", 4, false), "äöü🎉");
         assert_eq!(clean("\n \n", 50, true), "");
+        assert_eq!(clean("a\u{1f}b\u{a0}c\u{85}d", 50, false), "a b cd");
     }
 
     #[test]
@@ -148,6 +216,11 @@ mod tests {
         assert_eq!((icon("crown"), icon("../x")), ("crown", "circle"));
         assert_eq!((color(0xF5B342), color(1)), (0xF5B342, 0x18B4CC));
         assert!(id("ab12", 24) && !id("AB", 24) && !id("", 24));
+        assert_eq!((mark_color(0xF5B342), mark_color(1), mark_color(-1), mark_color(i64::MAX)), (0xF5B342, 0, 0, 0));
+        assert_eq!((emoji("+1"), emoji("Heart"), emoji("a:b"), emoji(&"a".repeat(41))), ("+1", "", "", ""));
+        assert_eq!((folder_id(3), folder_id(0), folder_id(-1), folder_id(1 << 31)), (Some(3), None, None, None));
+        assert_eq!((position(5), position(i64::MIN)), (5, -POSITION_LIMIT));
+        assert!(PRIVACY_KEYS.iter().all(|(_, levels, standard)| levels.contains(standard) && levels.contains(&NOBODY)));
         assert_eq!(dm("b", "a"), dm("a", "b"));
         assert!(server_id(&"0f".repeat(20)));
         assert!(!server_id(&"f0".repeat(20)), "could be the hash of a Minecraft server");

@@ -7,7 +7,9 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use lumora_builds::manager::Sources;
-use lumora_builds::{player_data, BuildInfo, BuildManager, Channel, Downgrade, Error, Keys, Layout, Mode, Own, Progress, ReleaseApi, Selection, Status};
+use lumora_builds::{
+    player_data, Admin, BuildInfo, BuildManager, Channel, Downgrade, Error, Keys, Layout, Mode, Own, Progress, ReleaseApi, Selection, Status,
+};
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager, State};
 use tokio_util::sync::CancellationToken;
@@ -27,6 +29,8 @@ pub const API: &str = "https://lumora.jardateien.de/api/v1/";
 const PRODUCTION_KEY: &str = include_str!("../../resources/update-key.pub");
 const SNAPSHOT_KEYS: &str = include_str!("../../resources/snapshot-keys.pub");
 const SNAPSHOT_ACCESS: &str = "lumora.channel.snapshot.access";
+const SOCIAL_MODERATE: &str = "lumora.social.moderate";
+const SOCIAL_SETTINGS: &str = "lumora.social.settings";
 /// Failed starts in a row after which the launcher offers another build.
 const FAILURES: u32 = 3;
 /// How many builds of a channel there are for the player, on the page and on the disk: the released version and the one
@@ -56,6 +60,9 @@ pub struct Used {
 struct Access {
     uuid: String,
     snapshot: bool,
+    /// Moderation and limits of Lumora Social.
+    moderate: bool,
+    limits: bool,
 }
 
 struct Loading {
@@ -422,6 +429,28 @@ pub(crate) async fn own_account(app: &AppHandle, uuid: &str, what: Own) -> CmdRe
     Ok(r.map(|data| data.map(|d| String::from(Box::<str>::from(d)))))
 }
 
+/// A request of the moderation, with the same session.
+pub(crate) async fn social_admin(app: &AppHandle, uuid: &str, what: &Admin) -> CmdResult<Result<Option<String>, Error>> {
+    let state = app.state::<AppState>();
+    let b = state.game.builds();
+    sign_in(app, false).await?;
+    let mut r = b.api.admin(uuid, what).await;
+    if matches!(r, Err(Error::NotSignedIn)) {
+        sign_in(app, true).await?;
+        r = b.api.admin(uuid, what).await;
+    }
+    Ok(r.map(|data| data.map(|d| String::from(Box::<str>::from(d)))))
+}
+
+/// What the page may offer this account: (moderation, limits). The server checks every request again.
+pub(crate) async fn social_rights(app: &AppHandle, uuid: &str) -> CmdResult<(bool, bool)> {
+    let state = app.state::<AppState>();
+    sign_in(app, false).await?;
+    let access = lock(&state.game.builds().access);
+    let mine = |a: &&Access| a.uuid.replace('-', "").eq_ignore_ascii_case(uuid);
+    Ok(access.as_ref().filter(mine).map_or((false, false), |a| (a.moderate, a.limits)))
+}
+
 /// The release server ends a session after an hour and when it restarts: signs in again as soon as something needs it.
 pub fn stay_signed_in(app: &AppHandle) {
     let handle = app.clone();
@@ -469,7 +498,9 @@ async fn log_in(app: &AppHandle, account: Account) -> CmdResult<()> {
         };
         match joined.await {
             Ok(permissions) => {
-                *lock(&b.access) = Some(Access { uuid: account.uuid, snapshot: permissions.iter().any(|p| p == SNAPSHOT_ACCESS) });
+                let may = |what: &str| permissions.iter().any(|p| p == what);
+                *lock(&b.access) =
+                    Some(Access { uuid: account.uuid, snapshot: may(SNAPSHOT_ACCESS), moderate: may(SOCIAL_MODERATE), limits: may(SOCIAL_SETTINGS) });
                 return Ok(());
             }
             Err(e) => {
@@ -725,7 +756,7 @@ mod tests {
         let c = config(d.path(), r#"{"buildChannel":"snapshot"}"#);
         let e = b.for_start(&c, need.clone(), &silent(), CancellationToken::new()).await.err().unwrap();
         assert_eq!(e.key, "builds.error.no_snapshot");
-        *lock(&b.access) = Some(Access { uuid: "x".into(), snapshot: false });
+        *lock(&b.access) = Some(Access { uuid: "x".into(), snapshot: false, moderate: false, limits: false });
         let e = b.for_start(&c, need, &silent(), CancellationToken::new()).await.err().unwrap();
         assert_eq!(e.key, "builds.error.not_allowed");
         assert!(b.for_start(&c, None, &silent(), CancellationToken::new()).await.is_ok(), "Vanilla needs no build");

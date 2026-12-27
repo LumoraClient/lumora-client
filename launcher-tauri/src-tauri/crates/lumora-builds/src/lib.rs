@@ -6,6 +6,7 @@
 //! [`rollback`] decide which build to use. [`player_data`] keeps the Lumora settings of a player safe when a build with another
 //! data format starts. Nothing in here touches Minecraft worlds.
 
+pub mod admin;
 pub mod api;
 pub mod channel;
 pub mod download;
@@ -19,6 +20,7 @@ pub mod rollback;
 pub mod state;
 pub mod store;
 
+pub use admin::Admin;
 pub use api::{BuildInfo, ReleaseApi, Status};
 pub use download::{DownloadManager, Progress, ProgressFn};
 pub use error::{Error, Result};
