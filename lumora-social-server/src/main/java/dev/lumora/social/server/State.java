@@ -142,8 +142,8 @@ final class State {
     /** uuid -> (conv -> last read message id) */
     final Map<String, Map<String, Long>> reads = new HashMap<>();
     /**
-     * Read marks others still see of a player who is reading while invisible (uuid to conversation to message id): the
-     * real ones would tell that the player is there.
+     * Read marks others still see of a player who reads while they may not see the player online (uuid to conversation to
+     * message id): the real ones would tell that the player is there.
      */
     final Map<String, Map<String, Long>> shownReads = new HashMap<>();
     /** uuid -> muted conversations */
@@ -549,15 +549,10 @@ final class State {
     }
 
     /**
-     * Once after loading: what is only held back while somebody is invisible does not stay behind if an older server, which
-     * does not know it, made the player visible.
+     * Once after loading: a text that is only held back while somebody is invisible does not stay behind if an older server,
+     * which does not know it, made the player visible. For read marks {@link ConversationService#showReads} does the same.
      */
     void settle() {
-        for (String uuid : List.copyOf(shownReads.keySet())) {
-            if (!settingsOf(uuid).presenceMode.equals("invisible")) {
-                List.copyOf(shownReads.get(uuid).keySet()).forEach(conv -> thawRead(uuid, conv));
-            }
-        }
         for (Map.Entry<String, Status> e : List.copyOf(statuses.entrySet())) {
             StatusText own = e.getValue().own;
             if (!settingsOf(e.getKey()).presenceMode.equals("invisible") && !java.util.Objects.equals(own, e.getValue().shown)) {

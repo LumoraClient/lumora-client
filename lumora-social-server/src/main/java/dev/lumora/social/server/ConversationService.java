@@ -309,13 +309,12 @@ final class ConversationService {
             send(me, conv);
             return Hub.ANSWERED;
         }
-        boolean invisible = hub.privacy.invisible(me);
-        if (invisible) {
-            // others see the mark once the player is visible again
+        boolean hidden = !hub.privacy.showsReads(me, conv);
+        if (hidden) {
             state.freezeRead(me, conv, before);
         }
         state.read(me, conv, id);
-        for (String p : invisible ? List.of(me) : participants(conv)) {
+        for (String p : hidden ? List.of(me) : participants(conv)) {
             send(p, conv);
         }
         return Hub.ANSWERED;
@@ -326,13 +325,15 @@ final class ConversationService {
         return q == null || q.isEmpty() ? 0 : q.peekLast().id;
     }
 
-    /** The player is visible again: others see how far they read meanwhile. */
+    /** Others may see again that the player is there: also how far they read meanwhile, as far as that is so. */
     void showReads(String uuid) {
         for (String conv : List.copyOf(state.shownReads.getOrDefault(uuid, Map.of()).keySet())) {
-            state.thawRead(uuid, conv);
-            for (String p : participants(conv)) {
-                if (!p.equals(uuid)) {
-                    send(p, conv);
+            if (hub.privacy.showsReads(uuid, conv)) {
+                state.thawRead(uuid, conv);
+                for (String p : participants(conv)) {
+                    if (!p.equals(uuid)) {
+                        send(p, conv);
+                    }
                 }
             }
         }
