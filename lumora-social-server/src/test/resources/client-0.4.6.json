@@ -94,8 +94,13 @@
     {"as": "sarah", "send": {"op": "friend.request", "name": "CuzImMax"}, "answer": {}},
     {"as": "max", "send": {"op": "friend.decline", "uuid": "$sarah"}, "answer": {}, "then": [
       {"who": "sarah", "op": "requests", "is": {"requests": []}}]},
-    {"as": "sarah", "send": {"op": "friend.request", "name": "CuzImMax"}, "answer": {}},
-    {"as": "max", "send": {"op": "friend.accept", "uuid": "$sarah"}, "answer": {}, "then": [
+    {"as": "sarah", "send": {"op": "friend.request", "name": "CuzImMax"}, "refused": true},
+    {"as": "max", "send": {"op": "friend.request", "name": "JustSarah"}, "answer": {}, "then": [
+      {"who": "sarah", "op": "requests", "is": {"requests": [{"profile": {"uuid": "$max"}, "incoming": true}]}}]},
+    {"as": "max", "send": {"op": "friend.decline", "uuid": "$sarah"}, "answer": {}, "then": [
+      {"who": "sarah", "op": "requests", "is": {"requests": []}}]},
+    {"as": "max", "send": {"op": "friend.request", "name": "JustSarah"}, "answer": {}},
+    {"as": "sarah", "send": {"op": "friend.accept", "uuid": "$max"}, "answer": {}, "then": [
       {"who": "sarah", "op": "friends", "is": {"friends": [{"profile": {"uuid": "$max"}}]}}]},
     {"as": "max", "send": {"op": "presence", "presence": {"state": "MULTIPLAYER", "detail": "mc.example.net", "version": "26.1.2"}}, "then": [
       {"who": "toby", "op": "presence", "is": {"uuid": "$max", "presence": {"state": "MULTIPLAYER", "detail": "mc.example.net"}}}]},

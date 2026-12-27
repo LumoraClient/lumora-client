@@ -57,6 +57,7 @@ class Client046Test {
     private final Map<String, JsonElement> values = new HashMap<>();
     private final Queue<String> problems = new ConcurrentLinkedQueue<>();
     private final Set<String> receivedOps = ConcurrentHashMap.newKeySet();
+    private static final long GRACE = DeletionService.graceMs;
 
     /** A connection of a 0.4.6 client and everything it was told. */
     private record Peer(WireClient wire, List<JsonObject> told) {
@@ -76,6 +77,7 @@ class Client046Test {
 
     @AfterEach
     void stop() {
+        DeletionService.graceMs = GRACE;
         peers.values().forEach(p -> p.wire.close());
         if (server != null) {
             server.close();
@@ -93,6 +95,14 @@ class Client046Test {
             step("step " + ++n + " " + step, step);
         }
 
+        // what is new goes only to clients that say they know it
+        for (Map.Entry<String, Peer> p : peers.entrySet()) {
+            for (JsonObject o : p.getValue().told) {
+                String op = Js.str(o, "op", "");
+                assertTrue(Js.obj(spec, "received").has(op) || op.equals("account"), p.getKey() + " was told " + o);
+            }
+        }
+
         Set<String> sent = new HashSet<>();
         for (JsonObject step : Js.list(spec, "steps", s -> s)) {
             sent.add(Js.str(Js.obj(step, "send"), "op", "login"));
@@ -105,6 +115,106 @@ class Client046Test {
         expected.removeAll(Set.of("rejected", "self"));
         expected.removeAll(receivedOps);
         assertEquals(Set.of(), expected, "never received");
+    }
+
+    private Peer peer(String name, String kind) throws IOException {
+        login(name, kind, PLAYERS.get(name));
+        return peers.get(name);
+    }
+
+    /** What a new client sees and says besides them, never as something they cannot read. */
+    @Test
+    void newClientsAreShownInAWayTheyUnderstand() throws Exception {
+        start(true);
+        Peer toby = peer("toby", "launcher");
+        try (TestPlayer max = TestPlayer.login(server.port(), PLAYERS.get("max"))) {
+            max.ok("{'op':'friend.request','name':'Toby'}");
+            toby.wire.ok(Js.op("friend.accept").put("uuid", max.profile.uuid));
+            max.ok("{'op':'presence','presence':{'state':'MULTIPLAYER','detail':'mc.example.net','version':'26.1.2'}}");
+            JsonObject p = seen(toby, o -> "MULTIPLAYER".equals(Js.str(o, "state", "")));
+            assertEquals("mc.example.net", Js.str(p, "detail", ""), "friends see the server unless somebody changes that");
+            max.ok("{'op':'presence.afk','afk':true}");
+            seen(toby, o -> "away".equals(Js.str(o, "mode", "")) && "MULTIPLAYER".equals(Js.str(o, "state", "")));
+            max.ok("{'op':'presence.afk','afk':false}");
+            seen(toby, o -> "online".equals(Js.str(o, "mode", "online")));
+            max.ok("{'op':'privacy.set','key':'server','level':'nobody'}");
+            seen(toby, o -> "MULTIPLAYER".equals(Js.str(o, "state", "")) && Js.str(o, "detail", "?").isEmpty());
+            max.ok("{'op':'privacy.set','key':'activity','level':'nobody'}");
+            seen(toby, o -> "MENU".equals(Js.str(o, "state", "")) && Js.str(o, "detail", "?").isEmpty());
+            max.ok("{'op':'privacy.set','key':'online','level':'nobody'}");
+            seen(toby, o -> "OFFLINE".equals(Js.str(o, "state", "")));
+            // only for new clients: a status text, sorting friends, privacy
+            int before = toby.told.size();
+            max.ok("{'op':'status.text.set','text':'Bin da','emoji':'wave','until':0}");
+            max.ok("{'op':'friend.meta','uuid':'" + PLAYERS.get("toby").uuid + "','favorite':true}");
+            toby.wire.sync();
+            assertEquals(List.of("error"), toby.told.subList(before, toby.told.size()).stream().map(o -> Js.str(o, "op", "")).toList(),
+                    "only the answer to the last request");
+            JsonObject card = Js.obj(toby.wire.ok(Js.op("player.card").put("uuid", max.profile.uuid)), "card");
+            check("card", card, Js.obj(Js.obj(spec, "types"), "Card"));
+            JsonObject welcome = login("toby2", "game", PLAYERS.get("toby"));
+            check("welcome", welcome, Js.obj(Js.obj(spec, "received"), "welcome"));
+        }
+        for (Peer p : peers.values()) {
+            for (JsonObject o : p.told) {
+                String op = Js.str(o, "op", "");
+                assertTrue(Js.obj(spec, "received").has(op) || op.equals("account"), "told " + o);
+            }
+        }
+        assertEquals(List.of(), List.copyOf(problems));
+    }
+
+    /** Waits until the newest presence they were told is as expected. */
+    private static JsonObject seen(Peer by, java.util.function.Predicate<JsonObject> is) {
+        JsonObject[] last = new JsonObject[1];
+        SocialServerTest.await(() -> {
+            by.told.stream().filter(o -> "presence".equals(Js.str(o, "op", ""))).forEach(o -> last[0] = Js.obj(o, "presence"));
+            return last[0] != null && is.test(last[0]);
+        }, "the presence, last was " + last[0]);
+        return last[0];
+    }
+
+    /** They change who may send requests in their settings; new clients do it in the privacy settings. It is the same. */
+    @Test
+    void theirRequestPolicyIsTheNewLevel() throws Exception {
+        start(true);
+        Peer old = peer("max", "launcher");
+        try (TestPlayer max = TestPlayer.login(server.port(), PLAYERS.get("max"))) {
+            old.wire.ok(Js.op("settings.set").put("requestPolicy", "friends_of_friends"));
+            max.await("privacy", o -> "friends_of_friends".equals(Js.str(Js.obj(o, "levels"), "requests", "")));
+            max.ok("{'op':'privacy.set','key':'requests','level':'nobody'}");
+            SocialServerTest.await(() -> old.told.stream().anyMatch(o -> "settings".equals(Js.str(o, "op", ""))
+                    && "nobody".equals(Js.str(Js.obj(o, "settings"), "requestPolicy", ""))), "the policy at the old client");
+        }
+        assertEquals(List.of(), List.copyOf(problems));
+    }
+
+    @Test
+    void theEndOfAnAccountHasAReasonToShow() throws Exception {
+        ServerFixture.Breakable store = new ServerFixture.Breakable(new FileStore(data));
+        server = Main.start(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0), store, null, true);
+        JsonObject read = Js.obj(Js.obj(spec, "received"), "rejected");
+        Peer toby = peer("toby", "game");
+        DeletionService.graceMs = 4_000; // enough to break the store before
+        server.hub().requestDeletion(PLAYERS.get("toby").uuid);
+        store.broken = true; // so that the deletion does not come to its end
+        JsonObject end = toby.wire.expect("rejected");
+        assertEquals("account.deleted", Js.str(end, "code", ""));
+        check("rejected", end, read);
+        toby.wire.awaitClosed();
+        try (WireClient c = WireClient.open(server.port(), o -> { })) {
+            c.send(hello("launcher", PLAYERS.get("toby")).toString());
+            JsonObject r = c.nextOfLogin();
+            if ("challenge".equals(Js.str(r, "op", ""))) {
+                c.send(Js.obj(spec, "login").toString());
+                r = c.expect("rejected");
+            }
+            assertEquals("account.deleting", Js.str(r, "code", ""));
+            check("rejected", r, read);
+            c.awaitClosed();
+        }
+        store.broken = false;
+        assertEquals(List.of(), List.copyOf(problems));
     }
 
     @Test
