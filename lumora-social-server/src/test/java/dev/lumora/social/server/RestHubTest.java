@@ -42,6 +42,7 @@ class RestHubTest {
     private static final Profile MOD = new Profile("44444444444444444444444444444444", "Moderator");
     private static final String REPORTS = "admin/social/reports";
     private static final long GRACE = DeletionService.graceMs;
+    private static final int REFRESH = Hub.rankRefreshSeconds;
 
     private static final HttpClient HTTP = HttpClient.newHttpClient();
     private static final AtomicInteger DATABASES = new AtomicInteger();
@@ -71,6 +72,7 @@ class RestHubTest {
     @BeforeEach
     void start() throws Exception {
         String url = postgres.create("lumora_rest_hub_" + DATABASES.incrementAndGet());
+        Hub.rankRefreshSeconds = 1;
         InetSocketAddress any = new InetSocketAddress(InetAddress.getLoopbackAddress(), 0);
         server = Main.start(any, new PgStore(url, TestPostgres.USER, null), null, true, true);
         store = new ReleaseStore(url, TestPostgres.USER, null);
@@ -81,6 +83,7 @@ class RestHubTest {
     @AfterEach
     void stop() {
         DeletionService.graceMs = GRACE;
+        Hub.rankRefreshSeconds = REFRESH;
         players.forEach(TestPlayer::close);
         if (releases != null) {
             releases.close();
@@ -107,6 +110,7 @@ class RestHubTest {
                 throw new AssertionError(e);
             }
         }, "account in the database");
+        SocialServerTest.await(() -> role.equals(Js.str(server.hub().me(p.uuid), "rank", "")), "the social server to know the rank");
     }
 
     private HttpResponse<String> send(Profile as, String route, JsonObject body) throws Exception {
