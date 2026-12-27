@@ -5,6 +5,7 @@ import dev.lumora.api.game.GameContext;
 import dev.lumora.api.notify.Notification;
 import dev.lumora.api.notify.NotificationType;
 import dev.lumora.api.render.NameTags;
+import dev.lumora.api.screen.AddonView;
 import dev.lumora.core.LumoraCore;
 import dev.lumora.core.Platform;
 import dev.lumora.social.Conv;
@@ -53,6 +54,8 @@ public final class LumoraSocial {
     private long ticks;
     private String viewConv;
     private volatile String openConversation;
+    /** The open view, null while closed. */
+    private SocialView view;
     private final Set<String> knownInvites = new HashSet<>();
     private final SharedStatuses statuses = new SharedStatuses();
 
@@ -156,10 +159,50 @@ public final class LumoraSocial {
         }
     }
 
-    /** Opens the social screen on {@code conv} (a direct message from the player menu). */
+    /** A new view for a screen; views of the core are guarded like those of addons. */
+    public AddonView newView() {
+        SocialView v = new SocialView(this, platform.views());
+        AddonView guarded = core.views().guarded("Lumora Social", v);
+        v.shownAs(guarded);
+        return guarded;
+    }
+
+    /** Opens the view over the current screen unless it is open (client thread). */
+    public void open() {
+        if (view == null) {
+            platform.views().show(newView());
+        }
+    }
+
+    /** The view is drawn for the first time. */
+    void showing(SocialView v) {
+        view = v;
+    }
+
+    void closed(SocialView v) {
+        if (view == v) {
+            view = null;
+        }
+    }
+
+    /** The open view, or null. */
+    SocialView view() {
+        return view;
+    }
+
+    /** Opens the view on {@code conv} (a direct message from the player menu). */
     public void openConversation(String conv) {
+        if (view != null) {
+            view.select(conv);
+            return;
+        }
         openConversation = conv;
-        platform.openSocial();
+        open();
+    }
+
+    /** The next view opens on {@code conv}. */
+    void openNext(String conv) {
+        openConversation = conv;
     }
 
     /** The conversation the next social screen opens on (once), or null. */
@@ -202,6 +245,11 @@ public final class LumoraSocial {
         while ((e = events.poll()) != null) {
             handle(e);
         }
+    }
+
+    /** Whether there is a world behind the menus. */
+    boolean inWorld() {
+        return platform.game().inWorld();
     }
 
     private Presence presenceNow() {

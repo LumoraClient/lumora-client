@@ -1,8 +1,11 @@
 package dev.lumora.core.social;
 
-import dev.lumora.core.theme.LumoraTheme;
 import dev.lumora.api.input.Keys;
 import dev.lumora.api.render.HudGraphics;
+import dev.lumora.api.screen.AddonView;
+import dev.lumora.core.connection.ConnectionView;
+import dev.lumora.core.screen.ViewManager;
+import dev.lumora.core.theme.LumoraTheme;
 import dev.lumora.social.Conv;
 import dev.lumora.social.Endpoint;
 import dev.lumora.social.Rules;
@@ -39,14 +42,7 @@ import java.util.concurrent.CompletableFuture;
  * members, settings). Immediate mode: every frame records its clickable areas, clicks are matched against the last
  * frame (later areas, i.e. overlays, first).
  */
-public final class SocialView {
-    /** What the version's Screen provides. */
-    public interface Host {
-        void close();
-
-        /** Clipboard text for Ctrl+V (empty if none). */
-        String clipboard();
-    }
+public final class SocialView implements AddonView {
 
     static final int BG = 0xF2070B14;
     static final int SURFACE = 0xFF0D1424;
@@ -147,7 +143,10 @@ public final class SocialView {
     private enum Focus { CHAT, ADD_FRIEND, NEW_GROUP }
 
     private final LumoraSocial social;
-    private final Host host;
+    private final ViewManager.Platform screens;
+    /** What the screen knows this view as (guarded). */
+    private AddonView shownAs = this;
+    private boolean drawn;
     private final SocialTexts texts;
     /** Dates such as "3. Mai 2026" in the language of the texts. */
     private DateTimeFormatter dates;
@@ -180,15 +179,23 @@ public final class SocialView {
     // regions of the last frame for scrolling
     private int sideX1, sideY1, sideX2, sideY2, chatX1, chatY1, chatX2, chatY2, infoX1, infoY1, infoX2, infoY2;
 
-    public SocialView(LumoraSocial social, Host host) {
+    SocialView(LumoraSocial social, ViewManager.Platform screens) {
         this.social = social;
-        this.host = host;
+        this.screens = screens;
         this.texts = social.newTexts();
         this.dates = DateTimeFormatter.ofPattern("d. MMMM yyyy", texts.dates());
         String open = social.takeOpenConversation();
         if (open != null) {
             select(open); // opened from the player menu (Lumora message)
         }
+    }
+
+    void shownAs(AddonView guarded) {
+        shownAs = guarded;
+    }
+
+    private void close() {
+        screens.close(shownAs);
     }
 
     private String t(String key) {
@@ -210,8 +217,9 @@ public final class SocialView {
         social.viewing(conv);
     }
 
-    /** The screen closes. */
+    @Override
     public void removed() {
+        social.closed(this);
         social.viewing(null);
     }
 
@@ -511,7 +519,12 @@ public final class SocialView {
 
     // ------------------------------------------------------------------ render
 
+    @Override
     public void render(HudGraphics g, int width, int height, int mx, int my) {
+        if (!drawn) {
+            drawn = true;
+            social.showing(this);
+        }
         hits.clear();
         if (texts.frame()) { // another language
             wrapCache.clear();
@@ -526,13 +539,17 @@ public final class SocialView {
         int ph = Math.min(height - 12, 460);
         int px = (width - pw) / 2;
         int py = (height - ph) / 2;
-        g.fill(0, 0, width, height, 0x88000000);
+        if (social.inWorld()) {
+            g.fill(0, 0, width, height, 0x88000000);
+        } else {
+            ConnectionView.background(g, width, height);
+        }
         g.card(px, py, pw, ph, 6, BG, BORDER);
         SocialClient c = social.client();
         // title bar
         g.text("✦", px + 8, py + 7, LumoraTheme.accent(), false);
         g.text(t("title"), px + 19, py + 7, TEXT, false);
-        button(g, px + pw - 20, py + 4, 15, 14, "✕", SURFACE_2, MUTED, mx, my, host::close);
+        button(g, px + pw - 20, py + 4, 15, 14, "✕", SURFACE_2, MUTED, mx, my, this::close);
         if (c != null) {
             String st;
             int sc;
@@ -1267,6 +1284,7 @@ public final class SocialView {
 
     // ------------------------------------------------------------------ input
 
+    @Override
     public boolean mouseClicked(double x, double y, int button) {
         if (button != 0) {
             return false;
@@ -1291,6 +1309,7 @@ public final class SocialView {
         return x >= sideX1 && x < sideX2 && y >= sideY1 && y < sideY2;
     }
 
+    @Override
     public boolean mouseScrolled(double x, double y, double delta) {
         if (inSide(x, y)) {
             sideScroll -= delta * 22;
@@ -1311,20 +1330,24 @@ public final class SocialView {
         };
     }
 
+    /** Escape closes what is open inside the view first. */
+    @Override
+    public boolean closeRequested() {
+        if (focus != Focus.CHAT) {
+            focus = Focus.CHAT;
+        } else if (picking) {
+            picking = false;
+        } else {
+            return true;
+        }
+        return false;
+    }
+
     /** GLFW key codes (the legacy adapters translate LWJGL 2 keys). True when the key was used. */
-    public boolean keyPressed(int key, boolean ctrl) {
+    @Override
+    public boolean keyPressed(int key, boolean ctrl, boolean shift) {
         Field f = field();
         switch (key) {
-            case Keys.ESCAPE -> {
-                if (focus != Focus.CHAT) {
-                    focus = Focus.CHAT;
-                } else if (picking) {
-                    picking = false;
-                } else {
-                    host.close();
-                }
-                return true;
-            }
             case Keys.ENTER, 335 -> {
                 submit();
                 return true;
@@ -1339,7 +1362,7 @@ public final class SocialView {
             case Keys.PAGE_DOWN -> chatScroll = Math.max(0, chatScroll - 80);
             case Keys.V -> {
                 if (ctrl) {
-                    f.insert(host.clipboard().replace('\n', ' '));
+                    f.insert(screens.clipboard().replace('\n', ' '));
                     return true;
                 }
                 return false;

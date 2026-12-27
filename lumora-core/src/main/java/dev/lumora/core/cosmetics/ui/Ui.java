@@ -166,7 +166,7 @@ final class Ui {
                 if (ctrl) {
                     text.setLength(0);
                 } else if (!text.isEmpty()) {
-                    text.setLength(text.length() - 1);
+                    text.setLength(text.offsetByCodePoints(text.length(), -1)); // an emoji is two units
                 }
                 return true;
             }

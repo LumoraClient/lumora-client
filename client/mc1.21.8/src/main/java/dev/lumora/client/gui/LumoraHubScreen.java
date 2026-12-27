@@ -153,7 +153,7 @@ public final class LumoraHubScreen {
 
         @Override
         public void openFriends() {
-            show(new dev.lumora.client.gui.SocialScreen(current()));
+            show(dev.lumora.client.gui.SocialScreen.create(current()));
         }
 
         @Override

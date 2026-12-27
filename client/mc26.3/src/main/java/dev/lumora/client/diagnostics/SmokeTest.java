@@ -276,11 +276,11 @@ public final class SmokeTest {
                         // group chat, a message the server has to confirm
                         pending.add(new Shot("social", parent -> {
                             dev.lumora.core.social.SocialSmoke.begin(ApiSmoke.core().social());
-                            return new dev.lumora.client.gui.SocialScreen(parent);
+                            return dev.lumora.client.gui.SocialScreen.create(parent);
                         }, 240));
                         pending.add(new Shot("social-sent", parent -> {
-                            dev.lumora.client.gui.SocialScreen s = new dev.lumora.client.gui.SocialScreen(parent);
-                            dev.lumora.core.social.SocialSmoke.send(ApiSmoke.core().social(), s.view(), Diagnostics.profile());
+                            var s = dev.lumora.client.gui.SocialScreen.create(parent);
+                            dev.lumora.core.social.SocialSmoke.send(ApiSmoke.core().social(), Diagnostics.profile());
                             return s;
                         }, 140));
                     }

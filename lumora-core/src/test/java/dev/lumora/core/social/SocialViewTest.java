@@ -6,6 +6,7 @@ import dev.lumora.core.FakeGraphics;
 import dev.lumora.core.FakePlatform;
 import dev.lumora.core.LumoraCore;
 import dev.lumora.core.RegistrationTracker;
+import dev.lumora.core.screen.ViewManager;
 import dev.lumora.social.model.Friend;
 import dev.lumora.social.model.Presence;
 import dev.lumora.social.model.Profile;
@@ -26,6 +27,12 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class SocialViewTest {
     private static final UUID ALEX = UUID.fromString("fedcba98-7654-3210-8000-00000000000f");
 
+    private static ViewManager.Platform screens(Path dir, String clipboard) {
+        FakePlatform platform = new FakePlatform(dir);
+        platform.clipboard = clipboard;
+        return platform.views();
+    }
+
     private static Friend friend(Presence.State state) {
         return new Friend(new Profile(ALEX.toString().replace("-", ""), "Alex"), new Presence(state, "", ""), 0);
     }
@@ -33,10 +40,7 @@ class SocialViewTest {
     @Test
     void onlineFriendsShowTheNoteOfAnAddon(@TempDir Path dir) {
         LumoraCore core = new LumoraCore(new FakePlatform(dir));
-        SocialView view = new SocialView(LumoraSocial.start(core, new FakePlatform(dir)), new SocialView.Host() {
-            @Override public void close() { }
-            @Override public String clipboard() { return ""; }
-        });
+        SocialView view = new SocialView(LumoraSocial.start(core, new FakePlatform(dir)), screens(dir, ""));
         String menu = view.friendLine(friend(Presence.State.MENU));
         String offline = view.friendLine(friend(Presence.State.OFFLINE));
         List<UUID> asked = new ArrayList<>();
@@ -102,10 +106,7 @@ class SocialViewTest {
     @Test
     void typedEmojiArriveWhole(@TempDir Path dir) {
         LumoraCore core = new LumoraCore(new FakePlatform(dir));
-        SocialView view = new SocialView(LumoraSocial.start(core, new FakePlatform(dir)), new SocialView.Host() {
-            @Override public void close() { }
-            @Override public String clipboard() { return "👍"; }
-        });
+        SocialView view = new SocialView(LumoraSocial.start(core, new FakePlatform(dir)), screens(dir, "👍"));
         assertTrue(view.charTyped('a'));
         assertTrue(view.charTyped('\ud83d'));
         assertEquals("a", view.field().value(), "waits for the second half");
@@ -118,12 +119,12 @@ class SocialViewTest {
         view.charTyped('\ude00');
         assertEquals("a😀🚀b", view.field().value(), "single halves are dropped");
         assertFalse(view.codePointTyped(8));
-        view.keyPressed(Keys.V, true);
+        view.keyPressed(Keys.V, true, false);
         assertEquals("a😀🚀b👍", view.field().value());
-        view.keyPressed(Keys.LEFT, false);
-        view.keyPressed(Keys.BACKSPACE, false);
-        view.keyPressed(Keys.BACKSPACE, false);
-        view.keyPressed(Keys.DELETE, false);
+        view.keyPressed(Keys.LEFT, false, false);
+        view.keyPressed(Keys.BACKSPACE, false, false);
+        view.keyPressed(Keys.BACKSPACE, false, false);
+        view.keyPressed(Keys.DELETE, false, false);
         assertEquals("a😀", view.field().value());
     }
 

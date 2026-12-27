@@ -126,10 +126,7 @@ class LumoraSocialTest {
             groups.add(new Group("g" + i, "Group " + i, "", "flag", 0x8B5CF6, ME.uuid, List.of(), List.of(new Member(ME, "owner", 1)), i));
         }
         receive(settings("welcome", "online").put("self", ME.json()).put("groups", Js.array(groups, Group::json)));
-        SocialView view = new SocialView(social, new SocialView.Host() {
-            @Override public void close() { }
-            @Override public String clipboard() { return ""; }
-        });
+        SocialView view = new SocialView(social, new FakePlatform(dir).views());
         // the "+" of the friends header: x 111 to 124, y 36 to 47 in a window of 400x300
         assertFalse(draw(view).contains("Minecraft name, Enter"));
         view.mouseClicked(117, 41, 0);

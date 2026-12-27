@@ -99,7 +99,7 @@ public final class LumoraTitleScreen extends Screen {
         addButton(new LumoraButton(6, 6, 74, 18, new TranslatableComponent("lumora.menu.hub"),
                 LumoraButton.Style.SECONDARY, "✦", () -> minecraft.setScreen(LumoraHubScreen.create(this))));
         addButton(new LumoraButton(84, 6, 84, 18, SocialScreen.label(), LumoraButton.Style.SECONDARY, "☻",
-                () -> minecraft.setScreen(new SocialScreen(this))));
+                () -> minecraft.setScreen(SocialScreen.create(this))));
         addButton(new LumoraButton(172, 6, 18, 18, new net.minecraft.network.chat.TextComponent("Screenshots"), LumoraButton.Style.SECONDARY, "#camera",
                 () -> dev.lumora.core.hub.ScreenshotView.open(dev.lumora.client.api.LumoraRuntime.core())));
     }

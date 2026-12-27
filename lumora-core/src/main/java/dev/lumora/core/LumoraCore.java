@@ -200,7 +200,11 @@ public final class LumoraCore implements Lumora {
     public void clientStarted() {
         if (!started) {
             started = true;
-            keybinds.register("lumora", "social", "lumora.key.social", dev.lumora.api.input.Keys.U, platform::openSocial);
+            keybinds.register("lumora", "social", "lumora.key.social", dev.lumora.api.input.Keys.U, () -> {
+                if (social != null) {
+                    social.open();
+                }
+            });
             social = dev.lumora.core.social.LumoraSocial.start(this, platform);
             addonStore.start();
             events.post(new ClientStartedEvent());

@@ -14,7 +14,7 @@ import java.util.Locale;
  * Shared look of the Lumora connection screens (same colours, background and buttons as the server list), plus the
  * click areas of the frame just drawn.
  */
-abstract class ConnectionView implements AddonView {
+public abstract class ConnectionView implements AddonView {
     static final int TEXT = 0xFFE8EEFA;
     static final int MUTED = 0xFF8D9BB8;
     static final int DIM = 0xFF6B7280;
@@ -60,7 +60,8 @@ abstract class ConnectionView implements AddonView {
         draw(g, width, height, mouseX, mouseY);
     }
 
-    static void background(HudGraphics g, int w, int h) {
+    /** The menu background of Lumora, filling the screen. */
+    public static void background(HudGraphics g, int w, int h) {
         float s = Math.max(w / 1920f, h / 1080f);
         int rw = Math.min(1920, Math.round(w / s));
         int rh = Math.min(1080, Math.round(h / s));

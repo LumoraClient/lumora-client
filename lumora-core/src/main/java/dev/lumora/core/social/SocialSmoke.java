@@ -37,15 +37,15 @@ public final class SocialSmoke {
         }
     }
 
-    /** Opens the first group in the view and sends the test message. */
-    public static void send(LumoraSocial social, SocialView view, String minecraftVersion) {
+    /** Lets the next view open on the first group and sends the test message. */
+    public static void send(LumoraSocial social, String minecraftVersion) {
         SocialClient c = social == null ? null : social.client();
         if (c == null || c.groups().isEmpty()) {
             return;
         }
         Group g = c.groups().get(0);
         conv = g.conv();
-        view.select(conv);
+        social.openNext(conv);
         text = "Hallo aus Minecraft " + minecraftVersion + " (Lumora-Smoke-Test " + (System.currentTimeMillis() % 100000) + ")";
         c.send(conv, text);
     }

@@ -191,14 +191,6 @@ final class McPlatform implements Platform {
         return java.util.Optional.of(new dev.lumora.core.social.GameSession(u.getName(), uuid, u::getAccessToken));
     }
 
-    @Override
-    public void openSocial() {
-        Minecraft mc = Minecraft.getInstance();
-        if (!(mc.gui.screen() instanceof dev.lumora.client.gui.SocialScreen)) {
-            mc.gui.setScreen(new dev.lumora.client.gui.SocialScreen(mc.gui.screen()));
-        }
-    }
-
     // --- Lumora API 1.1 ---
 
     @Override
