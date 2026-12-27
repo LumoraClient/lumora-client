@@ -96,6 +96,7 @@ final class DeletionService {
         hub.friends.forgetAccount(uuid);
         hub.conversations.forgetAccount(uuid);
         hub.accounts.forgetAccount(uuid);
+        hub.privacySettings.forgetAccount(uuid);
         hub.limits.forget(uuid);
         hub.state.remove(uuid);
         hub.audit(null, "account_deleted", null, null);

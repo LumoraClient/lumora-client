@@ -8,6 +8,7 @@ import dev.lumora.social.Conv;
 import dev.lumora.social.Js;
 import dev.lumora.social.Rules;
 import dev.lumora.social.model.ChatMessage;
+import dev.lumora.social.model.Rank;
 import dev.lumora.social.model.Role;
 
 import java.io.IOException;
@@ -24,6 +25,8 @@ import java.util.TreeSet;
 final class SocialAdmin implements SocialApi {
     private static final Set<String> KINDS = Set.of("warning", "mute", "ban");
     private static final int REASON_MAX = 500;
+    private static final int NOTE_MAX = 500;
+    private static final int REPORTS_PAGE = 50;
 
     private final Hub hub;
     private final State state;
@@ -44,8 +47,8 @@ final class SocialAdmin implements SocialApi {
             if (u == null) {
                 return null;
             }
-            return Js.obj().put("uuid", uuid).put("name", u.name).put("rank", hub.accounts.rank(uuid).id).put("firstSeen", u.firstSeen)
-                    .put("deletion", hub.deletions.json(uuid)).put("sanctions", inForce(uuid)).json();
+            return Js.obj().put("uuid", uuid).put("name", hub.accounts.self(uuid).name).put("rank", hub.accounts.rank(uuid).id)
+                    .put("firstSeen", u.firstSeen).put("deletion", hub.deletions.json(uuid)).put("sanctions", inForce(uuid)).json();
         }
     }
 
@@ -84,7 +87,14 @@ final class SocialAdmin implements SocialApi {
         return o.put("messages", Js.array(stored.messages(), m -> Js.obj().put("id", m.id).put("conversation", m.conv)
                         .put("text", m.text).put("at", m.at).put("editedAt", m.editedAt).put("deleted", m.deleted).json()))
                 .put("sanctions", Js.array(sanctions, s -> own(s).put("lifted", s.lifted()).json()))
+                .put("reports", Js.array(stored.reports(), SocialAdmin::ownReport))
                 .put("log", Js.array(stored.audits(), SocialAdmin::audit)).json();
+    }
+
+    /** A report as the account that made it sees it: without the moderator and what they noted. */
+    private static JsonObject ownReport(Persistence.Report r) {
+        return Js.obj().put("id", r.id()).put("target", r.target()).put("reason", r.reason()).put("text", r.text())
+                .put("created", r.created()).put("status", r.open() ? "open" : "closed").json();
     }
 
     /** Whom a moderator punished says something about them and not about the moderator. */
@@ -97,21 +107,32 @@ final class SocialAdmin implements SocialApi {
         State.User u = state.users.get(uuid);
         JsonArray names = new JsonArray();
         stored.names().forEach((name, since) -> names.add(Js.obj().put("name", name).put("since", since).json()));
-        o.put("account", Js.obj().put("uuid", uuid).put("name", u.name).put("rank", hub.accounts.rank(uuid).id)
-                .put("firstSeen", u.firstSeen).put("lastSeen", u.lastSeen).put("names", names)
+        o.put("account", Js.obj().put("uuid", uuid).put("name", hub.accounts.self(uuid).name).put("rank", hub.accounts.rank(uuid).id)
+                .put("firstSeen", u.firstSeen).put("lastSeen", u.lastSeen).put("lastVisible", u.lastVisible).put("names", names)
                 .put("deletion", hub.deletions.json(uuid)).json());
         o.put("settings", hub.accounts.settingsJson(uuid));
+        o.put("privacy", withoutOp(hub.privacySettings.json(uuid)));
     }
 
     private void exportRelations(Js.Obj o, String uuid) {
-        o.put("friends", people(state.friends.getOrDefault(uuid, Map.of())));
+        o.put("friends", people(state.friends.getOrDefault(uuid, Map.of()), "since"));
+        JsonObject sorted = withoutOp(hub.sorting.all(uuid).json());
+        sorted.remove("full");
+        o.put("sorted", sorted);
         o.put("requests", hub.friends.requestsJson(uuid));
-        o.put("blocked", people(state.blocks.getOrDefault(uuid, Map.of())));
+        o.put("requestsNotBefore", people(state.cooldowns.getOrDefault(uuid, Map.of()), "until"));
+        o.put("blocked", people(state.blocks.getOrDefault(uuid, Map.of()), "since"));
     }
 
-    private JsonArray people(Map<String, Long> since) {
+    /** What clients get as a message, here as a part of something. */
+    private static JsonObject withoutOp(JsonObject o) {
+        o.remove("op");
+        return o;
+    }
+
+    private JsonArray people(Map<String, Long> times, String time) {
         JsonArray a = new JsonArray();
-        since.forEach((u, at) -> a.add(Js.obj().put("uuid", u).put("name", hub.accounts.profile(u).name).put("since", at).json()));
+        times.forEach((u, at) -> a.add(Js.obj().put("uuid", u).put("name", hub.accounts.profile(u).name).put(time, at).json()));
         return a;
     }
 
@@ -260,16 +281,87 @@ final class SocialAdmin implements SocialApi {
         }
     }
 
-    /** Only against accounts of a lower rank, and never for or against oneself. */
-    private void checkRank(String by, String target) {
-        if (hub.accounts.banned(by)) {
+    /** The right may have been taken away since the caller looked at it. */
+    private void checkModerator(String by) {
+        if (!hub.accounts.allowed(by, AccountApi.MODERATE)) {
             throw new Hub.Refusal("not_allowed");
         }
+    }
+
+    /** Only against accounts of a lower rank, and never for or against oneself. */
+    private void checkRank(String by, String target) {
+        checkModerator(by);
         if (by.equals(target)) {
             throw new Hub.Refusal("sanction.self");
         }
         if (hub.accounts.rank(by).compareTo(hub.accounts.rank(target)) <= 0) {
             throw new Hub.Refusal("sanction.rank");
+        }
+    }
+
+    // ------------------------------------------------------------------ reports
+
+    /**
+     * Whether a moderator sees a report: never one about the own account, and one about somebody of the same or a higher
+     * rank only as the founder. Whoever may not act on it does not learn of it either.
+     */
+    private boolean sees(String by, Persistence.Report r) {
+        Rank rank = hub.accounts.rank(by);
+        return !by.equals(r.target()) && (rank == Rank.FOUNDER || rank.compareTo(hub.accounts.rank(r.target())) > 0);
+    }
+
+    @Override
+    public JsonObject reports(String by, boolean open, long before) throws IOException {
+        hub.flush(); // one that was just made is there too
+        List<Persistence.Report> page = new ArrayList<>();
+        boolean end = false;
+        while (page.size() <= REPORTS_PAGE && !end) {
+            List<Persistence.Report> next = hub.store.reports(open, before, REPORTS_PAGE + 1);
+            end = next.size() <= REPORTS_PAGE;
+            synchronized (hub) {
+                checkModerator(by);
+                next.stream().filter(r -> sees(by, r)).forEach(page::add);
+            }
+            before = next.isEmpty() ? 0 : next.get(next.size() - 1).id();
+        }
+        synchronized (hub) {
+            return Js.obj().put("reports", Js.array(page.subList(0, Math.min(REPORTS_PAGE, page.size())), this::report))
+                    .put("more", page.size() > REPORTS_PAGE).json();
+        }
+    }
+
+    private JsonObject report(Persistence.Report r) {
+        return Js.obj().put("id", r.id()).put("reporter", person(r.reporter())).put("target", person(r.target())).put("reason", r.reason())
+                .put("text", r.text()).put("created", r.created()).put("status", r.open() ? "open" : "closed").put("closed", r.closed())
+                .put("closedBy", person(r.closedBy())).put("note", r.note() == null ? "" : r.note()).json();
+    }
+
+    private JsonElement person(String uuid) {
+        return uuid == null ? JsonNull.INSTANCE : hub.accounts.profile(uuid).json();
+    }
+
+    @Override
+    public JsonObject closeReport(String by, long id, String note) throws IOException {
+        String why = Rules.clean(note, NOTE_MAX, true);
+        hub.flush(); // it may have been made just now
+        synchronized (admin) {
+            hub.accounts.load(); // a rank may just have been taken away
+            synchronized (hub) {
+                checkModerator(by);
+                Persistence.Report r = state.reports.get(id);
+                if (r == null || !r.open() || !sees(by, r)) {
+                    return null;
+                }
+            }
+            Persistence.Report r = hub.store.closeReport(id, by, why, System.currentTimeMillis());
+            if (r == null) {
+                return null; // gone with an account just now
+            }
+            synchronized (hub) {
+                state.reports.computeIfPresent(id, (k, old) -> ReportService.kept(r) ? r : null);
+                hub.audit(by, "report_closed", r.target(), null);
+                return report(r);
+            }
         }
     }
 

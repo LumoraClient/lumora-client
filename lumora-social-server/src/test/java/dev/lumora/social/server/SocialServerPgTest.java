@@ -223,7 +223,7 @@ class SocialServerPgTest extends SocialServerTest {
         switch (r.nextInt(12)) {
             case 0 -> s.befriend(a, b, r.nextInt(1000) + 1);
             case 1 -> s.unfriend(a, b);
-            case 2 -> s.request(a, b, r.nextInt(1000));
+            case 2 -> s.request(a, b, r.nextInt(1000), System.currentTimeMillis() + 1_000_000 + r.nextInt(1000));
             case 3 -> s.dropRequest(a, b);
             case 4 -> s.block(a, b, r.nextInt(1000));
             case 5 -> s.unblock(a, b);

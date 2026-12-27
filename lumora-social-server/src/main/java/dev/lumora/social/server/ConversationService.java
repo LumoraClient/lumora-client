@@ -12,7 +12,6 @@ import java.io.UncheckedIOException;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Comparator;
-import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
@@ -35,11 +34,6 @@ final class ConversationService {
 
     private final Hub hub;
     private final State state;
-    /**
-     * Read marks others still see of a player who is reading while invisible (uuid to conversation to message id): the
-     * real ones would tell that the player is there.
-     */
-    private final Map<String, Map<String, Long>> shownReads = new HashMap<>();
 
     ConversationService(Hub hub) {
         this.hub = hub;
@@ -82,7 +76,7 @@ final class ConversationService {
     private String convArg(Hub.Request r) {
         String conv = Js.str(r.body(), "conv", "");
         if (!canRead(r.me(), conv) || Conv.isDm(conv) && !state.messages.containsKey(conv)
-                && !hub.privacy.mayMessage(r.me(), Conv.other(conv, r.me()))) {
+                && !hub.privacy.friends(r.me(), Conv.other(conv, r.me()))) {
             throw new Hub.Refusal("conv.not_found");
         }
         return conv;
@@ -102,9 +96,7 @@ final class ConversationService {
             if (other == null) {
                 throw new Hub.Refusal("conv.not_found");
             }
-            if (!hub.privacy.mayMessage(me, other)) {
-                throw new Hub.Refusal("msg.friends_only");
-            }
+            checkMessages(me, other);
         } else if (!canRead(me, conv)) {
             throw new Hub.Refusal("conv.not_found");
         }
@@ -162,10 +154,7 @@ final class ConversationService {
         if (canRead(m.sender, m.conv)) { // may have left the group meanwhile
             state.read(m.sender, m.conv, m.id);
         }
-        Map<String, Long> shown = shownReads.get(m.sender);
-        if (shown != null) {
-            shown.remove(m.conv); // whoever writes shows that they read
-        }
+        state.thawRead(m.sender, m.conv); // whoever writes shows that they read
         String withNonce = Js.op("msg").put("message", m.json()).put("nonce", nonce.isEmpty() ? null : nonce).toString();
         String plain = Js.op("msg").put("message", m.json()).toString();
         for (String p : with) {
@@ -193,10 +182,17 @@ final class ConversationService {
         return text;
     }
 
+    private void checkMessages(String from, String to) {
+        String refusal = hub.privacy.messageRefusal(from, to);
+        if (refusal != null) {
+            throw refusal.equals("msg.friends_only") ? new Hub.Refusal(refusal) : new Hub.Refusal(refusal, hub.accounts.profile(to).name);
+        }
+    }
+
     private Js.Obj edit(Hub.Request r) {
         String conv = convArg(r);
-        if (Conv.isDm(conv) && !hub.privacy.mayMessage(r.me(), Conv.other(conv, r.me()))) {
-            throw new Hub.Refusal("msg.friends_only"); // a new text is as good as a new message
+        if (Conv.isDm(conv)) {
+            checkMessages(r.me(), Conv.other(conv, r.me())); // a new text is as good as a new message
         }
         String text = textArg(r.body());
         return change(r, conv, old -> {
@@ -316,7 +312,7 @@ final class ConversationService {
         boolean invisible = hub.privacy.invisible(me);
         if (invisible) {
             // others see the mark once the player is visible again
-            shownReads.computeIfAbsent(me, k -> new HashMap<>()).putIfAbsent(conv, before);
+            state.freezeRead(me, conv, before);
         }
         state.read(me, conv, id);
         for (String p : invisible ? List.of(me) : participants(conv)) {
@@ -332,13 +328,11 @@ final class ConversationService {
 
     /** The player is visible again: others see how far they read meanwhile. */
     void showReads(String uuid) {
-        Map<String, Long> shown = shownReads.remove(uuid);
-        if (shown != null) {
-            for (String conv : shown.keySet()) {
-                for (String p : participants(conv)) {
-                    if (!p.equals(uuid)) {
-                        send(p, conv);
-                    }
+        for (String conv : List.copyOf(state.shownReads.getOrDefault(uuid, Map.of()).keySet())) {
+            state.thawRead(uuid, conv);
+            for (String p : participants(conv)) {
+                if (!p.equals(uuid)) {
+                    send(p, conv);
                 }
             }
         }
@@ -359,7 +353,6 @@ final class ConversationService {
     /** Deletes a conversation with everything in it. */
     void delete(String conv) {
         state.forget(conv);
-        shownReads.values().forEach(m -> m.remove(conv));
         try {
             hub.store.deleteConversation(conv);
         } catch (IOException e) {
@@ -398,7 +391,6 @@ final class ConversationService {
                 }
             }
         }
-        shownReads.remove(uuid);
     }
 
     // ------------------------------------------------------------------ views
@@ -426,7 +418,7 @@ final class ConversationService {
         long others = 0;
         for (String p : participants(conv)) {
             if (!p.equals(uuid)) {
-                Long shown = shownReads.getOrDefault(p, Map.of()).get(conv);
+                Long shown = state.shownReads.getOrDefault(p, Map.of()).get(conv);
                 others = Math.max(others, shown != null ? shown : state.reads.getOrDefault(p, Map.of()).getOrDefault(conv, 0L));
             }
         }

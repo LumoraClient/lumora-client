@@ -121,6 +121,18 @@ class RestApiTest {
         }
 
         @Override
+        public JsonObject reports(String by, boolean open, long before) throws IOException {
+            asked("reports " + by + " " + open + " " + before);
+            return obj("reports", "some");
+        }
+
+        @Override
+        public JsonObject closeReport(String by, long id, String note) throws IOException {
+            asked("close " + by + " " + id + " " + note);
+            return id == 7 ? obj("status", "closed") : null;
+        }
+
+        @Override
         public void changeSetting(String by, String key, long value) throws IOException {
             asked("setting " + by + " " + key + " " + value);
         }

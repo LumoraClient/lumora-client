@@ -136,6 +136,28 @@ abstract class ServerFixture {
         }
 
         @Override
+        public void addReport(Report r) {
+            to.addReport(r);
+        }
+
+        @Override
+        public List<Report> reports(boolean open, long before, int max) throws IOException {
+            check();
+            return to.reports(open, before, max);
+        }
+
+        @Override
+        public Report closeReport(long id, String by, String note, long at) throws IOException {
+            check();
+            return to.closeReport(id, by, note, at);
+        }
+
+        @Override
+        public void forgetReports(long time) throws IOException {
+            to.forgetReports(time);
+        }
+
+        @Override
         public Stored stored(String uuid) throws IOException {
             return to.stored(uuid);
         }
