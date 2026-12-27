@@ -102,7 +102,7 @@ class LoadTest {
                 }
             }
             wire = c;
-            c.login(self, "game");
+            c.login(self, "game", n % 4 == 0 ? List.of() : TestPlayer.CAPS); // old and new clients
             took(as, start);
         }
 
@@ -164,6 +164,23 @@ class LoadTest {
                 }
                 if (t % 4 == 3) {
                     ask("cosmetics.watch", Js.op("cosmetics.watch").put("uuids", near));
+                }
+                if (n % 4 != 0) {
+                    phase2(t);
+                }
+            }
+        }
+
+        /** What only new clients do; everything of it is told to friends or stored. */
+        private void phase2(int t) throws IOException {
+            String friend = other(1).self.uuid;
+            switch (t % 4) {
+                case 0 -> ask("status.text.set", Js.op("status.text.set").put("text", "Text " + t).put("emoji", "house").put("until", 0));
+                case 1 -> ask("friend.meta", Js.op("friend.meta").put("uuid", friend).put("favorite", t % 8 == 1).put("position", t));
+                case 2 -> ask("presence.afk", Js.op("presence.afk").put("afk", t % 8 == 2));
+                default -> {
+                    ask("privacy.set", Js.op("privacy.set").put("key", "server").put("level", t % 8 == 3 ? "nobody" : "friends"));
+                    ask("player.card", Js.op("player.card").put("uuid", friend));
                 }
             }
         }
