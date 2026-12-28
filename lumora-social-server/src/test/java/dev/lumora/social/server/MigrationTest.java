@@ -48,7 +48,8 @@ class MigrationTest {
     private static final String DM = Conv.dm(MAX.uuid, TOBY.uuid);
     private static final long SEEN = 1_700_000_000_000L;
     private static final long DAY = 24 * 3_600_000L;
-    private static final String[] PHASE_1 = {"V1__init.sql", "V2__releases.sql", "V3__launcher.sql", "V4__addons.sql", "V5__message_ids.sql",
+    private static final String[] PHASE_1 = {"V1__init.sql", "V2__releases.sql", "V3__launcher.sql", "V4__addons.sql",
+            "V5__message_ids.sql",
             "V6__foundation.sql"};
 
     private static final AtomicInteger DATABASES = new AtomicInteger();
@@ -164,7 +165,8 @@ class MigrationTest {
     }
 
     private void start() throws IOException {
-        server = Main.start(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0), new PgStore(url, TestPostgres.USER, null), null, true, true);
+        server = Main.start(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0), new PgStore(url, TestPostgres.USER, null), null,
+                true, true);
     }
 
     private TestPlayer login(Profile p) throws IOException {
@@ -191,7 +193,8 @@ class MigrationTest {
 
     private static Map<String, String> columns(Connection c) throws SQLException {
         Map<String, String> all = new TreeMap<>();
-        try (Statement st = c.createStatement(); ResultSet rs = st.executeQuery("SELECT table_name, column_name FROM information_schema.columns "
+        try (Statement st = c.createStatement(); ResultSet rs = st.executeQuery("SELECT table_name, column_name "
+                + "FROM information_schema.columns "
                 + "WHERE table_schema = 'public' ORDER BY table_name, ordinal_position")) {
             while (rs.next()) {
                 all.merge(rs.getString(1), rs.getString(2), (a, b) -> a + ", " + b);
@@ -253,7 +256,8 @@ class MigrationTest {
         assertEquals(41, Js.num(Js.obj(max.await("msg", o -> true), "message"), "id", 0), "no id is given twice");
 
         TestPlayer toby = login(TOBY);
-        JsonObject dm = Js.list(toby.welcome, "conversations", c -> c).stream().filter(c -> DM.equals(Js.str(c, "conv", ""))).findFirst().orElseThrow();
+        JsonObject dm = Js.list(toby.welcome, "conversations", c -> c).stream()
+                .filter(c -> DM.equals(Js.str(c, "conv", ""))).findFirst().orElseThrow();
         assertEquals(1, Js.num(dm, "lastRead", 0));
         assertTrue(Js.bool(dm, "muted", false));
         JsonObject settings = Js.obj(toby.welcome, "settings");
@@ -270,7 +274,8 @@ class MigrationTest {
             c.send("{\"op\":\"login\"}");
             assertEquals("account.banned", Js.str(c.expect("rejected"), "code", ""));
         }
-        assertEquals(123, Js.list(server.hub().settings(), "settings", s -> s).stream().filter(s -> "friends.max".equals(Js.str(s, "key", "")))
+        assertEquals(123, Js.list(server.hub().settings(), "settings", s -> s).stream()
+                .filter(s -> "friends.max".equals(Js.str(s, "key", "")))
                 .mapToLong(s -> Js.num(s, "value", 0)).findFirst().orElse(0));
     }
 
@@ -365,6 +370,13 @@ class MigrationTest {
             old(c, "INSERT INTO conversation_members", DM, TOBY.uuid, 2, false);
             old(c, "INSERT INTO account_sanctions (uuid, kind, reason, issued_by", TOBY.uuid, "warning", "x", MAX.uuid, now, 0);
             old(c, "INSERT INTO settings_global", "friends.max", 124, MAX.uuid, now);
+            try (PreparedStatement ps = c.prepareStatement("INSERT INTO user_reports (id, reporter, target, reason, text, created, status, "
+                    + "closed, closed_by) VALUES (1000, ?, ?, 'spam', '', 1, 'closed', 2, ?)")) { // had been a moderator
+                ps.setString(1, TOBY.uuid);
+                ps.setString(2, MAX.uuid);
+                ps.setString(3, LEAVING.uuid);
+                ps.executeUpdate();
+            }
             delete(c, LEAVING.uuid);
         }
 
@@ -380,7 +392,8 @@ class MigrationTest {
         assertNull(Js.obj(Js.obj(metas, "friends"), TOBY.uuid));
         assertEquals(1, metas.getAsJsonArray("folders").size());
         max.ok("{'op':'msg.history','conv':'g:gruppe000001','before':0,'limit':50}");
-        assertEquals(List.of("Hallo Gruppe", "Vom alten Server"), Js.list(max.await("history", o -> true), "messages", m -> Js.str(m, "text", "")));
+        assertEquals(List.of("Hallo Gruppe", "Vom alten Server"), Js.list(max.await("history", o -> true), "messages",
+                m -> Js.str(m, "text", "")));
         max.ok("{'op':'friend.accept','uuid':'" + LATER.uuid + "'}");
         assertEquals("nobody", Js.str(Js.obj(login(LATER).await("privacy", o -> true), "levels"), "requests", ""));
         assertNotNull(TestPlayer.friend(login(SARAH).welcome, TOBY));
