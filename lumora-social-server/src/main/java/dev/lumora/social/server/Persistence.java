@@ -140,6 +140,11 @@ interface Persistence extends AutoCloseable {
         boolean open() {
             return closed == 0;
         }
+
+        /** The account of the reporter is gone, the report is still to be looked at. */
+        Report withoutReporter() {
+            return new Report(id, null, target, reason, text, created, closed, closedBy, note);
+        }
     }
 
     /** A new one, stored with the next {@link #prepare}. Called under the hub's lock. */

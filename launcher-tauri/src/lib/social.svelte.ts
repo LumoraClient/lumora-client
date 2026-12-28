@@ -336,7 +336,7 @@ class Social {
   /** The account whose rights were asked for. */
   #rightsOf = "";
   #shown = false;
-  #loading = false;
+  #loading: Promise<void> | null = null;
   #again = false;
   #toastTimer: ReturnType<typeof setTimeout> | undefined;
   /** Notices of the server the player has not seen for their time yet, the oldest first. */
@@ -383,13 +383,14 @@ class Social {
     if (!this.toast || this.toast === this.#notices[0]) this.#nextNotice();
   }
 
-  /** Several events in a row (a sign-in sends many) lead to one more look, not to one each. */
-  async refresh() {
-    if (this.#loading) {
-      this.#again = true;
-      return;
-    }
-    this.#loading = true;
+  /** Several events in a row (a sign-in sends many) lead to one more look, not to one each. Ends when that is done. */
+  refresh(): Promise<void> {
+    if (this.#loading) this.#again = true;
+    else this.#loading = this.#load();
+    return this.#loading;
+  }
+
+  async #load() {
     try {
       do {
         this.#again = false;
@@ -418,7 +419,7 @@ class Social {
         if (!this.selected) this.#selectFirst();
       } while (this.#again);
     } finally {
-      this.#loading = false;
+      this.#loading = null;
     }
   }
 
@@ -456,7 +457,8 @@ class Social {
   }
 
   send(text: string) {
-    if (this.selected && !this.mutedUntil) invoke("social_send", { conv: this.selected, text });
+    if (!this.selected || this.mutedUntil) return;
+    invoke("social_send", { me: this.me, conv: this.selected, text }).catch((e) => this.say(te(e)));
   }
 
   retry(nonce: string) {
@@ -464,7 +466,7 @@ class Social {
     else invoke("social_retry", { nonce });
   }
 
-  // ---- notes and order of the friends
+  // ---- notes and order of the friends. `me`: the account it is meant for; when it changed, nothing happens
 
   /** The game writes into the same file: looked at again while the page is shown or a change waits to be written. */
   #watchNotes() {
@@ -472,7 +474,7 @@ class Social {
     if (!this.me || !(this.#shown || this.notes?.waiting)) return;
     const me = this.me;
     const seen = this.notes?.revision ?? null;
-    invoke<Notes | null>("social_notes", { seen })
+    invoke<Notes | null>("social_notes", { me, seen })
       .catch(() => null)
       .then((notes) => {
         if (this.me !== me) return;
@@ -482,32 +484,43 @@ class Social {
       });
   }
 
-  async #changeNotes(change: Promise<Notes>) {
-    const me = this.me;
-    const notes = await change;
+  /** What is in the file is known: only then may it be edited, else the new text would replace one nobody saw. */
+  get notesKnown(): boolean {
+    return !!this.notes && !this.notes.unreadable;
+  }
+
+  #changed(me: string, notes: Notes) {
     if (this.me === me) this.notes = notes;
   }
 
   /** Only what is given changes. */
-  setNote(uuid: string, change: { note?: string; tags?: string[] }): Promise<void> {
-    return this.#changeNotes(invoke("social_note_set", { uuid, ...change }));
+  async setNote(uuid: string, change: { note?: string; tags?: string[] }, me = this.me) {
+    this.#changed(me, await invoke<Notes>("social_note_set", { me, uuid, ...change }));
   }
 
-  saveFolder(id: number | null, name: string, icon: string, color: number): Promise<void> {
-    return this.#changeNotes(invoke("social_folder_save", { id, name, icon, color }));
+  /** The number of the folder. */
+  async saveFolder(id: number | null, name: string, icon: string, color: number, me = this.me): Promise<number> {
+    const saved = await invoke<{ id: number; notes: Notes }>("social_folder_save", { me, id, name, icon, color });
+    this.#changed(me, saved.notes);
+    return saved.id;
   }
 
-  deleteFolder(id: number): Promise<void> {
-    return this.#changeNotes(invoke("social_folder_delete", { id }));
+  async deleteFolder(id: number, me = this.me) {
+    this.#changed(me, await invoke<Notes>("social_folder_delete", { me, id }));
   }
 
   moveFolder(id: number, up: boolean) {
-    invoke("social_folder_move", { id, up }).catch((e) => this.say(te(e)));
+    invoke("social_folder_move", { me: this.me, id, up }).catch((e) => this.say(te(e)));
   }
 
   /** Changes how a friend is sorted; `place`: the new neighbours, null keeps the position. */
-  sort(uuid: string, meta: Partial<Omit<FriendMeta, "position">>, place: { after: string | null; before: string | null } | null = null) {
-    return invoke<void>("social_friend_sort", { uuid, meta, place });
+  sort(
+    uuid: string,
+    meta: Partial<Omit<FriendMeta, "position">>,
+    place: { after: string | null; before: string | null } | null = null,
+    me = this.me,
+  ) {
+    return invoke<void>("social_friend_sort", { me, uuid, meta, place });
   }
 
   /** The name the player gave a folder, else "Ordner 3". */
@@ -581,7 +594,7 @@ class Social {
   }
 
   keepAccount(): Promise<void> {
-    return invoke("social_account_keep");
+    return invoke("social_account_keep", { me: this.me });
   }
 
   reconnect() {
@@ -590,7 +603,7 @@ class Social {
 
   /** Runs an action; the id of a new group, else null. Fails with a UiError. */
   act(action: Action): Promise<string | null> {
-    return invoke<string | null>("social_action", { action });
+    return invoke<string | null>("social_action", { me: this.me, action });
   }
 
   /** Runs an action from a menu or button: a failure shows above the chat. */

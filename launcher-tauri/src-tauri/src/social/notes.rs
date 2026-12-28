@@ -133,6 +133,23 @@ struct Book {
     unreadable: bool,
 }
 
+impl Book {
+    /// What is pending together with `changes`, if the file has room for it.
+    fn with(&self, changes: Vec<Change>) -> Result<Vec<Change>, UiError> {
+        let mut pending = self.pending.clone();
+        for change in changes.into_iter().map(Change::cleaned) {
+            pending.retain(|p| !p.same_place(&change));
+            pending.push(change);
+        }
+        let mut all = self.data.clone();
+        pending.iter().for_each(|c| c.apply(&mut all));
+        if serde_json::to_vec(&all).map_or(0, |v| v.len()) + 64 > FILE_MAX {
+            return Err(UiError { key: "social.notes.full".into(), args: Vec::new() });
+        }
+        Ok(pending)
+    }
+}
+
 pub struct Notes {
     dir: PathBuf,
     books: Mutex<HashMap<String, Book>>,
@@ -276,22 +293,20 @@ impl Notes {
         (seen != Some(book.revision)).then(|| book.view())
     }
 
+    /// Whether there is room for the changes; changes nothing.
+    pub fn fits(&self, uuid: &str, changes: Vec<Change>) -> Result<(), UiError> {
+        let mut books = self.books();
+        let book = books.entry(uuid.into()).or_default();
+        self.refresh(uuid, book);
+        book.with(changes).map(|_| ())
+    }
+
     /// Changes the file, or remembers the changes until that is possible.
     pub fn change(&self, uuid: &str, changes: Vec<Change>) -> Result<View, UiError> {
         let mut books = self.books();
         let book = books.entry(uuid.into()).or_default();
         self.refresh(uuid, book);
-        let before = book.pending.clone();
-        for change in changes.into_iter().map(Change::cleaned) {
-            book.pending.retain(|p| !p.same_place(&change));
-            book.pending.push(change);
-        }
-        let mut all = book.data.clone();
-        book.pending.iter().for_each(|c| c.apply(&mut all));
-        if serde_json::to_vec(&all).map_or(0, |v| v.len()) + 64 > FILE_MAX {
-            book.pending = before;
-            return Err(UiError { key: "social.notes.full".into(), args: Vec::new() });
-        }
+        book.pending = book.with(changes)?;
         book.revision += 1;
         self.write(uuid, book);
         Ok(book.view())
@@ -637,6 +652,10 @@ mod tests {
         let n = Notes::new(d.path().into());
         assert_eq!(n.change(ME, note(&"y".repeat(400))).unwrap_err().key, "social.notes.full");
         assert!(!n.view(ME, None).unwrap().waiting);
+        let folder = |name: &str| vec![Change::Folder { id: u32::MAX, name: name.into() }];
+        assert_eq!(n.fits(ME, folder("Bauen")).unwrap_err().key, "social.notes.full");
+        assert!(n.fits(ALEX, folder("Bauen")).is_ok());
+        assert!(n.view(ALEX, None).unwrap().folders.is_empty() && files(d.path()).len() == 1, "asking changes nothing");
     }
 
     #[test]

@@ -13,6 +13,8 @@
 
   let { toast, onform, onclose }: { toast: Snippet; onform: (f: SocialForm) => void; onclose: () => void } = $props();
 
+  /** The page starts this anew for another account. */
+  const admin = moderation(social.me);
   /** So many reports the server gives at once. */
   const PAGE = 50;
   const KINDS = ["warning", "mute", "ban"] as const;
@@ -65,13 +67,13 @@
 
   const loadReports = (before: number | null) =>
     run(async () => {
-      const page = await moderation.reports(before);
+      const page = await admin.reports(before);
       const old = before === null ? [] : (reports ?? []);
       reports = [...old, ...page.filter((r) => !old.some((x) => x.id === r.id))];
       more = page.length >= PAGE;
     });
 
-  const loadLimits = () => run(async () => showLimits(await moderation.limits()));
+  const loadLimits = () => run(async () => showLimits(await admin.limits()));
 
   function showLimits(all: Limit[]) {
     limits = all;
@@ -92,7 +94,7 @@
 
   const close = (r: Report) =>
     run(async () => {
-      await moderation.close(r.id, notes[r.id] ?? "");
+      await admin.close(r.id, notes[r.id] ?? "");
       delete notes[r.id];
       reports = (reports ?? []).filter((x) => x.id !== r.id);
     });
@@ -107,7 +109,7 @@
     player = w;
     entries = null;
     return run(async () => {
-      const list = await moderation.sanctions(w.uuid);
+      const list = await admin.sanctions(w.uuid);
       if (player?.uuid === w.uuid) entries = list;
     });
   }
@@ -138,7 +140,7 @@
       text: t("social.moderation.confirm", who.name, `${t(`social.account.sanction.${kind}`)} (${until})`, reason.trim()),
       action: t("social.moderation.punish"),
       run: async () => {
-        if (await run(() => moderation.punish(what))) reason = "";
+        if (await run(() => admin.punish(what))) reason = "";
         if (player?.uuid === who.uuid && !failure) show(who);
       },
     });
@@ -146,7 +148,7 @@
 
   async function lift(x: Entry) {
     const who = player;
-    if ((await run(() => moderation.lift(x.id))) && who && player?.uuid === who.uuid) show(who);
+    if ((await run(() => admin.lift(x.id))) && who && player?.uuid === who.uuid) show(who);
   }
 
   function span(min: number): string {
@@ -168,7 +170,7 @@
     e.preventDefault();
     const value = values[l.key];
     if (busy || value === null || !Number.isSafeInteger(value) || value === l.value) return;
-    run(async () => showLimits(await moderation.setLimit(l.key, value)));
+    run(async () => showLimits(await admin.setLimit(l.key, value)));
   }
 </script>
 

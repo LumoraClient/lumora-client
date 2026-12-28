@@ -425,7 +425,7 @@ class PrivacyEffectTest {
 
     @Test
     void onlySoManyExceptions() throws Exception {
-        server.hub().changeSetting("0".repeat(32), "privacy.exceptions.max", 2);
+        TestLimits.set(server.hub(), "privacy.exceptions.max", 2);
         exception(Viewer.FRIEND, Privacy.Key.ONLINE, true);
         exception(Viewer.FRIEND, Privacy.Key.SERVER, false);
         String third = "{'op':'privacy.exception','uuid':'" + Viewer.STRANGER.profile.uuid + "','key':'online','allow':true}";

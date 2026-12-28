@@ -30,7 +30,7 @@ final class SortingService {
         this.hub = hub;
         this.state = hub.state;
         hub.on("friend.meta", LimitService.Limit.RATE_SORTING, this::meta);
-        hub.on("friend.order", LimitService.Limit.RATE_SORTING, this::order);
+        hub.on("friend.order", LimitService.Limit.RATE_ORDER, this::order);
         hub.on("friend.folder.save", LimitService.Limit.RATE_SORTING, this::saveFolder);
         hub.on("friend.folder.delete", LimitService.Limit.RATE_SORTING, this::deleteFolder);
     }

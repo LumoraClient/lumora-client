@@ -60,16 +60,19 @@
     form.kind === "group" || form.kind === "role" || form.kind === "folder" ? form.value : null;
   // svelte-ignore state_referenced_locally
   const friend = form.kind === "note" ? form.friend : null;
-  const written = friend && social.notes?.friends[friend.uuid];
+  /** What the file says about the friend; the fields come only once that is known. */
+  let written = $state.raw<{ note: string; tags: string[] }>();
+  let ready = $state(!friend);
+  const me = social.me;
   // svelte-ignore state_referenced_locally
   const status = form.kind === "status" ? social.valid(social.state?.ownStatus) : null;
   let name = $state(start?.name ?? status?.text ?? "");
-  let description = $state(start?.description ?? written?.note ?? "");
+  let description = $state(start?.description ?? "");
   let icon = $state(start?.icon ?? "circle");
   let color = $state(start?.color ?? friend?.meta.color ?? COLORS[0]);
   let manage = $state(start?.manage ?? false);
   let chosen = $state.raw<Profile | null>(null);
-  let tags = $state.raw<string[]>(written?.tags ?? []);
+  let tags = $state.raw<string[]>([]);
   let tag = $state("");
   let emojiName = $state(status?.emoji ?? "");
   let emojiOpen = $state(false);
@@ -88,6 +91,14 @@
   let closed = false;
   const opener = document.activeElement;
   const limits = social.state?.limits;
+
+  $effect.pre(() => {
+    if (ready || !friend || !social.notesKnown) return;
+    written = social.notes?.friends[friend.uuid] ?? { note: "", tags: [] };
+    description = written.note;
+    tags = written.tags;
+    ready = true;
+  });
 
   onMount(() => () => {
     closed = true;
@@ -123,11 +134,13 @@
   }
 
   async function saveNote(f: Friend) {
+    if (!written) return;
     addTag();
-    const same = tags.length === (written?.tags ?? []).length && tags.every((x, i) => x === written?.tags[i]);
-    const change = { note: description === (written?.note ?? "") ? undefined : description, tags: same ? undefined : tags };
-    if (change.note !== undefined || change.tags) await social.setNote(f.uuid, change);
-    if (color !== f.meta.color) await social.sort(f.uuid, { color });
+    const old = written.tags;
+    const same = tags.length === old.length && tags.every((x, i) => x === old[i]);
+    const change = { note: description === written.note ? undefined : description, tags: same ? undefined : tags };
+    if (change.note !== undefined || change.tags) await social.setNote(f.uuid, change, me);
+    if (color !== f.meta.color) await social.sort(f.uuid, { color }, null, me);
   }
 
   async function clearStatus() {
@@ -194,7 +207,7 @@
 
   async function submit(e: SubmitEvent) {
     e.preventDefault();
-    if (busy) return;
+    if (busy || !ready) return;
     const s = submission();
     error = typeof s === "string" ? s : "";
     if (typeof s === "string") return;
@@ -342,6 +355,8 @@
           placeholder={t("social.folder.name.placeholder")} />
         <div class="hint">{t("social.folder.local")}</div>
         {@render look()}
+      {:else if form.kind === "note" && !ready}
+        <div class="hint" role="status">{social.notes?.unreadable ? t("social.notes.unreadable") : t("common.loading")}</div>
       {:else if form.kind === "note"}
         <label class="caption" for="social-text">{t("social.note")}</label>
         <textarea id="social-text" use:first bind:value={description} maxlength={NOTE_MAX} rows="5"></textarea>
@@ -464,7 +479,7 @@
         {:else if form.kind === "deleteAccount"}
           <button type="submit" class="danger fail" disabled={busy}>{action}</button>
         {:else}
-          <button type="submit" class="primary" disabled={busy}>{action}</button>
+          <button type="submit" class="primary" disabled={busy || !ready}>{action}</button>
         {/if}
       </div>
     </form>

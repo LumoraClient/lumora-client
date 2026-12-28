@@ -100,8 +100,8 @@ class FriendsTest extends ServerFixture {
     @Test
     void openRequestsAreLimitedInBothDirections() throws Exception {
         start();
-        api.changeSetting(MOD.uuid, "friends.requests.max", 1);
-        api.changeSetting(MOD.uuid, "friends.requests.incoming.max", 1);
+        TestLimits.set(api, "friends.requests.max", 1);
+        TestLimits.set(api, "friends.requests.incoming.max", 1);
         login(MAX);
         login(MOD);
         RawClient toby = login(TOBY);
@@ -178,7 +178,7 @@ class FriendsTest extends ServerFixture {
         }
         assertEquals(2, Js.num(again.ok(json("{'op':'friend.folder.save','position':0,'color':0,'icon':''}")), "id", 0),
                 "never the same again");
-        api.changeSetting(MOD.uuid, "friends.folders.max", 1);
+        TestLimits.set(api, "friends.folders.max", 1);
         assertEquals("friend.too_many_folders", again.refused(json("{'op':'friend.folder.save'}")));
 
         // it ends with the friendship, whoever ends it
@@ -336,6 +336,58 @@ class FriendsTest extends ServerFixture {
         assertEquals(first, othersRead(toby, conv), "now for another reason");
         max.ok(json("{'op':'settings.set','presenceMode':'online'}"));
         awaitLast(toby, "conv", o -> Js.num(Js.obj(o, "info"), "othersRead", 0) == third);
+    }
+
+    /** The old mark a blocked member sees is no reason for the others to see an old one as well. */
+    @Test
+    void eachMemberKeepsTheirOwnReadMark() throws Exception {
+        start();
+        RawClient max = login(MAX);
+        RawClient toby = login(TOBY);
+        RawClient sarah = login(SARAH);
+        befriend(max, MAX, toby, TOBY);
+        befriend(max, MAX, sarah, SARAH);
+        String id = Js.str(max.ok(json("{'op':'group.create','name':'Gruppe'}")), "id", "");
+        for (Profile p : List.of(TOBY, SARAH)) {
+            max.ok(json("{'op':'group.add','id':'" + id + "','uuid':'" + p.uuid + "'}"));
+        }
+        String conv = Conv.group(id);
+        max.ok(about("block", TOBY));
+        long first = readByMax(sarah, max, conv, "eins"); // toby sees that sarah read it, who wrote it
+        awaitLast(sarah, "conv", o -> Js.num(Js.obj(o, "info"), "othersRead", 0) == first);
+        max.ok(json("{'op':'settings.set','presenceMode':'invisible'}"));
+        assertEquals(first, othersRead(sarah, conv), "what she saw before");
+        long second = readByMax(sarah, max, conv, "zwei");
+        assertEquals(first, othersRead(sarah, conv));
+        restart();
+        max = login(MAX);
+        sarah = login(SARAH);
+        toby = login(TOBY);
+        assertEquals(first, othersRead(sarah, conv), "after a restart");
+        max.ok(json("{'op':'settings.set','presenceMode':'online'}"));
+        awaitLast(sarah, "conv", o -> Js.num(Js.obj(o, "info"), "othersRead", 0) == second);
+        long third = readByMax(toby, max, conv, "drei");
+        assertTrue(othersRead(toby, conv) < third, "still blocked");
+        assertEquals(third, othersRead(sarah, conv));
+    }
+
+    /** Friends hear that the text of a muted player goes, but not what else an invisible one changed before. */
+    @Test
+    void aMuteTellsOnlyOfTheText() throws Exception {
+        start();
+        login(MOD);
+        rank(MOD, "team");
+        RawClient max = modern(MAX);
+        RawClient toby = modern(TOBY);
+        befriend(max, MAX, toby, TOBY);
+        max.ok(json("{'op':'status.text.set','text':'Baut','emoji':'','until':0}"));
+        max.ok(json("{'op':'settings.set','presenceMode':'invisible'}"));
+        max.ok(json("{'op':'privacy.set','key':'last_seen','level':'nobody'}"));
+        awaitLast(toby, "presence", o -> Js.obj(o, "statusText") != null && Js.num(o, "lastSeen", 0) > 0);
+        api.sanction(MOD.uuid, MAX.uuid, "mute", "x", 0);
+        JsonObject told = awaitLast(toby, "presence", o -> o.has("statusText") && o.get("statusText").isJsonNull());
+        assertFalse(told.has("lastSeen"), told.toString());
+        assertEquals("OFFLINE", Js.str(Js.obj(told, "presence"), "state", ""));
     }
 
     // ------------------------------------------------------------------ moderation

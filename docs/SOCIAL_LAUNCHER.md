@@ -34,6 +34,8 @@ Notizen, Tags und Ordnernamen liegen in `<Launcher-Ordner>/social/<uuid>.json` u
 teilen sich die Datei nach den Regeln in [social-notes/README.md](social-notes/README.md). Den Ordner nennt der Launcher dem Spiel mit
 `-Dlumora.socialDir`.
 
+- Der Notizdialog lässt sich erst bearbeiten, wenn die Datei gelesen ist. Sonst ersetzte der neue Text eine Notiz, die niemand gesehen hat.
+- Ein neuer Ordner entsteht auf dem Server erst, wenn sein Name noch in die Datei passt.
 - Ein Ordner ohne Namen auf diesem PC heißt „Ordner“ mit seiner Nummer.
 - Ist das Konto gelöscht, verschwindet die Datei. Das merkt der Launcher bei der nächsten Verbindung oder in „Mein Social-Konto“. Bekommt er
   keine Antwort mehr, weil ein anderes Konto aktiv ist, löscht er sie 30 Tage nach dem Termin.
@@ -69,6 +71,8 @@ Limits heißen `social.limit.<Schlüssel>` in den Sprachdateien. Ein Limit ohne 
 | Oberfläche | `components/social/SocialAccount.svelte`, `SocialDialog.svelte`, `pages/SocialPage.svelte` |
 
 - Das Token bleibt im Speicher. Es gehört zu genau einem Konto: Nach einem Kontowechsel geht keine Anfrage mit der alten Sitzung hinaus.
+- Befehle, die etwas ändern, nennen das Konto, für das sie gedacht sind (`me`, `Social::of`). Ist inzwischen ein
+  anderes aktiv, passiert nichts. Offene Dialoge und Menüs schließen beim Wechsel.
 - Fehlertexte nennen nie den Inhalt einer unlesbaren Antwort. Weiterleitungen folgt der Client nur auf demselben Server.
 - Grenzen: Export 64 MB und 10 Minuten, alles andere 1 MB und 45 Sekunden.
 

@@ -164,6 +164,14 @@ final class PrivacyService {
         return !friends(from, to) ? "group.friends_only" : may(from, to, Key.GROUPS) ? null : "group.not_accepting";
     }
 
+    /**
+     * Whether an invitation may tell that this account exists. Only what the player set and a friendship count: that a block, a
+     * ban or the online state changes the answer would tell of these.
+     */
+    boolean knownForParty(String from, String to) {
+        return friends(from, to) || seesProfile(from, to) || permitted(from, to, Key.PARTY);
+    }
+
     boolean mayInviteToParty(String from, String to) {
         return !from.equals(to) && !hidden(from, to) && may(from, to, Key.PARTY);
     }
