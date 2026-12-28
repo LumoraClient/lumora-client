@@ -81,6 +81,8 @@ class AccountTest extends ServerFixture {
             sarah.ok("{'op':'privacy.exception','uuid':'" + MAX.uuid + "','key':'online','allow':false}");
             sarah.ok("{'op':'report','uuid':'" + MAX.uuid + "','reason':'other','text':'Nur fuer das Team'}");
         }
+        List<String> log = Js.list(api.export(MAX.uuid), "log", a -> Js.str(a, "action", ""));
+        assertFalse(log.contains("privacy") || log.contains("settings"), "would grow with every click: " + log);
         String all = api.export(MAX.uuid).toString();
         for (String part : List.of("Eigenes", "house", "Eigenes gemeldet", "cheating", "last_seen", "friends_of_friends", "9133302",
                 "favorite",
@@ -125,6 +127,25 @@ class AccountTest extends ServerFixture {
         stop();
         checkNothingIsLeft(TOBY.uuid);
         checkAuthorIsGone("Eigenes gemeldet");
+    }
+
+    /** Also without a restart in between. */
+    @Test
+    void theReportOfADeletedAccountCanBeClosed() throws Exception {
+        start();
+        login(MOD);
+        rank(MOD, "team");
+        login(MAX);
+        RawClient toby = login(TOBY);
+        long id = Js.num(toby.ok("{\"op\":\"report\",\"uuid\":\"" + MAX.uuid + "\",\"reason\":\"spam\",\"text\":\"x\"}"), "id", 0);
+        DeletionService.graceMs = 100;
+        api.requestDeletion(TOBY.uuid);
+        SocialServerTest.await(() -> api.me(TOBY.uuid) == null, "the deletion");
+        JsonObject closed = api.closeReport(MOD.uuid, id, "erledigt");
+        assertNotNull(closed);
+        assertTrue(closed.get("reporter").isJsonNull(), closed.toString());
+        assertEquals("closed", Js.str(closed, "status", ""));
+        assertNull(api.closeReport(MOD.uuid, id, "noch einmal"));
     }
 
     /** The report is still there for the moderators. */
@@ -177,7 +198,7 @@ class AccountTest extends ServerFixture {
         assertEquals(TOBY.name, Js.str(Js.obj(dm, "with"), "name", ""));
         assertEquals("Bitte freundlicher", Js.str(Js.list(o, "sanctions", s -> s).get(0), "reason", ""));
         List<String> log = Js.list(o, "log", a -> Js.str(a, "action", ""));
-        assertTrue(log.containsAll(List.of("login", "settings", "block")), log.toString());
+        assertTrue(log.containsAll(List.of("login", "block")), log.toString());
 
         String all = o.toString();
         assertFalse(all.contains("Geheimes von Toby"));

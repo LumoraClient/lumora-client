@@ -11,6 +11,7 @@ import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashSet;
 import java.util.Iterator;
@@ -157,10 +158,11 @@ final class ConversationService {
         state.thawRead(m.sender, m.conv); // whoever writes shows that they read
         String withNonce = Js.op("msg").put("message", m.json()).put("nonce", nonce.isEmpty() ? null : nonce).toString();
         String plain = Js.op("msg").put("message", m.json()).toString();
+        Marks marks = marks(m.conv);
         for (String p : with) {
             if (m.at >= readableSince(p, m.conv)) { // may have joined meanwhile
                 hub.sendTo(p, p.equals(m.sender) ? withNonce : plain);
-                send(p, m.conv);
+                send(p, m.conv, marks);
             }
         }
     }
@@ -309,16 +311,23 @@ final class ConversationService {
             send(me, conv);
             return Hub.ANSWERED;
         }
-        List<String> told = new ArrayList<>();
-        for (String p : participants(conv)) {
-            if (p.equals(me) || hub.privacy.seesReads(p, me, conv)) {
-                told.add(p);
-            } else {
-                state.freezeRead(me, conv, p);
+        List<String> told = new ArrayList<>(List.of(me)); // for the others even a message that says nothing new would tell
+        if (hub.privacy.invisible(me)) {
+            state.freezeRead(me, conv);
+        } else {
+            for (String p : participants(conv)) {
+                if (p.equals(me)) {
+                    continue;
+                }
+                if (hub.privacy.seesReads(p, me, conv)) {
+                    told.add(p);
+                } else {
+                    state.freezeRead(me, conv, p, before);
+                }
             }
         }
         state.read(me, conv, id);
-        told.forEach(p -> send(p, conv)); // for the others even a message that says nothing new would tell
+        send(told, conv);
         return Hub.ANSWERED;
     }
 
@@ -329,14 +338,25 @@ final class ConversationService {
 
     /** Whoever may see again that the player is there also sees how far the player read meanwhile. */
     void showReads(String uuid) {
-        Map<String, Map<String, Long>> shown = state.shownReads.getOrDefault(uuid, Map.of());
-        for (String conv : List.copyOf(shown.keySet())) {
-            for (String viewer : List.copyOf(shown.get(conv).keySet())) {
-                if (hub.privacy.seesReads(viewer, uuid, conv)) {
-                    state.thawRead(uuid, conv, viewer);
-                    send(viewer, conv);
+        if (hub.privacy.invisible(uuid)) {
+            return; // to nobody
+        }
+        for (String conv : state.frozenReads(uuid)) {
+            List<String> still = new ArrayList<>();
+            List<String> now = new ArrayList<>();
+            long real = state.reads.getOrDefault(uuid, Map.of()).getOrDefault(conv, 0L);
+            for (String p : participants(conv)) {
+                if (p.equals(uuid)) {
+                    continue;
+                }
+                if (!hub.privacy.seesReads(p, uuid, conv)) {
+                    still.add(p);
+                } else if (state.shownRead(p, uuid, conv) != real) {
+                    now.add(p);
                 }
             }
+            state.thawRead(uuid, conv, still);
+            send(now, conv);
         }
     }
 
@@ -347,9 +367,15 @@ final class ConversationService {
         return null;
     }
 
-    /** New members only count messages after joining as unread. */
+    /** New members only count messages after joining as unread, and see no newer read marks than others who may not see a player. */
     void joined(String uuid, String conv) {
         state.read(uuid, conv, newest(conv));
+        for (String p : participants(conv)) {
+            Map<String, Long> shown = state.shownTo(p, conv);
+            if (!shown.isEmpty() && !p.equals(uuid) && !hub.privacy.invisible(p) && !hub.privacy.seesReads(uuid, p, conv)) {
+                state.freezeRead(p, conv, uuid, Collections.min(shown.values()));
+            }
+        }
     }
 
     /** Deletes a conversation with everything in it. */
@@ -388,16 +414,47 @@ final class ConversationService {
                 if (e.getValue().isEmpty()) {
                     state.messages.remove(e.getKey());
                 }
-                for (String p : participants(e.getKey())) {
-                    send(p, e.getKey());
-                }
+                send(participants(e.getKey()), e.getKey());
             }
         }
     }
 
     // ------------------------------------------------------------------ views
 
+    /**
+     * How far the participants read, for everybody at once: a message to a large group must not cost members times members.
+     *
+     * @param furthest who read furthest, up to {@code first}; the others read up to {@code second}
+     * @param single those of whom single viewers see an old mark
+     */
+    private record Marks(String furthest, long first, long second, List<String> single) {
+    }
+
+    private Marks marks(String conv) {
+        String furthest = "";
+        long first = 0;
+        long second = 0;
+        List<String> single = new ArrayList<>();
+        for (String p : participants(conv)) {
+            long read = state.shownRead(p, conv);
+            if (!state.shownTo(p, conv).isEmpty()) {
+                single.add(p);
+            } else if (read > first) {
+                second = first;
+                first = read;
+                furthest = p;
+            } else {
+                second = Math.max(second, read);
+            }
+        }
+        return new Marks(furthest, first, second, single);
+    }
+
     ConversationInfo info(String uuid, String conv) {
+        return info(uuid, conv, marks(conv));
+    }
+
+    private ConversationInfo info(String uuid, String conv, Marks marks) {
         ArrayDeque<ChatMessage> q = state.messages.get(conv);
         long lastRead = state.reads.getOrDefault(uuid, Map.of()).getOrDefault(conv, 0L);
         int unread = 0;
@@ -417,10 +474,10 @@ final class ConversationService {
                 }
             }
         }
-        long others = 0;
-        for (String p : participants(conv)) {
+        long others = uuid.equals(marks.furthest) ? marks.second : marks.first;
+        for (String p : marks.single) {
             if (!p.equals(uuid)) {
-                others = Math.max(others, state.shownRead(uuid, p, conv, !hub.privacy.seesReads(uuid, p, conv)));
+                others = Math.max(others, state.shownRead(uuid, p, conv));
             }
         }
         boolean muted = state.muted.getOrDefault(uuid, Set.of()).contains(conv);
@@ -443,6 +500,17 @@ final class ConversationService {
     }
 
     void send(String uuid, String conv) {
-        hub.sendTo(uuid, Js.op("conv").put("info", info(uuid, conv).json()).toString());
+        send(List.of(uuid), conv);
+    }
+
+    private void send(List<String> to, String conv) {
+        if (!to.isEmpty()) {
+            Marks marks = marks(conv);
+            to.forEach(p -> send(p, conv, marks));
+        }
+    }
+
+    private void send(String uuid, String conv, Marks marks) {
+        hub.sendTo(uuid, Js.op("conv").put("info", info(uuid, conv, marks).json()).toString());
     }
 }

@@ -13,6 +13,7 @@ import dev.lumora.social.model.StatusText;
 
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.EnumMap;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -147,6 +148,8 @@ final class State {
      * it at different times and a mark that goes back would tell as much.
      */
     final Map<String, Map<String, Map<String, Long>>> shownReads = new HashMap<>();
+    /** The same for all who have no mark of their own in {@link #shownReads}, only while the player is invisible: uuid to conversation. */
+    final Map<String, Map<String, Long>> shownToAll = new HashMap<>();
     /** uuid -> muted conversations */
     final Map<String, Set<String>> muted = new HashMap<>();
     /** blocker uuid -> (blocked uuid -> at) */
@@ -207,6 +210,7 @@ final class State {
         JsonObject shown = new JsonObject();
         shownReads.forEach((uuid, convs) -> shown.add(uuid, pairs(convs)));
         o.add("shownReads", shown);
+        o.add("shownToAll", pairs(shownToAll));
         o.addProperty("nextReportId", nextReportId);
         JsonArray gs = new JsonArray();
         for (GroupRec g : groups.values()) {
@@ -422,7 +426,7 @@ final class State {
     void leave(String uuid, String conv) {
         forgetReads(uuid, conv);
         for (String other : List.copyOf(shownReads.keySet())) {
-            thawRead(other, conv, uuid);
+            dropViewer(other, conv, uuid);
         }
     }
 
@@ -436,50 +440,91 @@ final class State {
         thawRead(uuid, conv);
     }
 
-    /**
-     * How far {@code viewer} sees {@code uuid} having read.
-     *
-     * @param hidden whether the viewer may not see that the player is there. Whoever joined while others already see an old mark
-     *               gets the oldest of these.
-     */
-    long shownRead(String viewer, String uuid, String conv, boolean hidden) {
-        Map<String, Long> shown = shownReads.getOrDefault(uuid, Map.of()).getOrDefault(conv, Map.of());
-        Long own = shown.get(viewer);
-        if (own != null) {
-            return own;
-        }
-        long real = reads.getOrDefault(uuid, Map.of()).getOrDefault(conv, 0L);
-        return hidden && !shown.isEmpty() ? java.util.Collections.min(shown.values()) : real;
+    /** The marks of single viewers for how far {@code uuid} read; empty for nearly everybody. */
+    Map<String, Long> shownTo(String uuid, String conv) {
+        return shownReads.getOrDefault(uuid, Map.of()).getOrDefault(conv, Map.of());
     }
 
-    /** The viewer goes on seeing what they see now, whatever the player reads. */
-    void freezeRead(String uuid, String conv, String viewer) {
-        long now = shownRead(viewer, uuid, conv, true);
+    /** How far everybody without a mark of their own sees {@code uuid} having read. */
+    long shownRead(String uuid, String conv) {
+        Long all = shownToAll.getOrDefault(uuid, Map.of()).get(conv);
+        return all != null ? all : reads.getOrDefault(uuid, Map.of()).getOrDefault(conv, 0L);
+    }
+
+    /** How far {@code viewer} sees {@code uuid} having read. */
+    long shownRead(String viewer, String uuid, String conv) {
+        Long own = shownTo(uuid, conv).get(viewer);
+        return own != null ? own : shownRead(uuid, conv);
+    }
+
+    /** Players of whom somebody may see an old mark. */
+    Set<String> frozenReaders() {
+        Set<String> all = new HashSet<>(shownReads.keySet());
+        all.addAll(shownToAll.keySet());
+        return all;
+    }
+
+    /** The conversations in which somebody sees an old mark of the player. */
+    Set<String> frozenReads(String uuid) {
+        Set<String> convs = new HashSet<>(shownReads.getOrDefault(uuid, Map.of()).keySet());
+        convs.addAll(shownToAll.getOrDefault(uuid, Map.of()).keySet());
+        return convs;
+    }
+
+    /** The player is invisible: everybody goes on seeing what they see now, whatever the player reads. */
+    void freezeRead(String uuid, String conv) {
+        long now = shownRead(uuid, conv);
+        if (shownToAll.computeIfAbsent(uuid, k -> new HashMap<>()).putIfAbsent(conv, now) == null) {
+            touch(Part.READS, uuid);
+        }
+    }
+
+    /** The viewer goes on seeing {@code id}, or the mark they see already. */
+    void freezeRead(String uuid, String conv, String viewer, long id) {
         Map<String, Long> shown = shownReads.computeIfAbsent(uuid, k -> new HashMap<>()).computeIfAbsent(conv, k -> new HashMap<>());
-        if (shown.putIfAbsent(viewer, now) == null) {
+        if (shown.putIfAbsent(viewer, id) == null) {
             touch(Part.READS, uuid);
         }
     }
 
-    /** The viewer sees the real read mark again. */
-    void thawRead(String uuid, String conv, String viewer) {
-        Map<String, Long> shown = shownReads.getOrDefault(uuid, Map.of()).get(conv);
-        if (shown != null && shown.remove(viewer) != null) {
-            touch(Part.READS, uuid);
-            if (shown.isEmpty()) {
-                thawRead(uuid, conv);
+    /** Everybody sees the real read mark again, except these viewers. */
+    void thawRead(String uuid, String conv, Collection<String> except) {
+        boolean all = shownToAll.getOrDefault(uuid, Map.of()).containsKey(conv);
+        Map<String, Long> old = shownTo(uuid, conv);
+        Map<String, Long> kept = new HashMap<>();
+        for (String viewer : except) {
+            if (all || old.containsKey(viewer)) {
+                kept.put(viewer, shownRead(viewer, uuid, conv));
             }
         }
+        if (!all && kept.equals(old)) {
+            return;
+        }
+        thawRead(uuid, conv);
+        kept.forEach((viewer, id) -> freezeRead(uuid, conv, viewer, id));
     }
 
     /** Everybody sees the real read mark again. */
     void thawRead(String uuid, String conv) {
+        boolean was = remove(shownToAll, uuid, conv);
         Map<String, Map<String, Long>> convs = shownReads.get(uuid);
-        if (convs != null && convs.remove(conv) != null) {
+        was |= convs != null && convs.remove(conv) != null;
+        if (was) {
             touch(Part.READS, uuid);
-            if (convs.isEmpty()) {
-                shownReads.remove(uuid);
+            shownToAll.values().removeIf(Map::isEmpty);
+            shownReads.values().removeIf(Map::isEmpty);
+        }
+    }
+
+    private void dropViewer(String uuid, String conv, String viewer) {
+        Map<String, Long> shown = shownTo(uuid, conv);
+        if (shown.containsKey(viewer)) {
+            if (shown.size() == 1 && !shownToAll.getOrDefault(uuid, Map.of()).containsKey(conv)) {
+                thawRead(uuid, conv);
+                return;
             }
+            shown.remove(viewer);
+            touch(Part.READS, uuid);
         }
     }
 
@@ -495,8 +540,8 @@ final class State {
 
     /** An account is gone; nothing refers to it any more ({@link DeletionService}). */
     void remove(String uuid) {
-        for (Map<String, ?> m : List.of(users, friends, requests, requestEnds, cooldowns, blocks, settings, reads, shownReads, muted,
-                nonces, metas, folders, levels, exceptions, statuses)) {
+        for (Map<String, ?> m : List.of(users, friends, requests, requestEnds, cooldowns, blocks, settings, reads, shownReads, shownToAll,
+                muted, nonces, metas, folders, levels, exceptions, statuses)) {
             m.remove(uuid);
         }
         for (String other : List.copyOf(cooldowns.keySet())) {
@@ -504,10 +549,12 @@ final class State {
         }
         for (String other : List.copyOf(shownReads.keySet())) {
             for (String conv : List.copyOf(shownReads.get(other).keySet())) {
-                thawRead(other, conv, uuid);
+                dropViewer(other, conv, uuid);
             }
         }
-        reports.values().removeIf(r -> uuid.equals(r.reporter()) || uuid.equals(r.target()));
+        // as in the store: an open one is still to be looked at, without the reporter
+        reports.values().removeIf(r -> uuid.equals(r.target()) || uuid.equals(r.reporter()) && !r.open());
+        reports.replaceAll((id, r) -> uuid.equals(r.reporter()) ? r.withoutReporter() : r);
         for (Part p : Part.values()) {
             if (p != Part.GROUP) {
                 touch(p, uuid);
@@ -682,6 +729,7 @@ final class State {
         readPairs(Js.obj(o, "requestEnds"), s.requestEnds);
         readPairs(Js.obj(o, "cooldowns"), s.cooldowns);
         readPairs(Js.obj(o, "reads"), s.reads);
+        readPairs(Js.obj(o, "shownToAll"), s.shownToAll);
         JsonObject shown = Js.obj(o, "shownReads");
         for (String uuid : shown == null ? Set.<String>of() : shown.keySet()) {
             readPairs(Js.obj(shown, uuid), s.shownReads.computeIfAbsent(uuid, k -> new HashMap<>()));

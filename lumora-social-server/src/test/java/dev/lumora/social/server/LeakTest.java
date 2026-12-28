@@ -127,6 +127,34 @@ class LeakTest {
         }
     }
 
+    /** An invitation that fails says the same whether the player is offline or hides it, also if the profile is hidden. */
+    @Test
+    void anInvitationDoesNotTellWhyItFails() throws Exception {
+        start(data);
+        TestPlayer target = login(TARGET);
+        TestPlayer by = login(STRANGER);
+        String invite = "{'op':'party.invite','uuid':'$player'}";
+        String unknown = answer(by, invite, NOBODY);
+        for (String party : List.of("everyone", "friends")) {
+            target.ok("{'op':'privacy.set','key':'party','level':'" + party + "'}");
+            target.ok("{'op':'privacy.set','key':'profile','level':'nobody'}");
+            leave(target);
+            String offline = answer(by, invite, TARGET.uuid);
+            assertEquals(party.equals("friends"), offline.equals(unknown), offline);
+            target = login(TARGET);
+            String exception = "{'op':'privacy.exception','uuid':'" + STRANGER.uuid + "','key':'online','allow':";
+            for (String[] way : new String[][]{
+                    {"{'op':'settings.set','presenceMode':'invisible'}", "{'op':'settings.set','presenceMode':'online'}"},
+                    {"{'op':'privacy.set','key':'online','level':'nobody'}", "{'op':'privacy.set','key':'online','level':'friends'}"},
+                    {exception + "false}", exception + "null}"},
+                    {"{'op':'block','uuid':'" + STRANGER.uuid + "'}", "{'op':'unblock','uuid':'" + STRANGER.uuid + "'}"}}) {
+                target.ok(way[0]);
+                assertEquals(offline, answer(by, invite, TARGET.uuid), party + ": " + way[0]);
+                target.ok(way[1]);
+            }
+        }
+    }
+
     /** Other settings of an invisible player count at once, but nobody hears of them at the moment they are made. */
     @Test
     void nobodyIsToldThatAnInvisiblePlayerChangesSettings() throws Exception {

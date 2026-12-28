@@ -417,7 +417,7 @@ final class PgStore implements Persistence {
                         conversations.add(rs.getString(1));
                     }
                 }
-                try (ResultSet rs = st.executeQuery("SELECT conv, uuid, last_read, muted FROM conversation_members")) {
+                try (ResultSet rs = st.executeQuery("SELECT conv, uuid, last_read, muted, shown_read FROM conversation_members")) {
                     while (rs.next()) {
                         String conv = rs.getString(1);
                         String uuid = rs.getString(2).strip();
@@ -426,6 +426,9 @@ final class PgStore implements Persistence {
                         }
                         if (rs.getBoolean(4)) {
                             s.muted.computeIfAbsent(uuid, k -> new HashSet<>()).add(conv);
+                        }
+                        if (rs.getLong(5) >= 0) {
+                            s.shownToAll.computeIfAbsent(uuid, k -> new HashMap<>()).put(conv, rs.getLong(5));
                         }
                     }
                 }
@@ -1167,8 +1170,9 @@ final class PgStore implements Persistence {
         upsert(c, d, single, "members", "INSERT INTO group_members (group_id, uuid, role, joined, position) VALUES (?, ?, ?, ?, ?) "
                 + "ON CONFLICT (group_id, uuid) DO UPDATE SET role = EXCLUDED.role, joined = EXCLUDED.joined, "
                 + "position = EXCLUDED.position", 2);
-        upsert(c, d, single, "convMembers", "INSERT INTO conversation_members (conv, uuid, last_read, muted) VALUES (?, ?, ?, ?) "
-                + "ON CONFLICT (conv, uuid) DO UPDATE SET last_read = EXCLUDED.last_read, muted = EXCLUDED.muted", 2);
+        upsert(c, d, single, "convMembers", "INSERT INTO conversation_members (conv, uuid, last_read, muted, shown_read) VALUES "
+                + "(?, ?, ?, ?, ?) ON CONFLICT (conv, uuid) DO UPDATE SET last_read = EXCLUDED.last_read, muted = EXCLUDED.muted, "
+                + "shown_read = EXCLUDED.shown_read", 2);
         upsert(c, d, single, "shownReads", "INSERT INTO conversation_shown_reads (conv, uuid, viewer, shown) VALUES (?, ?, ?, ?) "
                 + "ON CONFLICT (conv, uuid, viewer) DO UPDATE SET shown = EXCLUDED.shown", 3);
         upsert(c, d, single, "settings", "INSERT INTO user_settings (uuid, request_policy, presence_mode, updated, show_badge) VALUES "
@@ -1453,7 +1457,8 @@ final class PgStore implements Persistence {
                 for (String conv : convs) {
                     long read = reads.getOrDefault(conv, 0L);
                     if ((read > 0 || muted.contains(conv)) && (Conv.isDm(conv) || Conv.isGroup(conv))) {
-                        rows.put(new Row("convMembers", conv + "|" + id), List.of(read, muted.contains(conv)));
+                        rows.put(new Row("convMembers", conv + "|" + id), List.of(read, muted.contains(conv),
+                                s.shownToAll.getOrDefault(id, Map.of()).getOrDefault(conv, -1L)));
                         s.shownReads.getOrDefault(id, Map.of()).getOrDefault(conv, Map.of()).forEach((viewer, shown) -> {
                             if (s.users.containsKey(viewer)) {
                                 rows.put(new Row("shownReads", conv + "|" + id + "|" + viewer), List.of(shown));

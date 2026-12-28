@@ -19,6 +19,12 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /** Limits that are changed while the server runs. */
 class LimitsTest extends ServerFixture {
+    @Override
+    void start() throws Exception {
+        rank(MOD, "founder");
+        super.start();
+    }
+
     private JsonObject setting(String key) {
         return Js.list(api.settings(), "settings", s -> s).stream().filter(s -> key.equals(Js.str(s, "key", ""))).findFirst().orElseThrow();
     }
@@ -66,6 +72,38 @@ class LimitsTest extends ServerFixture {
             refused("limits.out_of_range", () -> api.changeSetting(MOD.uuid, "groups.max", v));
         }
         assertEquals(30, value("groups.max"));
+    }
+
+    /** The right counts at the moment it is used, not when somebody looked at it. */
+    @Test
+    void onlyWhoMayDoItRightNow() throws Exception {
+        start();
+        for (String rank : List.of("team", "user")) {
+            rank(MOD, rank);
+            refused("not_allowed", () -> api.changeSetting(MOD.uuid, "groups.max", 5));
+        }
+        refused("not_allowed", () -> api.changeSetting(TOBY.uuid, "groups.max", 5));
+        assertEquals(30, value("groups.max"));
+    }
+
+    /** It changes every friend at once, so it is allowed less often than sorting a single one. */
+    @Test
+    void theWholeOrderHasALimitOfItsOwn() throws Exception {
+        start();
+        api.changeSetting(MOD.uuid, "rate.friends.order", 1);
+        RawClient max = login(MAX);
+        String order = "{\"op\":\"friend.order\",\"uuids\":[]}";
+        max.ok(order);
+        assertEquals("rate.changes", max.refused(order));
+        max.ok("{\"op\":\"friend.folder.save\",\"position\":0,\"color\":0,\"icon\":\"\"}");
+    }
+
+    /** A longer one than the server takes would end the connection. */
+    @Test
+    void theOrderOfAllFriendsFitsIntoOneFrame() {
+        List<String> uuids = java.util.Collections.nCopies((int) LimitService.Limit.FRIENDS.max, MAX.uuid);
+        String order = Js.op("friend.order").put("rid", Long.MAX_VALUE).put("uuids", Js.array(uuids, Js::prim)).toString();
+        assertTrue(order.length() < 64 * 1024, "characters: " + order.length());
     }
 
     @Test

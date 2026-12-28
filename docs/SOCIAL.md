@@ -73,7 +73,8 @@ Die Ansicht (Taste **U**) hat vier Bereiche: Freunde, Nachrichten, Party und Sta
   Badge), die Privatsphäre mit Ausnahmen, den Statustext, wie jemand seine Freunde sortiert (Favorit, angeheftet, Position, Farbe, Ordner
   ohne Namen), Meldungen an das Team, Gruppen mit Rollen, Lesepositionen, Nachrichten
   (bearbeitete mit Zeitpunkt, gelöschte ohne Text) und ein Protokoll sicherheitsrelevanter Aktionen (Anmeldung,
-  Blockieren, Einstellungen, Sperren). IP-Adressen speichert und protokolliert der Server nicht. Nachrichten liegen **im Klartext** in der Datenbank: Lumora Social ist kein
+  Blockieren, Meldungen, Strafen; keine Änderungen an Einstellungen und Privatsphäre).
+  IP-Adressen speichert und protokolliert der Server nicht. Nachrichten liegen **im Klartext** in der Datenbank: Lumora Social ist kein
   Ende-zu-Ende-verschlüsselter Messenger. Cosmetics, Emotes und Statuszeilen hält der Server nur, solange die
   Verbindung besteht.
 - **Status:** Freunde sehen, ob du im Launcher, im Hauptmenü, im Einzelspieler oder auf einem Server bist, dazu
@@ -95,7 +96,7 @@ Die Ansicht (Taste **U**) hat vier Bereiche: Freunde, Nachrichten, Party und Sta
   | `activity` | was du machst und ob du AFK bist | alle vier | Freunde |
   | `server` | auf welchem Server | alle vier | Freunde |
   | `status_text` | dein Statustext | alle vier | Freunde |
-  | `party` | dich in eine Party einladen; nur wer dich online sehen darf | alle vier | Freunde |
+  | `party` | dich in eine Party einladen | alle vier | Freunde |
   | `profile` | deine Spielerkarte; sonst sieht sie aus, als hättest du Lumora nie benutzt | alle vier | alle |
   | `friend_list` | gemeinsame Freunde; nur wenn beide es erlauben, höchstens 100 | alle vier | niemand |
   | `search` | dich über deinen Namen finden; sonst wie ein unbekannter Name | alle, Freunde von Freunden, niemand | alle |
@@ -111,7 +112,9 @@ Die Ansicht (Taste **U**) hat vier Bereiche: Freunde, Nachrichten, Party und Sta
   den Minecraft-Namen, sonst nichts. Sonst könnte man genau diese Spieler nicht blockieren.
 - **Bekannte Grenzen:** `online` auf „niemand“ ist schwächer als „Unsichtbar“: Einen neuen Minecraft-Namen und einen neuen Statustext
   bekommen Freunde sofort und merken daran, dass du da bist. Solange das Lumora-Badge an ist, kann jeder, der deine UUID kennt, darüber
-  abfragen, ob du gerade spielst. Wer das nicht möchte, schaltet das Badge aus oder stellt „Unsichtbar“ ein. Lädt ein Dritter zwei Spieler
+  abfragen, ob du gerade spielst. Steht `party` auf „alle“ (so ist es bei Konten aus der Zeit davor, neue stehen auf „Freunde“), erfahren
+  Fremde auch über eine Party-Einladung, ob du online bist: Sie kommt nur dann an. Wer beides nicht möchte, schaltet das Badge aus und
+  stellt `party` auf „Freunde“, oder stellt „Unsichtbar“ ein. Lädt ein Dritter zwei Spieler
   ein, von denen einer den anderen blockiert hat, sehen sie sich in derselben Party.
 - **Statustext:** höchstens 80 Zeichen, ein Emoji und auf Wunsch ein Ende. Während du unsichtbar bist, sehen andere den alten. Eine
   Stummschaltung löscht ihn.
@@ -291,7 +294,7 @@ Operationen und Felder der zweiten Fassung (alles Weitere ist unverändert):
 | `privacy.exception` | `uuid`, `key`, `allow`: `true`, `false` oder `null` (weg damit) |
 | `privacy.reset` | alles auf den Standard, auch die Ausnahmen |
 | `friend.meta` | `uuid` und was sich ändert: `favorite`, `pinned`, `position`, `color`, `folders` (IDs) |
-| `friend.order` | `uuids` in der neuen Reihenfolge; die Positionen haben Abstand 1024 |
+| `friend.order` | `uuids` in der neuen Reihenfolge; die Positionen haben Abstand 1024. Höchstens 10-mal je Minute: nur nötig, wenn zwischen zwei Freunden kein Platz mehr ist |
 | `friend.folder.save` | `position`, `color`, `icon`, zum Ändern `id`; Antwort `id` |
 | `friend.folder.delete` | `id` |
 | `report` | `uuid`, `reason`, `text` (höchstens 1000 Zeichen); Antwort `id` |

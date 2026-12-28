@@ -379,15 +379,23 @@ final class SocialAdmin implements SocialApi {
     public void changeSetting(String by, String key, long value) throws IOException {
         LimitService.Limit l = LimitService.check(key, value);
         synchronized (admin) {
+            hub.accounts.load(); // the right may just have been taken away
             synchronized (hub) {
-                if (hub.accounts.banned(by)) {
+                if (!hub.accounts.allowed(by, AccountApi.SETTINGS)) {
                     throw new Hub.Refusal("not_allowed");
                 }
             }
-            hub.store.saveSetting(key, value == l.standard() ? null : value, by);
+            store(l, value, by);
+        }
+    }
+
+    /** Stores a limit and applies it, whoever it is. */
+    void store(LimitService.Limit l, long value, String by) throws IOException {
+        synchronized (admin) {
+            hub.store.saveSetting(l.key, value == l.standard() ? null : value, by);
             synchronized (hub) {
                 hub.limits.set(l, value);
-                hub.audit(by, "limit", null, key + "=" + value);
+                hub.audit(by, "limit", null, l.key + "=" + value);
             }
         }
     }

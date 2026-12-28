@@ -80,15 +80,17 @@ final class AccountService {
     private void apply(Persistence.Accounts a) {
         hub.limits.apply(a.settings());
         hub.deletions.apply(a.deletions());
+        // before the ban counts: what friends saw until now would already be "offline", and nobody told them
+        long now = System.currentTimeMillis();
+        Set<String> out = new HashSet<>(a.banned());
+        a.sanctions().stream().filter(s -> s.kind().equals("ban") && s.inForce(now)).forEach(s -> out.add(s.uuid()));
+        out.forEach(u -> hub.end(u, "account.banned"));
         sanctions.clear();
         for (Persistence.Sanction s : a.sanctions()) {
             sanctions.computeIfAbsent(s.uuid(), k -> new ArrayList<>()).add(s);
         }
         tellMutes();
         banned = Set.copyOf(a.banned());
-        Set<String> out = new HashSet<>(banned);
-        out.addAll(sanctions.keySet());
-        out.stream().filter(this::banned).forEach(u -> hub.end(u, "account.banned"));
 
         Map<String, Rank> next = new HashMap<>();
         for (Map.Entry<String, String> e : a.ranks().entrySet()) {
@@ -172,9 +174,13 @@ final class AccountService {
 
     /** A stored punishment takes effect. */
     void punish(Persistence.Sanction s) {
+        if (s.kind().equals("ban")) {
+            hub.end(s.uuid(), "account.banned"); // before it counts, see apply; the lock is held until then
+        }
         sanctions.computeIfAbsent(s.uuid(), k -> new ArrayList<>()).add(s);
         switch (s.kind()) {
-            case "ban" -> hub.end(s.uuid(), "account.banned");
+            case "ban" -> {
+            }
             case "mute" -> tellMutes();
             default -> hub.notice(s.uuid(), "account.warned", s.reason());
         }
@@ -328,7 +334,6 @@ final class AccountService {
                 s.showBadge = Js.bool(o, "showBadge", true);
             }
             s.updated = System.currentTimeMillis();
-            hub.audit(me, "settings", null, "requests=" + s.requestPolicy + " status=" + s.presenceMode + " badge=" + s.showBadge);
             if (hidden && !hub.privacy.invisible(me)) {
                 hub.presence.reveal(me);
             }

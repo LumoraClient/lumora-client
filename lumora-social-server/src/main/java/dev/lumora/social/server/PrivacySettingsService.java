@@ -38,7 +38,7 @@ final class PrivacySettingsService {
         if (level == null) {
             throw new Hub.Refusal("privacy.invalid");
         }
-        change(r.me(), key.id + "=" + level.id, () -> state.level(r.me(), key, level));
+        change(r.me(), () -> state.level(r.me(), key, level));
         return null;
     }
 
@@ -58,7 +58,7 @@ final class PrivacySettingsService {
         if (rule != null && state.exception(me, player, key) == null && count(me) >= hub.limits.get(LimitService.Limit.EXCEPTIONS)) {
             throw new Hub.Refusal("privacy.too_many_exceptions", hub.limits.text(LimitService.Limit.EXCEPTIONS));
         }
-        change(me, null, () -> state.exception(me, player, key, rule));
+        change(me, () -> state.exception(me, player, key, rule));
         return null;
     }
 
@@ -76,7 +76,7 @@ final class PrivacySettingsService {
     /** Everything back to the standard, also the rules for single players. */
     private Js.Obj reset(Hub.Request r) {
         String me = r.me();
-        change(me, "reset", () -> {
+        change(me, () -> {
             for (Key k : Key.values()) {
                 state.level(me, k, k.standard);
             }
@@ -95,11 +95,10 @@ final class PrivacySettingsService {
         return key;
     }
 
-    /** @param logged for the protocol; null for a rule, which would say something about another player */
-    private void change(String me, String logged, Runnable what) {
+    /** Not in the protocol of the server: that would grow with every click. */
+    private void change(String me, Runnable what) {
         Level requests = state.level(me, Key.REQUESTS);
         hub.presence.change(me, what);
-        hub.audit(me, "privacy", null, logged == null ? "exception" : logged);
         if (requests != state.level(me, Key.REQUESTS)) {
             hub.accounts.sendSettings(me); // older clients know this one as a setting
         }

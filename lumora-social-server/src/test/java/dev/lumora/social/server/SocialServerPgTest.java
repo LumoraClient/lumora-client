@@ -237,10 +237,14 @@ class SocialServerPgTest extends SocialServerTest {
             }
             case 11 -> { // others go on seeing an old read mark
                 if (s.reads.getOrDefault(a, java.util.Map.of()).containsKey(conv)) {
-                    s.freezeRead(a, conv, r.nextBoolean() ? b : player(r.nextInt(PLAYERS)));
+                    if (r.nextInt(3) == 0) {
+                        s.freezeRead(a, conv);
+                    } else {
+                        s.freezeRead(a, conv, r.nextBoolean() ? b : player(r.nextInt(PLAYERS)), r.nextInt(1000));
+                    }
                 }
             }
-            case 12 -> s.thawRead(a, conv, b);
+            case 12 -> s.thawRead(a, conv, r.nextBoolean() ? java.util.List.of(b) : java.util.List.of());
             default -> {
                 State.GroupRec g = s.groups.get("group" + r.nextInt(PLAYERS / 10) * 10);
                 if (g != null && r.nextInt(20) == 0) {
