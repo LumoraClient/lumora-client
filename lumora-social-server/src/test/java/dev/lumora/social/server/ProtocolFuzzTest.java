@@ -29,6 +29,7 @@ import java.util.Map;
 import java.util.Queue;
 import java.util.Random;
 import java.util.TreeMap;
+import java.util.TreeSet;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.ExecutorService;
@@ -95,7 +96,18 @@ class ProtocolFuzzTest {
             "{'op':'msg.delete','conv':'$dm','id':$message}",
             "{'op':'msg.search','q':'hallo','conv':'$dm'}",
             "{'op':'msg.history','conv':'$dm','before':0,'limit':50}",
-            "{'op':'msg.read','conv':'$dm','id':$message}");
+            "{'op':'msg.read','conv':'$dm','id':$message}",
+            "{'op':'presence.afk','afk':true}",
+            "{'op':'status.text.set','text':'Baue gerade','emoji':'house','until':4102444800000}",
+            "{'op':'friend.meta','uuid':'$mate','favorite':true,'pinned':false,'position':1024,'color':9133302,'folders':[$folder]}",
+            "{'op':'friend.order','uuids':['$mate','$victim']}",
+            "{'op':'friend.folder.save','position':1,'color':9133302,'icon':'star'}",
+            "{'op':'friend.folder.save','id':$folder,'position':2,'color':5209343,'icon':'flag'}",
+            "{'op':'friend.folder.delete','id':$folder}",
+            "{'op':'privacy.set','key':'online','level':'friends_of_friends'}",
+            "{'op':'privacy.exception','uuid':'$mate','key':'server','allow':false}",
+            "{'op':'privacy.reset'}",
+            "{'op':'report','uuid':'$mate','reason':'spam','text':'Zu viel'}");
 
     @TempDir
     Path data;
@@ -119,19 +131,23 @@ class ProtocolFuzzTest {
         volatile String group = "none";
         volatile String role = "none";
         volatile long message;
+        volatile long folder;
         int nonces;
 
         Attacker(int n) throws IOException {
             self = attacker(n);
             random = new Random(SEED * 1000 + n);
-            wire = WireClient.login(server.port(), self, this::told);
+            wire = WireClient.open(server.port(), this::told);
             open.add(wire);
+            wire.login(self, "game", TestPlayer.CAPS);
         }
 
         private void told(JsonObject o) {
             String op = Js.str(o, "op", "");
             if (op.equals("msg") && self.uuid.equals(Js.str(Js.obj(o, "message"), "sender", ""))) {
                 message = Js.num(Js.obj(o, "message"), "id", 0);
+            } else if (op.equals("friend.meta") && o.has("folders")) {
+                folder = Js.list(o, "folders", f -> Js.num(f, "id", 0)).stream().findFirst().orElse(0L);
             } else if (op.equals("error") && Js.str(o, "code", "server.internal").equals("server.internal")) {
                 problems.add("server.internal for " + self + ": " + o);
             }
@@ -140,7 +156,7 @@ class ProtocolFuzzTest {
         String fill(String request, Stranger stranger) {
             return request.replace('\'', '"').replace("$mate", mate.self.uuid).replace("$victim", stranger.uuid).replace("$group", group)
                     .replace("$role", role).replace("$dm", Conv.dm(self.uuid, mate.self.uuid)).replace("$message", Long.toString(message))
-                    .replace("$nonce", "f" + ++nonces);
+                    .replace("$folder", Long.toString(folder)).replace("$nonce", "f" + ++nonces);
         }
 
         void attack(Stranger stranger) throws IOException {
@@ -209,6 +225,16 @@ class ProtocolFuzzTest {
     private void start(Storage storage) throws IOException {
         // behind a proxy, so that the connections of the test count for different addresses
         server = Main.start(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0), storage.open(), null, true, true);
+    }
+
+    @Test
+    void everyOperationOfTheServerIsAttacked() throws Exception {
+        start(() -> new FileStore(data));
+        TreeSet<String> ops = new TreeSet<>();
+        for (String r : REQUESTS) {
+            ops.add(Js.str(Js.object(r.replace('\'', '"').replaceAll("\\$(message|folder)", "1")), "op", ""));
+        }
+        assertEquals(new TreeSet<>(server.ops()), ops, "add new operations to REQUESTS");
     }
 
     @Test
@@ -347,13 +373,21 @@ class ProtocolFuzzTest {
     /** What the server stores about a player, as a new login shows it; lists in a fixed order. */
     private Map<String, String> parts(Profile p) throws IOException {
         Map<String, String> parts = new TreeMap<>();
-        try (WireClient c = WireClient.open(server.port(), o -> { })) {
-            JsonObject welcome = c.login(p, "launcher");
+        Queue<JsonObject> told = new ConcurrentLinkedQueue<>();
+        try (WireClient c = WireClient.open(server.port(), told::add)) {
+            JsonObject welcome = c.login(p, "launcher", TestPlayer.CAPS);
+            c.sync(); // these two come right after the welcome
+            for (JsonObject o : told) {
+                if (List.of("privacy", "friend.meta").contains(Js.str(o, "op", ""))) {
+                    parts.put(Js.str(o, "op", ""), sorted(o).toString());
+                }
+            }
+            assertTrue(parts.keySet().containsAll(List.of("privacy", "friend.meta")), parts.toString());
             for (String part : List.of("friends", "requests", "groups", "conversations", "blocked")) {
                 List<String> items = new ArrayList<>();
                 for (JsonObject o : Js.list(welcome, part, x -> x)) {
                     o.remove("presence"); // depends on who is connected
-                    o.remove("othersRead"); // hides what invisible players read, but only until a restart
+                    o.remove("lastSeen"); // and this on when they left
                     items.add(o.toString());
                 }
                 Collections.sort(items);
@@ -362,6 +396,22 @@ class ProtocolFuzzTest {
             parts.put("settings", String.valueOf(welcome.get("settings")));
         }
         return parts;
+    }
+
+    /** The same with all names and entries in a fixed order. */
+    private static JsonElement sorted(JsonElement e) {
+        if (e.isJsonObject()) {
+            JsonObject o = new JsonObject();
+            new TreeMap<>(e.getAsJsonObject().asMap()).forEach((k, v) -> o.add(k, sorted(v)));
+            return o;
+        }
+        if (e.isJsonArray()) {
+            JsonArray a = new JsonArray();
+            e.getAsJsonArray().asList().stream().map(ProtocolFuzzTest::sorted).sorted(java.util.Comparator.comparing(JsonElement::toString))
+                    .forEach(a::add);
+            return a;
+        }
+        return e;
     }
 
     // ------------------------------------------------------------------ broken values

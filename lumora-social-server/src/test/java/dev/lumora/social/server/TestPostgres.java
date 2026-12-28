@@ -9,6 +9,8 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
 import java.time.Duration;
+import java.util.ArrayList;
+import java.util.List;
 
 /** A real PostgreSQL in a temporary folder, gone after the test. */
 final class TestPostgres implements AutoCloseable {
@@ -39,6 +41,30 @@ final class TestPostgres implements AutoCloseable {
         } catch (SQLException e) {
             throw new AssertionError(e);
         }
+    }
+
+    /** Where in the whole database a text occurs, as "table.column": also in tables nobody thought of. */
+    static List<String> everywhere(Connection c, String text) throws SQLException {
+        List<String> columns = new ArrayList<>();
+        try (Statement st = c.createStatement(); ResultSet rs = st.executeQuery("SELECT table_name, column_name FROM information_schema.columns "
+                + "WHERE table_schema = 'public' AND data_type IN ('character', 'character varying', 'text') ORDER BY 1, 2")) {
+            while (rs.next()) {
+                columns.add(rs.getString(1) + "." + rs.getString(2));
+            }
+        }
+        List<String> found = new ArrayList<>();
+        for (String column : columns) {
+            String[] n = column.split("\\.");
+            try (PreparedStatement ps = c.prepareStatement("SELECT 1 FROM " + n[0] + " WHERE strpos(CAST(" + n[1] + " AS TEXT), ?) > 0 LIMIT 1")) {
+                ps.setString(1, text);
+                try (ResultSet rs = ps.executeQuery()) {
+                    if (rs.next()) {
+                        found.add(column);
+                    }
+                }
+            }
+        }
+        return found;
     }
 
     @Override

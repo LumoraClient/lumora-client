@@ -34,14 +34,110 @@ class AccountTest extends ServerFixture {
 
     /** Whether the store still knows anything of the account; for the PostgreSQL test. */
     void checkNothingIsLeft(String uuid) throws Exception {
-        assertFalse(Files.readString(data.resolve("state.json")).contains(uuid));
+        try (var files = Files.list(data)) {
+            for (var f : files.filter(Files::isRegularFile).toList()) {
+                assertFalse(Files.readString(f).contains(uuid), f.getFileName().toString());
+            }
+        }
         try (var files = Files.list(data.resolve("messages"))) {
             for (var f : files.toList()) {
                 assertFalse(f.getFileName().toString().contains(uuid));
                 assertFalse(Files.readString(f).contains(uuid));
             }
         }
-        assertFalse(Files.readString(data.resolve("audit.jsonl")).contains(uuid));
+    }
+
+    /** Uses everything of phase 2, in both directions, between friends. */
+    static void useEverythingNew(TestPlayer a, TestPlayer b, String text) throws Exception {
+        for (TestPlayer[] pair : new TestPlayer[][]{{a, b}, {b, a}}) {
+            TestPlayer p = pair[0];
+            String other = pair[1].profile.uuid;
+            String own = p == a ? text : "Fremdes";
+            String folder = p.ok("{'op':'friend.folder.save','position':3,'color':9133302,'icon':'star'}").get("id").toString();
+            p.ok("{'op':'friend.meta','uuid':'" + other + "','favorite':true,'pinned':true,'position':7,'color':9133302,'folders':["
+                    + folder + "]}");
+            p.ok("{'op':'privacy.set','key':'online','level':'friends_of_friends'}");
+            p.ok("{'op':'privacy.exception','uuid':'" + other + "','key':'last_seen','allow':false}");
+            p.ok("{'op':'status.text.set','text':'" + own + "','emoji':'house','until':0}");
+            p.ok("{'op':'report','uuid':'" + other + "','reason':'cheating','text':'" + own + " gemeldet'}");
+            p.ok("{'op':'msg.read','conv':'" + Conv.dm(a.profile.uuid, b.profile.uuid) + "','id':1000000}");
+        }
+    }
+
+    /** Somebody who was declined and may not ask again for a while. */
+    static void decline(TestPlayer asks, TestPlayer declines) throws Exception {
+        asks.ok("{'op':'friend.request','name':'" + declines.profile.name + "'}");
+        declines.ok("{'op':'friend.decline','uuid':'" + asks.profile.uuid + "'}");
+    }
+
+    @Test
+    void theExportHoldsWhatPhase2Added() throws Exception {
+        start();
+        try (TestPlayer max = TestPlayer.login(server.port(), MAX); TestPlayer toby = TestPlayer.login(server.port(), TOBY);
+             TestPlayer sarah = TestPlayer.login(server.port(), SARAH)) {
+            TestPlayer.befriend(max, toby);
+            useEverythingNew(max, toby, "Eigenes");
+            decline(max, sarah);
+            sarah.ok("{'op':'privacy.exception','uuid':'" + MAX.uuid + "','key':'online','allow':false}");
+            sarah.ok("{'op':'report','uuid':'" + MAX.uuid + "','reason':'other','text':'Nur fuer das Team'}");
+        }
+        String all = api.export(MAX.uuid).toString();
+        for (String part : List.of("Eigenes", "house", "Eigenes gemeldet", "cheating", "last_seen", "friends_of_friends", "9133302",
+                "favorite",
+                "pinned", "star")) {
+            assertTrue(all.contains(part), part + " is missing in " + all);
+        }
+        // what others wrote or set about the account is theirs: a report or an exception would tell who made it
+        assertFalse(all.contains("Fremdes") || all.contains("Nur fuer das Team"), all);
+        for (String theirs : List.of("privacy", "reports")) {
+            assertFalse(String.valueOf(api.export(MAX.uuid).get(theirs)).contains(SARAH.uuid), theirs);
+        }
+    }
+
+    @Test
+    void aDeletionTakesWhatPhase2Added() throws Exception {
+        start();
+        TestPlayer max = TestPlayer.login(server.port(), MAX);
+        try (max; TestPlayer toby = TestPlayer.login(server.port(), TOBY); TestPlayer sarah = TestPlayer.login(server.port(), SARAH)) {
+            TestPlayer.befriend(max, toby);
+            useEverythingNew(toby, max, "Eigenes");
+            decline(toby, sarah);
+            decline(sarah, toby);
+            DeletionService.graceMs = 100;
+            api.requestDeletion(TOBY.uuid);
+            assertEquals("account.deleted", Js.str(toby.wire.expect("rejected"), "code", ""));
+            DeletionService.graceMs = GRACE;
+            SocialServerTest.await(() -> api.me(TOBY.uuid) == null, "the deletion");
+            // the friend is no longer sorted, no exception is left, and the open report has lost its author
+            max.await("friend.meta", o -> Js.obj(o, "friends").has(TOBY.uuid) && Js.obj(o, "friends").get(TOBY.uuid).isJsonNull());
+            max.await("privacy", o -> o.getAsJsonArray("exceptions").isEmpty());
+        }
+        SocialServerTest.await(() -> {
+            try {
+                return store.accounts().deletions().isEmpty();
+            } catch (java.io.IOException e) {
+                throw new AssertionError(e);
+            }
+        }, "the end of the job");
+        assertFalse(api.export(MAX.uuid).toString().contains(TOBY.uuid));
+        restart();
+        assertFalse(api.export(MAX.uuid).toString().contains("Eigenes"));
+        stop();
+        checkNothingIsLeft(TOBY.uuid);
+        checkAuthorIsGone("Eigenes gemeldet");
+    }
+
+    /** The report is still there for the moderators. */
+    void checkAuthorIsGone(String report) throws Exception {
+        try (var files = Files.list(data)) {
+            assertTrue(files.filter(Files::isRegularFile).anyMatch(f -> {
+                try {
+                    return Files.readString(f).contains(report);
+                } catch (java.io.IOException e) {
+                    throw new AssertionError(e);
+                }
+            }), "the open report");
+        }
     }
 
     @Test

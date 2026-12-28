@@ -65,6 +65,14 @@ class AccountPgTest extends AccountTest {
     }
 
     @Override
+    void checkAuthorIsGone(String report) throws Exception {
+        try (Connection c = DriverManager.getConnection(url, TestPostgres.USER, null); Statement st = c.createStatement()) {
+            assertEquals(1, SocialServerPgTest.count(st, "SELECT COUNT(*) FROM user_reports WHERE reporter IS NULL AND text = '" + report
+                    + "'"));
+        }
+    }
+
+    @Override
     void checkNothingIsLeft(String uuid) throws Exception {
         try (Connection c = DriverManager.getConnection(url, TestPostgres.USER, null); Statement st = c.createStatement()) {
             for (String where : List.of("users WHERE uuid", "minecraft_accounts WHERE uuid",
@@ -75,7 +83,9 @@ class AccountPgTest extends AccountTest {
                 assertEquals(0, SocialServerPgTest.count(st, "SELECT COUNT(*) FROM " + where + " = '" + uuid + "'"), where);
             }
             assertEquals(0, SocialServerPgTest.count(st, "SELECT COUNT(*) FROM conversations WHERE id LIKE '%" + uuid + "%'"));
-            assertEquals(0, SocialServerPgTest.count(st, "SELECT COUNT(*) FROM audit_logs WHERE detail LIKE '%" + SocialServerTest.TOBY.name + "%'"));
+            assertEquals(List.of(), TestPostgres.everywhere(c, uuid), "also not in tables that came later");
+            assertEquals(0, SocialServerPgTest.count(st, "SELECT COUNT(*) FROM audit_logs WHERE detail LIKE '%"
+                    + SocialServerTest.TOBY.name + "%'"));
         }
     }
 }

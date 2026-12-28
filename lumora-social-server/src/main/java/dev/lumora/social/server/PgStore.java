@@ -417,7 +417,7 @@ final class PgStore implements Persistence {
                         conversations.add(rs.getString(1));
                     }
                 }
-                try (ResultSet rs = st.executeQuery("SELECT conv, uuid, last_read, muted, shown_read FROM conversation_members")) {
+                try (ResultSet rs = st.executeQuery("SELECT conv, uuid, last_read, muted FROM conversation_members")) {
                     while (rs.next()) {
                         String conv = rs.getString(1);
                         String uuid = rs.getString(2).strip();
@@ -427,9 +427,12 @@ final class PgStore implements Persistence {
                         if (rs.getBoolean(4)) {
                             s.muted.computeIfAbsent(uuid, k -> new HashSet<>()).add(conv);
                         }
-                        if (rs.getLong(5) >= 0) {
-                            s.shownReads.computeIfAbsent(uuid, k -> new HashMap<>()).put(conv, rs.getLong(5));
-                        }
+                    }
+                }
+                try (ResultSet rs = st.executeQuery("SELECT conv, uuid, viewer, shown FROM conversation_shown_reads")) {
+                    while (rs.next()) {
+                        s.shownReads.computeIfAbsent(rs.getString(2).strip(), k -> new HashMap<>())
+                                .computeIfAbsent(rs.getString(1), k -> new HashMap<>()).put(rs.getString(3).strip(), rs.getLong(4));
                     }
                 }
                 try (ResultSet rs = st.executeQuery("SELECT uuid, request_policy, presence_mode, updated, show_badge FROM user_settings")) {
@@ -1138,6 +1141,7 @@ final class PgStore implements Persistence {
         delete(c, d, single, "blocks", "DELETE FROM blocked_users WHERE blocker = ? AND blocked = ?", 2);
         delete(c, d, single, "roles", "DELETE FROM group_roles WHERE group_id = ? AND role_id = ?", 2);
         delete(c, d, single, "members", "DELETE FROM group_members WHERE group_id = ? AND uuid = ?", 2);
+        delete(c, d, single, "shownReads", "DELETE FROM conversation_shown_reads WHERE conv = ? AND uuid = ? AND viewer = ?", 3);
         delete(c, d, single, "convMembers", "DELETE FROM conversation_members WHERE conv = ? AND uuid = ?", 2);
         delete(c, d, single, "settings", "DELETE FROM user_settings WHERE uuid = ?", 1);
         delete(c, d, single, "cooldowns", "DELETE FROM friend_request_cooldowns WHERE from_uuid = ? AND to_uuid = ?", 2);
@@ -1163,9 +1167,10 @@ final class PgStore implements Persistence {
         upsert(c, d, single, "members", "INSERT INTO group_members (group_id, uuid, role, joined, position) VALUES (?, ?, ?, ?, ?) "
                 + "ON CONFLICT (group_id, uuid) DO UPDATE SET role = EXCLUDED.role, joined = EXCLUDED.joined, "
                 + "position = EXCLUDED.position", 2);
-        upsert(c, d, single, "convMembers", "INSERT INTO conversation_members (conv, uuid, last_read, muted, shown_read) VALUES "
-                + "(?, ?, ?, ?, ?) ON CONFLICT (conv, uuid) DO UPDATE SET last_read = EXCLUDED.last_read, muted = EXCLUDED.muted, "
-                + "shown_read = EXCLUDED.shown_read", 2);
+        upsert(c, d, single, "convMembers", "INSERT INTO conversation_members (conv, uuid, last_read, muted) VALUES (?, ?, ?, ?) "
+                + "ON CONFLICT (conv, uuid) DO UPDATE SET last_read = EXCLUDED.last_read, muted = EXCLUDED.muted", 2);
+        upsert(c, d, single, "shownReads", "INSERT INTO conversation_shown_reads (conv, uuid, viewer, shown) VALUES (?, ?, ?, ?) "
+                + "ON CONFLICT (conv, uuid, viewer) DO UPDATE SET shown = EXCLUDED.shown", 3);
         upsert(c, d, single, "settings", "INSERT INTO user_settings (uuid, request_policy, presence_mode, updated, show_badge) VALUES "
                 + "(?, ?, ?, ?, ?) ON CONFLICT (uuid) DO UPDATE SET request_policy = EXCLUDED.request_policy, "
                 + "presence_mode = EXCLUDED.presence_mode, updated = EXCLUDED.updated, show_badge = EXCLUDED.show_badge", 1);
@@ -1229,7 +1234,6 @@ final class PgStore implements Persistence {
             update(c, "UPDATE settings_global SET changed_by = NULL WHERE changed_by = ?", uuid);
             // an open report is still to be looked at, without the reporter; those about the account go with it
             update(c, "DELETE FROM user_reports WHERE reporter = ? AND status = 'closed'", uuid);
-            update(c, "UPDATE user_reports SET closed_by = NULL WHERE closed_by = ?", uuid);
             // the detail of a login and of everything the release service writes can be the name
             update(c, "UPDATE audit_logs SET detail = NULL WHERE actor = ? AND action ~ '^(login$|launcher_|addon_|build_)'", uuid);
             update(c, "UPDATE audit_logs SET actor = NULL WHERE actor = ?", uuid);
@@ -1449,8 +1453,12 @@ final class PgStore implements Persistence {
                 for (String conv : convs) {
                     long read = reads.getOrDefault(conv, 0L);
                     if ((read > 0 || muted.contains(conv)) && (Conv.isDm(conv) || Conv.isGroup(conv))) {
-                        rows.put(new Row("convMembers", conv + "|" + id), List.of(read, muted.contains(conv),
-                                s.shownReads.getOrDefault(id, Map.of()).getOrDefault(conv, -1L)));
+                        rows.put(new Row("convMembers", conv + "|" + id), List.of(read, muted.contains(conv)));
+                        s.shownReads.getOrDefault(id, Map.of()).getOrDefault(conv, Map.of()).forEach((viewer, shown) -> {
+                            if (s.users.containsKey(viewer)) {
+                                rows.put(new Row("shownReads", conv + "|" + id + "|" + viewer), List.of(shown));
+                            }
+                        });
                     }
                 }
             }

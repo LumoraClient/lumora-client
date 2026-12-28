@@ -129,7 +129,7 @@ class SanctionTest extends ServerFixture {
         refused("sanction.rank", () -> api.sanction(MOD.uuid, MAX.uuid, "mute", "x", 0));
         refused("sanction.rank", () -> api.sanction(MOD.uuid, SARAH.uuid, "warning", "x", 0));
         refused("sanction.self", () -> api.sanction(MOD.uuid, MOD.uuid, "warning", "x", 0));
-        refused("sanction.rank", () -> api.sanction(TOBY.uuid, MOD.uuid, "warning", "x", 0));
+        refused("not_allowed", () -> api.sanction(TOBY.uuid, MOD.uuid, "warning", "x", 0));
         long own = Js.num(api.sanction(SARAH.uuid, MOD.uuid, "mute", "x", 0), "id", 0);
         refused("sanction.self", () -> api.lift(MOD.uuid, own));
         refused("sanction.rank", () -> api.lift(MAX.uuid, own));

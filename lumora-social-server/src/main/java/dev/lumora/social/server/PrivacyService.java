@@ -102,11 +102,11 @@ final class PrivacyService {
     }
 
     /**
-     * Whether others see right now how far the player reads a conversation, which tells that the player is there. A direct one
-     * can also be left over from a friendship or from before a block.
+     * Whether the viewer sees right now how far the player reads a conversation, which tells that the player is there. A direct
+     * one can also be left over from a friendship. In a group the others need not be friends, only nothing may hide the player.
      */
-    boolean showsReads(String player, String conv) {
-        return Conv.isDm(conv) ? may(Conv.other(conv, player), player, Key.ONLINE) : !withdrawn(player);
+    boolean seesReads(String viewer, String player, String conv) {
+        return Conv.isDm(conv) ? may(viewer, player, Key.ONLINE) : !hidden(viewer, player);
     }
 
     /** The Lumora badge of a player who is in the game with Lumora. */
@@ -114,9 +114,9 @@ final class PrivacyService {
         return !viewer.equals(player) && state.settingsOf(player).showBadge && !hidden(viewer, player);
     }
 
-    /** The Lumora rank on the player card, which says nothing about a connection. */
+    /** The Lumora rank on the player card, which says nothing about a connection. That it is gone would tell of a block. */
     boolean seesRank(String viewer, String player) {
-        return friends(viewer, player) || state.settingsOf(player).showBadge && !blocked(viewer, player);
+        return friends(viewer, player) || state.settingsOf(player).showBadge;
     }
 
     /**

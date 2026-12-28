@@ -60,8 +60,6 @@ class FriendsTest extends ServerFixture {
     @Test
     void whoeverWasDeclinedWaitsADay() throws Exception {
         start();
-        login(MAX);
-        login(TOBY);
         RawClient max = login(MAX);
         RawClient toby = login(TOBY);
         toby.ok(request(MAX));
@@ -239,7 +237,7 @@ class FriendsTest extends ServerFixture {
         assertEquals("OFFLINE", Js.str(Js.obj(gone, "presence"), "state", ""));
         int told = all(toby, "presence").size();
         Thread.sleep(20);
-        max.ok(json("{'op':'presence','presence':{'state':'MULTIPLAYER','detail':'geheim.example'}}"));
+        max.send(json("{'op':'presence','presence':{'state':'MULTIPLAYER','detail':'geheim.example'}}")); // gets no answer
         max.ok(json("{'op':'status.text.set','text':'Geheim','emoji':'','until':0}"));
         max.close();
         RawClient again = login(MAX);
@@ -296,6 +294,48 @@ class FriendsTest extends ServerFixture {
         max.ok(about("unblock", TOBY));
         befriend(max, MAX, toby, TOBY);
         awaitLast(toby, "conv", o -> Js.num(Js.obj(o, "info"), "othersRead", 0) == ids.get(1));
+    }
+
+    /** Writes into a group and lets max read it; the id of the message. */
+    private long readByMax(RawClient writer, RawClient max, String conv, String text) throws Exception {
+        send(writer, conv, text);
+        long id = Js.num(Js.obj(awaitLast(max, "msg", o -> text.equals(Js.str(Js.obj(o, "message"), "text", ""))), "message"), "id", 0);
+        max.send(json("{'op':'msg.read','conv':'" + conv + "','id':" + id + "}"));
+        awaitLast(max, "conv", o -> Js.num(Js.obj(o, "info"), "lastRead", 0) == id);
+        return id;
+    }
+
+    private static long othersRead(RawClient c, String conv) throws Exception {
+        c.ok(json("{'op':'conv.mute','conv':'" + conv + "','muted':false}"));
+        return Js.num(Js.obj(last(c, "conv"), "info"), "othersRead", 0);
+    }
+
+    /** Everybody goes on seeing what they saw when the player disappeared for them: a mark that goes back would tell as well. */
+    @Test
+    void readMarksInAGroupNeverGoBack() throws Exception {
+        start();
+        RawClient max = login(MAX);
+        RawClient toby = login(TOBY);
+        befriend(max, MAX, toby, TOBY);
+        String id = Js.str(max.ok(json("{'op':'group.create','name':'Gruppe'}")), "id", "");
+        max.ok(json("{'op':'group.add','id':'" + id + "','uuid':'" + TOBY.uuid + "'}"));
+        String conv = Conv.group(id);
+        long first = readByMax(toby, max, conv, "eins");
+        awaitLast(toby, "conv", o -> Js.num(Js.obj(o, "info"), "othersRead", 0) == first);
+        max.ok(about("block", TOBY));
+        assertEquals(first, othersRead(toby, conv), "a block changes nothing");
+        readByMax(toby, max, conv, "zwei");
+        assertEquals(first, othersRead(toby, conv));
+        restart();
+        max = login(MAX);
+        toby = login(TOBY);
+        assertEquals(first, othersRead(toby, conv), "after a restart");
+        max.ok(json("{'op':'settings.set','presenceMode':'invisible'}"));
+        max.ok(about("unblock", TOBY));
+        long third = readByMax(toby, max, conv, "drei");
+        assertEquals(first, othersRead(toby, conv), "now for another reason");
+        max.ok(json("{'op':'settings.set','presenceMode':'online'}"));
+        awaitLast(toby, "conv", o -> Js.num(Js.obj(o, "info"), "othersRead", 0) == third);
     }
 
     // ------------------------------------------------------------------ moderation
