@@ -251,11 +251,11 @@ class HubTest {
             }
         }
         // operations of the protocol and the keys of the limits are no texts
-        String source = all.toString().replaceAll("SILENT = Set\\.of\\([^)]*\\)", "")
+        String source = all.toString().replaceAll("(?:SILENT = Set|CAPS = List)\\.of\\([^)]*\\)|CAP = \"[^\"]*\"", "")
                 .replaceAll("(?:\\.on\\w*|\\bop|\\b[A-Z_]+)\\(\"[a-z_.]+\"", "(");
         Set<String> used = new java.util.TreeSet<>();
-        Matcher m = Pattern.compile("\"((?:account|block|conv|emote|friend|group|limits|login|msg|party|player|rate|request|sanction|server"
-                + "|settings|status)\\.[a-z_.]+)\"").matcher(source);
+        Matcher m = Pattern.compile("\"((?:account|block|conv|duration|emote|friend|group|limits|login|msg|party|player|privacy|rate|report|request|sanction"
+                + "|server|settings|status)\\.[a-z_.]+)\"").matcher(source);
         while (m.find()) {
             used.add(m.group(1));
         }
@@ -266,5 +266,9 @@ class HubTest {
                     .map(p -> p[1]).toList(), "texts nobody uses");
         }
         assertEquals("Toby ist schon dein Freund.", Texts.text("friend.already", "Toby"));
+        for (String[] t : new String[][]{{"1", "1 Min."}, {"60000", "1 Min."}, {"60001", "2 Min."}, {"3600000", "1 Std."},
+                {"86399000", "24 Std."}, {"5400000", "1 Std. 30 Min."}}) {
+            assertTrue(Texts.text("friend.cooldown", t[0]).contains(" in " + t[1] + " wieder"), Texts.text("friend.cooldown", t[0]));
+        }
     }
 }

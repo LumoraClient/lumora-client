@@ -26,7 +26,24 @@ public final class Rules {
     public static final int ROLES_MAX = 12;
     public static final int GROUP_MEMBERS_MAX = 100;
     public static final int GROUPS_PER_USER_MAX = 30;
-    public static final int FRIENDS_MAX = 300;
+    public static final int FRIENDS_MAX = 500;
+    /** The text a player writes about himself, in code points. */
+    public static final int STATUS_TEXT_MAX = 80;
+    /** Folders for friends, players with an own privacy rule and mutual friends on a player card. */
+    public static final int FOLDERS_MAX = 50;
+    public static final int PRIVACY_EXCEPTIONS_MAX = 200;
+    public static final int MUTUAL_MAX = 100;
+    /** Gap between the positions of two friends, so that moving one of them changes only that one. */
+    public static final int POSITION_STEP = 1024;
+    private static final int POSITION_LIMIT = 1_000_000_000;
+    /** What stays on the computer of the player: a note, tags and the name of a folder, in code points. */
+    public static final int NOTE_MAX = 500;
+    public static final int TAGS_MAX = 10;
+    public static final int TAG_MAX = 24;
+    public static final int FOLDER_NAME_MAX = 32;
+    public static final int REPORT_TEXT_MAX = 1000;
+    /** Why a player is reported. */
+    public static final List<String> REPORT_REASONS = List.of("spam", "insult", "cheating", "name", "skin", "other");
     /** Members of a party, the leader and open invitations included. */
     public static final int PARTY_MAX = 8;
     public static final int PRESENCE_DETAIL_MAX = 64;
@@ -70,6 +87,9 @@ public final class Rules {
     /** Entries of a list of capabilities that count. */
     private static final int CAPS_MAX = 32;
     private static final Pattern CAP = Pattern.compile("[a-z0-9.]{1,32}");
+
+    /** An emoji travels as its gemoji name: each side draws it in its own way. */
+    private static final Pattern EMOJI = Pattern.compile("[a-z0-9_+-]{1,40}");
 
     private static final Pattern NAME = Pattern.compile("[A-Za-z0-9_]{1,16}");
     private static final Pattern UUID = Pattern.compile("[0-9a-f]{32}");
@@ -298,6 +318,21 @@ public final class Rules {
     /** Stable per-player name color (RGB), the same in launcher and game. */
     public static int nameColor(String uuid) {
         return NAME_COLORS[Math.floorMod(uuid == null ? 0 : uuid.hashCode(), NAME_COLORS.length)];
+    }
+
+    /** The color of a friend or folder: one of {@link #COLORS}, 0 (none) for anything else. */
+    public static int markColor(long rgb) {
+        return rgb > 0 && rgb <= 0xFFFFFF && COLORS.contains((int) rgb) ? (int) rgb : 0;
+    }
+
+    /** The gemoji name of an emoji, "" for anything else. */
+    public static String emoji(String name) {
+        return name != null && EMOJI.matcher(name).matches() ? name : "";
+    }
+
+    /** A position in a list, far enough from the ends of an int that a gap can be added. */
+    public static int position(long p) {
+        return (int) Math.max(-POSITION_LIMIT, Math.min(POSITION_LIMIT, p));
     }
 
     public static int color(long rgb) {

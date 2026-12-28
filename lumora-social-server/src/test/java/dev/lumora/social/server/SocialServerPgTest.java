@@ -223,7 +223,7 @@ class SocialServerPgTest extends SocialServerTest {
         switch (r.nextInt(12)) {
             case 0 -> s.befriend(a, b, r.nextInt(1000) + 1);
             case 1 -> s.unfriend(a, b);
-            case 2 -> s.request(a, b, r.nextInt(1000));
+            case 2 -> s.request(a, b, r.nextInt(1000), System.currentTimeMillis() + 1_000_000 + r.nextInt(1000));
             case 3 -> s.dropRequest(a, b);
             case 4 -> s.block(a, b, r.nextInt(1000));
             case 5 -> s.unblock(a, b);
@@ -368,7 +368,7 @@ class SocialServerPgTest extends SocialServerTest {
             assertEquals(3, count(st, "SELECT COUNT(*) FROM users"));
             assertEquals(2, count(st, "SELECT COUNT(*) FROM friendships"), "max-toby and max-sarah, each stored once");
             assertTrue(count(st, "SELECT COUNT(*) FROM messages") >= 61, "dm + 60 group messages");
-            assertEquals(6, count(st, "SELECT MAX(version) FROM schema_version"));
+            assertEquals(7, count(st, "SELECT MAX(version) FROM schema_version"));
         }
     }
 

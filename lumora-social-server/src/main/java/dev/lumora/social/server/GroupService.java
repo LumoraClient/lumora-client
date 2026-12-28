@@ -129,8 +129,10 @@ final class GroupService {
         if (!manages(g, r.me())) {
             throw new Hub.Refusal("group.manage_add");
         }
-        if (!hub.privacy.mayAddToGroup(r.me(), target)) {
-            throw new Hub.Refusal("group.friends_only");
+        String refusal = hub.privacy.groupRefusal(r.me(), target);
+        if (refusal != null) {
+            throw refusal.equals("group.friends_only") ? new Hub.Refusal(refusal)
+                    : new Hub.Refusal(refusal, hub.accounts.profile(target).name);
         }
         if (g.members.containsKey(target)) {
             throw new Hub.Refusal("group.already_member", hub.accounts.profile(target).name);

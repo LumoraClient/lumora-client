@@ -26,8 +26,13 @@ final class LimitService {
         MESSAGE_LENGTH("messages.length.max", Rules.MESSAGE_MAX, 20, Rules.MESSAGE_MAX),
         GROUP_NAME("groups.name.max", Rules.GROUP_NAME_MAX, 3, Rules.GROUP_NAME_MAX),
         GROUP_DESCRIPTION("groups.description.max", Rules.GROUP_DESCRIPTION_MAX, 0, Rules.GROUP_DESCRIPTION_MAX),
-        FRIENDS("friends.max", 300, 1, 2000),
-        FRIEND_REQUESTS("friends.requests.max", 50, 1, 500),
+        FRIENDS("friends.max", Rules.FRIENDS_MAX, 1, 2000),
+        FRIEND_REQUESTS("friends.requests.max", 20, 1, 500),
+        FRIEND_REQUESTS_INCOMING("friends.requests.incoming.max", 50, 1, 500),
+        FOLDERS("friends.folders.max", Rules.FOLDERS_MAX, 0, Rules.FOLDERS_MAX),
+        EXCEPTIONS("privacy.exceptions.max", Rules.PRIVACY_EXCEPTIONS_MAX, 0, 1000),
+        /** Of one player in 24 hours. */
+        REPORTS("reports.day.max", 5, 1, 100),
         GROUPS("groups.max", 30, 1, 200),
         GROUP_MEMBERS("groups.members.max", 100, 2, 500),
         GROUP_ROLES("groups.roles.max", 12, 2, 50),
@@ -43,6 +48,7 @@ final class LimitService {
         RATE_FRIEND_REQUESTS("rate.friends.requests", 10, 1, 600, MINUTE, "rate.friend_requests"),
         RATE_CHANGES("rate.friends.changes", 60, 1, 600, MINUTE, "rate.changes"),
         RATE_BLOCKS("rate.friends.blocks", 30, 1, 600, MINUTE, "rate.changes"),
+        RATE_SORTING("rate.friends.sorting", 240, 10, 2400, MINUTE, "rate.changes"),
         RATE_CARDS("rate.friends.cards", 60, 1, 600, MINUTE, "rate.queries"),
         RATE_GROUPS("rate.groups.new", 5, 1, 200, 10 * MINUTE, "rate.groups"),
         RATE_GROUP_CHANGES("rate.groups.changes", 60, 1, 600, MINUTE, "rate.changes"),
@@ -52,6 +58,8 @@ final class LimitService {
         RATE_PRESENCE("rate.presence", 120, 30, 1200, MINUTE, "rate.changes"),
         RATE_READ("rate.messages.read", 600, 60, 1200, MINUTE, "rate.changes"),
         RATE_SETTINGS("rate.settings", 30, 1, 600, MINUTE, "rate.changes"),
+        RATE_PRIVACY("rate.privacy", 120, 1, 1200, MINUTE, "rate.changes"),
+        RATE_STATUS_TEXT("rate.status.text", 20, 1, 600, MINUTE, "rate.changes"),
         RATE_STATUS("rate.status.changes", 30, 1, 600, MINUTE, "rate.changes"),
         RATE_STATUS_QUERIES("rate.status.queries", 120, 10, 1200, MINUTE, "rate.queries"),
         RATE_COSMETICS("rate.cosmetics.changes", 30, 1, 600, MINUTE, "rate.changes"),
@@ -153,7 +161,8 @@ final class LimitService {
     JsonObject forClients() {
         return Js.obj().put("message", get(Limit.MESSAGE_LENGTH)).put("groupName", get(Limit.GROUP_NAME))
                 .put("groupDescription", get(Limit.GROUP_DESCRIPTION)).put("groups", get(Limit.GROUPS))
-                .put("groupMembers", get(Limit.GROUP_MEMBERS)).put("friends", get(Limit.FRIENDS)).json();
+                .put("groupMembers", get(Limit.GROUP_MEMBERS)).put("friends", get(Limit.FRIENDS)).put("folders", get(Limit.FOLDERS))
+                .put("exceptions", get(Limit.EXCEPTIONS)).json();
     }
 
     /** The limit as an argument of a refusal. */

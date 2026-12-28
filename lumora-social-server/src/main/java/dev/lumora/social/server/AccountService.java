@@ -1,10 +1,11 @@
 package dev.lumora.social.server;
 
+import com.google.gson.JsonNull;
 import com.google.gson.JsonObject;
 import dev.lumora.social.Js;
-import dev.lumora.social.model.Presence;
 import dev.lumora.social.model.Profile;
 import dev.lumora.social.model.Rank;
+import dev.lumora.social.model.StatusText;
 
 import java.io.IOException;
 import java.util.ArrayList;
@@ -16,6 +17,8 @@ import java.util.Set;
 
 /** Accounts: names, settings, ranks and punishments. */
 final class AccountService {
+    private static final long REPORTS_KEPT = 180L * 24 * 3600 * 1000;
+
     private final Hub hub;
     private final State state;
     /**
@@ -27,13 +30,16 @@ final class AccountService {
     private Set<String> banned = Set.of();
     /** uuid -> Lumora rank, only those above a normal user. */
     private Map<String, Rank> ranks = Map.of();
+    /** uuid -> role in the store, and what the roles may do. */
+    private Map<String, String> roles = Map.of();
+    private Map<String, Set<String>> permissions = Map.of();
     /** uuid -> punishments in force (those that ended are removed after a second). */
     private final Map<String, List<Persistence.Sanction>> sanctions = new HashMap<>();
     /** uuid -> {@link #mutedUntil} as the player was told last; a mute may end at any moment, also between two looks at it. */
     private final Map<String, Long> toldMutes = new HashMap<>();
     private boolean refreshFailed;
-    /** Invisible players who came with a new name; told to friends once they are visible. */
-    private final Set<String> hiddenRenames = new HashSet<>();
+    /** New names of players who came invisible: others know the old one until they see the player again. */
+    private final Map<String, String> hiddenNames = new HashMap<>();
 
     AccountService(Hub hub) {
         this.hub = hub;
@@ -91,34 +97,34 @@ final class AccountService {
                 next.put(e.getKey(), r);
             }
         }
+        roles = Map.copyOf(a.ranks());
+        permissions = Map.copyOf(a.permissions());
         Map<String, Rank> before = ranks;
-        ranks = next;
         Set<String> changed = new HashSet<>(before.keySet());
         changed.addAll(next.keySet());
         changed.removeIf(u -> before.get(u) == next.get(u));
+        Map<String, Map<Hub.Client, CosmeticsService.Look>> near = new HashMap<>();
+        changed.forEach(u -> near.put(u, hub.cosmetics.looks(u)));
+        ranks = next;
         for (String u : changed) {
-            rankChanged(u);
+            if (state.users.containsKey(u)) {
+                hub.sendTo(u, Js.op("self").put("self", self(u).json()).toString());
+                hub.friends.of(u).forEach(hub.friends::sendLater);
+                hub.groups.of(u).forEach(hub.groups::send);
+                hub.cosmetics.tell(u, near.get(u));
+            }
         }
     }
 
-    private void rankChanged(String uuid) {
-        if (!state.users.containsKey(uuid)) {
-            return;
-        }
-        hub.sendTo(uuid, Js.op("self").put("self", ranked(uuid).json()).toString());
-        for (String f : hub.friends.of(uuid)) {
-            hub.friends.sendFriends(f);
-        }
-        for (State.GroupRec g : hub.groups.of(uuid)) {
-            hub.groups.send(g);
-        }
-        hub.cosmetics.badgeChanged(uuid);
+    /** Whether the account may do this ({@code lumora.social.*}) right now. */
+    boolean allowed(String uuid, String permission) {
+        return !banned(uuid) && permissions.getOrDefault(roles.getOrDefault(uuid, "user"), Set.of()).contains(permission);
     }
 
     // ------------------------------------------------------------------ punishments
 
     boolean banned(String uuid) {
-        return banned.contains(uuid) || !inForce(uuid, "ban").isEmpty();
+        return banned.contains(uuid) || sanctions.containsKey(uuid) && !inForce(uuid, "ban").isEmpty();
     }
 
     /** Locked out by the administrator of the server, for good and without an entry of its own. */
@@ -202,17 +208,22 @@ final class AccountService {
             }
             if (until != 0) {
                 hub.sessions(uuid).forEach(c -> c.statuses.clear()); // shared lines are texts to others as well
+                hub.presence.dropText(uuid);
             }
             send(uuid);
         }
     }
 
-    /** What is only kept while a punishment is in force goes with it. Off the hub's lock, must not throw. */
+    /**
+     * What is only kept while a punishment is in force goes with it, and reports go half a year after they were closed. Off the
+     * hub's lock, must not throw.
+     */
     void forgetOld() {
         try {
             hub.store.forgetSanctions();
+            hub.store.forgetReports(System.currentTimeMillis() - REPORTS_KEPT);
         } catch (IOException | RuntimeException e) {
-            Log.warn("Removing old punishments failed: " + e);
+            Log.warn("Removing old punishments and reports failed: " + e);
         }
     }
 
@@ -233,7 +244,7 @@ final class AccountService {
 
     // ------------------------------------------------------------------ names
 
-    /** A verified login; whether the player has a new name since the last one. */
+    /** A verified login; whether others see a new name since the last one. */
     boolean seen(Profile p) {
         long now = System.currentTimeMillis();
         State.User u = state.users.get(p.uuid);
@@ -243,6 +254,8 @@ final class AccountService {
             u.firstSeen = now;
             state.users.put(p.uuid, u);
             hub.writeStateNext();
+        } else if (hub.privacy.invisible(p.uuid)) {
+            hiddenNames.put(p.uuid, p.name);
         } else if (!u.name.equals(p.name)) {
             u.name = p.name;
             renamed = true;
@@ -261,21 +274,11 @@ final class AccountService {
         }
     }
 
-    /** Tells everybody who sees the name; those of invisible players only once they are visible. */
+    /** Tells everybody who sees the name. */
     void renamed(String uuid) {
-        if (hub.privacy.invisible(uuid)) {
-            hiddenRenames.add(uuid);
-            return;
-        }
-        for (String f : hub.friends.of(uuid)) {
-            hub.friends.sendFriends(f);
-        }
-        for (State.GroupRec g : hub.groups.of(uuid)) {
-            hub.groups.send(g);
-        }
-        for (String other : hub.friends.requestPeers(uuid)) {
-            hub.friends.sendRequests(other);
-        }
+        hub.friends.of(uuid).forEach(hub.friends::sendLater);
+        hub.groups.of(uuid).forEach(hub.groups::send);
+        hub.friends.requestPeers(uuid).forEach(hub.friends::sendRequests);
     }
 
     Profile profile(String uuid) {
@@ -287,6 +290,11 @@ final class AccountService {
     Profile ranked(String uuid) {
         Profile p = profile(uuid);
         return new Profile(p.uuid, p.name, rank(uuid));
+    }
+
+    /** The player as the player sees itself. */
+    Profile self(String uuid) {
+        return new Profile(uuid, hiddenNames.getOrDefault(uuid, profile(uuid).name), rank(uuid));
     }
 
     /** The rank as sent, null for a normal user. */
@@ -306,53 +314,50 @@ final class AccountService {
                 || o.has("presenceMode") && (mode == null || !State.PRESENCE_MODES.contains(mode))) {
             throw new Hub.Refusal("settings.invalid"); // never guess a setting that protects somebody
         }
-        Presence before = hub.presence.shown(me);
-        boolean hiddenBefore = hub.privacy.invisible(me);
+        boolean hidden = hub.privacy.invisible(me);
+        String policyBefore = state.settingsOf(me).requestPolicy;
         State.Settings s = state.editSettings(me);
-        if (policy != null) {
-            s.requestPolicy = policy;
-        }
-        if (mode != null) {
-            s.presenceMode = mode;
-        }
-        boolean badgeBefore = s.showBadge;
-        if (o.has("showBadge")) {
-            s.showBadge = Js.bool(o, "showBadge", true);
-        }
-        s.updated = System.currentTimeMillis();
-        hub.audit(me, "settings", null, "requests=" + s.requestPolicy + " status=" + s.presenceMode + " badge=" + s.showBadge);
-        hub.presence.changed(me, before);
-        if (hiddenBefore != hub.privacy.invisible(me)) {
-            visibilityChanged(me);
-        } else if (badgeBefore != s.showBadge && !hub.privacy.invisible(me)) {
-            hub.cosmetics.badgeChanged(me);
+        hub.presence.change(me, () -> {
+            if (policy != null) {
+                s.requestPolicy = policy;
+            }
+            if (mode != null) {
+                s.presenceMode = mode;
+            }
+            if (o.has("showBadge")) {
+                s.showBadge = Js.bool(o, "showBadge", true);
+            }
+            s.updated = System.currentTimeMillis();
+            hub.audit(me, "settings", null, "requests=" + s.requestPolicy + " status=" + s.presenceMode + " badge=" + s.showBadge);
+            if (hidden && !hub.privacy.invisible(me)) {
+                hub.presence.reveal(me);
+            }
+        });
+        if (hidden && !hub.privacy.invisible(me)) {
+            State.User u = state.users.get(me);
+            String name = hiddenNames.remove(me);
+            if (name != null && !name.equals(u.name)) {
+                u.name = name;
+                state.touch(State.Part.USER, me);
+                renamed(me);
+            }
         }
         sendSettings(me);
+        if (!policyBefore.equals(s.requestPolicy)) {
+            hub.privacySettings.send(me);
+        }
         return null;
     }
 
-    /** The player became invisible (others see what they would see if the player went offline) or visible again. */
-    private void visibilityChanged(String uuid) {
-        hub.cosmetics.badgeChanged(uuid);
-        hub.cosmetics.changed(uuid);
-        if (hub.privacy.invisible(uuid)) {
-            hub.parties.dropInvites(uuid);
-            hub.parties.sendInvites(uuid);
-            return;
-        }
-        if (hiddenRenames.remove(uuid)) {
-            renamed(uuid);
-        }
-        hub.conversations.showReads(uuid);
-    }
-
     void forgetAccount(String uuid) {
-        hiddenRenames.remove(uuid);
+        hiddenNames.remove(uuid);
     }
 
     JsonObject settingsJson(String uuid) {
         State.Settings s = state.settingsOf(uuid);
-        return Js.obj().put("requestPolicy", s.requestPolicy).put("presenceMode", s.presenceMode).put("showBadge", s.showBadge).json();
+        StatusText t = hub.presence.ownText(uuid);
+        return Js.obj().put("requestPolicy", s.requestPolicy).put("presenceMode", s.presenceMode).put("showBadge", s.showBadge)
+                .put("statusText", t == null ? JsonNull.INSTANCE : t.json()).json();
     }
 
     void sendSettings(String uuid) {

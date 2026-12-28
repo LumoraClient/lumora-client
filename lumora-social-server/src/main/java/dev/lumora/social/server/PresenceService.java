@@ -4,25 +4,51 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import dev.lumora.social.Js;
 import dev.lumora.social.Rules;
+import dev.lumora.social.model.Friend;
 import dev.lumora.social.model.Presence;
+import dev.lumora.social.model.Privacy.Key;
+import dev.lumora.social.model.StatusText;
 
-/** What players do right now, and the status lines their addons share. Nothing of it is stored. */
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+
+/**
+ * What players do right now and what they write about themselves, each viewer seeing only what is allowed to them, and the
+ * status lines their addons share. Whatever changes one of these goes through {@link #change}: a player who becomes
+ * invisible and one who goes offline then look the same down to the order of the messages.
+ */
 final class PresenceService {
     private final Hub hub;
 
     PresenceService(Hub hub) {
         this.hub = hub;
         hub.on("presence", LimitService.Limit.RATE_PRESENCE, this::set);
+        hub.on("presence.afk", LimitService.Limit.RATE_PRESENCE, this::setAfk);
+        hub.on("status.text.set", LimitService.Limit.RATE_STATUS_TEXT, this::setText);
         hub.on("status.set", LimitService.Limit.RATE_STATUS, this::setStatus);
         hub.on("status.get", LimitService.Limit.RATE_STATUS_QUERIES, this::statuses);
     }
 
     private Js.Obj set(Hub.Request r) {
-        Presence before = shown(r.me());
         Presence p = Presence.read(Js.obj(r.body(), "presence"));
-        r.client().presence = p.state == Presence.State.OFFLINE ? r.client().idle() : p;
-        changed(r.me(), before);
+        // the status somebody chose, afk and what is hidden are up to the server
+        Presence now = p.state == Presence.State.OFFLINE ? r.client().idle() : new Presence(p.state, p.detail, p.version);
+        if (!now.equals(r.client().presence)) {
+            change(r.me(), () -> r.client().presence = now);
+        }
         return Hub.ANSWERED;
+    }
+
+    /** Whether somebody touches the game. The launcher cannot tell, so what it says does not count. */
+    private Js.Obj setAfk(Hub.Request r) {
+        Hub.Client c = r.client();
+        boolean afk = Js.bool(r.body(), "afk", false);
+        if (c.game() && afk != (c.afk != 0)) {
+            change(r.me(), () -> c.afk = afk ? System.currentTimeMillis() : 0);
+        }
+        return null;
     }
 
     /** Highest presence of all sessions of a player. */
@@ -36,33 +62,174 @@ final class PresenceService {
         return best;
     }
 
-    /**
-     * What others see of a player: the activity with the chosen status (busy, away), or OFFLINE while the player is
-     * invisible. Invisibility is applied here on the server, so the real state never reaches anybody.
-     */
-    Presence shown(String uuid) {
-        Presence raw = raw(uuid);
-        if (!raw.online()) {
-            return raw;
+    /** Since when nobody has touched any of the player's games, 0 if somebody does or none is running. */
+    private long afk(String uuid) {
+        long since = 0;
+        for (Hub.Client c : hub.sessions(uuid)) {
+            if (c.game()) {
+                if (c.afk == 0) {
+                    return 0;
+                }
+                since = Math.max(since, c.afk);
+            }
         }
-        if (hub.privacy.invisible(uuid)) {
-            return Presence.OFFLINE;
-        }
-        String mode = hub.state.settingsOf(uuid).presenceMode;
-        return mode.equals("online") ? raw : raw.withMode(mode);
+        return since;
     }
 
-    /** Tells the friends, if there is something new to see. */
-    void changed(String uuid, Presence before) {
-        Presence now = shown(uuid);
-        if (now.equals(before)) {
-            return;
+    /**
+     * What {@code viewer} sees of a player: the activity with the chosen status (busy, away) as far as it is allowed, or
+     * OFFLINE. All of it is applied here on the server, so the real state never reaches anybody who may not know it.
+     */
+    Presence seen(String viewer, String player) {
+        Presence p = raw(player);
+        if (!p.online() || !hub.privacy.may(viewer, player, Key.ONLINE)) {
+            return Presence.OFFLINE;
         }
-        String msg = Js.op("presence").put("uuid", uuid).put("presence", now.json()).toString();
-        for (String f : hub.friends.of(uuid)) {
-            hub.sendTo(f, msg);
+        p = p.withMode(hub.state.settingsOf(player).presenceMode);
+        if (!hub.privacy.may(viewer, player, Key.SERVER)) {
+            p = p.withoutServer();
+        }
+        return hub.privacy.may(viewer, player, Key.ACTIVITY) ? p.withAfk(afk(player)) : p.withoutActivity();
+    }
+
+    /** The own text if there is one that has not ended, else null. */
+    StatusText ownText(String uuid) {
+        State.Status s = hub.state.statuses.get(uuid);
+        return s == null ? null : visible(s.own(), System.currentTimeMillis());
+    }
+
+    private static StatusText visible(StatusText t, long now) {
+        return t != null && t.visible(now) ? t : null;
+    }
+
+    /** What {@code viewer} sees of a player at a moment. Also of one who is offline. */
+    record View(Presence presence, StatusText text, long lastSeen) {
+        /** Whether clients that know only the presence have nothing new to show. */
+        boolean sameBefore(View v) {
+            Presence p = v.presence;
+            return p.state == presence.state && p.detail.equals(presence.detail) && p.version.equals(presence.version)
+                    && p.mode.equals(presence.mode);
         }
     }
+
+    View view(String viewer, String player) {
+        return view(viewer, player, System.currentTimeMillis());
+    }
+
+    private View view(String viewer, String player, long now) {
+        State.Status s = hub.state.statuses.get(player);
+        State.User u = hub.state.users.get(player);
+        return new View(seen(viewer, player),
+                s != null && hub.privacy.may(viewer, player, Key.STATUS_TEXT) ? visible(s.shown(), now) : null,
+                u != null && hub.privacy.seesLastSeen(viewer, player) ? u.lastVisible : 0);
+    }
+
+    // ------------------------------------------------------------------ changes
+
+    /**
+     * Runs something that can change what others see of a player: a login, the end of a connection, another status, another
+     * setting. Then tells each of the friends and of the players near who sees something else now, and nobody else.
+     */
+    void change(String uuid, Runnable what) {
+        long now = System.currentTimeMillis();
+        boolean invisible = hub.privacy.invisible(uuid);
+        boolean seen = hub.online(uuid) && !hub.privacy.withdrawn(uuid);
+        Map<String, View> friends = new HashMap<>();
+        for (String f : hub.friends.of(uuid)) {
+            if (hub.online(f)) {
+                friends.put(f, view(f, uuid, now));
+            }
+        }
+        Map<Hub.Client, CosmeticsService.Look> near = hub.cosmetics.looks(uuid);
+
+        what.run();
+
+        if (seen && !(hub.online(uuid) && !hub.privacy.withdrawn(uuid))) {
+            hub.state.users.get(uuid).lastVisible = now;
+            hub.state.touch(State.Part.USER, uuid);
+        }
+        if (!hub.online(uuid) || !invisible && hub.privacy.invisible(uuid)) {
+            hub.parties.gone(uuid);
+        } else {
+            hub.parties.recheck(uuid);
+        }
+        tellFriends(uuid, friends, now);
+        hub.cosmetics.tell(uuid, near);
+        hub.conversations.showReads(uuid);
+    }
+
+    private void tellFriends(String uuid, Map<String, View> before, long now) {
+        Map<View, String> messages = new HashMap<>(); // most see the same
+        for (String f : hub.friends.of(uuid)) {
+            View old = before.get(f);
+            View v = old == null ? null : view(f, uuid, now);
+            if (v == null || v.equals(old)) {
+                continue;
+            }
+            String msg = messages.computeIfAbsent(v, x -> Friend.push(uuid, x.presence, x.text, x.lastSeen).toString());
+            for (Hub.Client c : List.copyOf(hub.sessions(f))) {
+                if (c.caps.contains("status") || !v.sameBefore(old)) {
+                    c.conn.send(msg);
+                }
+            }
+        }
+    }
+
+    /** The player is visible again: what was held back is there for others now. Within a {@link #change}. */
+    void reveal(String uuid) {
+        State.Status s = hub.state.statuses.get(uuid);
+        if (s != null && !Objects.equals(s.own(), s.shown())) {
+            hub.state.status(uuid, s.own(), s.own());
+        }
+    }
+
+    // ------------------------------------------------------------------ status texts
+
+    /** What the player writes about himself; without text and emoji it goes, which a mute never stands in the way of. */
+    private Js.Obj setText(Hub.Request r) {
+        JsonObject o = r.body();
+        long now = System.currentTimeMillis();
+        // room for a space and one character more, so that a longer one is noticed and not cut
+        String text = Rules.clean(Js.str(o, "text", ""), Rules.STATUS_TEXT_MAX + 2, false);
+        String emoji = Js.str(o, "emoji", "");
+        long until = Js.num(o, "until", 0);
+        if (text.codePointCount(0, text.length()) > Rules.STATUS_TEXT_MAX || !Rules.emoji(emoji).equals(emoji) || until < 0
+                || until > 0 && until <= now) {
+            throw new Hub.Refusal("status.text_invalid", String.valueOf(Rules.STATUS_TEXT_MAX));
+        }
+        StatusText t = new StatusText(text, emoji, until);
+        if (!t.isEmpty()) {
+            hub.accounts.checkMuted(r.me());
+        }
+        State.Status old = hub.state.statuses.get(r.me());
+        StatusText own = t.isEmpty() ? null : t;
+        // somebody who is offline could not change it, so nobody sees that yet
+        change(r.me(), () -> hub.state.status(r.me(), own, hub.privacy.invisible(r.me()) ? old == null ? null : old.shown() : own));
+        hub.accounts.sendSettings(r.me());
+        return null;
+    }
+
+    /** A mute began: what the player wrote goes, also while nobody is connected. */
+    void dropText(String uuid) {
+        if (hub.state.statuses.containsKey(uuid)) {
+            change(uuid, () -> hub.state.status(uuid, null, null));
+            hub.accounts.sendSettings(uuid);
+        }
+    }
+
+    /** Forgets texts that ended. Nobody has to be told: the clients know the end. */
+    void forgetTexts() {
+        long now = System.currentTimeMillis();
+        for (Map.Entry<String, State.Status> e : List.copyOf(hub.state.statuses.entrySet())) {
+            StatusText own = visible(e.getValue().own(), now);
+            StatusText shown = visible(e.getValue().shown(), now);
+            if (!Objects.equals(own, e.getValue().own()) || !Objects.equals(shown, e.getValue().shown())) {
+                hub.state.status(e.getKey(), own, shown);
+            }
+        }
+    }
+
+    // ------------------------------------------------------------------ status lines
 
     private static String keyArg(JsonObject o) {
         String k = Rules.statusKey(Js.str(o, "key", null));

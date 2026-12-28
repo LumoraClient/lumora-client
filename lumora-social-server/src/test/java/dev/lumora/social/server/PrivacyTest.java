@@ -1,5 +1,6 @@
 package dev.lumora.social.server;
 
+import dev.lumora.social.model.Privacy.Key;
 import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
@@ -7,7 +8,6 @@ import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /** Who may see and do what, for every combination of friendship, blocks, invisibility and settings. */
@@ -74,7 +74,13 @@ class PrivacyTest {
             assertFalse(p.seesShared(A, B, "something new"), what);
             assertEquals(reachable && c.bBadge, p.seesBadge(A, B), what);
             assertEquals(c.friends || c.bBadge && !c.blocked(), p.seesRank(A, B), what);
-            assertEquals(c.friends, p.seesPresence(A, B), what);
+            for (Key live : List.of(Key.ONLINE, Key.ACTIVITY, Key.SERVER)) {
+                assertEquals(reachable && c.friends, p.may(A, B, live), what);
+            }
+            // the text and the time are there whether the player is or not
+            assertEquals(!c.blocked() && c.friends, p.may(A, B, Key.STATUS_TEXT), what);
+            assertEquals(!c.blocked() && c.friends, p.seesLastSeen(A, B), what);
+            assertTrue(p.seesProfile(A, B) && p.finds(A, B), "a block must not make a player unknown");
             assertEquals(!reachable, p.hidden(A, B), what);
             // whether the viewer hides makes no difference to what the viewer sees
             assertEquals(c.aHides, p.invisible(A), what);
@@ -86,9 +92,9 @@ class PrivacyTest {
         for (Case c : cases()) {
             PrivacyService p = new PrivacyService(c.state());
             String what = c.toString();
-            assertEquals(c.friends, p.mayMessage(A, B), what);
-            assertEquals(c.friends, p.mayAddToGroup(A, B), what);
-            assertEquals(!c.blocked() && !c.bHides, p.mayInviteToParty(A, B), what);
+            assertEquals(!c.friends ? "msg.friends_only" : c.blocked() ? "msg.not_accepting" : null, p.messageRefusal(A, B), what);
+            assertEquals(!c.friends ? "group.friends_only" : c.blocked() ? "group.not_accepting" : null, p.groupRefusal(A, B), what);
+            assertEquals(c.friends && !c.blocked() && !c.bHides, p.mayInviteToParty(A, B), what);
         }
     }
 
@@ -118,7 +124,7 @@ class PrivacyTest {
                             s.befriend(B, C, 1);
                         }
                         if (askedFirst) {
-                            s.request(B, A, 1);
+                            s.request(B, A, 1, Long.MAX_VALUE);
                         }
                         String expected;
                         if (c.aBlocks) {
@@ -144,10 +150,13 @@ class PrivacyTest {
     void nothingIsKnownAboutUnknownPlayers() {
         PrivacyService p = new PrivacyService(new State());
         assertFalse(p.friends(A, B));
-        assertFalse(p.mayMessage(A, B));
-        assertFalse(p.mayAddToGroup(A, B));
-        assertFalse(p.seesPresence(A, B));
+        for (Key k : Key.values()) {
+            assertFalse(p.may(A, B, k), k.id);
+        }
+        assertFalse(p.seesProfile(A, B) || p.finds(A, B) || p.seesLastSeen(A, B));
+        assertEquals("msg.friends_only", p.messageRefusal(A, B));
+        assertEquals("group.friends_only", p.groupRefusal(A, B));
         assertFalse(p.seesShared(A, B, "friends"));
-        assertNull(p.requestRefusal(A, B), "the standard settings");
+        assertEquals("friend.not_accepting", p.requestRefusal(A, B));
     }
 }
