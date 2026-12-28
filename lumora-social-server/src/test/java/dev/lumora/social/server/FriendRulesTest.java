@@ -292,7 +292,7 @@ class FriendRulesTest {
                 "'text':'x','emoji':'','until':5", "'text':'x','emoji':'','until':-1")) {
             assertNotEquals("ok", max.code("{'op':'status.text.set'," + bad + "}"), bad);
         }
-        long until = System.currentTimeMillis() + 3_000;
+        long until = System.currentTimeMillis() + 6_000; // a slow computer has to set it and tell of it before
         max.ok("{'op':'status.text.set','text':'Kurz weg','emoji':'','until':" + until + "}");
         push = toby.await("presence", o -> "Kurz weg".equals(Js.str(Js.obj(o, "statusText"), "text", "")));
         assertEquals(until, Js.num(Js.obj(push, "statusText"), "until", 0));

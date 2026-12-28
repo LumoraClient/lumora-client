@@ -227,9 +227,10 @@ class RestHubTest {
 
         long later = System.currentTimeMillis() + 3_600_000;
         long mute = Js.num(data(MOD, "POST " + sanctions(TOBY), sanction("mute", "Bitte freundlicher", later)), "id", 0);
-        toby.await("account", o -> o.toString().contains("Bitte freundlicher"));
-        assertEquals("account.muted", toby.code(message(TOBY, SARAH, "Hallo")));
-        assertEquals("account.muted", toby.code("{'op':'status.text.set','text':'Trotzdem','emoji':'','until':0}"));
+        toby.await("account", o -> Js.num(o, "mutedUntil", 0) == later);
+        assertEquals("account.muted_until", toby.code(message(TOBY, SARAH, "Hallo")));
+        assertTrue(data(TOBY, "GET me").toString().contains("Bitte freundlicher"), "why");
+        assertEquals("account.muted_until", toby.code("{'op':'status.text.set','text':'Trotzdem','emoji':'','until':0}"));
         toby.ok("{'op':'status.text.set','text':'','emoji':'','until':0}"); // taking something away is always possible
         toby.ok("{'op':'report','uuid':'" + SARAH.uuid + "','reason':'insult','text':'Sie hat angefangen'}");
         assertTrue(Js.bool(data(MOD, "DELETE admin/social/sanctions/" + mute), "lifted", false));

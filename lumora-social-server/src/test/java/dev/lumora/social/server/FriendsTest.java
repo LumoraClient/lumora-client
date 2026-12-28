@@ -237,7 +237,7 @@ class FriendsTest extends ServerFixture {
         assertEquals("OFFLINE", Js.str(Js.obj(gone, "presence"), "state", ""));
         int told = all(toby, "presence").size();
         Thread.sleep(20);
-        max.ok(json("{'op':'presence','presence':{'state':'MULTIPLAYER','detail':'geheim.example'}}"));
+        max.send(json("{'op':'presence','presence':{'state':'MULTIPLAYER','detail':'geheim.example'}}")); // gets no answer
         max.ok(json("{'op':'status.text.set','text':'Geheim','emoji':'','until':0}"));
         max.close();
         RawClient again = login(MAX);

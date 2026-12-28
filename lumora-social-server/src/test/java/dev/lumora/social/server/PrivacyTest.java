@@ -1,5 +1,6 @@
 package dev.lumora.social.server;
 
+import dev.lumora.social.Conv;
 import dev.lumora.social.model.Privacy.Key;
 import org.junit.jupiter.api.Test;
 
@@ -77,6 +78,8 @@ class PrivacyTest {
             for (Key live : List.of(Key.ONLINE, Key.ACTIVITY, Key.SERVER)) {
                 assertEquals(reachable && c.friends, p.may(A, B, live), what);
             }
+            assertEquals(reachable && c.friends, p.seesReads(A, B, Conv.dm(A, B)), what);
+            assertEquals(reachable, p.seesReads(A, B, Conv.group("gruppe000001")), what);
             // the text and the time are there whether the player is or not
             assertEquals(!c.blocked() && c.friends, p.may(A, B, Key.STATUS_TEXT), what);
             assertEquals(!c.blocked() && c.friends, p.seesLastSeen(A, B), what);
@@ -133,7 +136,7 @@ class PrivacyTest {
                             expected = null;
                         } else if (c.bBlocks || policy.equals("nobody")) {
                             expected = "friend.not_accepting"; // the same answer: a block stays private
-                        } else if (policy.equals("friends_of_friends") && !common) {
+                        } else if (policy.equals("friends_of_friends") && !common && !c.friends) {
                             expected = "friend.only_friends_of_friends";
                         } else {
                             expected = null;
