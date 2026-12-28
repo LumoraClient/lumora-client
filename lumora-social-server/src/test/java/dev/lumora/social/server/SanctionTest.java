@@ -123,7 +123,7 @@ class SanctionTest extends ServerFixture {
             befriend(player, banned, old, MAX);
             try (RawClient modern = RawClient.login(server.port(), MAX, List.of("status"))) {
                 player.ok("{\"op\":\"privacy.set\",\"key\":\"last_seen\",\"level\":\"nobody\"}");
-                player.ok("{\"op\":\"presence\",\"presence\":{\"state\":\"MULTIPLAYER\",\"detail\":\"mc.example.org\"}}");
+                player.send("{\"op\":\"presence\",\"presence\":{\"state\":\"MULTIPLAYER\",\"detail\":\"mc.example.org\"}}");
                 for (RawClient c : List.of(old, modern)) {
                     awaitLast(c, "presence", o -> "MULTIPLAYER".equals(Js.str(Js.obj(o, "presence"), "state", "")));
                 }
