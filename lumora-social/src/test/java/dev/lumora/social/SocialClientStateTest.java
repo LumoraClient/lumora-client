@@ -10,9 +10,13 @@ import dev.lumora.social.model.Privacy;
 import dev.lumora.social.model.Profile;
 import org.junit.jupiter.api.Test;
 
+import java.lang.reflect.Proxy;
 import java.net.URI;
+import java.net.http.WebSocket;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CompletableFuture;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -47,6 +51,37 @@ class SocialClientStateTest {
 
     private static Js.Obj welcome() {
         return Js.op("welcome").put("self", ME.json()).put("friends", Js.array(List.of(new Friend(ALEX, MENU, 1)), Friend::json));
+    }
+
+    /** Friends would see "AFK" until the next change if the login told the state from before. */
+    @Test
+    void comingBackWhileLoggingInIsNotLost() throws Exception {
+        List<String> sent = new ArrayList<>();
+        WebSocket ws = (WebSocket) Proxy.newProxyInstance(getClass().getClassLoader(), new Class<?>[]{WebSocket.class}, (proxy, m, args) -> {
+            if (m.getName().equals("sendText")) {
+                sent.add(args[0].toString());
+                return CompletableFuture.completedFuture(proxy);
+            }
+            return null;
+        });
+        var chain = SocialClient.class.getDeclaredField("sendChain");
+        chain.setAccessible(true);
+        chain.set(client, CompletableFuture.completedFuture(ws));
+        client.setAfk(true);
+        Presence world = new Presence(Presence.State.SINGLEPLAYER, "", "26.3");
+        client.addListener(e -> {
+            if (e.kind == SocialEvent.Kind.STATUS) { // online, but nothing told yet
+                client.setAfk(false);
+                client.setPresence(world);
+            }
+        });
+        receive(welcome().put("caps", Js.array(List.of("status"), Js::prim)).json());
+        List<String> afk = sent.stream().filter(s -> s.contains("presence.afk")).toList();
+        assertFalse(afk.isEmpty());
+        assertTrue(afk.get(afk.size() - 1).contains("false"), afk.toString());
+        List<String> presences = sent.stream().filter(s -> s.contains("\"presence\":")).toList();
+        assertTrue(presences.get(presences.size() - 1).contains(world.json().toString()), presences.toString());
+        assertEquals(1, client.logins());
     }
 
     @Test
