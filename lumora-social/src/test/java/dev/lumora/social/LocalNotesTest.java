@@ -94,8 +94,7 @@ class LocalNotesTest {
                     friends.put(f.getKey(), new LocalNotes.Entry(v.get("note").getAsString(), strings(v.get("tags"))));
                 });
                 Map<Integer, String> folders = new TreeMap<>();
-                view.getAsJsonObject("folders").entrySet().forEach(f -> folders.put(Integer.parseInt(f.getKey()),
-                        f.getValue().getAsString()));
+                view.getAsJsonObject("folders").entrySet().forEach(f -> folders.put(Integer.parseInt(f.getKey()), f.getValue().getAsString()));
                 assertEquals(friends, new TreeMap<>(shown.view().friends()), name);
                 assertEquals(folders, new TreeMap<>(shown.view().folders()), name);
             }

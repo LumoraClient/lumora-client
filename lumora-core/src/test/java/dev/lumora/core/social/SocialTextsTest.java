@@ -40,6 +40,11 @@ class SocialTextsTest {
         assertTrue(found.size() > before, "no texts found in " + file);
     }
 
+    /** The words for a time span are no message of the server, but part of one. */
+    private static String key(String code) {
+        return (code.startsWith("duration.") ? "lumora.social." : "lumora.social.server.") + code;
+    }
+
     private static List<String> placeholders(String text) {
         List<String> l = new ArrayList<>();
         Matcher m = PLACEHOLDER.matcher(text);
@@ -69,7 +74,7 @@ class SocialTextsTest {
             find(used, "lumora.social.client.", CLIENT.resolve(file), "\\bclient\\(\"([a-z_]+)\"");
         }
         Map<String, String> server = LanguageFiles.read(SERVER);
-        server.keySet().forEach(code -> used.add("lumora.social.server." + code));
+        server.keySet().forEach(code -> used.add(key(code)));
         assertTrue(used.size() > 190, used.toString());
 
         List<Path> files = LanguageFiles.all();
@@ -89,7 +94,7 @@ class SocialTextsTest {
                     .forEach(k -> assertTrue(used.contains(k), file + " has the unused " + k));
             // the German of the game and the plain text the server sends along are the same
             server.forEach((code, text) -> assertEquals(text.replaceAll("\\{\\d(?::(?:time|duration))?}", "%s"),
-                    PLACEHOLDER.matcher(german.get("lumora.social.server." + code)).replaceAll("%s"), code));
+                    PLACEHOLDER.matcher(german.get(key(code))).replaceAll("%s"), code));
         }
     }
 

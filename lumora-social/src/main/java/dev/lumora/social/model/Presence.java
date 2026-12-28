@@ -70,8 +70,7 @@ public final class Presence {
      * only without {@link #withAfk}, which looks the same.
      */
     public Presence withoutActivity() {
-        return !online() || !activity ? this
-                : new Presence(State.MENU, "", "", afk != 0 && "away".equals(mode) ? "online" : mode, 0, false);
+        return !online() || !activity ? this : new Presence(State.MENU, "", "", afk != 0 && "away".equals(mode) ? "online" : mode, 0, false);
     }
 
     public boolean online() {
