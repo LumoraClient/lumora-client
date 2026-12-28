@@ -139,7 +139,7 @@ final class FriendDetails {
             yy = Math.max(s.emoji.isEmpty() ? yy : yy + 10, ui.paragraph(g, s.text, tx, yy + 2, x + w - 6 - tx, SocialUi.TEXT)) + 2;
         }
         if (ui.social.serverPlayers().contains(uuid)) {
-            SocialUi.small(g, SocialUi.fit(g, ui.t("friends.here"), w - 12, true), x + 6, yy + 1, SocialUi.MUTED);
+            SocialUi.small(g, SocialUi.fit(g, ui.t("friend.here"), w - 12, true), x + 6, yy + 1, SocialUi.MUTED);
             yy += 10;
         }
         yy += 2;
@@ -231,7 +231,7 @@ final class FriendDetails {
         if (c.metas().folders.isEmpty()) {
             return yy;
         }
-        yy = SocialUi.section(g, ui.t("friend.folders"), x, yy);
+        yy = SocialUi.section(g, ui.t("info.folders"), x, yy);
         for (int id : m.folders) {
             Folder f = c.metas().folder(id);
             if (f != null) {

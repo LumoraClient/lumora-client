@@ -326,7 +326,7 @@ final class SocialUi {
         String v = p.version.isEmpty() ? "" : " · " + p.version;
         String s = switch (p.state) {
             case OFFLINE -> t("presence.offline");
-            case LAUNCHER -> t(p.activity ? "presence.launcher" : "presence.online");
+            case LAUNCHER -> p.activity ? t("presence.launcher") : t("presence.online");
             case MENU -> p.activity ? t("presence.menu") + v : t("presence.online");
             case SINGLEPLAYER -> t("presence.singleplayer") + v;
             case MULTIPLAYER -> (p.detail.isEmpty() ? t("presence.multiplayer") : t("presence.server", p.detail)) + v;
