@@ -65,7 +65,8 @@ final class PartyService {
         }
         State.User u = hub.state.users.get(other);
         // whoever may neither invite the player nor know of the account hears the same as if there were none
-        if (u == null || !hub.privacy.mayInviteToParty(me, other) && !hub.privacy.friends(me, other) && !hub.privacy.seesProfile(me, other)) {
+        if (u == null || !hub.privacy.mayInviteToParty(me, other) && !hub.privacy.friends(me, other)
+                && !hub.privacy.seesProfile(me, other)) {
             throw new Hub.Refusal("player.unknown");
         }
         PartyRec p = partyOf(me);

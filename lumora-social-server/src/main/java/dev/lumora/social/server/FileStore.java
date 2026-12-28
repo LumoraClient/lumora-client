@@ -76,7 +76,8 @@ final class FileStore implements Persistence {
                 Js.str(s, "reason", ""), Js.str(s, "by", null), Js.num(s, "issued", 0), Js.num(s, "expires", 0),
                 Js.num(s, "lifted", 0), Js.str(s, "liftedBy", null))));
         reports.addAll(Js.list(o, "reports", r -> new Report(Js.num(r, "id", 0), Js.str(r, "reporter", null), Js.str(r, "target", ""),
-                Js.str(r, "reason", ""), Js.str(r, "text", ""), Js.num(r, "created", 0), Js.num(r, "closed", 0), Js.str(r, "closedBy", null),
+                Js.str(r, "reason", ""), Js.str(r, "text", ""), Js.num(r, "created", 0), Js.num(r, "closed", 0),
+                Js.str(r, "closedBy", null),
                 Js.str(r, "note", ""))));
         for (JsonObject x : Js.list(o, "deletions", x -> x)) {
             deletions.put(Js.str(x, "uuid", ""), new Deletion(Js.num(x, "requested", 0), Js.num(x, "due", 0)));

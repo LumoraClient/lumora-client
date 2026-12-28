@@ -264,7 +264,8 @@ final class State {
             }
             Status s = statuses.get(uuid);
             if (s != null) {
-                texts.add(uuid, Js.obj().put("own", s.own == null ? null : s.own.json()).put("shown", s.shown == null ? null : s.shown.json())
+                texts.add(uuid, Js.obj().put("own", s.own == null ? null : s.own.json())
+                        .put("shown", s.shown == null ? null : s.shown.json())
                         .json());
             }
         }

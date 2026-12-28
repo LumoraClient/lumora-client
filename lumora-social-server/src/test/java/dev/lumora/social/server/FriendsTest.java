@@ -178,7 +178,8 @@ class FriendsTest extends ServerFixture {
         for (String op : List.of("delete", "save")) {
             assertEquals("friend.folder_not_found", again.refused(json("{'op':'friend.folder." + op + "','id':1}")));
         }
-        assertEquals(2, Js.num(again.ok(json("{'op':'friend.folder.save','position':0,'color':0,'icon':''}")), "id", 0), "never the same again");
+        assertEquals(2, Js.num(again.ok(json("{'op':'friend.folder.save','position':0,'color':0,'icon':''}")), "id", 0),
+                "never the same again");
         api.changeSetting(MOD.uuid, "friends.folders.max", 1);
         assertEquals("friend.too_many_folders", again.refused(json("{'op':'friend.folder.save'}")));
 

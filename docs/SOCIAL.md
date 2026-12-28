@@ -77,8 +77,8 @@ Name, Symbol, Beschreibung und Rollen einer Gruppe bearbeitet man im Launcher. I
   | `search` | dich über deinen Namen finden; sonst wie ein unbekannter Name | alle, Freunde von Freunden, niemand | alle |
 
   „Alle vier“ sind alle, Freunde von Freunden, Freunde, niemand. Konten aus der Zeit davor behalten „alle“ bei `party`, weil sie bis dahin
-  jeder einladen konnte. Nicht erlaubt, blockiert, unsichtbar und offline ergeben dieselbe Antwort. Steht `online` auf „niemand“, fehlen auch
-  Badge, Cosmetics, Emotes und Statuszeilen. Lesebestätigungen in Direktunterhaltungen bekommt nur, wer dich online sehen darf, in Gruppen
+  jeder einladen konnte. Nicht erlaubt, blockiert, unsichtbar und offline ergeben dieselbe Antwort. Steht `online` auf „niemand“,
+  fehlen auch Badge, Cosmetics, Emotes und Statuszeilen. Lesebestätigungen in Direktunterhaltungen bekommt nur, wer dich online sehen darf, in Gruppen
   nur niemand, solange du unsichtbar bist oder `online` auf „niemand“ steht. Was du in der Zeit gelesen hast, erscheint danach.
 - **Was sich nicht verbergen lässt:** Blockieren und Melden gehen bei jedem Konto, das es gibt. Wer eine UUID kennt, erfährt so, ob sie
   Lumora Social schon benutzt hat, auch wenn `profile` es verbietet. Sonst könnte man genau diese Spieler nicht blockieren.
@@ -101,14 +101,15 @@ Name, Symbol, Beschreibung und Rollen einer Gruppe bearbeitet man im Launcher. I
   ([SOCIAL_API.md](SOCIAL_API.md)). Das geht nur bei Konten mit niedrigerem Rang und nie beim eigenen, auch beim Aufheben. Eine
   Strafe wirkt sofort auf allen Verbindungen und endet von selbst. Stummgeschaltet darf man lesen, löschen, verlassen und
   blockieren, aber nichts Neues an andere richten: Nachrichten senden und bearbeiten, Statuszeilen, Gruppen erstellen und
-  ändern, Mitglieder und Rollen hinzufügen, Party-Einladungen, Freundschaftsanfragen, einen neuen Statustext. Melden geht weiter. Eine Verwarnung sieht man als Hinweis,
+  ändern, Mitglieder und Rollen hinzufügen, Party-Einladungen, Freundschaftsanfragen, einen neuen Statustext. Melden
+  geht weiter. Eine Verwarnung sieht man als Hinweis,
   wenn man verbunden ist, und immer in der Kontoübersicht.
 - **Sperren durch den Administrator:** `--ban` sperrt ein Konto dauerhaft. Verbindungen enden dann innerhalb von 30 s, eine
   neue Anmeldung wird abgelehnt.
 - **Konto mitnehmen und löschen:** Der Export enthält alles, was zum eigenen Konto gespeichert ist, von anderen nur UUID und
   Name. Eine Löschung wird nach 7 Tagen ausgeführt. Anmelden bricht sie nicht ab, nur „Behalten“. Danach sind Freunde, Anfragen,
-  Blockierungen und Ausnahmen in beide Richtungen, Einstellungen, Privatsphäre, Statustext, Sortierung, Meldungen über das Konto, Lesestände,
-  Namen und alle eigenen Nachrichten weg, Direktunterhaltungen
+  Blockierungen und Ausnahmen in beide Richtungen, Einstellungen, Privatsphäre, Statustext, Sortierung, Meldungen über das Konto,
+  Lesestände, Namen und alle eigenen Nachrichten weg, Direktunterhaltungen
   ganz. Eigene Gruppen gehen an das nächste Mitglied wie beim Verlassen. Es bleiben Protokolleinträge ohne Bezug zum Konto, eigene
   offene Meldungen ohne den Absender und
   Strafen, bis sie enden: Eine Sperre lässt sich durch Löschen nicht umgehen. Sicherungen der Datenbank enthalten das Konto noch bis zu
@@ -120,7 +121,8 @@ Name, Symbol, Beschreibung und Rollen einer Gruppe bearbeitet man im Launcher. I
 - **Eingaben** werden auf beiden Seiten bereinigt (Steuer- und Bidi-Zeichen, Minecraft-Formatcodes). Längen: Nachricht
   500 Zeichen, Gruppenname 32, Beschreibung 300, Rolle 20.
 - **Grenzen gegen Missbrauch** (Standardwerte, siehe Abschnitt 5): 12 Nachrichten in 10 Sekunden, 10 Freundschaftsanfragen pro Minute, 5 neue Gruppen in
-  10 Minuten, 500 Freunde, 20 offene Anfragen von und 50 an einen Spieler, 50 Ordner, 200 Ausnahmen, 5 Meldungen am Tag, 30 Gruppen pro Spieler, 100 Mitglieder und 12 Rollen pro Gruppe, 6 gleichzeitige
+  10 Minuten, 500 Freunde, 20 offene Anfragen von und 50 an einen Spieler,
+  50 Ordner, 200 Ausnahmen, 5 Meldungen am Tag, 30 Gruppen pro Spieler, 100 Mitglieder und 12 Rollen pro Gruppe, 6 gleichzeitige
   Verbindungen pro Konto, 60 Änderungen an Gruppen pro Minute, 16 Verbindungen pro IP-Adresse (hinter dem Proxy aus `X-Real-IP`, nur von Loopback übernommen), 20
   Nachrichten pro Sekunde je Verbindung, 20 Badge-Abfragen und 60 Party-Aktionen pro Minute, 32 Statuszeilen je Verbindung. Frames über 64 KiB werden abgelehnt.
 - **Rechte in Gruppen:** Der Owner darf alles. Rollen mit „darf verwalten“ dürfen Mitglieder hinzufügen und entfernen
@@ -189,7 +191,8 @@ kein anderer Server gestartet ist. `--set-role`, `--ban` und `--release-token` g
 - Aufbau: `Hub` hält Verbindungen, Anmeldung, Senden und Speichern. Jede Operation steht in seiner Tabelle, mit ihrem Limit und
   ob sie mit einer Stummschaltung erlaubt ist, und gehört einem Dienst: `FriendService`, `ConversationService`,
   `GroupService`, `PartyService`, `PresenceService`, `CosmeticsService`, `AccountService` (Namen, Einstellungen, Ränge,
-  Strafen), `PrivacySettingsService`, `SortingService` (Reihenfolge und Ordner der Freunde), `ReportService`, `DeletionService`. Alle teilen eine Sperre. Wer was sehen und tun darf, steht nur in `PrivacyService`. Die
+  Strafen), `PrivacySettingsService`, `SortingService` (Reihenfolge und Ordner der
+  Freunde), `ReportService`, `DeletionService`. Alle teilen eine Sperre. Wer was sehen und tun darf, steht nur in `PrivacyService`. Die
   HTTPS-Anfragen kommen über `SocialAdmin` (Schnittstelle `SocialApi`): erst speichern, dann wirken lassen.
 - Was andere sehen, ändert sich nur über `PresenceService.change`: Es vergleicht je Empfänger das Bild davor und danach und schickt nur,
   was für ihn anders ist. Unsichtbar werden und die Verbindung trennen laufen durch denselben Code und ergeben dieselben Nachrichten in
@@ -228,7 +231,8 @@ Protokoll (JSON-Textnachrichten, Feld `op`; Anfragen mit `rid` werden mit `ok`/`
 (`social.server.<code>`, `lumora.social.server.<code>`). Der deutsche Text daneben kommt aus
 `lumora-social-server/src/main/resources/lang/de_de.json` und ist nur für ältere Clients und unbekannte Codes da.
 `rejected` mit `retry` heißt: nur gerade nicht möglich, später selbst neu verbinden.
-`caps` nennt, was eine Seite über die erste Fassung des Protokolls hinaus kann (`account`, `privacy`, `friend.meta`, `status`, `report`); Unbekanntes überlesen beide.
+`caps` nennt, was eine Seite über die erste Fassung des Protokolls hinaus kann (`account`, `privacy`, `friend.meta`, `status`,
+`report`); Unbekanntes überlesen beide.
 `privacy` und `friend.meta` bekommen nur Clients, die es genannt haben. Ändern sich nur Statustext, AFK oder „zuletzt online“, geht
 `presence` nur an Clients mit `status`.
 `presence`, `presence.afk`, `msg.read` und `status.set` ohne `rid` lehnt der Server still ab, wenn es zu viele sind.
