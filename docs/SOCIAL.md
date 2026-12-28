@@ -159,6 +159,8 @@ Die Ansicht (Taste **U**) hat vier Bereiche: Freunde, Nachrichten, Party und Sta
   50 Ordner, 200 Ausnahmen, 5 Meldungen am Tag, 30 Gruppen pro Spieler, 100 Mitglieder und 12 Rollen pro Gruppe, 6 gleichzeitige
   Verbindungen pro Konto, 60 Änderungen an Gruppen pro Minute, 16 Verbindungen pro IP-Adresse (hinter dem Proxy aus `X-Real-IP`, nur von Loopback übernommen), 20
   Nachrichten pro Sekunde je Verbindung, 20 Badge-Abfragen und 60 Party-Aktionen pro Minute, 32 Statuszeilen je Verbindung. Frames über 64 KiB werden abgelehnt.
+  Der Handshake hat insgesamt 10 Sekunden, nach 90 Sekunden ohne vollständigen Frame endet die Verbindung, und 5 Sekunden nach dem Schließen ist der
+  Socket zu, auch wenn der Client nicht liest. Bis dahin zählt die Verbindung für ihre IP-Adresse.
 - **Rechte in Gruppen:** Der Owner darf alles. Rollen mit „darf verwalten“ dürfen Mitglieder hinzufügen und entfernen
   (keine anderen verwaltenden) sowie Name und Beschreibung ändern. Hinzufügen kann man nur eigene Freunde. Verlässt
   der Owner die Gruppe, geht sie an das dienstälteste verwaltende Mitglied, sonst an das dienstälteste Mitglied.

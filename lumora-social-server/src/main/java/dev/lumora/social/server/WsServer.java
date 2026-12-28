@@ -1,6 +1,7 @@
 package dev.lumora.social.server;
 
 import javax.net.ssl.SSLContext;
+import javax.net.ssl.SSLSocket;
 import java.io.BufferedInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.Closeable;
@@ -26,24 +27,32 @@ import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.BlockingQueue;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.Executors;
-import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Future;
+import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.ScheduledThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
-import java.util.concurrent.atomic.AtomicInteger;
 
 /**
  * Minimal WebSocket server (RFC 6455, text messages only) on plain or TLS sockets, one virtual thread per connection
  * plus one writer thread each. Limits: 8 KiB request header, 64 KiB per frame, 256 KiB per message, 1000 queued
  * outgoing frames (a client that does not read is dropped), {@value #MAX_PER_IP} connections per address. Every
- * connection is pinged every 30 s and closed after 90 s without any frame. {@code GET /health} answers "ok" for
- * reverse-proxy checks.
+ * connection is pinged every 30 s and closed after 90 s without any complete frame. The handshake has 10 s, and what is
+ * still to be written when a connection is closed has 5 s; then the socket goes, whatever the client does. A connection
+ * counts for its address until its socket is closed. {@code GET /health} answers "ok" for reverse-proxy checks.
  */
 final class WsServer implements Closeable {
     static final int MAX_PER_IP = 16;
     private static final int MAX_HEADER = 8192;
     private static final int MAX_FRAME = 64 * 1024;
     private static final int MAX_MESSAGE = 256 * 1024;
+    // lowered by tests
+    static int handshakeMs = 10_000;
+    static int closeMs = 5_000;
+    static int pingMs = 30_000;
+    static int silentMs = 90_000;
     private static final String GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11";
 
     /** Callbacks of one connection; called on the connection's reader thread, one at a time. */
@@ -62,9 +71,10 @@ final class WsServer implements Closeable {
     /** Behind a local reverse proxy (nginx): connections from loopback carry the client address in X-Real-IP. */
     private final boolean behindProxy;
     private final Set<Conn> conns = ConcurrentHashMap.newKeySet();
-    private final Map<InetAddress, AtomicInteger> perIp = new ConcurrentHashMap<>();
-    private final ScheduledExecutorService pinger = Executors.newSingleThreadScheduledExecutor(r -> {
-        Thread t = new Thread(r, "ws-ping");
+    private final Map<InetAddress, Integer> perIp = new ConcurrentHashMap<>();
+    /** Pings and all deadlines. Nothing that can block may run here. */
+    private final ScheduledThreadPoolExecutor timer = new ScheduledThreadPoolExecutor(1, r -> {
+        Thread t = new Thread(r, "ws-timer");
         t.setDaemon(true);
         return t;
     });
@@ -80,10 +90,34 @@ final class WsServer implements Closeable {
         this.server = tls == null ? new ServerSocket() : tls.getServerSocketFactory().createServerSocket();
         server.setReuseAddress(true);
         server.bind(bind, 128);
+        timer.setRemoveOnCancelPolicy(true);
         Thread accept = new Thread(this::acceptLoop, "ws-accept");
         accept.setDaemon(true);
         accept.start();
-        pinger.scheduleAtFixedRate(this::pingAll, 30, 30, TimeUnit.SECONDS);
+        timer.scheduleAtFixedRate(this::pingAll, pingMs, pingMs, TimeUnit.MILLISECONDS);
+    }
+
+    /** Connections whose socket is still open, after the handshake. */
+    int connections() {
+        return conns.size();
+    }
+
+    /** Connections that count for an address. */
+    int counted() {
+        return perIp.values().stream().mapToInt(n -> n).sum();
+    }
+
+    /** False if the address has too many connections already. */
+    private boolean count(InetAddress ip) {
+        if (perIp.merge(ip, 1, Integer::sum) <= MAX_PER_IP) {
+            return true;
+        }
+        uncount(ip);
+        return false;
+    }
+
+    private void uncount(InetAddress ip) {
+        perIp.computeIfPresent(ip, (k, n) -> n > 1 ? n - 1 : null);
     }
 
     int port() {
@@ -107,9 +141,7 @@ final class WsServer implements Closeable {
                 Thread.ofVirtual().name("ws-conn").start(() -> serve(s, true));
                 continue;
             }
-            AtomicInteger n = perIp.computeIfAbsent(ip, k -> new AtomicInteger());
-            if (n.incrementAndGet() > MAX_PER_IP) {
-                n.decrementAndGet();
+            if (!count(ip)) {
                 closeQuietly(s);
                 continue;
             }
@@ -117,9 +149,7 @@ final class WsServer implements Closeable {
                 try {
                     serve(s, false);
                 } finally {
-                    if (n.decrementAndGet() <= 0) {
-                        perIp.remove(ip, n);
-                    }
+                    uncount(ip);
                 }
             });
         }
@@ -128,7 +158,7 @@ final class WsServer implements Closeable {
     private void pingAll() {
         long now = System.currentTimeMillis();
         for (Conn c : conns) {
-            if (now - c.lastFrame > 90_000) {
+            if (now - c.lastFrame > silentMs) {
                 c.close(1001, "timeout");
             } else {
                 c.queue(frame(0x9, new byte[0]));
@@ -140,7 +170,8 @@ final class WsServer implements Closeable {
         Conn conn = null;
         Session session = null;
         InetAddress counted = null;
-        AtomicInteger countedN = null;
+        // for all of it together: the timeout below only counts the time without a single byte
+        Future<?> deadline = abortLater(timer, s, handshakeMs);
         try {
             s.setSoTimeout(10_000);
             s.setTcpNoDelay(true);
@@ -169,14 +200,11 @@ final class WsServer implements Closeable {
                     respond(out, "400 Bad Request", "");
                     return;
                 }
-                AtomicInteger n = perIp.computeIfAbsent(client, k -> new AtomicInteger());
-                if (n.incrementAndGet() > MAX_PER_IP) {
-                    n.decrementAndGet();
+                if (!count(client)) {
                     respond(out, "429 Too Many Requests", "");
                     return;
                 }
                 counted = client;
-                countedN = n;
             }
             String key = headers.get("sec-websocket-key");
             if (!"websocket".equalsIgnoreCase(headers.getOrDefault("upgrade", ""))
@@ -190,7 +218,8 @@ final class WsServer implements Closeable {
                     + "Sec-WebSocket-Accept: " + accept + "\r\n\r\n").getBytes(StandardCharsets.US_ASCII));
             out.flush();
             s.setSoTimeout(120_000);
-            conn = new Conn(s, out);
+            deadline.cancel(false);
+            conn = new Conn(s, out, timer);
             conns.add(conn);
             if (closed) { // close() may have been through already
                 conn.close(1001, "server stopping");
@@ -202,16 +231,23 @@ final class WsServer implements Closeable {
             // connection ended
         } finally {
             if (conn != null) {
-                conns.remove(conn);
                 conn.close(1000, "");
             } else {
                 closeQuietly(s);
             }
-            if (session != null) {
-                session.onClose();
-            }
-            if (countedN != null && countedN.decrementAndGet() <= 0) {
-                perIp.remove(counted, countedN);
+            deadline.cancel(false);
+            try {
+                if (session != null) {
+                    session.onClose();
+                }
+            } finally {
+                if (conn != null) {
+                    conn.awaitEnd(); // or somebody who never reads could open more and more of them
+                    conns.remove(conn);
+                }
+                if (counted != null) {
+                    uncount(counted);
+                }
             }
         }
     }
@@ -285,6 +321,9 @@ final class WsServer implements Closeable {
                         if (!conn.allow()) {
                             conn.close(1008, "rate limit");
                             return;
+                        }
+                        if (conn.closed) {
+                            return; // the input of TLS sockets stays open for a moment
                         }
                         session.onText(text);
                     }
@@ -403,10 +442,34 @@ final class WsServer implements Closeable {
         }
     }
 
+    /** Closes the socket after a while unless this is cancelled. */
+    private static Future<?> abortLater(ScheduledThreadPoolExecutor timer, Socket s, int ms) {
+        Runnable abort = () -> abort(s);
+        try {
+            return timer.schedule(abort, ms, TimeUnit.MILLISECONDS);
+        } catch (RejectedExecutionException e) { // the server has stopped
+            abort.run();
+            return CompletableFuture.completedFuture(null);
+        }
+    }
+
+    /** Closes the socket at once and forgets what is not sent yet; whoever reads or writes there gets an exception. */
+    private static void abort(Socket s) {
+        try {
+            s.setSoLinger(true, 0);
+        } catch (IOException ignored) {
+            // already closed
+        }
+        if (s instanceof SSLSocket) {
+            Thread.ofVirtual().name("ws-abort").start(() -> closeQuietly(s)); // says goodbye first, which can block
+        } else {
+            closeQuietly(s);
+        }
+    }
+
     @Override
     public void close() {
         closed = true;
-        pinger.shutdownNow();
         try {
             server.close();
         } catch (IOException ignored) {
@@ -415,22 +478,28 @@ final class WsServer implements Closeable {
         for (Conn c : conns) {
             c.close(1001, "server stopping");
         }
+        timer.shutdown(); // no more pings; the deadlines still count
     }
 
     /** One open WebSocket: thread-safe {@link #send}, own writer thread. */
     static final class Conn {
         private final Socket socket;
         private final OutputStream out;
+        private final ScheduledThreadPoolExecutor timer;
         private final BlockingQueue<byte[]> outbox = new ArrayBlockingQueue<>(1000);
+        /** The writer is done and the socket closed. */
+        private final CountDownLatch ended = new CountDownLatch(1);
+        private volatile Future<?> deadline;
         private volatile boolean closed;
         volatile long lastFrame = System.currentTimeMillis();
         // token bucket: 20 messages per second, burst 60
         private double tokens = 60;
         private long refill = System.nanoTime();
 
-        Conn(Socket socket, OutputStream out) {
+        Conn(Socket socket, OutputStream out, ScheduledThreadPoolExecutor timer) {
             this.socket = socket;
             this.out = out;
+            this.timer = timer;
             Thread.ofVirtual().name("ws-writer").start(this::writeLoop);
         }
 
@@ -474,30 +543,60 @@ final class WsServer implements Closeable {
                 // socket gone
             } finally {
                 closed = true;
-                try {
-                    socket.close();
-                } catch (IOException ignored) {
-                    // already closed
+                closeQuietly(socket);
+                outbox.clear();
+                ended.countDown();
+                Future<?> d = deadline;
+                if (d != null) {
+                    d.cancel(false);
                 }
             }
         }
 
+        /** Never blocks. The writer gets a moment to send what is queued. */
         void close(int code, String reason) {
-            if (closed) {
-                return;
-            }
             byte[] r = reason.getBytes(StandardCharsets.UTF_8);
             byte[] p = new byte[2 + Math.min(r.length, 120)];
             p[0] = (byte) (code >>> 8);
             p[1] = (byte) code;
             System.arraycopy(r, 0, p, 2, p.length - 2);
-            outbox.offer(frame(0x8, p));
-            closed = true;
+            synchronized (outbox) {
+                if (closed) {
+                    return;
+                }
+                outbox.offer(frame(0x8, p));
+                closed = true;
+            }
+            deadline = abortLater(timer, socket, closeMs);
+            if (hasEnded()) {
+                deadline.cancel(false); // the writer did not know it yet
+            }
+            if (socket instanceof SSLSocket) {
+                return; // cannot half-close without the risk to wait for the writer, which closes the socket
+            }
             try {
                 socket.shutdownInput();
-            } catch (IOException | UnsupportedOperationException ignored) {
-                // TLS sockets cannot half-close; the writer closes the socket
+            } catch (IOException ignored) {
+                // already closed
             }
+        }
+
+        private void awaitEnd() {
+            try {
+                ended.await();
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+        }
+
+        /** Whether the writer is done and the socket closed. */
+        boolean hasEnded() {
+            return ended.getCount() == 0;
+        }
+
+        /** Frames that wait to be written. */
+        int queued() {
+            return outbox.size();
         }
 
         boolean isClosed() {
