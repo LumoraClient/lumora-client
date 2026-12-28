@@ -225,7 +225,8 @@ final class FriendRows {
         if (at == ids.size() && prev != 0) {
             next = prev + 2L * Rules.POSITION_STEP;
         } else if (at == 0 && next != 0) {
-            prev = next - 2L * Rules.POSITION_STEP;
+            // the first position is one step: half of it is left before it
+            prev = next == Rules.POSITION_STEP ? 0 : next - 2L * Rules.POSITION_STEP;
         }
         long mid = Math.floorDiv(prev + next, 2L);
         boolean both = (at == 0 || prev != 0) && next != 0;

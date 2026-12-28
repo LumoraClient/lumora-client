@@ -52,10 +52,18 @@ class SocialTextsTest {
     @Test
     void everyTextIsInTheLanguageFiles() throws IOException {
         Set<String> used = new TreeSet<>();
-        String call = "(?:\\bt\\(|\\btext\\(|\\bentry\\(\"[a-z]+\",|platform, null,)\\s*\"([a-z_.]+)\"";
-        for (String file : List.of("social/SocialView.java", "social/LumoraSocial.java", "interaction/PlayerInteraction.java",
+        String call = "(?:\\bt\\(|\\btext\\(|\\b(?:entry|lumora)\\(\"[a-z]+\",|platform, null,)\\s*\"([a-z_.]+)\"";
+        for (String file : List.of("social/SocialUi.java", "social/LumoraSocial.java", "interaction/PlayerInteraction.java",
                 "interaction/PlayerMenuView.java", "session/SessionServiceImpl.java")) {
             find(used, "lumora.social.", SOURCES.resolve(file), call);
+        }
+        try (var parts = Files.list(SOURCES.resolve("social"))) {
+            for (Path file : parts.toList()) {
+                Matcher m = Pattern.compile(call).matcher(Files.readString(file));
+                while (m.find()) {
+                    used.add("lumora.social." + m.group(1));
+                }
+            }
         }
         for (String file : List.of("SocialClient.java", "MojangSession.java")) {
             find(used, "lumora.social.client.", CLIENT.resolve(file), "\\bclient\\(\"([a-z_]+)\"");
@@ -80,7 +88,7 @@ class SocialTextsTest {
             texts.keySet().stream().filter(k -> k.startsWith("lumora.social."))
                     .forEach(k -> assertTrue(used.contains(k), file + " has the unused " + k));
             // the German of the game and the plain text the server sends along are the same
-            server.forEach((code, text) -> assertEquals(text.replaceAll("\\{\\d(?::time)?}", "%s"),
+            server.forEach((code, text) -> assertEquals(text.replaceAll("\\{\\d(?::(?:time|duration))?}", "%s"),
                     PLACEHOLDER.matcher(german.get("lumora.social.server." + code)).replaceAll("%s"), code));
         }
     }
@@ -98,6 +106,10 @@ class SocialTextsTest {
         assertEquals("Not sent", texts.text(new SocialText("client.not_sent", List.of(), "client.not_sent")));
         String until = texts.text(new SocialText("account.muted_until", List.of("1798300000000"), ""));
         assertTrue(until.startsWith("You are muted until Dec ") && until.contains("2026"), until);
+        assertEquals("This player declined your request. You can ask again in 45 min.",
+                texts.text(new SocialText("friend.cooldown", List.of("2690000"), "")));
+        assertEquals("This player declined your request. You can ask again in 24 h.",
+                texts.text(new SocialText("friend.cooldown", List.of("86340000"), "")));
         assertEquals("You are muted until soon.", texts.text(new SocialText("account.muted_until", List.of("soon"), "")));
     }
 

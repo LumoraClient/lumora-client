@@ -12,6 +12,8 @@ public final class FakeGraphics implements HudGraphics {
     public final List<String> texts = new ArrayList<>();
     /** "namespace:path" of every texture drawn. */
     public final List<String> textures = new ArrayList<>();
+    /** x and y of every text, untransformed. */
+    public final List<int[]> textAt = new ArrayList<>();
     public int fills;
     /** x1, y1, x2, y2 of every plain fill (untransformed coordinates). */
     public final List<int[]> rects = new ArrayList<>();
@@ -33,6 +35,7 @@ public final class FakeGraphics implements HudGraphics {
     @Override
     public void text(String text, int x, int y, int color, boolean shadow) {
         texts.add(text);
+        textAt.add(new int[]{x, y});
     }
 
     @Override
