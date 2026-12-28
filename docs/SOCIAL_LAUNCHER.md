@@ -1,4 +1,4 @@
-# Lumora Social im Launcher: Konto, Limits, Stummschaltung
+# Lumora Social im Launcher
 
 Ergänzt [SOCIAL.md](SOCIAL.md). Die Adressen und Codes der REST-API stehen in SOCIAL_API.md.
 
@@ -15,10 +15,52 @@ ist. Erst beim Öffnen fragt der Launcher den Server.
 
 Bei einem gesperrten Konto gibt es keine Verbindung zum Chat. Übersicht, Export und Löschung gehen trotzdem.
 
+## Freunde ordnen
+
+- **Abschnitte:** Angeheftet, Favoriten, eigene Ordner, weitere Freunde. Jeder Abschnitt lässt sich einklappen. Ohne Ordner, Favoriten und
+  Angeheftete bleibt es eine einfache Liste.
+- **Sortieren:** mit der Maus ziehen, auch in einen anderen Abschnitt, oder mit `Alt` + `↑`/`↓` auf der ausgewählten Zeile. Ordner verschiebt man
+  genauso oder über ihr Menü. `↑`/`↓` allein geht durch die Liste. „Online zuerst“ (Einstellungen neben dem eigenen Namen) übergeht die
+  eigene Reihenfolge, ohne sie zu ändern.
+- **Suche:** in Namen, Notizen und Tags, nur auf diesem PC.
+- **Notiz, Tags, Farbe:** Rechtsklick auf einen Freund oder die Infospalte. Die Farbe kennt der Server, Notiz und Tags nicht.
+- Lange Listen zeichnen nur, was zu sehen ist (`components/VirtualList.svelte`).
+
+Ein Freund steht einmal unter Angeheftet oder Favoriten, sonst in jedem seiner Ordner.
+
+## Notizen auf diesem PC
+
+Notizen, Tags und Ordnernamen liegen in `<Launcher-Ordner>/social/<uuid>.json` und verlassen den PC nicht. Launcher und Spiel teilen sich die
+Datei nach den Regeln in [social-notes/README.md](social-notes/README.md). Den Ordner nennt der Launcher dem Spiel mit `-Dlumora.socialDir`.
+
+- Ein Ordner ohne Namen auf diesem PC heißt „Ordner“ mit seiner Nummer.
+- Ist das Konto gelöscht, verschwindet die Datei. Das merkt der Launcher bei der nächsten Verbindung oder in „Mein Social-Konto“. Bekommt er
+  keine Antwort mehr, weil ein anderes Konto aktiv ist, löscht er sie 30 Tage nach dem Termin.
+- Die Datei steht in keinem Diagnosepaket und ihr Inhalt in keinem Log.
+
+## Status, Privatsphäre, Melden
+
+- **Statustext:** höchstens 80 Zeichen, dazu ein Emoji und eine Dauer. Während einer Stummschaltung lässt er sich nur löschen.
+- **Emojis:** Liste und Bilder kommen beim Bauen aus `lumora-core` (`assets/lumora/emoji/emojis.json`, `textures/font/emoji_*.png`), es sind
+  dieselben wie im Spiel. Ein unbekannter Name wird weggelassen.
+- **Privatsphäre:** je Punkt nur die Stufen, die wirken, dazu Ausnahmen für Freunde und Gruppenmitglieder. Eine Stufe, die der
+  Launcher nicht kennt, zeigt er als „Niemand“.
+- **Melden:** im Menü eines Freundes oder Gruppenmitglieds. Der Gemeldete erfährt nichts.
+
+## Moderation
+
+Der Bereich erscheint nur, wenn das Konto einen Team-Rang hat und die Anmeldung das Recht nennt: `lumora.social.moderate` für Meldungen,
+Verwarnung, Stummschaltung, Sperre und Aufheben, `lumora.social.settings` für die Limits. Der Server prüft jede Anfrage erneut. Limits stehen
+mit ihrem Schlüssel da, so wie auf dem Server.
+
 ## Technik
 
 | Teil | Ort |
 |---|---|
+| Reihenfolge und Ordner | `src/social/sort.rs`, `src/social/client.rs`, Oberfläche `lib/friendList.ts`, `components/social/FriendList.svelte` |
+| Notizdatei | `src/social/notes.rs` |
+| Moderation | `crates/lumora-builds/src/admin.rs`, `src/social/moderation.rs`, `components/social/SocialModeration.svelte` |
+| Privatsphäre | `components/social/SocialPrivacy.svelte` |
 | Anfragen an `/api/v1/me` | `crates/lumora-builds/src/own.rs` (`ReleaseApi::own`) |
 | Anmeldung, einmal neu nach 401 | `src/builds.rs` (`own_account`), dieselbe Sitzung wie für Builds |
 | Befehle für die Oberfläche | `src/social/account.rs` |
@@ -30,7 +72,10 @@ Bei einem gesperrten Konto gibt es keine Verbindung zum Chat. Übersicht, Export
 
 ## Protokoll
 
-- `hello.caps` ist `["account"]`.
+- `hello.caps` ist `["account", "privacy", "friend.meta", "status", "report"]`. Nennt `welcome.caps` einen dieser Namen nicht, blendet der
+  Launcher den Bereich aus. Notizen und Suche gehen auch ohne.
+- Eine neue Reihenfolge ist sofort zu sehen und wird zurückgenommen, wenn der Server ablehnt. Verschieben ändert die Position eines Freundes;
+  erst wenn zwischen zwei Nachbarn kein Platz mehr ist, gehen mit `friend.order` alle neu nummeriert hinaus.
 - `welcome.limits`: `message`, `groupName` und `groupDescription` ersetzen die festen Werte (500, 32, 300). Fehlt ein Wert oder ist er
   unsinnig (0, mehr als 4000, 64 oder 2000), gilt der alte.
 - `account`: beantragte Löschung und `mutedUntil`. Während einer Stummschaltung steht im Chat statt des Eingabefelds, bis wann sie

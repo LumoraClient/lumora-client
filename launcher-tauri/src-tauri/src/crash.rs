@@ -900,10 +900,15 @@ mod tests {
         assert_eq!(all[0].exit_code, Some(-1073741819));
         let text = share_text(&f).unwrap();
         assert!(text.contains("last line") && !text.contains("secret123456"));
+        // notes about friends lie in the launcher's folder and must never get into a package
+        std::fs::create_dir(d.path().join("social")).unwrap();
+        std::fs::write(d.path().join("social").join(format!("{}.json", "0".repeat(32))), "private note").unwrap();
         let zip = d.path().join("diag.zip");
         write_diagnostics_zip(&all[0], d.path(), &d.path().join("none.log"), "ok", &zip).unwrap();
         let z = zip::ZipArchive::new(std::fs::File::open(&zip).unwrap()).unwrap();
         assert!(z.file_names().flatten().any(|n| n == "summary.txt"));
+        let known = |n: &str| n == "summary.txt" || ["crash/", "game/", "launcher/"].iter().any(|p| n.starts_with(p));
+        assert!(z.file_names().flatten().all(|n| known(&n)));
     }
 
     #[test]

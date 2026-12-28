@@ -231,6 +231,12 @@
     row?.querySelector("button")?.focus({ preventScroll: true });
   }
 
+  /** The player went on to another row: the focus stays there. */
+  function focused(e: FocusEvent) {
+    const row = (e.target as Element).closest<HTMLElement>("[data-key]");
+    if (follow && row?.dataset.key !== follow.key) follow = null;
+  }
+
   // a moved row loses the focus on its way to the new place
   $effect(() => {
     void items;
@@ -242,7 +248,8 @@
   });
 </script>
 
-<div class="friends" bind:this={root} class:dragging={!!drag}>
+<!-- svelte-ignore a11y_no_static_element_interactions (only notices where the focus goes) -->
+<div class="friends" bind:this={root} class:dragging={!!drag} onfocusin={focused}>
   <VirtualList bind:this={list} {items} height={(r) => HEIGHTS[r.kind]} {scroller} label={t("social.friends")}>
     {#snippet row(r, index)}
       <!-- svelte-ignore a11y_no_static_element_interactions (the keys belong to the button inside) -->
@@ -259,6 +266,7 @@
             {#snippet picture()}<PlayerFace uuid={q.uuid} name={q.name} size={40} />{/snippet}
           </SocialRow>
         {:else if r.kind === "section"}
+          {@const unread = r.open ? 0 : r.friends.reduce((n, f) => n + social.unread(social.dm(f.uuid)), 0)}
           <div
             class="section"
             class:over={drag?.to?.section === r.section && drag.to.section !== drag.from}
@@ -272,7 +280,8 @@
               <span class="arrow" class:shut={!r.open}><Icon kind="chevron_down" size={13} /></span>
               {#if r.folder}<Icon kind={symbol(r.folder.icon)} size={14} color={r.folder.color ? rgb(r.folder.color) : "var(--muted)"} />{/if}
               <span class="name">{title(r.section)}</span>
-              <span class="count" title={t("social.section.online", r.online, r.count)}>{r.online}/{r.count}</span>
+              {#if unread > 0}<span class="unread">{unread > 99 ? "99+" : unread}</span>{/if}
+              <span class="count" title={t("social.section.online", r.online, r.friends.length)}>{r.online}/{r.friends.length}</span>
             </button>
             {#if r.folder}
               {@const folder = r.folder}
@@ -385,6 +394,16 @@
   .count {
     margin-left: auto;
     font-weight: 400;
+  }
+  .unread {
+    min-width: 18px;
+    padding: 0 5px;
+    border-radius: 5px;
+    font-size: 11px;
+    line-height: 18px;
+    text-align: center;
+    background: var(--accent);
+    color: var(--on-accent);
   }
   .more {
     flex: none;

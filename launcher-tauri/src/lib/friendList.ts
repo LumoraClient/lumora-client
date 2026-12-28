@@ -7,7 +7,7 @@ export type Section = "" | "pinned" | "favorites" | "rest" | `folder:${number}`;
 
 export type Row =
   | { kind: "request"; key: string; request: FriendRequest }
-  | { kind: "section"; key: string; section: Section; folder: Folder | null; count: number; online: number; open: boolean }
+  | { kind: "section"; key: string; section: Section; folder: Folder | null; friends: Friend[]; online: number; open: boolean }
   /** `pos` of `count`: the place in its section, for the keyboard and screen readers. */
   | { kind: "friend"; key: string; section: Section; friend: Friend; pos: number; count: number }
   | { kind: "empty"; key: string; section: Section };
@@ -75,7 +75,7 @@ export function rows(friends: Friend[], requests: FriendRequest[], folders: Fold
     const open = !!search || !o.closed.has(section);
     if (!only) {
       const online = list.filter((f) => f.presence.state !== "offline").length;
-      out.push({ kind: "section", key: `s/${section}`, section, folder, count: list.length, online, open });
+      out.push({ kind: "section", key: `s/${section}`, section, folder, friends: list, online, open });
     }
     if (!open && !only) continue;
     add(section, list);

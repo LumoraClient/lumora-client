@@ -58,6 +58,10 @@ cpSync(join(root, "LICENSE"), join(out, "LICENSE-GPL-3.0.txt"));
 cpSync(join(root, "docs", "THIRD_PARTY_NOTICES.md"), join(out, "THIRD_PARTY_NOTICES.txt"));
 for (const f of readdirSync(join(root, "packaging", "licenses"))) cpSync(join(root, "packaging", "licenses", f), join(out, f));
 cpSync(join(app, "resources", "fonts", "OFL-Silkscreen.txt"), join(out, "OFL-Silkscreen.txt"));
+// the page shows the emoji of the client
+const emoji = join(root, "lumora-core", "src", "main", "resources", "assets", "lumora", "emoji");
+cpSync(join(emoji, "NOTICE.txt"), join(out, "Emoji-NOTICE.txt"));
+for (const f of readdirSync(emoji).filter((f) => f.startsWith("LICENSE-"))) cpSync(join(emoji, f), join(out, f));
 
 const line = "=".repeat(78);
 const list = all.map((p) => `${p.name} ${p.version}  -  ${p.license || "see text"}${p.from ? `  -  ${p.from}` : ""}`).join("\n");

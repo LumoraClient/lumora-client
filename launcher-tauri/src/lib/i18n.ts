@@ -56,10 +56,12 @@ const WITH_TIME = new Set(["social.server.account.muted_until"]);
 /** Errors whose argument is how long to wait (ms). */
 const WITH_DURATION = new Set(["social.server.friend.cooldown"]);
 
-/** "45 Min.", "23 Std. 10 Min.", always rounded up. */
+/** "45 Min.", "23 Std. 10 Min." as the server writes it: rounded up, so that it is never too early. */
 function duration(ms: number): string {
   const minutes = Math.max(1, Math.ceil(ms / 60_000));
-  return minutes < 60 ? t("time.minutes", minutes) : t("time.hours_minutes", Math.floor(minutes / 60), minutes % 60);
+  const hours = Math.floor(minutes / 60);
+  const parts = [hours > 0 && t("social.server.duration.hours", hours), minutes % 60 > 0 && t("social.server.duration.minutes", minutes % 60)];
+  return parts.filter(Boolean).join(" ");
 }
 
 /** Text of an error from Rust; with the waiting time where the server named one. */

@@ -1859,6 +1859,8 @@
   "social.server.block.not_blocked": "Dieser Spieler ist nicht blockiert.",
   "social.server.block.self": "Du kannst dich nicht selbst blockieren.",
   "social.server.conv.not_found": "Unterhaltung nicht gefunden.",
+  "social.server.duration.hours": "{0} Std.",
+  "social.server.duration.minutes": "{0} Min.",
   "social.server.emote.invalid": "Ungültiges Emote.",
   "social.server.friend.already": "{0} ist schon dein Freund.",
   "social.server.friend.blocked_by_you": "Du hast {0} blockiert. Entblocke den Spieler zuerst.",
