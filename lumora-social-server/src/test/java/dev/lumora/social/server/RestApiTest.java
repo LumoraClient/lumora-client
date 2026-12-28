@@ -355,7 +355,8 @@ class RestApiTest {
     @Test
     void nobodyElseGetsIn() throws Exception {
         Map<String, String> routes = Map.of("GET " + users(2), "", "POST " + users(2), sanction("ban", "x", 0), "DELETE admin/social/sanctions/7", "",
-                "GET admin/social/settings", "", "PATCH admin/social/settings", "{\"key\":\"a\",\"value\":1}");
+                "GET admin/social/settings", "", "PATCH admin/social/settings", "{\"key\":\"a\",\"value\":1}",
+                "GET admin/social/reports?status=open", "", "PATCH admin/social/reports/7", "{\"status\":\"closed\",\"note\":\"\"}");
         for (String role : List.of("user", "lac_plus", "gremium")) {
             String token = account(1, role);
             for (Map.Entry<String, String> r : routes.entrySet()) {
@@ -376,6 +377,35 @@ class RestApiTest {
             for (String token : tokens) {
                 refused(send(route, token), 403, "not_allowed");
             }
+        }
+        assertEquals(List.of(), social.calls);
+    }
+
+    @Test
+    void theTeamLooksAtReports() throws Exception {
+        String team = account(1, "team");
+        String reports = "admin/social/reports";
+        assertEquals("some", data(send("GET " + reports + "?status=open", team)).get("reports").getAsString());
+        data(send("GET " + reports + "?status=closed&before=12", team));
+        assertEquals("closed", data(send("PATCH " + reports + "/7", team, "{\"status\":\"closed\",\"note\":\" Ok\\nverwarnt \"}"))
+                .get("status").getAsString());
+        assertEquals(List.of("reports " + uuid(1) + " true " + Long.MAX_VALUE, "reports " + uuid(1) + " false 12",
+                "close " + uuid(1) + " 7 Ok\nverwarnt"), social.calls);
+        refused(send("PATCH " + reports + "/8", team, "{\"status\":\"closed\",\"note\":\"\"}"), 404, "not_found");
+        social.calls.clear();
+        for (String query : List.of("", "?", "?status=", "?status=all", "?before=1", "?before=1&status=open", "?status=open&before=0",
+                "?status=open&before=-1", "?status=open&before=1.5", "?status=open&before=9999999999999999999", "?status=open&x=1",
+                "?status=open&status=closed", "?status=open%20")) {
+            refused(send("GET " + reports + query, team), 400, "invalid_request");
+        }
+        for (String body : List.of("", "{}", "{\"status\":\"closed\"}", "{\"note\":\"\"}", "{\"status\":\"open\",\"note\":\"\"}",
+                "{\"status\":\"closed\",\"note\":5}", "{\"status\":\"closed\",\"note\":\"\",\"by\":\"x\"}",
+                "{\"status\":\"closed\",\"note\":\"" + "x".repeat(501) + "\"}")) {
+            refused(send("PATCH " + reports + "/7", team, body), 400, "invalid_request");
+        }
+        refused(send("PATCH " + reports + "/x", team, "{\"status\":\"closed\",\"note\":\"\"}"), 400, "invalid_request");
+        for (String route : List.of("POST " + reports, "PATCH " + reports, "GET " + reports + "/7", "DELETE " + reports + "/7")) {
+            refused(send(route, team), 404, "not_found");
         }
         assertEquals(List.of(), social.calls);
     }

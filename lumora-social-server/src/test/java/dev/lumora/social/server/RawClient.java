@@ -22,6 +22,10 @@ final class RawClient implements AutoCloseable {
     private int rid;
 
     static RawClient open(int port, Profile p) throws Exception {
+        return open(port, p, List.of());
+    }
+
+    private static RawClient open(int port, Profile p, List<String> caps) throws Exception {
         RawClient c = new RawClient();
         c.ws = HttpClient.newHttpClient().newWebSocketBuilder().buildAsync(URI.create("ws://127.0.0.1:" + port + "/"), new WebSocket.Listener() {
             private final StringBuilder text = new StringBuilder();
@@ -37,13 +41,18 @@ final class RawClient implements AutoCloseable {
                 return null;
             }
         }).get(10, TimeUnit.SECONDS);
-        c.send(Js.op("hello").put("v", Rules.PROTOCOL).put("profile", p.json()).put("client", "game").put("version", "test").toString());
+        c.send(Js.op("hello").put("v", Rules.PROTOCOL).put("profile", p.json()).put("client", "game").put("version", "test")
+                .put("caps", Js.array(caps, Js::prim)).toString());
         c.await("challenge");
         return c;
     }
 
     static RawClient login(int port, Profile p) throws Exception {
-        RawClient c = open(port, p);
+        return login(port, p, List.of());
+    }
+
+    static RawClient login(int port, Profile p, List<String> caps) throws Exception {
+        RawClient c = open(port, p, caps);
         c.send("{\"op\":\"login\"}");
         c.await("welcome");
         return c;
@@ -77,7 +86,7 @@ final class RawClient implements AutoCloseable {
         return null;
     }
 
-    private JsonObject call(String json) throws Exception {
+    JsonObject call(String json) throws Exception {
         JsonObject o = Js.object(json);
         long id = ++rid;
         o.addProperty("rid", id);
@@ -87,9 +96,10 @@ final class RawClient implements AutoCloseable {
         return found[0];
     }
 
-    void ok(String json) throws Exception {
+    JsonObject ok(String json) throws Exception {
         JsonObject r = call(json);
         assertEquals("ok", Js.str(r, "op", ""), r.toString());
+        return r;
     }
 
     /** The code the server refuses the request with. */

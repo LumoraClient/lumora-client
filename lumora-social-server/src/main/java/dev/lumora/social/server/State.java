@@ -700,7 +700,9 @@ final class State {
             if (t != null) {
                 s.statuses.put(uuid, new Status(StatusText.read(Js.obj(t, "own")), StatusText.read(Js.obj(t, "shown"))));
             }
-            if (!o.has("privacy")) { // from before: everybody could invite everybody, see V7
+            if (!o.has("privacy")) { // from before: everybody could invite everybody and saw who was there, see V7
+                User u = s.users.get(uuid);
+                u.lastVisible = s.settingsOf(uuid).presenceMode.equals("invisible") ? 0 : u.lastSeen;
                 s.levels.computeIfAbsent(uuid, k -> new EnumMap<>(Privacy.Key.class)).put(Privacy.Key.PARTY, Privacy.Level.EVERYONE);
             }
         }
