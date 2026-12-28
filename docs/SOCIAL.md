@@ -44,9 +44,9 @@ Die Ansicht (Taste **U**) hat vier Bereiche: Freunde, Nachrichten, Party und Sta
 - **Status:** Online, Abwesend, Beschäftigt oder Unsichtbar, dazu ein Statustext mit Emoji und Ablaufzeit. Unter „Privatsphäre“ stehen die
   Stufen, die Ausnahmen und die blockierten Spieler.
 - **„Auf diesem Server“** vergleicht nur die Tab-Liste mit deinen Freunden. Ob ein Freund dort gerade Lumora nutzt, steht nirgends.
-- **Modul „Freunde markieren“** (an): ein Herz vor dem Namen von Freunden, über dem Kopf und in der Tab-Liste, in der Farbe des Freundes.
+- **Modul „Friend Marks“** (an): ein Herz vor dem Namen von Freunden, über dem Kopf und in der Tab-Liste, in der Farbe des Freundes.
   Stern, Rang und Herz stehen in dieser Reihenfolge.
-- **Modul „Freunde-HUD“** (an, das Widget fügt man im HUD-Editor hinzu): wer online ist und was er macht. Ein Klick bei offenem Chat öffnet
+- **Modul „Friends HUD“** (an, das Widget fügt man im HUD-Editor hinzu): wer online ist und was er macht. Ein Klick bei offenem Chat öffnet
   die Unterhaltung.
 - **Modul „AFK“** (an, 5 Minuten, einstellbar von 1 bis 30): Ohne Eingabe steht bei Freunden „AFK“. Es zählen Tasten, die gedrückt oder
   losgelassen werden, Maus, Blickrichtung und Menüs. Eine gedrückt gehaltene Taste und Bewegung ohne Eingabe zählen nicht. Übertragen wird nur,
@@ -242,7 +242,7 @@ kein anderer Server gestartet ist. `--set-role`, `--ban` und `--release-token` g
   (`AddonView`). `SocialView` verteilt auf `FriendsPane`, `ChatPane`, `PartyPane` und `SettingsPane`; `SocialUi` hat das Gemeinsame.
   Die Freundesliste ist ein Zeilenmodell (`FriendRows`), das nur nach einer Änderung neu entsteht (`SocialClient.revision`). Gezeichnet
   werden nur sichtbare Zeilen, Texte werden einmal zugeschnitten.
-- Freunde-HUD (`HudFriends`, `extras/FriendsHudModule`): baut seine Zeilen höchstens zweimal pro Sekunde und nur nach einer Änderung,
+- Friends HUD (`HudFriends`, `extras/FriendsHudModule`): baut seine Zeilen höchstens zweimal pro Sekunde und nur nach einer Änderung,
   misst sie einmal und zeichnet dann nur noch.
 - Symbole vor Namen (`LeadingMarks`): ein Besitzer für Stern, Rang und Herz mit einer fertigen Tabelle je Spieler. `ServerPlayers` liest die
   Tab-Liste einmal pro Sekunde für alle, die sie brauchen.
