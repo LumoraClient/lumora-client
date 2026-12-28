@@ -138,6 +138,8 @@ final class Hub implements WsServer.Handler {
     /** The next write compares the whole state, noted changes or not. */
     private boolean compareAll;
     private boolean saveFailed;
+    /** Everybody counts as gone, and nobody can sign in any more. */
+    private boolean stopping;
 
     /** Answers held back until what they confirm is stored; {@code refused} if the store did not take the message. */
     private record Waiting(long message, Runnable stored, Runnable refused) {
@@ -356,6 +358,7 @@ final class Hub implements WsServer.Handler {
         timer.shutdownNow();
         reader.shutdownNow();
         verifyPool.shutdownNow();
+        endConnections();
         saver.shutdown();
         try {
             saver.awaitTermination(10, TimeUnit.SECONDS);
@@ -372,6 +375,23 @@ final class Hub implements WsServer.Handler {
         }
         persist();
         store.close();
+    }
+
+    /**
+     * Whoever is still there leaves now, by the same rules as at the end of a connection. The real ends come at any time while
+     * the server stops: before the last save, in the middle of it or never.
+     */
+    private synchronized void endConnections() {
+        stopping = true;
+        for (List<Client> sessions : List.copyOf(online.values())) {
+            for (Client c : List.copyOf(sessions)) {
+                try {
+                    c.gone();
+                } catch (RuntimeException e) {
+                    Log.warn("End of a connection failed: " + e); // everything else still has to be saved
+                }
+            }
+        }
     }
 
     // ------------------------------------------------------------------ connections
@@ -503,7 +523,7 @@ final class Hub implements WsServer.Handler {
                 return;
             }
             synchronized (Hub.this) {
-                if (closed) {
+                if (closed || stopping) {
                     return;
                 }
                 if (accounts.banned(p.uuid)) {
@@ -518,7 +538,14 @@ final class Hub implements WsServer.Handler {
                     reject(false, "account.too_many_connections");
                     return;
                 }
-                login(this, p);
+                try {
+                    login(this, p);
+                } catch (RuntimeException e) {
+                    // or the client waits for an answer that never comes, and may count as online
+                    reject(true, "server.internal");
+                    gone();
+                    throw e; // printed with its place
+                }
             }
         }
 

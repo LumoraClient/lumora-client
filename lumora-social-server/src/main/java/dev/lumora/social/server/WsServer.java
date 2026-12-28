@@ -192,6 +192,10 @@ final class WsServer implements Closeable {
             s.setSoTimeout(120_000);
             conn = new Conn(s, out);
             conns.add(conn);
+            if (closed) { // close() may have been through already
+                conn.close(1001, "server stopping");
+                return;
+            }
             session = handler.open(conn);
             readLoop(in, conn, session);
         } catch (IOException e) {

@@ -261,6 +261,34 @@ class InvisibleTest {
         }
     }
 
+    /** For whoever is connected the visit ends when the server stops. Of an invisible player this says nothing. */
+    @Test
+    void whoIsThereWhenTheServerStopsWasSeenThen() throws Exception {
+        start(data);
+        TestPlayer friend = TestPlayer.login(server.port(), Viewer.FRIEND.profile);
+        TestPlayer seen = TestPlayer.login(server.port(), Viewer.GROUP_MEMBER.profile);
+        TestPlayer hidden = TestPlayer.login(server.port(), TARGET);
+        open.addAll(List.of(friend, seen, hidden));
+        TestPlayer.befriend(friend, seen);
+        TestPlayer.befriend(friend, hidden);
+        hidden.ok("{'op':'settings.set','presenceMode':'invisible'}");
+        long left = Js.num(friend.await("presence", o -> TARGET.uuid.equals(Js.str(o, "uuid", "")) && Js.num(o, "lastSeen", 0) > 0),
+                "lastSeen", 0);
+        SocialServerTest.await(() -> System.currentTimeMillis() > left + 5, "a later time");
+
+        long stops = System.currentTimeMillis();
+        server.close(); // everybody is still connected
+        long stopped = System.currentTimeMillis();
+        server = null;
+        stop();
+        start(data);
+        friend = TestPlayer.login(server.port(), Viewer.FRIEND.profile);
+        open.add(friend);
+        long at = Js.num(TestPlayer.friend(friend.welcome, Viewer.GROUP_MEMBER.profile), "lastSeen", 0);
+        assertTrue(at >= stops && at <= stopped, at + " is not between " + stops + " and " + stopped);
+        assertEquals(left, Js.num(TestPlayer.friend(friend.welcome, TARGET), "lastSeen", 0), "the invisible player was there longer");
+    }
+
     /** One run on a server of its own. */
     private final class Story {
         private static final String TIME = "\\b[12][0-9]{12}\\b";

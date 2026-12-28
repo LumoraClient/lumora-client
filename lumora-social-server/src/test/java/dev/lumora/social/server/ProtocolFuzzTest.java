@@ -387,7 +387,7 @@ class ProtocolFuzzTest {
                 List<String> items = new ArrayList<>();
                 for (JsonObject o : Js.list(welcome, part, x -> x)) {
                     o.remove("presence"); // depends on who is connected
-                    o.remove("lastSeen"); // and this on when they left
+                    o.remove("lastSeen"); // asking for the parts is a visit itself; InvisibleTest compares this one
                     items.add(o.toString());
                 }
                 Collections.sort(items);
