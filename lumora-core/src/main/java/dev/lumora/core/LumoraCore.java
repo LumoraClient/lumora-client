@@ -102,7 +102,7 @@ public final class LumoraCore implements Lumora {
         this.channels = new dev.lumora.core.net.ChannelRegistry(platform.channels(), log);
         this.nameTags = new dev.lumora.core.render.NameTagRegistry(log);
         this.tabList = new dev.lumora.core.tablist.TabListService(log, platform::tabList, this::playsLumora,
-                dev.lumora.core.social.LumoraBadgeModule::tabListRank);
+                dev.lumora.core.social.LeadingMarks::tabListSymbols);
         this.views = new dev.lumora.core.screen.ViewManager(platform.views(), log);
         this.playerMenu = new dev.lumora.core.interaction.PlayerMenuRegistry(log);
         this.interaction = new dev.lumora.core.interaction.PlayerInteraction(this, playerMenu);
@@ -205,6 +205,13 @@ public final class LumoraCore implements Lumora {
                     social.open();
                 }
             });
+            keybinds.register("lumora", "social_chat", "lumora.key.social_chat", dev.lumora.api.input.Keys.UNBOUND, () -> {
+                if (social != null) {
+                    social.openMessages();
+                }
+            });
+            keybinds.register("lumora", "party_invite", "lumora.key.party_invite", dev.lumora.api.input.Keys.UNBOUND,
+                    interaction::inviteToParty);
             social = dev.lumora.core.social.LumoraSocial.start(this, platform);
             addonStore.start();
             events.post(new ClientStartedEvent());

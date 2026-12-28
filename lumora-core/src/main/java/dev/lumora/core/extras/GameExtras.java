@@ -377,6 +377,16 @@ public interface GameExtras {
         return false;
     }
 
+    /** Where the mouse points and which of its buttons are down, as one number that changes with either; 0 if unknown. */
+    default long pointer() {
+        return 0;
+    }
+
+    /** {@link #pointer()} from a position in the window; {@code buttons}: one bit per button. */
+    static long pointer(double x, double y, int buttons) {
+        return (long) x << 36 ^ ((long) y & 0xFFFFFFF) << 8 ^ buttons & 0xFF;
+    }
+
     /** Own operator level on the current server or world, 0 to 4 (0 if the version does not tell). */
     default int permissionLevel() {
         return 0;

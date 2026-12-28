@@ -35,6 +35,7 @@ import java.util.Set;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.Consumer;
 
 /**
  * Lumora Social in the game: connects to the official Lumora backend ({@link Endpoint#configured()}; tests point it at a
@@ -64,6 +65,8 @@ public final class LumoraSocial {
     private volatile String openConversation;
     /** The open view, null while closed. */
     private SocialView view;
+    /** Where the view that opens next goes. */
+    private Consumer<SocialView> first;
     private final Set<String> knownInvites = new HashSet<>();
     private final SharedStatuses statuses = new SharedStatuses();
     private final ServerPlayers serverPlayers = new ServerPlayers();
@@ -283,6 +286,11 @@ public final class LumoraSocial {
     /** The view is drawn for the first time. */
     void showing(SocialView v) {
         view = v;
+        Consumer<SocialView> place = first;
+        first = null;
+        if (place != null && client != null) {
+            place.accept(v);
+        }
         if (!notesDeleted) {
             saveNotes(); // what the launcher wrote since the last time
         }
@@ -307,6 +315,30 @@ public final class LumoraSocial {
         }
         openConversation = conv;
         open();
+    }
+
+    /** Opens the messages. */
+    public void openMessages() {
+        openAt(v -> v.show(SocialView.Section.MESSAGES));
+    }
+
+    /** Opens what there is to know about a player. */
+    public void openProfile(String uuid, String name) {
+        openAt(v -> v.profile(uuid, name));
+    }
+
+    /** Opens the form to report a player. */
+    public void openReport(String uuid, String name) {
+        openAt(v -> v.report(uuid, name));
+    }
+
+    private void openAt(Consumer<SocialView> place) {
+        if (view != null) {
+            place.accept(view);
+        } else {
+            first = place;
+            open();
+        }
     }
 
     /** The next view opens on {@code conv}. */

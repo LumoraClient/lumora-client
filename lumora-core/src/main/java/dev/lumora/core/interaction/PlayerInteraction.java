@@ -14,6 +14,7 @@ import dev.lumora.social.SocialClient;
 import dev.lumora.social.model.Party;
 import dev.lumora.social.model.PlayerCard;
 import dev.lumora.social.model.Presence;
+import dev.lumora.social.model.Profile;
 
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
@@ -27,6 +28,7 @@ import java.util.concurrent.CompletableFuture;
 public final class PlayerInteraction {
     private final LumoraCore core;
     private final Platform platform;
+    private static final long SURE_NS = 3_000_000_000L;
     private final PlayerMenuRegistry registry;
     private final SocialTexts texts;
     private boolean wasDown;
@@ -55,6 +57,22 @@ public final class PlayerInteraction {
             pressed = true;
         }
         wasDown = down;
+    }
+
+    /** Invites the player in the crosshair into the Lumora party (key). */
+    public void inviteToParty() {
+        platform.world().crosshairPlayer().ifPresent(p -> {
+            SocialClient c = client();
+            if (!socialOnline()) {
+                note(t("failed"), t("menu.reason.offline"), NotificationType.ERROR);
+            } else if (p.id() != null && p.id().version() == 4) {
+                invite(c, p.id().toString().replace("-", ""), p.name());
+            }
+        });
+    }
+
+    private void invite(SocialClient c, String uuid, String name) {
+        report(c.inviteToParty(uuid), t("party.invite.sent", name));
     }
 
     /** Every client tick: opens the menu if the middle button went down while looking at a player. */
@@ -143,6 +161,9 @@ public final class PlayerInteraction {
         private final int permissionLevel;
         volatile PlayerCard card;
         PlayerInteraction owner;
+        /** The action that waits for a second click and since when. */
+        String asked;
+        long askedAt;
 
         Target(UUID id, String name, boolean multiplayer, int permissionLevel) {
             this.id = id;
@@ -196,6 +217,44 @@ public final class PlayerInteraction {
         }
     }
 
+    /** An entry of the category "Lumora": only for real accounts (the NPCs of servers have other UUIDs) and with a connection. */
+    private PlayerMenuEntry.Builder lumora(String id, String text, String icon, int order) {
+        return entry(id, text).icon(icon).order(order).category("Lumora", "✦")
+                .visibleWhen(t -> t instanceof Target && t.id().version() == 4 && socialOnline());
+    }
+
+    private boolean blocked(PlayerTarget t) {
+        for (Profile p : client().blocked()) {
+            if (p.uuid.equals(target(t).uuid32)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** Whether the player clicked {@code what} once and the entry waits for the second click. */
+    private boolean asked(String what, PlayerTarget t) {
+        return what.equals(target(t).asked) && System.nanoTime() - target(t).askedAt < SURE_NS;
+    }
+
+    /** The first click only asks. */
+    private boolean sure(String what, PlayerTarget t) {
+        if (asked(what, t)) {
+            return true;
+        }
+        target(t).asked = what;
+        target(t).askedAt = System.nanoTime();
+        return false;
+    }
+
+    /** The decision was made: closes the menu and tells how it went. */
+    private void done(CompletableFuture<Void> f, String success) {
+        if (shown != null) {
+            close(shown);
+        }
+        report(f, success);
+    }
+
     private static Target target(PlayerTarget t) {
         return (Target) t;
     }
@@ -245,6 +304,33 @@ public final class PlayerInteraction {
         registry.builtin(entry("whisper", "menu.whisper").icon("✎").order(50)
                 .visibleWhen(PlayerTarget::multiplayer)
                 .onSelect(t -> platform.extras().openChat("/msg " + t.name() + " ")).build());
+        registry.builtin(lumora("profile", "menu.profile", "☺", 30)
+                .onSelect(t -> core.social().openProfile(target(t).uuid32, t.name())).build());
+        registry.builtin(lumora("lumoraparty", "menu.lumoraparty", "⚑", 31)
+                .visibleWhen(t -> t.lumoraUser() && !t.inYourParty() && (client().party() == null || t.partyLeader()))
+                .onSelect(t -> invite(client(), target(t).uuid32, t.name())).build());
+        registry.builtin(lumora("block", "menu.block", "✖", 32)
+                .label(t -> blocked(t) ? t("menu.unblock") : asked("block", t) ? t("menu.block.sure", t.name()) : t("menu.block"))
+                .keepMenuOpen()
+                .onSelect(t -> {
+                    if (blocked(t)) {
+                        done(client().unblock(target(t).uuid32), t("menu.unblocked", t.name()));
+                    } else if (sure("block", t)) {
+                        done(client().block(target(t).uuid32), t("menu.blocked", t.name()));
+                    }
+                }).build());
+        registry.builtin(lumora("report", "menu.report", "⚠", 33)
+                .visibleWhen(t -> client().can("report"))
+                .onSelect(t -> core.social().openReport(target(t).uuid32, t.name())).build());
+        registry.builtin(lumora("remove", "menu.remove", "−", 34)
+                .visibleWhen(PlayerTarget::friend)
+                .label(t -> asked("remove", t) ? t("menu.remove.sure", t.name()) : t("menu.remove"))
+                .keepMenuOpen()
+                .onSelect(t -> {
+                    if (sure("remove", t)) {
+                        done(client().removeFriend(target(t).uuid32), t("menu.removed", t.name()));
+                    }
+                }).build());
         registry.builtin(entry("copy", "menu.copy").icon("⧉").order(60)
                 .onSelect(t -> {
                     platform.views().setClipboard(t.name());
