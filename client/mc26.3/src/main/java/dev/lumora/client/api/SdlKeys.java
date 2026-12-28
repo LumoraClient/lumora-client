@@ -14,10 +14,12 @@ import java.util.Map;
  */
 public final class SdlKeys {
     public static final int NONE = -1;
-    private static final Map<Integer, Integer> TO_SDL = new HashMap<>();
+    /** By GLFW code; the AFK check asks for every key in each tick. */
+    private static final int[] TO_SDL = new int[dev.lumora.api.input.Keys.LAST + 1];
     private static final Map<Integer, Integer> TO_GLFW = new HashMap<>();
 
     static {
+        java.util.Arrays.fill(TO_SDL, NONE);
         // letters: GLFW 65..90 -> SDL 4..29; digits: GLFW 48 ('0') .. 57 -> SDL 39 ('0'), 30..38 ('1'..'9')
         for (int i = 0; i < 26; i++) {
             put(65 + i, InputConstants.KEY_A + i);
@@ -85,12 +87,12 @@ public final class SdlKeys {
     }
 
     private static void put(int glfw, int sdl) {
-        TO_SDL.put(glfw, sdl);
+        TO_SDL[glfw] = sdl;
         TO_GLFW.put(sdl, glfw);
     }
 
     public static int toSdl(int glfw) {
-        return TO_SDL.getOrDefault(glfw, NONE);
+        return glfw >= 0 && glfw < TO_SDL.length ? TO_SDL[glfw] : NONE;
     }
 
     public static int toGlfw(int sdl) {
