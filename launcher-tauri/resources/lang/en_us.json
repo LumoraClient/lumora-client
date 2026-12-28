@@ -1696,6 +1696,7 @@
   "social.limit.rate.friends.blocks": "Blocks and unblocks per minute",
   "social.limit.rate.friends.cards": "Opened player cards per minute",
   "social.limit.rate.friends.changes": "Friend changes and reports per minute",
+  "social.limit.rate.friends.order": "New orders of all friends per minute",
   "social.limit.rate.friends.requests": "Friend requests per minute",
   "social.limit.rate.friends.sorting": "Changes to order and folders per minute",
   "social.limit.rate.groups.changes": "Group changes per minute",

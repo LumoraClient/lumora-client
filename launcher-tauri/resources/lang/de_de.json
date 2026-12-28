@@ -1696,6 +1696,7 @@
   "social.limit.rate.friends.blocks": "Blockierungen und Entblockungen je Minute",
   "social.limit.rate.friends.cards": "Aufgerufene Spielerkarten je Minute",
   "social.limit.rate.friends.changes": "Änderungen an Freunden und Meldungen je Minute",
+  "social.limit.rate.friends.order": "Neue Reihenfolgen aller Freunde je Minute",
   "social.limit.rate.friends.requests": "Freundschaftsanfragen je Minute",
   "social.limit.rate.friends.sorting": "Änderungen an Reihenfolge und Ordnern je Minute",
   "social.limit.rate.groups.changes": "Änderungen an Gruppen je Minute",
