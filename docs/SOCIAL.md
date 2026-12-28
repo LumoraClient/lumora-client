@@ -44,8 +44,10 @@ Name, Symbol, Beschreibung und Rollen einer Gruppe bearbeitet man im Launcher. I
   nicht an.
 - **Verschlüsselung:** Der offizielle Server ist nur über `wss://` (TLS, Let's Encrypt) erreichbar. `ws://` ohne TLS
   akzeptieren Launcher und Spiel nur für diesen PC und das lokale Netz (Tests).
-- **Was der Server speichert** (PostgreSQL): UUID und Name der Spieler, erstes und letztes Erscheinen, Freundschaften
-  und Anfragen, Blockierungen, Einstellungen (Status, Anfragen, Badge), Gruppen mit Rollen, Lesepositionen, Nachrichten
+- **Was der Server speichert** (PostgreSQL): UUID und Name der Spieler, erstes und letztes Erscheinen, wann andere den Spieler zuletzt
+  online sehen konnten, Freundschaften und Anfragen, nach einer Ablehnung die Wartezeit, Blockierungen, Einstellungen (Status, Anfragen,
+  Badge), die Privatsphäre mit Ausnahmen, den Statustext, wie jemand seine Freunde sortiert (Favorit, angeheftet, Position, Farbe, Ordner
+  ohne Namen), Meldungen an das Team, Gruppen mit Rollen, Lesepositionen, Nachrichten
   (bearbeitete mit Zeitpunkt, gelöschte ohne Text) und ein Protokoll sicherheitsrelevanter Aktionen (Anmeldung,
   Blockieren, Einstellungen, Sperren). IP-Adressen speichert und protokolliert der Server nicht. Nachrichten liegen **im Klartext** in der Datenbank: Lumora Social ist kein
   Ende-zu-Ende-verschlüsselter Messenger. Cosmetics, Emotes und Statuszeilen hält der Server nur, solange die
@@ -56,9 +58,41 @@ Name, Symbol, Beschreibung und Rollen einer Gruppe bearbeitet man im Launcher. I
   dich verrät: kein Badge, keine Cosmetics, Emotes oder Statuszeilen, keine neuen Lesebestätigungen, und eine
   Party-Einladung an dich wird genauso abgelehnt wie bei jemandem, der offline ist. „Beschäftigt“ schaltet bei dir selbst
   die eingeblendeten Benachrichtigungen aus, die Zähler laufen weiter. Die Server-Adresse sehen Freunde nur, solange „Server-Adresse
-  für Freunde sichtbar“ an ist. Wer kein Freund ist, sieht keinen Status.
+  für Freunde sichtbar“ an ist. Wer kein Freund ist, sieht ab Werk keinen Status.
+- **Privatsphäre:** Für zwölf Dinge legst du fest, wer sie darf oder sieht, dazu bis zu 200 Ausnahmen für einzelne Spieler.
+  Blockieren und „Unsichtbar“ gehen immer vor, danach zählt die Ausnahme und dann die Stufe.
+
+  | Schlüssel | Bedeutung | Stufen | ab Werk |
+  |---|---|---|---|
+  | `requests` | Freundschaftsanfragen schicken | alle, Freunde von Freunden, niemand | alle |
+  | `messages`, `groups` | dir schreiben, dich in Gruppen holen | Freunde, niemand | Freunde |
+  | `online` | dass du online bist | alle vier | Freunde |
+  | `last_seen` | wann du zuletzt online warst; nur zusammen mit `online` | alle vier | Freunde |
+  | `activity` | was du machst und ob du AFK bist | alle vier | Freunde |
+  | `server` | auf welchem Server | alle vier | Freunde |
+  | `status_text` | dein Statustext | alle vier | Freunde |
+  | `party` | dich in eine Party einladen; nur wer dich online sehen darf | alle vier | Freunde |
+  | `profile` | deine Spielerkarte; sonst sieht sie aus, als hättest du Lumora nie benutzt | alle vier | alle |
+  | `friend_list` | gemeinsame Freunde; nur wenn beide es erlauben, höchstens 100 | alle vier | niemand |
+  | `search` | dich über deinen Namen finden; sonst wie ein unbekannter Name | alle, Freunde von Freunden, niemand | alle |
+
+  „Alle vier“ sind alle, Freunde von Freunden, Freunde, niemand. Konten aus der Zeit davor behalten „alle“ bei `party`, weil sie bis dahin
+  jeder einladen konnte. Nicht erlaubt, blockiert, unsichtbar und offline ergeben dieselbe Antwort. Steht `online` auf „niemand“,
+  fehlen auch Badge, Cosmetics, Emotes und Statuszeilen. Lesebestätigungen in Direktunterhaltungen bekommt nur, wer dich online sehen darf, in Gruppen
+  nur niemand, solange du unsichtbar bist oder `online` auf „niemand“ steht. Was du in der Zeit gelesen hast, erscheint danach.
+- **Was sich nicht verbergen lässt:** Blockieren und Melden gehen bei jedem Konto, das es gibt. Wer eine UUID kennt, erfährt so, ob sie
+  Lumora Social schon benutzt hat, auch wenn `profile` es verbietet. Sonst könnte man genau diese Spieler nicht blockieren.
+- **Statustext:** höchstens 80 Zeichen, ein Emoji und auf Wunsch ein Ende. Während du unsichtbar bist, sehen andere den alten. Eine
+  Stummschaltung löscht ihn.
+- **Zuletzt online:** zählt nur Zeiten, in denen andere dich sehen konnten. Unsichtbar bewegt die Angabe nie. Auch einen neuen
+  Minecraft-Namen erfahren andere erst, wenn du wieder sichtbar bist.
+- **Notizen, Tags und Ordnernamen** bleiben auf deinem PC. Der Server kennt nur die Nummer eines Ordners und vergibt keine zweimal.
+- **Melden:** höchstens 5 Meldungen am Tag, je Spieler eine offene. Der Gemeldete erfährt nichts. Meldungen sieht nur das Team
+  ([SOCIAL_API.md](SOCIAL_API.md)).
 - **Anfragen und Blockieren:** Wer dir Anfragen schicken darf, stellst du ein (alle, Freunde von Freunden, niemand).
-  Blockieren beendet eine Freundschaft und offene Anfragen in beide Richtungen. Der Blockierte sieht nur „nimmt keine
+  Eine Anfrage gilt 7 Tage und
+  verschwindet dann ohne Hinweis. Wer abgelehnt wurde, kann denselben Spieler 24 Stunden lang nicht wieder fragen. Blockieren beendet
+  eine Freundschaft und offene Anfragen in beide Richtungen. Der Blockierte sieht nur „nimmt keine
   Freundschaftsanfragen an“, aber keinen Hinweis auf die Blockierung. Zwischen blockierten Spielern gibt es keine
   Cosmetics, keine Emotes, keine Statuszeilen, keine Party-Einladungen und kein Badge. Offene Einladungen und eine
   gemeinsame Party enden: Wer sie leitet, bleibt, sonst verlässt sie, wer blockiert. Alte Nachrichten lassen sich danach
@@ -67,14 +101,17 @@ Name, Symbol, Beschreibung und Rollen einer Gruppe bearbeitet man im Launcher. I
   ([SOCIAL_API.md](SOCIAL_API.md)). Das geht nur bei Konten mit niedrigerem Rang und nie beim eigenen, auch beim Aufheben. Eine
   Strafe wirkt sofort auf allen Verbindungen und endet von selbst. Stummgeschaltet darf man lesen, löschen, verlassen und
   blockieren, aber nichts Neues an andere richten: Nachrichten senden und bearbeiten, Statuszeilen, Gruppen erstellen und
-  ändern, Mitglieder und Rollen hinzufügen, Party-Einladungen, Freundschaftsanfragen. Eine Verwarnung sieht man als Hinweis,
+  ändern, Mitglieder und Rollen hinzufügen, Party-Einladungen, Freundschaftsanfragen, einen neuen Statustext. Melden
+  geht weiter. Eine Verwarnung sieht man als Hinweis,
   wenn man verbunden ist, und immer in der Kontoübersicht.
 - **Sperren durch den Administrator:** `--ban` sperrt ein Konto dauerhaft. Verbindungen enden dann innerhalb von 30 s, eine
   neue Anmeldung wird abgelehnt.
 - **Konto mitnehmen und löschen:** Der Export enthält alles, was zum eigenen Konto gespeichert ist, von anderen nur UUID und
   Name. Eine Löschung wird nach 7 Tagen ausgeführt. Anmelden bricht sie nicht ab, nur „Behalten“. Danach sind Freunde, Anfragen,
-  Blockierungen in beide Richtungen, Einstellungen, Lesestände, Namen und alle eigenen Nachrichten weg, Direktunterhaltungen
-  ganz. Eigene Gruppen gehen an das nächste Mitglied wie beim Verlassen. Es bleiben Protokolleinträge ohne Bezug zum Konto und
+  Blockierungen und Ausnahmen in beide Richtungen, Einstellungen, Privatsphäre, Statustext, Sortierung, Meldungen über das Konto,
+  Lesestände, Namen und alle eigenen Nachrichten weg, Direktunterhaltungen
+  ganz. Eigene Gruppen gehen an das nächste Mitglied wie beim Verlassen. Es bleiben Protokolleinträge ohne Bezug zum Konto, eigene
+  offene Meldungen ohne den Absender und
   Strafen, bis sie enden: Eine Sperre lässt sich durch Löschen nicht umgehen. Sicherungen der Datenbank enthalten das Konto noch bis zu
   14 Tage.
 - **Gruppen:** Neue Mitglieder lesen und finden nur, was seit ihrem Beitritt geschrieben wurde.
@@ -84,7 +121,8 @@ Name, Symbol, Beschreibung und Rollen einer Gruppe bearbeitet man im Launcher. I
 - **Eingaben** werden auf beiden Seiten bereinigt (Steuer- und Bidi-Zeichen, Minecraft-Formatcodes). Längen: Nachricht
   500 Zeichen, Gruppenname 32, Beschreibung 300, Rolle 20.
 - **Grenzen gegen Missbrauch** (Standardwerte, siehe Abschnitt 5): 12 Nachrichten in 10 Sekunden, 10 Freundschaftsanfragen pro Minute, 5 neue Gruppen in
-  10 Minuten, 300 Freunde, 30 Gruppen pro Spieler, 100 Mitglieder und 12 Rollen pro Gruppe, 6 gleichzeitige
+  10 Minuten, 500 Freunde, 20 offene Anfragen von und 50 an einen Spieler,
+  50 Ordner, 200 Ausnahmen, 5 Meldungen am Tag, 30 Gruppen pro Spieler, 100 Mitglieder und 12 Rollen pro Gruppe, 6 gleichzeitige
   Verbindungen pro Konto, 60 Änderungen an Gruppen pro Minute, 16 Verbindungen pro IP-Adresse (hinter dem Proxy aus `X-Real-IP`, nur von Loopback übernommen), 20
   Nachrichten pro Sekunde je Verbindung, 20 Badge-Abfragen und 60 Party-Aktionen pro Minute, 32 Statuszeilen je Verbindung. Frames über 64 KiB werden abgelehnt.
 - **Rechte in Gruppen:** Der Owner darf alles. Rollen mit „darf verwalten“ dürfen Mitglieder hinzufügen und entfernen
@@ -153,8 +191,14 @@ kein anderer Server gestartet ist. `--set-role`, `--ban` und `--release-token` g
 - Aufbau: `Hub` hält Verbindungen, Anmeldung, Senden und Speichern. Jede Operation steht in seiner Tabelle, mit ihrem Limit und
   ob sie mit einer Stummschaltung erlaubt ist, und gehört einem Dienst: `FriendService`, `ConversationService`,
   `GroupService`, `PartyService`, `PresenceService`, `CosmeticsService`, `AccountService` (Namen, Einstellungen, Ränge,
-  Strafen), `DeletionService`. Alle teilen eine Sperre. Wer was sehen und tun darf, steht nur in `PrivacyService`. Die
+  Strafen), `PrivacySettingsService`, `SortingService` (Reihenfolge und Ordner der
+  Freunde), `ReportService`, `DeletionService`. Alle teilen eine Sperre. Wer was sehen und tun darf, steht nur in `PrivacyService`. Die
   HTTPS-Anfragen kommen über `SocialAdmin` (Schnittstelle `SocialApi`): erst speichern, dann wirken lassen.
+- Was andere sehen, ändert sich nur über `PresenceService.change`: Es vergleicht je Empfänger das Bild davor und danach und schickt nur,
+  was für ihn anders ist. Unsichtbar werden und die Verbindung trennen laufen durch denselben Code und ergeben dieselben Nachrichten in
+  derselben Reihenfolge. Neue Operationen, die etwas über einen Spieler sagen, müssen in den Unsichtbar-Test eingeordnet werden, er zählt
+  alle auf. Ein neuer Name oder Rang kommt bei vielen Freunden nacheinander an, höchstens 5000 Listeneinträge je Sekunde.
+- Ränge, Strafen und Limits liest ein eigener Thread nach. Hängt die Datenbank, laufen Anmeldefrist, Speichern und Löschungen weiter.
 - Eine Nachricht gehört erst zu ihrer Unterhaltung, wenn sie gespeichert ist. Vorher sieht sie niemand, auch nicht im Verlauf
   oder als letzte Nachricht. So kann ihre ID nach einem Absturz nie eine andere Nachricht bezeichnen, die schon jemand kennt.
 - Limits (`LimitService`): Der Founder ändert sie im laufenden Betrieb, jedes nur in einem festen Bereich. In
@@ -187,14 +231,43 @@ Protokoll (JSON-Textnachrichten, Feld `op`; Anfragen mit `rid` werden mit `ok`/`
 (`social.server.<code>`, `lumora.social.server.<code>`). Der deutsche Text daneben kommt aus
 `lumora-social-server/src/main/resources/lang/de_de.json` und ist nur für ältere Clients und unbekannte Codes da.
 `rejected` mit `retry` heißt: nur gerade nicht möglich, später selbst neu verbinden.
-`caps` nennt, was eine Seite über die erste Fassung des Protokolls hinaus kann (bisher `account`); Unbekanntes überlesen beide.
-`presence`, `msg.read` und `status.set` ohne `rid` lehnt der Server still ab, wenn es zu viele sind.
+`caps` nennt, was eine Seite über die erste Fassung des Protokolls hinaus kann (`account`, `privacy`, `friend.meta`, `status`,
+`report`); Unbekanntes überlesen beide.
+`privacy` und `friend.meta` bekommen nur Clients, die es genannt haben. Ändern sich nur Statustext, AFK oder „zuletzt online“, geht
+`presence` nur an Clients mit `status`.
+`presence`, `presence.afk`, `msg.read` und `status.set` ohne `rid` lehnt der Server still ab, wenn es zu viele sind.
 
 | Richtung | Nachrichten |
 |---|---|
-| Anmeldung | `hello` (Protokoll, Profil, `caps`) → `challenge` (Server-ID) → `login` → `welcome` (Freunde, Anfragen, Gruppen, Unterhaltungen, Einstellungen, Blockierte, `caps`, `limits`) oder `rejected`; danach `account` |
-| Client → Server | `presence`, `status.set`, `status.get`, `cosmetics.set`, `cosmetics.watch` (Antwort auch mit `lumora`), `lumora.who`, `emote.play`, `emote.stop`, `friend.request/accept/decline/remove`, `block`, `unblock`, `settings.set`, `group.create/update/delete/add/kick/leave`, `group.role.save/delete`, `group.member.role`, `conv.mute`, `msg.send/history/read/edit/delete/search` |
-| Server → Client | `self` (eigener Rang geändert), `account` (`deletion` mit `requested` und `due` oder `null`, `mutedUntil`: 0 = nicht, -1 = dauerhaft), `friends`, `requests`, `presence`, `settings`, `cosmetics`, `emote`, `recognized`, `group`, `group.removed`, `conv` (Ungelesen, Lesestand), `msg`, `msg.update`, `history`, `notice` |
+| Anmeldung | `hello` (Protokoll, Profil, `caps`) → `challenge` (Server-ID) → `login` → `welcome` (Freunde, Anfragen, Gruppen, Unterhaltungen, Einstellungen, Blockierte, `caps`, `limits`) oder `rejected`; danach `account`, `privacy` und `friend.meta` (vollständig) |
+| Client → Server | `presence`, `presence.afk`, `status.text.set`, `privacy.set`, `privacy.exception`, `privacy.reset`, `friend.meta`, `friend.order`, `friend.folder.save/delete`, `report`, `status.set`, `status.get`, `cosmetics.set`, `cosmetics.watch` (Antwort auch mit `lumora`), `lumora.who`, `emote.play`, `emote.stop`, `friend.request/accept/decline/remove`, `block`, `unblock`, `settings.set`, `group.create/update/delete/add/kick/leave`, `group.role.save/delete`, `group.member.role`, `conv.mute`, `msg.send/history/read/edit/delete/search` |
+| Server → Client | `privacy`, `friend.meta`, `self` (eigener Rang geändert), `account` (`deletion` mit `requested` und `due` oder `null`, `mutedUntil`: 0 = nicht, -1 = dauerhaft), `friends`, `requests`, `presence`, `settings`, `cosmetics`, `emote`, `recognized`, `group`, `group.removed`, `conv` (Ungelesen, Lesestand), `msg`, `msg.update`, `history`, `notice` |
+
+Operationen und Felder der zweiten Fassung (alles Weitere ist unverändert):
+
+| Nachricht | Inhalt |
+|---|---|
+| `presence.afk` | `afk`: ob niemand das Spiel bedient. Zählt nur vom Spiel und nur, wenn es für alle Spiele des Kontos gilt |
+| `status.text.set` | `text`, `emoji` (gemoji-Name oder leer), `until` (ms, 0 = bleibt). Ohne Text und Emoji ist er weg |
+| `privacy.set` | `key`, `level` (`everyone`, `friends_of_friends`, `friends`, `nobody`) |
+| `privacy.exception` | `uuid`, `key`, `allow`: `true`, `false` oder `null` (weg damit) |
+| `privacy.reset` | alles auf den Standard, auch die Ausnahmen |
+| `friend.meta` | `uuid` und was sich ändert: `favorite`, `pinned`, `position`, `color`, `folders` (IDs) |
+| `friend.order` | `uuids` in der neuen Reihenfolge; die Positionen haben Abstand 1024 |
+| `friend.folder.save` | `position`, `color`, `icon`, zum Ändern `id`; Antwort `id` |
+| `friend.folder.delete` | `id` |
+| `report` | `uuid`, `reason`, `text` (höchstens 1000 Zeichen); Antwort `id` |
+| Push `privacy` | `levels` (alle zwölf), `exceptions` (`profile`, `key`, `allow`) |
+| Push `friend.meta` | `friends` (UUID → Angaben oder `null`), `folders` (immer die ganze Liste; fehlt sie, bleibt sie), `full` = ersetzt alles |
+| Push `presence` | `presence` mit `afk` (seit wann) und `activity` (`false`: nicht erlaubt), dazu `statusText` und `lastSeen` |
+| `friends`, `player.card` | zusätzlich `statusText`, `lastSeen` (0 = nicht sichtbar); Karte auch `mutual` |
+| `requests` | zusätzlich `expires` |
+| `settings` | zusätzlich `statusText`: der eigene oder `null` |
+| `welcome.limits` | zusätzlich `folders` und `exceptions` |
+
+Neue Codes: `friend.cooldown` (Dauer in ms), `friend.folder_not_found`, `friend.too_many_folders`, `group.not_accepting`,
+`msg.not_accepting`, `privacy.invalid`, `privacy.too_many_exceptions`, `report.already_open`, `report.invalid`, `report.self`,
+`report.too_many`, `status.text_invalid`. In den Servertexten steht `{0:time}` für einen Zeitpunkt und `{0:duration}` für eine Dauer.
 
 ## 6. Tests
 
@@ -210,6 +283,8 @@ Protokoll (JSON-Textnachrichten, Feld `op`; Anfragen mit `rid` werden mit `ok`/`
   Gruppenmitglieder, vom Schema abgelehnte Zeilen und IDs nach dem Löschen einer Gruppe.
 - `HubTest`: der Server mit einer nachgestellten Mojang-Prüfung und einem Speicher, der ausfallen kann (Trennung während der
   Prüfung, Störung bei Mojang, `ok` erst nach dem Speichern, Freundeslimit), und zu jedem Code ein Text.
+- `FriendsTest`: Anfragen mit Ende und Wartezeit, Sortierung, Statustext, AFK, „zuletzt online“, Lesebestätigungen nach dem Blockieren,
+  ein neuer Name, solange man unsichtbar ist, und wer welche Meldungen sieht.
 - `PrivacyTest`, `LimitsTest`, `SanctionTest`, `AccountTest`: wer was sehen und tun darf in allen Kombinationen, geänderte Limits,
   Strafen mit Ende und nach einem Neustart, Export und Löschung (auch mit Neustart mittendrin).
 - Im Spiel: `.t/social-smoke.sh` startet einen Testserver mit Bots. Der Smoke-Test jeder Version schickt eine

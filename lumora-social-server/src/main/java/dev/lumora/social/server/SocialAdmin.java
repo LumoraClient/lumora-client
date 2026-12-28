@@ -100,7 +100,8 @@ final class SocialAdmin implements SocialApi {
     /** Whom a moderator punished or looked into says something about them and not about the moderator. */
     private static JsonObject audit(Persistence.Audit a) {
         Js.Obj o = Js.obj().put("at", a.at()).put("action", a.action());
-        return (a.action().startsWith("sanction") || a.action().equals("report_closed") ? o : o.put("target", a.target()).put("detail", a.detail())).json();
+        boolean aboutOthers = a.action().startsWith("sanction") || a.action().equals("report_closed");
+        return (aboutOthers ? o : o.put("target", a.target()).put("detail", a.detail())).json();
     }
 
     private void exportAccount(Js.Obj o, String uuid, Persistence.Stored stored) {

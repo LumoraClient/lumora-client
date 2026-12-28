@@ -545,7 +545,8 @@ final class PgStore implements Persistence {
     }
 
     private static void loadReports(Statement st, State s) throws SQLException {
-        try (ResultSet rs = st.executeQuery(REPORTS + "WHERE status = 'open' OR created > " + (System.currentTimeMillis() - ReportService.DAY))) {
+        try (ResultSet rs = st.executeQuery(REPORTS + "WHERE status = 'open' OR created > "
+                + (System.currentTimeMillis() - ReportService.DAY))) {
             while (rs.next()) {
                 Report r = report(rs);
                 s.reports.put(r.id(), r);
@@ -1140,7 +1141,8 @@ final class PgStore implements Persistence {
         delete(c, d, single, "convMembers", "DELETE FROM conversation_members WHERE conv = ? AND uuid = ?", 2);
         delete(c, d, single, "settings", "DELETE FROM user_settings WHERE uuid = ?", 1);
         delete(c, d, single, "cooldowns", "DELETE FROM friend_request_cooldowns WHERE from_uuid = ? AND to_uuid = ?", 2);
-        delete(c, d, single, "folderMembers", "DELETE FROM friend_folder_members WHERE owner = ? AND friend = ? AND folder = CAST(? AS INTEGER)", 3);
+        delete(c, d, single, "folderMembers", "DELETE FROM friend_folder_members WHERE owner = ? AND friend = ? "
+                + "AND folder = CAST(? AS INTEGER)", 3);
         delete(c, d, single, "metas", "DELETE FROM friend_meta WHERE owner = ? AND friend = ?", 2);
         delete(c, d, single, "folders", "DELETE FROM friend_folders WHERE owner = ? AND id = CAST(? AS INTEGER)", 2);
         delete(c, d, single, "levels", "DELETE FROM user_privacy WHERE uuid = ? AND key = ?", 2);
@@ -1148,7 +1150,8 @@ final class PgStore implements Persistence {
         delete(c, d, single, "statuses", "DELETE FROM user_status WHERE uuid = ?", 1);
         upsert(c, d, single, "friendships", "INSERT INTO friendships (user_a, user_b, since) VALUES (?, ?, ?) "
                 + "ON CONFLICT (user_a, user_b) DO UPDATE SET since = EXCLUDED.since", 2);
-        upsert(c, d, single, "requests", "INSERT INTO friend_requests (from_uuid, to_uuid, created, expires) VALUES (?, ?, ?, NULLIF(?, 0)) "
+        upsert(c, d, single, "requests", "INSERT INTO friend_requests (from_uuid, to_uuid, created, expires) VALUES "
+                + "(?, ?, ?, NULLIF(?, 0)) "
                 + "ON CONFLICT (from_uuid, to_uuid) DO UPDATE SET created = EXCLUDED.created, expires = EXCLUDED.expires", 2);
         upsert(c, d, single, "cooldowns", "INSERT INTO friend_request_cooldowns (from_uuid, to_uuid, until) VALUES (?, ?, ?) "
                 + "ON CONFLICT (from_uuid, to_uuid) DO UPDATE SET until = EXCLUDED.until", 2);
@@ -1166,9 +1169,11 @@ final class PgStore implements Persistence {
         upsert(c, d, single, "settings", "INSERT INTO user_settings (uuid, request_policy, presence_mode, updated, show_badge) VALUES "
                 + "(?, ?, ?, ?, ?) ON CONFLICT (uuid) DO UPDATE SET request_policy = EXCLUDED.request_policy, "
                 + "presence_mode = EXCLUDED.presence_mode, updated = EXCLUDED.updated, show_badge = EXCLUDED.show_badge", 1);
-        upsert(c, d, single, "folders", "INSERT INTO friend_folders (owner, id, position, color, icon) VALUES (?, CAST(? AS INTEGER), ?, ?, ?) "
+        upsert(c, d, single, "folders", "INSERT INTO friend_folders (owner, id, position, color, icon) VALUES "
+                + "(?, CAST(? AS INTEGER), ?, ?, ?) "
                 + "ON CONFLICT (owner, id) DO UPDATE SET position = EXCLUDED.position, color = EXCLUDED.color, icon = EXCLUDED.icon", 2);
-        upsert(c, d, single, "metas", "INSERT INTO friend_meta (owner, friend, favorite, pinned, position, color) VALUES (?, ?, ?, ?, ?, ?) "
+        upsert(c, d, single, "metas", "INSERT INTO friend_meta (owner, friend, favorite, pinned, position, color) VALUES "
+                + "(?, ?, ?, ?, ?, ?) "
                 + "ON CONFLICT (owner, friend) DO UPDATE SET favorite = EXCLUDED.favorite, pinned = EXCLUDED.pinned, "
                 + "position = EXCLUDED.position, color = EXCLUDED.color", 2);
         upsert(c, d, single, "folderMembers", "INSERT INTO friend_folder_members (owner, friend, folder) VALUES (?, ?, CAST(? AS INTEGER)) "
@@ -1178,7 +1183,8 @@ final class PgStore implements Persistence {
         upsert(c, d, single, "exceptions", "INSERT INTO user_privacy_exceptions (uuid, player, key, allowed) VALUES (?, ?, ?, ?) "
                 + "ON CONFLICT (uuid, player, key) DO UPDATE SET allowed = EXCLUDED.allowed", 3);
         upsert(c, d, single, "statuses", "INSERT INTO user_status (uuid, text, emoji, until, shown_text, shown_emoji, shown_until) VALUES "
-                + "(?, ?, ?, ?, ?, ?, ?) ON CONFLICT (uuid) DO UPDATE SET text = EXCLUDED.text, emoji = EXCLUDED.emoji, until = EXCLUDED.until, "
+                + "(?, ?, ?, ?, ?, ?, ?) ON CONFLICT (uuid) DO UPDATE SET text = EXCLUDED.text, emoji = EXCLUDED.emoji, "
+                + "until = EXCLUDED.until, "
                 + "shown_text = EXCLUDED.shown_text, shown_emoji = EXCLUDED.shown_emoji, shown_until = EXCLUDED.shown_until", 1);
         writeReports(c, q.reports, single);
         writeMessages(c, q, refused, single);
