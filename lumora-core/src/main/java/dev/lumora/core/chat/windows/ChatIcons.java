@@ -3,12 +3,12 @@ package dev.lumora.core.chat.windows;
 import dev.lumora.api.render.HudGraphics;
 
 /** Small pixel icons of the chat windows, drawn from rectangles (no textures, same look in every version). */
-final class ChatIcons {
+public final class ChatIcons {
     private ChatIcons() {
     }
 
     /** 6x6 pencil, tip at the bottom left. */
-    static void pencil(HudGraphics g, int x, int y, int c) {
+    public static void pencil(HudGraphics g, int x, int y, int c) {
         for (int i = 0; i < 5; i++) {
             g.fill(x + 1 + i, y + 4 - i, x + 2 + i, y + 5 - i, c);
             g.fill(x + 2 + i, y + 4 - i, x + 3 + i, y + 5 - i, c);

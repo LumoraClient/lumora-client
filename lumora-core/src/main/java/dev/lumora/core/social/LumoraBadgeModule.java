@@ -48,8 +48,6 @@ public final class LumoraBadgeModule implements LumoraAddon {
     static final int COLOR = 0xFFFFFF;
     static final long LOOKUP_MIN_MS = 5_000;
     static final long REFRESH_MS = 30_000;
-    /** Nearby players asked about first (the rest of the lookup is filled from the tab list). */
-    static final int NEARBY = 64;
 
     /** The enabled module, for the tab list of addons. */
     private static volatile LumoraBadgeModule active;
@@ -58,6 +56,7 @@ public final class LumoraBadgeModule implements LumoraAddon {
     private final Supplier<WorldAccess> world;
     /** The core's registry: the badge goes before the name; without it (tests) after the name like an addon icon. */
     private final Supplier<dev.lumora.core.render.NameTagRegistry> nameTags;
+    private final Supplier<ServerPlayers> players;
     BooleanSetting aboveHead;
     BooleanSetting tabList;
     BooleanSetting ranks;
@@ -82,6 +81,14 @@ public final class LumoraBadgeModule implements LumoraAddon {
 
     public LumoraBadgeModule(Supplier<SocialClient> client, Supplier<WorldAccess> world,
                              Supplier<dev.lumora.core.render.NameTagRegistry> nameTags) {
+        this(client, world, nameTags, null);
+    }
+
+    /** @param players the list Lumora Social reads as well; null: one of its own */
+    public LumoraBadgeModule(Supplier<SocialClient> client, Supplier<WorldAccess> world,
+                             Supplier<dev.lumora.core.render.NameTagRegistry> nameTags, Supplier<ServerPlayers> players) {
+        ServerPlayers own = new ServerPlayers();
+        this.players = players == null ? () -> own : players;
         this.client = client;
         this.world = world;
         this.nameTags = nameTags == null ? () -> null : nameTags;
@@ -212,22 +219,13 @@ public final class LumoraBadgeModule implements LumoraAddon {
 
     /** Players nearby first, then the tab list; dashless UUIDs, at most {@link Rules#LUMORA_LOOKUP_MAX}. */
     private Set<String> players() {
-        WorldAccess w = world.get();
-        if (w == null) {
-            return Set.of();
-        }
+        ServerPlayers server = players.get();
+        server.refresh(world.get());
         Set<String> out = new LinkedHashSet<>();
-        List<UUID> ids = new ArrayList<>();
-        for (WorldAccess.PlayerInfo p : w.players(NEARBY)) {
-            ids.add(p.id());
-        }
-        for (WorldAccess.TabEntry e : w.tabList()) {
-            ids.add(e.id());
-        }
         UUID me = self;
-        for (UUID id : ids) {
-            if (id == null || id.equals(me) || id.version() != 4) {
-                continue; // NPCs of servers use other UUID versions: no real players
+        for (UUID id : server.players()) {
+            if (id.equals(me)) {
+                continue;
             }
             String u = Rules.uuid(id.toString());
             if (u != null) {

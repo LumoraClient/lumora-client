@@ -6,7 +6,7 @@ import dev.lumora.api.screen.AddonView;
 import dev.lumora.core.extras.TabModule;
 import dev.lumora.core.interaction.PlayerMenuLayout.Slot;
 import dev.lumora.core.interaction.PlayerMenuRegistry.Owned;
-import dev.lumora.core.social.SocialView;
+import dev.lumora.core.social.Faces;
 import dev.lumora.core.theme.LumoraTheme;
 import dev.lumora.social.model.PlayerCard;
 
@@ -438,7 +438,7 @@ final class PlayerMenuView implements AddonView {
         PlayerCard c = target.card();
         int fx = x + (w - 40) / 2;
         g.roundedRect(fx - 2, y + 6, 44, 44, 4, 0xFF0A0D13);
-        SocialView.face(g, target.uuid32(), target.name(), fx, y + 8, 40);
+        Faces.draw(g, target.uuid32(), target.name(), fx, y + 8, 40);
         if (c != null && c.friend) {
             g.roundedRect(x + w - 17, y + 5, 12, 12, 3, 0xFF232A38);
             g.centeredText("★", x + w - 11, y + 7, STAR, false);

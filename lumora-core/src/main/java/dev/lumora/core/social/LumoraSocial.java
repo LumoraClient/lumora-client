@@ -8,8 +8,10 @@ import dev.lumora.api.render.NameTags;
 import dev.lumora.api.screen.AddonView;
 import dev.lumora.core.LumoraCore;
 import dev.lumora.core.Platform;
+import dev.lumora.core.chat.emoji.EmojiRegistry;
 import dev.lumora.social.Conv;
 import dev.lumora.social.Endpoint;
+import dev.lumora.social.LocalNotes;
 import dev.lumora.social.MojangSession;
 import dev.lumora.social.Rules;
 import dev.lumora.social.SocialClient;
@@ -23,12 +25,16 @@ import dev.lumora.social.model.Profile;
 
 import java.io.IOException;
 import java.net.URI;
+import java.nio.file.InvalidPathException;
+import java.nio.file.Path;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.ConcurrentLinkedQueue;
+import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
  * Lumora Social in the game: connects to the official Lumora backend ({@link Endpoint#configured()}; tests point it at a
@@ -50,6 +56,8 @@ public final class LumoraSocial {
     private final ConcurrentLinkedQueue<SocialEvent> events = new ConcurrentLinkedQueue<>();
     private final Map<String, Presence.State> knownStates = new HashMap<>();
     private final Set<String> knownRequests = new HashSet<>();
+    /** Tries that failed before the player is told. */
+    private static final int NOTES_HINT = 5;
     private boolean primed;
     private long ticks;
     private String viewConv;
@@ -58,6 +66,16 @@ public final class LumoraSocial {
     private SocialView view;
     private final Set<String> knownInvites = new HashSet<>();
     private final SharedStatuses statuses = new SharedStatuses();
+    private final ServerPlayers serverPlayers = new ServerPlayers();
+    /** Notes about friends on this computer, null without an account. */
+    private final LocalNotes notes;
+    private final AtomicBoolean notesRunning = new AtomicBoolean();
+    /** The player was told that notes cannot be saved. */
+    private volatile boolean notesHinted;
+    private volatile int notesFailed;
+    private boolean notesDeleted;
+    private volatile EmojiRegistry emojis;
+    private boolean emojisAsked;
 
     LumoraSocial(LumoraCore core, Platform platform, SocialClient client, String disabledKey, String disabledArg,
                          boolean shareServer) {
@@ -68,9 +86,11 @@ public final class LumoraSocial {
         this.disabledArg = disabledArg;
         this.shareServer = shareServer;
         this.texts = newTexts();
+        this.notes = client == null ? null : new LocalNotes(notesDir(platform), client.self().uuid);
         if (client != null) {
             client.addListener(events::add);
         }
+        Faces.use(platform);
     }
 
     /** Reads the launcher's settings and connects; a disabled instance (with reason) when that is not possible. */
@@ -101,6 +121,7 @@ public final class LumoraSocial {
             }
         }, "game", platform.minecraftVersion(), new Presence(Presence.State.MENU, "", platform.minecraftVersion()));
         LumoraSocial social = new LumoraSocial(core, platform, c, null, null, share);
+        social.saveNotes(); // reads them
         c.start();
         core.logger().info("Lumora Social: connecting to " + Endpoint.display(uri) + " as " + me.name);
         return social;
@@ -109,6 +130,91 @@ public final class LumoraSocial {
     /** The client, or null when disabled. */
     public SocialClient client() {
         return client;
+    }
+
+    /** Where launcher and game keep the notes: the launcher tells it; an older one keeps them beside its other files. */
+    static Path notesDir(Platform platform) {
+        try {
+            String told = System.getProperty("lumora.socialDir", "");
+            if (!told.isBlank()) {
+                return Path.of(told);
+            }
+            String diagnostics = System.getProperty("lumora.diagnosticsDir", "");
+            if (!diagnostics.isBlank()) {
+                return Path.of(diagnostics).toAbsolutePath().resolveSibling("social");
+            }
+        } catch (InvalidPathException e) {
+            platform.logger().warn("Folder for notes about friends is no path: the one of the game is used");
+        }
+        return platform.configDir().resolve("lumora").resolve("social");
+    }
+
+    /** Notes, tags and folder names of this account on this computer, or null. */
+    LocalNotes notes() {
+        return notes;
+    }
+
+    void nameFolder(int id, String name) {
+        if (notes != null) {
+            notes.setFolderName(id, name);
+            saveNotes();
+        }
+    }
+
+    /** Writes what changed and reads what the launcher wrote, in the background; does nothing while that is running. */
+    void saveNotes() {
+        if (notes == null || !notesRunning.compareAndSet(false, true)) {
+            return;
+        }
+        try {
+            core.taskService().io().execute(() -> {
+                LocalNotes.Result r;
+                try {
+                    r = notes.sync();
+                } finally {
+                    notesRunning.set(false);
+                }
+                notesFailed = r == LocalNotes.Result.OK ? 0 : notesFailed + 1;
+                if (r == LocalNotes.Result.OK) {
+                    notesHinted = false;
+                } else if (!notesHinted && (r == LocalNotes.Result.READ_ONLY || notesFailed >= NOTES_HINT)) {
+                    notesHinted = true;
+                    core.taskService().onClientThread(() -> show("Lumora Social",
+                            r == LocalNotes.Result.READ_ONLY ? texts.text("notes.read_only") : texts.text("notes.later"), NotificationType.WARNING));
+                }
+            });
+        } catch (RejectedExecutionException ended) {
+            notesRunning.set(false); // the game closes
+        }
+    }
+
+    /** Who is on this server. */
+    public ServerPlayers serverPlayers() {
+        return serverPlayers;
+    }
+
+    /** The emojis for status texts; null until they are loaded. */
+    EmojiRegistry emojis() {
+        if (emojis == null && !emojisAsked) {
+            emojisAsked = true;
+            try {
+                core.taskService().io().execute(() -> {
+                    try {
+                        emojis = EmojiRegistry.load();
+                    } catch (IOException e) {
+                        core.logger().warn("Emojis for status texts could not be loaded", e);
+                    }
+                });
+            } catch (RejectedExecutionException ended) {
+                return null;
+            }
+        }
+        return emojis;
+    }
+
+    /** A text of the emoji list. */
+    String emojiText(String key) {
+        return platform.translations().translate("lumora.emojichat." + key);
     }
 
     /** Status lines other players share per addon (SocialInfo#sharedStatus). */
@@ -177,6 +283,9 @@ public final class LumoraSocial {
     /** The view is drawn for the first time. */
     void showing(SocialView v) {
         view = v;
+        if (!notesDeleted) {
+            saveNotes(); // what the launcher wrote since the last time
+        }
     }
 
     void closed(SocialView v) {
@@ -237,13 +346,26 @@ public final class LumoraSocial {
         }
         if (++ticks % 20 == 0) {
             client.setPresence(presenceNow());
+            serverPlayers.refresh(platform.world());
+            // what the launcher writes meanwhile shows in the open view
+            if (notes != null && !notesDeleted && (notes.unsaved() || view != null && ticks % 40 == 0)) {
+                saveNotes();
+            }
         }
         if (client.status() == SocialClient.Status.ONLINE) {
             statuses.tick(client::sharedStatuses, System.currentTimeMillis());
         }
         SocialEvent e;
+        SocialEvent friends = null;
         while ((e = events.poll()) != null) {
-            handle(e);
+            if (e.kind == SocialEvent.Kind.FRIENDS) {
+                friends = e; // many in a row after a login or a server restart: all friends are looked at once
+            } else {
+                handle(e);
+            }
+        }
+        if (friends != null) {
+            handle(friends);
         }
     }
 
@@ -271,6 +393,9 @@ public final class LumoraSocial {
             case STATUS -> {
                 if (client.status() != SocialClient.Status.ONLINE) {
                     primed = false;
+                }
+                if (client.status() == SocialClient.Status.REJECTED && "account.deleted".equals(client.statusText().code)) {
+                    forgetNotes();
                 }
             }
             case FRIENDS -> {
@@ -320,7 +445,7 @@ public final class LumoraSocial {
                 String sender = client.nameOf(e.message.sender);
                 Group g = Conv.isGroup(e.conv) ? client.group(Conv.groupId(e.conv)) : null;
                 String title = g == null ? sender : sender + " · " + g.name;
-                String text = e.message.text.length() > 90 ? e.message.text.substring(0, SocialView.whole(e.message.text, 88)) + "…" : e.message.text;
+                String text = e.message.text.length() > 90 ? e.message.text.substring(0, SocialUi.whole(e.message.text, 88)) + "…" : e.message.text;
                 show(title, text.replace('\n', ' '), NotificationType.INFO);
             }
             case NOTICE -> {
@@ -331,6 +456,14 @@ public final class LumoraSocial {
             case ERROR -> show("Lumora Social", texts.text(e.info), NotificationType.WARNING);
             default -> {
             }
+        }
+    }
+
+    /** The account is gone for good: so are the notes about its friends on this computer. */
+    private void forgetNotes() {
+        if (notes != null && !notesDeleted) {
+            notesDeleted = true;
+            core.taskService().io().execute(notes::delete);
         }
     }
 
@@ -349,6 +482,9 @@ public final class LumoraSocial {
 
     public void stop() {
         if (client != null) {
+            if (notes != null && notes.unsaved() && !notesDeleted) {
+                saveNotes(); // the queue for files is finished before the game ends
+            }
             client.close();
         }
     }

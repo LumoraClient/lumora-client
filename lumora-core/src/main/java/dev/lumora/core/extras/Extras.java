@@ -119,7 +119,7 @@ public final class Extras {
                         () -> new dev.lumora.core.social.LumoraBadgeModule(() -> {
                             dev.lumora.core.social.LumoraSocial ls = social.get();
                             return ls == null ? null : ls.client();
-                        }, () -> platform == null ? null : platform.world(), nameTags)),
+                        }, () -> platform == null ? null : platform.world(), nameTags, () -> social.get().serverPlayers())),
                 AddonCandidate.of(LumoraCore.builtInDescriptor(NameTagsModule.ID, "Name Tags",
                         "Show your own name tag in third person, text shadow and the background box of name tags",
                         NameTagsModule.class),

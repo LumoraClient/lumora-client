@@ -57,7 +57,7 @@ public final class Ranks {
 
     /** The symbol as a character every Minecraft font has. */
     static String symbol(Rank rank) {
-        return SocialView.glyph(rank.icon);
+        return SocialUi.glyph(rank.icon);
     }
 
     /** The name of the rank in the player's language. */

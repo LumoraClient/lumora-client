@@ -54,7 +54,7 @@ public final class LocalNotes {
 
     /** Everything that is known now, unchangeable. */
     public static final class View {
-        static final View EMPTY = new View(Map.of(), Map.of());
+        public static final View EMPTY = new View(Map.of(), Map.of());
 
         private final Map<String, Entry> friends;
         private final Map<Integer, String> folders;
