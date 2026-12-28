@@ -220,7 +220,7 @@ class SocialServerPgTest extends SocialServerTest {
         if (a.equals(b)) {
             return;
         }
-        switch (r.nextInt(12)) {
+        switch (r.nextInt(14)) {
             case 0 -> s.befriend(a, b, r.nextInt(1000) + 1);
             case 1 -> s.unfriend(a, b);
             case 2 -> s.request(a, b, r.nextInt(1000), System.currentTimeMillis() + 1_000_000 + r.nextInt(1000));
@@ -235,6 +235,12 @@ class SocialServerPgTest extends SocialServerTest {
                 s.users.get(a).lastSeen = r.nextInt(1000);
                 s.touch(State.Part.USER, a);
             }
+            case 11 -> { // others go on seeing an old read mark
+                if (s.reads.getOrDefault(a, java.util.Map.of()).containsKey(conv)) {
+                    s.freezeRead(a, conv, r.nextBoolean() ? b : player(r.nextInt(PLAYERS)));
+                }
+            }
+            case 12 -> s.thawRead(a, conv, b);
             default -> {
                 State.GroupRec g = s.groups.get("group" + r.nextInt(PLAYERS / 10) * 10);
                 if (g != null && r.nextInt(20) == 0) {

@@ -265,7 +265,7 @@ class MigrationTest {
         assertEquals("friends_of_friends", Js.str(settings, "requestPolicy", ""));
         assertEquals(false, Js.bool(settings, "showBadge", true));
 
-        assertEquals("account.muted", login(SARAH).code("{'op':'msg.send','conv':'" + Conv.dm(TOBY.uuid, SARAH.uuid)
+        assertEquals("account.muted_until", login(SARAH).code("{'op':'msg.send','conv':'" + Conv.dm(TOBY.uuid, SARAH.uuid)
                 + "','text':'x','nonce':'s'}"));
         assertEquals(now + 10 * DAY, Js.num(Js.obj(login(LEAVING).await("account", o -> true), "deletion"), "due", 0));
         try (WireClient c = WireClient.open(server.port(), o -> { })) {
@@ -370,6 +370,13 @@ class MigrationTest {
             old(c, "INSERT INTO conversation_members", DM, TOBY.uuid, 2, false);
             old(c, "INSERT INTO account_sanctions (uuid, kind, reason, issued_by", TOBY.uuid, "warning", "x", MAX.uuid, now, 0);
             old(c, "INSERT INTO settings_global", "friends.max", 124, MAX.uuid, now);
+            try (PreparedStatement ps = c.prepareStatement("INSERT INTO conversation_shown_reads (conv, uuid, viewer, shown) "
+                    + "VALUES (?, ?, ?, 1)")) { // the old server does not know this table
+                ps.setString(1, DM);
+                ps.setString(2, MAX.uuid);
+                ps.setString(3, LEAVING.uuid);
+                ps.executeUpdate();
+            }
             try (PreparedStatement ps = c.prepareStatement("INSERT INTO user_reports (id, reporter, target, reason, text, created, status, "
                     + "closed, closed_by) VALUES (1000, ?, ?, 'spam', '', 1, 'closed', 2, ?)")) { // had been a moderator
                 ps.setString(1, TOBY.uuid);

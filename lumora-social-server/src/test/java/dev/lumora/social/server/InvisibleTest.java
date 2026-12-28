@@ -254,8 +254,11 @@ class InvisibleTest {
                 assertNotEquals(offline.get(where), visible.get(where), where);
             }
         }
-        String where = Viewer.BLOCKED + " leaves";
-        assertEquals(offline.get(where), visible.get(where), "a block hides whether the player is there");
+        for (String where : offline.keySet()) {
+            if (where.startsWith(Viewer.BLOCKED + " ")) {
+                assertEquals(offline.get(where), visible.get(where), where + ": a block hides whether the player is there");
+            }
+        }
     }
 
     /** One run on a server of its own. */
