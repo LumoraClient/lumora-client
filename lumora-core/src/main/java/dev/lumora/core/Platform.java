@@ -64,10 +64,6 @@ public interface Platform {
         return java.util.Optional.empty();
     }
 
-    /** Opens the Lumora Social screen (client thread); no-op if the adapter has none. */
-    default void openSocial() {
-    }
-
     // --- Lumora API 1.1; the defaults keep adapters that do not implement a part yet working ---
 
     /** Players, line of sight, action bar and click sound for {@code AddonContext.world()}. */

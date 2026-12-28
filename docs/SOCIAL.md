@@ -31,6 +31,30 @@ Adresse.
 
 Name, Symbol, Beschreibung und Rollen einer Gruppe bearbeitet man im Launcher. Im Spiel gibt es dafür einen Hinweis.
 
+### Im Spiel
+
+Die Ansicht (Taste **U**) hat vier Bereiche: Freunde, Nachrichten, Party und Status. **Tab** wechselt, **Strg+F** sucht.
+
+- **Freunde:** eine Liste mit den Teilen Anfragen, „Auf diesem Server“, Angepinnt, Favoriten, deinen Ordnern und allen anderen.
+  Ein Klick auf eine Überschrift klappt den Teil zu. In jedem Teil stehen Freunde, die online sind, oben, dann gilt deine Reihenfolge.
+  Zum Sortieren einen Freund ziehen oder mit Strg+↑/↓ verschieben, zum Einordnen auf einen Ordner ziehen. Die Suche findet auch Notizen und Tags.
+  Ein Rechtsklick öffnet das Menü: Nachricht, Party, Favorit, Anpinnen, Farbe, Ordner, Privatsphäre für diesen Spieler, Melden, Entfernen, Blockieren.
+- **Notizen, Tags und Ordnernamen** liegen nur auf diesem PC in einer Datei, die Launcher und Spiel gemeinsam nutzen
+  ([social-notes](social-notes/README.md)). Ohne den Namen heißt ein Ordner „Ordner“ mit seiner Nummer.
+- **Status:** Online, Abwesend, Beschäftigt oder Unsichtbar, dazu ein Statustext mit Emoji und Ablaufzeit. Unter „Privatsphäre“ stehen die
+  Stufen, die Ausnahmen und die blockierten Spieler.
+- **„Auf diesem Server“** vergleicht nur die Tab-Liste mit deinen Freunden. Ob ein Freund dort gerade Lumora nutzt, steht nirgends.
+- **Modul „Freunde markieren“** (an): ein Herz vor dem Namen von Freunden, über dem Kopf und in der Tab-Liste, in der Farbe des Freundes.
+  Stern, Rang und Herz stehen in dieser Reihenfolge.
+- **Modul „Freunde-HUD“** (an, das Widget fügt man im HUD-Editor hinzu): wer online ist und was er macht. Ein Klick bei offenem Chat öffnet
+  die Unterhaltung.
+- **Modul „AFK“** (an, 5 Minuten, einstellbar von 1 bis 30): Ohne Eingabe steht bei Freunden „AFK“. Es zählen Tasten, die gedrückt oder
+  losgelassen werden, Maus, Blickrichtung und Menüs. Eine gedrückt gehaltene Taste und Bewegung ohne Eingabe zählen nicht. Übertragen wird nur,
+  ob du da bist.
+- **Spielermenü** (mittlere Maustaste), Kategorie „Lumora“: Profil, Lumora-Party, Blockieren, Melden, Freund entfernen. Blockieren und Entfernen
+  fragen nach. NPCs haben die Kategorie nicht.
+- **Tasten** (ab Werk ohne Belegung): Lumora-Chat öffnen, Spieler im Fadenkreuz in die Lumora-Party einladen.
+
 ## 3. Anmeldung, Sicherheit und Privatsphäre
 
 - **Keine Passwörter, keine eigenen Konten.** Lumora Social erkennt dich an deinem Minecraft-Konto, genau wie ein
@@ -214,9 +238,15 @@ kein anderer Server gestartet ist. `--set-role`, `--ban` und `--release-token` g
 - Löschung (`DeletionService`): Ist sie fällig, enden die Verbindungen, das Konto verschwindet aus dem Speicher und mit dem
   nächsten Schreibvorgang in einer Transaktion samt Auftrag aus der Datenbank. Nach einem Absturz läuft der Auftrag noch einmal.
   Bis alles gespeichert ist, wird eine Anmeldung mit `account.deleting` abgelehnt.
-- Die Spielansicht ist versionsunabhängig (`lumora-core`, `dev.lumora.core.social.SocialView`). Sie zeichnet mit der
-  `HudGraphics`-Schicht der Lumora-API. Pro Minecraft-Version gibt es nur einen kleinen Adapter
-  (`client/mc<version>/…/gui/SocialScreen.java`).
+- Die Spielansicht ist versionsunabhängig (`lumora-core`, `dev.lumora.core.social.SocialView`), eine Ansicht wie die der Addons
+  (`AddonView`). `SocialView` verteilt auf `FriendsPane`, `ChatPane`, `PartyPane` und `SettingsPane`; `SocialUi` hat das Gemeinsame.
+  Die Freundesliste ist ein Zeilenmodell (`FriendRows`), das nur nach einer Änderung neu entsteht (`SocialClient.revision`). Gezeichnet
+  werden nur sichtbare Zeilen, Texte werden einmal zugeschnitten.
+- Freunde-HUD (`HudFriends`, `extras/FriendsHudModule`): baut seine Zeilen höchstens zweimal pro Sekunde und nur nach einer Änderung,
+  misst sie einmal und zeichnet dann nur noch.
+- Symbole vor Namen (`LeadingMarks`): ein Besitzer für Stern, Rang und Herz mit einer fertigen Tabelle je Spieler. `ServerPlayers` liest die
+  Tab-Liste einmal pro Sekunde für alle, die sie brauchen.
+- AFK (`input/ActivityTracker`): vergleicht je Tick Tasten und Mauszeiger (`GameExtras.pointer`), die Blickrichtung einmal pro Sekunde.
 - Lumora-Badge (`dev.lumora.core.social.LumoraBadgeModule`): eigener Platz vor dem Namen im Namensschild-Register des Kerns (`NameTagRegistry.registerLeading`, Addon-Symbole bleiben hinter dem Namen) mit der Bitmap-Schrift
   `lumora:badge` (auf 1.8.9 und 1.12.2 das Zeichen ✦). Eine Abfrage `lumora.who` für bis zu 256 Spieler (die nahen zuerst),
   höchstens alle 5 s bei Änderungen der Liste, sonst alle 30 s; nahe Spieler kommen zusätzlich als `recognized`-Push über
@@ -225,13 +255,14 @@ kein anderer Server gestartet ist. `--set-role`, `--ban` und `--release-token` g
   mit den Sperren alle 30 s und meldet Änderungen. Der Rang steht als `rank` im Profil (`self`, Freunde, Gruppenmitglieder), in `player.card`
   und in `recognized`, als `ranks` in den Antworten auf `lumora.who` und `cosmetics.watch`. Fremde bekommen ihn nur zusammen
   mit dem Badge. Im Spiel zeichnet ihn `Ranks` als weiteres Zeichen der Schrift `lumora:badge` (Textur aus
-  `packaging/RankArt.java`). Ohne Datenbank liest der Server zum Testen `ranks.json` und `banned.json` aus dem Datenordner.
+  `packaging/RankArt.java`, wie die Herzen der Freunde). Ohne Datenbank liest der Server zum Testen `ranks.json` und `banned.json` aus dem Datenordner.
 - Geteilte Statuszeilen (seit Lumora-API 1.13, z. B. der Song des Spotify-Addons unter dem Namen): `status.set` legt je
   Addon eine Zeile mit Sichtbarkeit `all`, `friends` oder `none` ab, nur solange die Verbindung besteht (nichts wird
   gespeichert); `status.get` fragt bis zu 100 Spieler auf einmal ab und bekommt nur die Zeilen, die der Fragende sehen
   darf. Höchstens 96 Zeichen, Formatierungscodes werden entfernt, 30 Änderungen und 120 Abfragen pro Minute.
 - Skins: Die Köpfe kommen aus dem offiziellen Mojang-Profil (`sessionserver.mojang.com` → `textures.minecraft.net`),
-  dabei wird nur die öffentliche UUID gesendet. Im Spiel werden die 8×8 Pixel als Rechtecke gezeichnet, ohne Textur-API.
+  dabei wird nur die öffentliche UUID gesendet. Im Spiel werden die 8×8 Pixel als
+  Textur gezeichnet (256 bleiben, höchstens 2 neue je Bild), ersatzweise als Rechtecke.
 
 Protokoll (JSON-Textnachrichten, Feld `op`; Anfragen mit `rid` werden mit `ok`/`error` beantwortet).
 `error`, `rejected` und `notice` tragen einen `code` mit `args`, den Launcher und Spiel aus ihren Sprachdateien anzeigen

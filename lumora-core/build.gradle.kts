@@ -30,4 +30,6 @@ tasks.processResources {
 tasks.test {
     // no test may ever ask the real addon store: a closed port on this computer instead
     systemProperty("lumora.addons.store", "http://127.0.0.1:9/api/v1")
+    // nor the skins of players
+    systemProperty("lumora.skinFaces", "off")
 }

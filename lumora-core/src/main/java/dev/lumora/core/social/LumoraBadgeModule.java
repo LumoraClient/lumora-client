@@ -1,6 +1,5 @@
 package dev.lumora.core.social;
 
-import dev.lumora.api.Registration;
 import dev.lumora.api.addon.AddonContext;
 import dev.lumora.api.addon.LumoraAddon;
 import dev.lumora.api.config.BooleanSetting;
@@ -13,13 +12,9 @@ import dev.lumora.social.Rules;
 import dev.lumora.social.SocialClient;
 import dev.lumora.social.model.Rank;
 
-import java.util.ArrayList;
-import java.util.Collections;
 import java.util.HashMap;
 import java.util.LinkedHashSet;
-import java.util.List;
 import java.util.Map;
-import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.function.Supplier;
@@ -35,7 +30,7 @@ import java.util.function.Supplier;
  * The star is Lumora's mark and the same for everybody. A player with a Lumora rank (LAC+, Gremium, Team, Founder; given
  * by the server only) has the symbol of the rank behind it ({@link Ranks}).
  * <p>
- * Rendering cost: one map lookup per name tag and frame; the map is rebuilt once a second on the client thread.
+ * The icon itself is put together and drawn by {@link LeadingMarks}; who has it is looked at once a second.
  */
 public final class LumoraBadgeModule implements LumoraAddon {
     public static final String ID = "lumora-badge";
@@ -48,43 +43,32 @@ public final class LumoraBadgeModule implements LumoraAddon {
     static final int COLOR = 0xFFFFFF;
     static final long LOOKUP_MIN_MS = 5_000;
     static final long REFRESH_MS = 30_000;
-    /** Nearby players asked about first (the rest of the lookup is filled from the tab list). */
-    static final int NEARBY = 64;
-
-    /** The enabled module, for the tab list of addons. */
-    private static volatile LumoraBadgeModule active;
 
     private final Supplier<SocialClient> client;
     private final Supplier<WorldAccess> world;
-    /** The core's registry: the badge goes before the name; without it (tests) after the name like an addon icon. */
-    private final Supplier<dev.lumora.core.render.NameTagRegistry> nameTags;
+    private final LeadingMarks marks;
+    private final Supplier<ServerPlayers> players;
     BooleanSetting aboveHead;
     BooleanSetting tabList;
     BooleanSetting ranks;
     BooleanSetting own;
     BooleanSetting share;
-    private AddonContext context;
-    /** The name tag decorator, registered only while there is a badge to draw (no cost for the name tags otherwise). */
-    private Registration registration;
-    /** Players to draw the badge for (render thread reads, client thread replaces). */
-    private volatile Map<UUID, Rank> shown = Map.of();
-    private volatile UUID self;
-    private volatile Rank ownRank = Rank.USER;
+    /** Players with the badge, the own one too. */
+    private Map<UUID, Rank> shown = Map.of();
+    private UUID self;
     private Set<String> asked = Set.of();
     private long lastLookup;
     private boolean lookupRunning;
     private SocialClient synced;
     private int ticks;
 
-    public LumoraBadgeModule(Supplier<SocialClient> client, Supplier<WorldAccess> world) {
-        this(client, world, () -> null);
-    }
-
-    public LumoraBadgeModule(Supplier<SocialClient> client, Supplier<WorldAccess> world,
-                             Supplier<dev.lumora.core.render.NameTagRegistry> nameTags) {
+    /** @param players the list Lumora Social reads as well */
+    public LumoraBadgeModule(Supplier<SocialClient> client, Supplier<WorldAccess> world, LeadingMarks marks,
+            Supplier<ServerPlayers> players) {
         this.client = client;
         this.world = world;
-        this.nameTags = nameTags == null ? () -> null : nameTags;
+        this.marks = marks;
+        this.players = players;
     }
 
     @Override
@@ -101,54 +85,22 @@ public final class LumoraBadgeModule implements LumoraAddon {
         share = s.toggle("share", true).name(K + "setting.share").description(K + "setting.share.description")
                 .section(K + "section.privacy");
         share.onChange(v -> synced = null);
+        // a changed setting shows in the next tick
+        aboveHead.onChange(v -> ticks = 20);
+        tabList.onChange(v -> ticks = 20);
+        ranks.onChange(v -> ticks = 20);
+        own.onChange(v -> ticks = 20);
     }
 
     @Override
     public void onEnable(AddonContext context) {
-        this.context = context;
-        active = this;
         context.events().subscribe(ClientTickEvent.class, e -> tick());
         context.events().subscribe(WorldLeaveEvent.class, e -> reset());
     }
 
     @Override
     public void onDisable(AddonContext context) {
-        if (registration != null) {
-            registration.unregister();
-            registration = null;
-        }
-        this.context = null;
-        if (active == this) {
-            active = null;
-        }
         reset();
-    }
-
-    /** Render thread: the badge for {@code player} at {@code place}, if any. */
-    Optional<NameTags.Icon> icon(UUID player, NameTags.Place place) {
-        if (place == NameTags.Place.WORLD ? !aboveHead.get() : !tabList.get()) {
-            return Optional.empty();
-        }
-        Rank rank = rank(player);
-        return rank == null ? Optional.empty() : Optional.of(Ranks.withStar(ranks.get() ? rank : Rank.USER));
-    }
-
-    /** The rank of a player who has the badge now, or null for a player without it. */
-    private Rank rank(UUID player) {
-        return player.equals(self) ? own.get() ? ownRank : null : shown.get(player);
-    }
-
-    /**
-     * Only the rank symbol of {@code player}, for the tab list an addon draws: it has the star already. Empty without a
-     * rank or when the player does not want to see ranks there.
-     */
-    public static Optional<NameTags.Icon> tabListRank(UUID player) {
-        LumoraBadgeModule m = active;
-        if (m == null || player == null || !m.tabList.get() || !m.ranks.get()) {
-            return Optional.empty();
-        }
-        Rank rank = m.rank(player);
-        return rank == null ? Optional.empty() : Optional.ofNullable(Ranks.alone(rank));
     }
 
     public static final NameTags.Icon BADGE = new NameTags.Icon(FONT, GLYPH, COLOR, FALLBACK, "");
@@ -161,16 +113,12 @@ public final class LumoraBadgeModule implements LumoraAddon {
         ticks = 0;
         SocialClient c = client.get();
         if (c == null || c.status() != SocialClient.Status.ONLINE) {
-            if (!shown.isEmpty()) {
-                shown = Map.of();
-            }
             asked = Set.of();
             synced = null;
-            updateRegistration();
+            show(Map.of());
             return;
         }
         self = c.self() == null ? null : uuid(c.self().uuid);
-        ownRank = c.self() == null ? Rank.USER : c.self().rank;
         // the own choice "others see my badge" goes to the server after every login and on change
         if (synced != c) {
             synced = c;
@@ -191,43 +139,29 @@ public final class LumoraBadgeModule implements LumoraAddon {
         Map<UUID, Rank> next = new HashMap<>();
         for (String u : players) {
             if (c.isLumoraPlayer(u)) {
-                next.put(uuid(u), c.rankOf(u));
+                next.put(uuid(u), ranks.get() ? c.rankOf(u) : Rank.USER);
             }
         }
-        shown = next.isEmpty() ? Map.of() : Collections.unmodifiableMap(next);
-        updateRegistration();
+        if (own.get() && self != null) {
+            next.put(self, ranks.get() ? c.self().rank : Rank.USER);
+        }
+        show(next);
     }
 
-    /** Registers the decorator while a badge is to be drawn, removes it otherwise. */
-    private void updateRegistration() {
-        boolean need = !shown.isEmpty() || own.get() && self != null;
-        if (need && registration == null && context != null) {
-            dev.lumora.core.render.NameTagRegistry core = nameTags.get();
-            registration = core != null ? core.registerLeading(this::icon) : context.nameTags().register(this::icon);
-        } else if (!need && registration != null) {
-            registration.unregister();
-            registration = null;
-        }
+    private void show(Map<UUID, Rank> players) {
+        shown = players;
+        marks.badges(players, aboveHead.get(), tabList.get());
     }
 
     /** Players nearby first, then the tab list; dashless UUIDs, at most {@link Rules#LUMORA_LOOKUP_MAX}. */
     private Set<String> players() {
-        WorldAccess w = world.get();
-        if (w == null) {
-            return Set.of();
-        }
+        ServerPlayers server = players.get();
+        server.refresh(world.get());
         Set<String> out = new LinkedHashSet<>();
-        List<UUID> ids = new ArrayList<>();
-        for (WorldAccess.PlayerInfo p : w.players(NEARBY)) {
-            ids.add(p.id());
-        }
-        for (WorldAccess.TabEntry e : w.tabList()) {
-            ids.add(e.id());
-        }
         UUID me = self;
-        for (UUID id : ids) {
-            if (id == null || id.equals(me) || id.version() != 4) {
-                continue; // NPCs of servers use other UUID versions: no real players
+        for (UUID id : server.players()) {
+            if (id.equals(me)) {
+                continue;
             }
             String u = Rules.uuid(id.toString());
             if (u != null) {
@@ -241,12 +175,12 @@ public final class LumoraBadgeModule implements LumoraAddon {
     }
 
     void reset() {
-        shown = Map.of();
+        show(Map.of());
         asked = Set.of();
         lastLookup = 0;
     }
 
-    /** Players shown with the badge now (diagnostics, smoke test). */
+    /** Players shown with the badge now, the own one included (diagnostics, smoke test). */
     public int shownCount() {
         return shown.size();
     }

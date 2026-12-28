@@ -12,12 +12,15 @@ import java.io.File;
 /**
  * Generates the symbols of the Lumora ranks for the badge font, one 18x16 cell each (two empty columns keep a gap to the
  * star before it): bolt (LAC+), gem (Gremium), shield (Team), crown (Founder). Colors as in
- * {@code dev.lumora.social.model.Rank}, dark outline like the star.
- * <pre>java packaging/RankArt.java lumora-core/src/main/resources/assets/lumora/textures/font/ranks.png</pre>
+ * {@code dev.lumora.social.model.Rank}, dark outline like the star. A second file gets the hearts before the names of
+ * friends: the usual one, then one for each of {@code dev.lumora.social.Rules#COLORS}.
+ * <pre>java packaging/RankArt.java lumora-core/src/main/resources/assets/lumora/textures/font/{ranks,hearts}.png</pre>
  */
 public class RankArt {
     static final int W = 18, H = 16, GAP = 2, SS = 16;
     static final int[] COLORS = {0x3DD68C, 0x8B5CF6, 0xF2555A, 0xF5B342};
+    static final int[] HEARTS = {0xF472B6, 0x18B4CC, 0x4F7CFF, 0x8B5CF6, 0xEC4899, 0xF2555A, 0xF5B342, 0x3DD68C, 0x22C3A6, 0x98A1AD,
+            0xE8EAED};
     /** Outlines in a 16x16 cell. */
     static final double[][] SHAPES = {
             {9.6, 1.4, 3.2, 9, 7.2, 9, 6.0, 14.6, 12.8, 6.6, 8.6, 6.6},
@@ -27,9 +30,7 @@ public class RankArt {
     };
 
     public static void main(String[] args) throws Exception {
-        BufferedImage big = new BufferedImage(W * SHAPES.length * SS, H * SS, BufferedImage.TYPE_INT_ARGB);
-        Graphics2D g = big.createGraphics();
-        g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+        Path2D[] ranks = new Path2D[SHAPES.length];
         for (int i = 0; i < SHAPES.length; i++) {
             Path2D p = new Path2D.Double();
             double[] s = SHAPES[i];
@@ -38,18 +39,41 @@ public class RankArt {
                 p.lineTo(s[k], s[k + 1]);
             }
             p.closePath();
+            ranks[i] = p;
+        }
+        write(ranks, COLORS, new File(args[0]));
+        if (args.length > 1) {
+            Path2D heart = new Path2D.Double();
+            heart.moveTo(8, 14);
+            heart.curveTo(4.4, 11.2, 1.8, 8.8, 1.8, 5.8);
+            heart.curveTo(1.8, 1.8, 6.4, 1.2, 8, 4.6);
+            heart.curveTo(9.6, 1.2, 14.2, 1.8, 14.2, 5.8);
+            heart.curveTo(14.2, 8.8, 11.6, 11.2, 8, 14);
+            heart.closePath();
+            Path2D[] hearts = new Path2D[HEARTS.length];
+            java.util.Arrays.fill(hearts, heart);
+            write(hearts, HEARTS, new File(args[1]));
+        }
+    }
+
+    static void write(Path2D[] shapes, int[] colors, File file) throws Exception {
+        BufferedImage big = new BufferedImage(W * shapes.length * SS, H * SS, BufferedImage.TYPE_INT_ARGB);
+        Graphics2D g = big.createGraphics();
+        g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+        for (int i = 0; i < shapes.length; i++) {
+            Path2D p = shapes[i];
             g.setTransform(AffineTransform.getScaleInstance(SS, SS));
             g.translate(i * W + GAP, 0);
             g.setColor(new Color(0x14123A));
             g.setStroke(new BasicStroke(2.4f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
             g.draw(p);
-            Color c = new Color(COLORS[i]);
+            Color c = new Color(colors[i]);
             g.setPaint(new GradientPaint(0, 1, mix(c, Color.WHITE, 0.45), 0, 15, c));
             g.fill(p);
         }
         g.dispose();
         // average over the supersampled block, weighted by alpha
-        BufferedImage img = new BufferedImage(W * SHAPES.length, H, BufferedImage.TYPE_INT_ARGB);
+        BufferedImage img = new BufferedImage(W * shapes.length, H, BufferedImage.TYPE_INT_ARGB);
         for (int y = 0; y < H; y++) {
             for (int x = 0; x < img.getWidth(); x++) {
                 long a = 0, r = 0, gr = 0, b = 0;
@@ -66,7 +90,7 @@ public class RankArt {
                 }
             }
         }
-        ImageIO.write(img, "png", new File(args[0]));
+        ImageIO.write(img, "png", file);
     }
 
     static Color mix(Color a, Color b, double t) {

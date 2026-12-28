@@ -5,6 +5,8 @@ import com.google.gson.JsonObject;
 import javax.imageio.ImageIO;
 import java.awt.image.BufferedImage;
 import java.io.ByteArrayInputStream;
+import java.io.IOException;
+import java.io.InputStream;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -12,21 +14,45 @@ import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.Base64;
+import java.util.LinkedHashMap;
 import java.util.Map;
-import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
+import java.util.concurrent.ArrayBlockingQueue;
+import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.ThreadPoolExecutor;
+import java.util.concurrent.TimeUnit;
 
 /**
  * 8x8 skin faces (face plus hat layer, ARGB) of players, loaded from Mojang's official profile service
  * (sessionserver.mojang.com, then the texture from textures.minecraft.net). Only the public profile UUID is sent.
- * {@link #face} returns null until the face is loaded (callers draw a placeholder and redraw next frame). The game draws
- * the 64 pixels as small rectangles, so no texture API of any Minecraft version is needed.
+ * {@link #face} returns null until the face is loaded (callers draw a placeholder and ask again). Ask only for players on
+ * screen: every new one is a request to Mojang, which answers only some hundred in a minute.
  */
 public final class SkinFaces {
-    private static final int[] NONE = new int[0];
-    private static final Map<String, int[]> CACHE = new ConcurrentHashMap<>();
-    private static final ExecutorService LOADER = Executors.newFixedThreadPool(2, r -> {
+    private static final int KEPT = 512;
+    private static final int WAITING_MAX = 64;
+    private static final int PROFILE_MAX = 64 * 1024;
+    private static final int SKIN_MAX = 1024 * 1024;
+    /** Mojang did not answer or the player has no skin: asked again after this time. */
+    private static final long RETRY_MS = 10 * 60_000;
+    /** The tests must not ask Mojang. */
+    private static final boolean OFF = "off".equals(System.getProperty("lumora.skinFaces"));
+
+    /** {@code pixels} is null while loading and after a failure, {@code retryAt} 0 while loading. */
+    private record Face(int[] pixels, long retryAt) {
+    }
+
+    private static final Face LOADING = new Face(null, 0);
+    /** The ones used last stay. */
+    private static final Map<String, Face> CACHE = new LinkedHashMap<>(64, 0.75f, true) {
+        private static final long serialVersionUID = 1L;
+
+        @Override
+        protected boolean removeEldestEntry(Map.Entry<String, Face> eldest) {
+            return size() > KEPT;
+        }
+    };
+    private static final ThreadPoolExecutor LOADER = new ThreadPoolExecutor(2, 2, 30, TimeUnit.SECONDS,
+            new ArrayBlockingQueue<>(WAITING_MAX), r -> {
         Thread t = new Thread(r, "lumora-skin-faces");
         t.setDaemon(true);
         return t;
@@ -37,33 +63,55 @@ public final class SkinFaces {
     private SkinFaces() {
     }
 
-    /** 64 ARGB pixels (row by row) or null while loading / when the player has no skin. */
+    /** 64 ARGB pixels (row by row, always the same array for a face) or null while loading / when the player has no skin. */
     public static int[] face(String uuid) {
-        if (uuid == null) {
+        if (uuid == null || OFF) {
             return null;
         }
-        int[] f = CACHE.get(uuid);
-        if (f == null) {
-            if (CACHE.putIfAbsent(uuid, NONE) == null) {
-                LOADER.execute(() -> {
-                    int[] loaded = load(uuid);
-                    CACHE.put(uuid, loaded != null ? loaded : NONE);
-                });
+        synchronized (CACHE) {
+            Face f = CACHE.get(uuid);
+            if (f != null && (f.pixels != null || f == LOADING || System.currentTimeMillis() < f.retryAt)) {
+                return f.pixels;
             }
-            return null;
+            if (LOADER.getQueue().remainingCapacity() == 0) {
+                return null; // asked again as long as the player is on screen
+            }
+            CACHE.put(uuid, LOADING);
         }
-        return f.length == 64 ? f : null;
+        try {
+            LOADER.execute(() -> {
+                int[] loaded = load(uuid);
+                keep(uuid, new Face(loaded, loaded == null ? System.currentTimeMillis() + RETRY_MS : 0));
+            });
+        } catch (RejectedExecutionException full) {
+            keep(uuid, new Face(null, 1));
+        }
+        return null;
+    }
+
+    private static void keep(String uuid, Face f) {
+        synchronized (CACHE) {
+            CACHE.put(uuid, f);
+        }
+    }
+
+    /** The body of an answer, or null if it is no success or too large. */
+    private static byte[] get(URI uri, int max) throws IOException, InterruptedException {
+        HttpResponse<InputStream> r = HTTP.send(HttpRequest.newBuilder(uri).timeout(Duration.ofSeconds(10)).build(),
+                HttpResponse.BodyHandlers.ofInputStream());
+        try (InputStream in = r.body()) {
+            byte[] b = r.statusCode() == 200 ? in.readNBytes(max + 1) : null;
+            return b == null || b.length > max ? null : b;
+        }
     }
 
     static int[] load(String uuid) {
         try {
-            HttpResponse<String> profile = HTTP.send(HttpRequest.newBuilder(
-                            URI.create("https://sessionserver.mojang.com/session/minecraft/profile/" + uuid))
-                    .timeout(Duration.ofSeconds(10)).build(), HttpResponse.BodyHandlers.ofString());
-            if (profile.statusCode() != 200) {
+            byte[] profile = get(URI.create("https://sessionserver.mojang.com/session/minecraft/profile/" + uuid), PROFILE_MAX);
+            if (profile == null) {
                 return null;
             }
-            JsonObject p = Js.object(profile.body());
+            JsonObject p = Js.object(new String(profile, StandardCharsets.UTF_8));
             String value = p.getAsJsonArray("properties").get(0).getAsJsonObject().get("value").getAsString();
             JsonObject tex = Js.object(new String(Base64.getDecoder().decode(value), StandardCharsets.UTF_8));
             String url = tex.getAsJsonObject("textures").getAsJsonObject("SKIN").get("url").getAsString().replace("http://", "https://");
@@ -71,9 +119,8 @@ public final class SkinFaces {
             if (!"textures.minecraft.net".equals(skinUri.getHost())) {
                 return null;
             }
-            HttpResponse<byte[]> skin = HTTP.send(HttpRequest.newBuilder(skinUri).timeout(Duration.ofSeconds(10)).build(),
-                    HttpResponse.BodyHandlers.ofByteArray());
-            BufferedImage s = ImageIO.read(new ByteArrayInputStream(skin.body()));
+            byte[] skin = get(skinUri, SKIN_MAX);
+            BufferedImage s = skin == null ? null : ImageIO.read(new ByteArrayInputStream(skin));
             return s == null || s.getWidth() < 64 ? null : crop(s);
         } catch (Exception e) {
             return null;

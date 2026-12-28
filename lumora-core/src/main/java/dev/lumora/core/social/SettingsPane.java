@@ -1,0 +1,310 @@
+package dev.lumora.core.social;
+
+import dev.lumora.api.render.HudGraphics;
+import dev.lumora.core.chat.emoji.EmojiPanel;
+import dev.lumora.core.chat.emoji.EmojiRegistry;
+import dev.lumora.core.theme.LumoraTheme;
+import dev.lumora.core.ui.PopupMenu;
+import dev.lumora.social.Rules;
+import dev.lumora.social.SocialClient;
+import dev.lumora.social.model.Privacy;
+import dev.lumora.social.model.Profile;
+import dev.lumora.social.model.StatusText;
+
+import java.time.LocalDate;
+import java.time.ZoneId;
+import java.util.List;
+
+/** The own status and text, and who may see or do what. Only levels the server offers for something are shown. */
+final class SettingsPane {
+    private static final int ROW = 17;
+    /** How long a status text stays; 0 = until it is changed, -1 = until midnight. */
+    private static final long[] DURATIONS = {0, 30 * 60_000L, 60 * 60_000L, 4 * 60 * 60_000L, -1};
+
+    private final SocialUi ui;
+    private final TextInput text = new TextInput(Rules.STATUS_TEXT_MAX);
+    private String emoji = "";
+    private int duration;
+    /** The status text the fields show; read again when another device changed it. */
+    private StatusText shown;
+    private boolean read;
+    /** Until when it stays, in words. */
+    private String until = "";
+    private boolean privacyTab;
+    private double scroll;
+    private EmojiPanel panel;
+    private int panelX, panelY;
+    private int x1, y1, x2, y2;
+
+    SettingsPane(SocialUi ui) {
+        this.ui = ui;
+        text.enter = this::save;
+    }
+
+    void render(HudGraphics g, SocialClient c, int x, int y, int w, int h) {
+        g.card(x, y, w, h, 4, SocialUi.SURFACE, SocialUi.BORDER);
+        int half = (w - 12) / 2;
+        tab(g, ui.t("settings.status"), !privacyTab, x + 4, y + 3, half, () -> privacyTab = false);
+        tab(g, ui.t("settings.privacy"), privacyTab, x + 8 + half, y + 3, half, () -> privacyTab = true);
+        g.fill(x + 1, y + 19, x + w - 1, y + 20, SocialUi.BORDER);
+        x1 = x + 1;
+        y1 = y + 20;
+        x2 = x + w - 1;
+        y2 = y + h - 1;
+        ui.clip(g, x1, y1, x2, y2);
+        int start = y1 + 3 - (int) scroll;
+        int end = privacyTab ? privacy(g, c, x, start, w) : status(g, c, x, start, w);
+        ui.unclip(g);
+        scroll = Math.max(0, Math.min(Math.max(0, end - start + 6 - (y2 - y1)), scroll));
+        if (panel != null) {
+            int pw = Math.min(panel.width(), w - 8);
+            int ph = Math.min(panel.height(), h - 24);
+            panelX = x + (w - pw) / 2;
+            panelY = y + h - ph - 2;
+            ui.hit(panelX, panelY, panelX + pw, panelY + ph,
+                    () -> panel.mouseClicked((int) ui.clickX - panelX, (int) ui.clickY - panelY, 0));
+            g.card(panelX - 1, panelY - 1, pw + 2, ph + 2, 3, SocialUi.BG, LumoraTheme.accent());
+            panel.resized(pw, ph);
+            g.push();
+            g.translate(panelX, panelY);
+            panel.render(g, ui.mx - panelX, ui.my - panelY);
+            g.pop();
+        }
+    }
+
+    private void tab(HudGraphics g, String label, boolean chosen, int x, int y, int w, Runnable action) {
+        String s = SocialUi.fit(g, label, w - 4, false);
+        g.text(s, x + (w - g.textWidth(s)) / 2, y + 4, chosen || ui.over(x, y, w, 15) ? SocialUi.TEXT : SocialUi.MUTED, false);
+        if (chosen) {
+            g.fill(x + 4, y + 14, x + w - 4, y + 15, LumoraTheme.accent());
+        }
+        ui.hit(x, y, x + w, y + 15, () -> {
+            action.run();
+            scroll = 0;
+            panel = null;
+        });
+    }
+
+    // ------------------------------------------------------------------ status
+
+    private int status(HudGraphics g, SocialClient c, int x, int yy, int w) {
+        yy = SocialUi.section(g, ui.t("status.mode"), x, yy);
+        String now = c.presenceMode();
+        int bw = (w - 18) / 2;
+        mode(g, c, "online", ui.t("status.online"), SocialUi.OK, now, x + 6, yy, bw);
+        mode(g, c, "away", ui.t("status.away"), SocialUi.WARN, now, x + 12 + bw, yy, bw);
+        mode(g, c, "busy", ui.t("status.busy"), SocialUi.FAIL, now, x + 6, yy + 18, bw);
+        mode(g, c, "invisible", ui.t("status.invisible"), SocialUi.DIM, now, x + 12 + bw, yy + 18, bw);
+        yy += 38;
+        if (!c.can("status")) {
+            return yy;
+        }
+        yy = SocialUi.section(g, ui.t("status.text"), x, yy);
+        StatusText own = c.ownStatusText();
+        if (own != null && !own.visible(System.currentTimeMillis())) {
+            own = null;
+        }
+        if (!read || !java.util.Objects.equals(own, shown)) {
+            read = true;
+            shown = own;
+            text.set(own == null ? "" : own.text);
+            emoji = own == null ? "" : own.emoji;
+            duration = 0;
+            until = own == null || own.until == 0 ? "" : ui.t("status.until", ui.texts.time(Long.toString(own.until)));
+        }
+        boolean muted = SocialUi.muted(c);
+        if (muted) {
+            yy = ui.paragraph(g, ui.mutedText(c), x + 6, yy, w - 12, SocialUi.WARN) + 2;
+        } else {
+            boolean hover = ui.over(x + 6, yy, 18, 16);
+            g.card(x + 6, yy, 18, 16, 3, hover ? SocialUi.SELECTED : SocialUi.SURFACE_2, SocialUi.BORDER);
+            if (!ui.emoji(g, emoji, x + 9, yy + 2, 12)) {
+                g.text("☺", x + 11, yy + 4, SocialUi.MUTED, false);
+            }
+            ui.hit(x + 6, yy, x + 24, yy + 16, this::emojis);
+            ui.field(g, text, x + 27, yy, w - 33, 16, ui.t("status.text.hint"));
+            yy += 20;
+            yy = SocialUi.section(g, ui.t("status.duration"), x, yy);
+            int cx = x + 6;
+            for (int i = 0; i < DURATIONS.length; i++) {
+                String label = duration(i);
+                int lw = g.textWidth(label) + 8;
+                if (cx > x + 6 && cx + lw > x + w - 6) {
+                    cx = x + 6;
+                    yy += 15;
+                }
+                int index = i;
+                ui.button(g, cx, yy, Math.min(lw, w - 12), 13, label, duration == i ? SocialUi.SELECTED : SocialUi.SURFACE_2,
+                        SocialUi.TEXT, () -> duration = index);
+                cx += lw + 3;
+            }
+            yy += 18;
+            ui.button(g, x + 6, yy, bw, 14, ui.t("save"), LumoraTheme.accent(), 0xFF070B14, this::save);
+        }
+        if (own != null) {
+            ui.button(g, muted ? x + 6 : x + 12 + bw, yy, bw, 14, ui.t("status.clear"), SocialUi.SURFACE_2, SocialUi.TEXT, () -> {
+                read = false;
+                ui.run(c.setStatusText("", "", 0), null);
+            });
+        }
+        yy += 18;
+        if (own != null && own.until > 0) {
+            yy = ui.paragraph(g, until, x + 6, yy, w - 12, SocialUi.MUTED) + 2;
+        }
+        return yy;
+    }
+
+    private String duration(int index) {
+        return switch (index) {
+            case 0 -> ui.t("status.duration.stays");
+            case 1 -> ui.t("status.duration.half_hour");
+            case 2 -> ui.t("status.duration.hour");
+            case 3 -> ui.t("status.duration.four_hours");
+            default -> ui.t("status.duration.today");
+        };
+    }
+
+    private void mode(HudGraphics g, SocialClient c, String mode, String label, int color, String now, int x, int y, int w) {
+        ui.button(g, x, y, w, 15, label, mode.equals(now) ? SocialUi.SELECTED : SocialUi.SURFACE_2, SocialUi.TEXT,
+                () -> ui.run(c.setPresenceMode(mode), null));
+        g.fill(x + 5, y + 6, x + 8, y + 9, color);
+    }
+
+    private void emojis() {
+        EmojiRegistry r = ui.social.emojis();
+        if (panel != null || r == null) {
+            panel = null;
+            return;
+        }
+        panel = new EmojiPanel(r, List::of, e -> {
+            emoji = e.name().equals(emoji) ? "" : e.name();
+            panel = null;
+        }, ui.social::emojiText, 9);
+    }
+
+    private void save() {
+        SocialClient c = ui.social.client();
+        ui.focus(null);
+        long until = DURATIONS[duration];
+        if (until > 0) {
+            until += System.currentTimeMillis();
+        } else if (until < 0) {
+            until = LocalDate.now().plusDays(1).atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli();
+        }
+        ui.run(c.setStatusText(text.value(), emoji, until), ui.t("status.saved"));
+    }
+
+    // ------------------------------------------------------------------ privacy
+
+    /** The name of a privacy setting in the language of the player. */
+    String name(Privacy.Key key) {
+        return switch (key) {
+            case REQUESTS -> ui.t("privacy.requests");
+            case MESSAGES -> ui.t("privacy.messages");
+            case GROUPS -> ui.t("privacy.groups");
+            case ONLINE -> ui.t("privacy.online");
+            case LAST_SEEN -> ui.t("privacy.last_seen");
+            case ACTIVITY -> ui.t("privacy.activity");
+            case SERVER -> ui.t("privacy.server");
+            case STATUS_TEXT -> ui.t("privacy.status_text");
+            case PARTY -> ui.t("privacy.party");
+            case PROFILE -> ui.t("privacy.profile");
+            case FRIEND_LIST -> ui.t("privacy.friend_list");
+            case SEARCH -> ui.t("privacy.search");
+        };
+    }
+
+    private String name(Privacy.Level level) {
+        return switch (level) {
+            case EVERYONE -> ui.t("privacy.level.everyone");
+            case FRIENDS_OF_FRIENDS -> ui.t("privacy.level.friends_of_friends");
+            case FRIENDS -> ui.t("privacy.level.friends");
+            case NOBODY -> ui.t("privacy.level.nobody");
+        };
+    }
+
+    private int privacy(HudGraphics g, SocialClient c, int x, int yy, int w) {
+        Privacy p = c.privacy();
+        if (p == null) { // a server without levels knows this one setting
+            Privacy.Level now = Privacy.Level.of(c.requestPolicy());
+            level(g, Privacy.Key.REQUESTS, now, x, yy, w, l -> ui.run(c.setRequestPolicy(l.id), null));
+            yy = ui.paragraph(g, ui.t("privacy.old_server"), x + 6, yy + ROW + 2, w - 12, SocialUi.MUTED);
+            return blocked(g, c, x, yy + 4, w);
+        }
+        yy = ui.paragraph(g, ui.t("privacy.hint"), x + 6, yy + 2, w - 12, SocialUi.MUTED) + 3;
+        for (Privacy.Key key : Privacy.Key.values()) {
+            level(g, key, p.level(key), x, yy, w, l -> ui.run(c.setPrivacy(key, l), null));
+            yy += ROW;
+        }
+        yy = SocialUi.section(g, ui.t("privacy.exceptions"), x, yy + 4);
+        if (p.exceptions.isEmpty()) {
+            yy = ui.paragraph(g, ui.t("privacy.exceptions.none"), x + 6, yy, w - 12, SocialUi.MUTED);
+        }
+        for (Privacy.Rule r : p.exceptions) {
+            if (yy + ROW > y1 && yy < y2) {
+                Faces.draw(g, r.profile().uuid, r.profile().name, x + 6, yy + 1, 14);
+                int nameW = (w - 60) / 2;
+                g.text(SocialUi.fit(g, r.profile().name, nameW, false), x + 24, yy + 4, SocialUi.TEXT, false);
+                String rule = (r.allow() ? ui.t("privacy.rule.allow") : ui.t("privacy.rule.deny")) + " · " + name(r.key());
+                SocialUi.small(g, SocialUi.fit(g, rule, w - 48 - nameW, true), x + 28 + nameW, yy + 5, r.allow() ? SocialUi.OK
+                        : SocialUi.FAIL);
+                ui.button(g, x + w - 19, yy + 2, 12, 12, "✖", SocialUi.SURFACE_2, SocialUi.MUTED,
+                        () -> ui.run(c.setPrivacyException(r.profile().uuid, r.key(), null), null));
+            }
+            yy += ROW;
+        }
+        yy = blocked(g, c, x, yy + 4, w);
+        ui.danger(g, x + 6, yy + 4, w - 12, 14, "privacy.reset", ui.t("privacy.reset"), ui.t("privacy.reset.confirm"),
+                () -> ui.run(c.resetPrivacy(), ui.t("privacy.reset.done")));
+        return yy + 22;
+    }
+
+    private void level(HudGraphics g, Privacy.Key key, Privacy.Level now, int x, int y, int w,
+            java.util.function.Consumer<Privacy.Level> pick) {
+        int bw = Math.min(110, (w - 16) / 2);
+        SocialUi.small(g, SocialUi.fit(g, name(key), w - 18 - bw, true), x + 6, y + 5, SocialUi.TEXT);
+        ui.button(g, x + w - 6 - bw, y + 1, bw, 14, name(now), SocialUi.SURFACE_2, SocialUi.TEXT, () -> {
+            PopupMenu m = new PopupMenu(x + w - 6 - bw, (int) ui.clickY).add(PopupMenu.Item.header(name(key)));
+            for (Privacy.Level l : key.levels) {
+                m.add(PopupMenu.Item.choice(name(l), l == now, 0, () -> pick.accept(l)));
+            }
+            ui.menu = m;
+        });
+    }
+
+    private int blocked(HudGraphics g, SocialClient c, int x, int yy, int w) {
+        List<Profile> blocked = c.blocked();
+        if (blocked.isEmpty()) {
+            return yy;
+        }
+        yy = SocialUi.section(g, ui.t("privacy.blocked"), x, yy);
+        for (Profile p : blocked) {
+            if (yy + ROW > y1 && yy < y2) {
+                Faces.draw(g, p.uuid, p.name, x + 6, yy + 1, 14);
+                int bw = Math.min(80, w / 2 - 12);
+                g.text(SocialUi.fit(g, p.name, w - 36 - bw, false), x + 24, yy + 4, SocialUi.TEXT, false);
+                ui.button(g, x + w - 6 - bw, yy + 1, bw, 13, ui.t("friend.unblock"), SocialUi.SURFACE_2, SocialUi.TEXT,
+                        () -> ui.run(c.unblock(p.uuid), null));
+            }
+            yy += ROW;
+        }
+        return yy;
+    }
+
+    // ------------------------------------------------------------------ input
+
+    void scrolled(double x, double y, double delta) {
+        if (panel != null && x >= panelX && y >= panelY) {
+            panel.mouseScrolled((int) x - panelX, (int) y - panelY, delta);
+        } else if (x >= x1 && x < x2 && y >= y1 && y < y2) {
+            scroll -= delta * ROW;
+        }
+    }
+
+    /** Escape: true if there was something to end here. */
+    boolean back() {
+        boolean was = panel != null;
+        panel = null;
+        return was;
+    }
+}

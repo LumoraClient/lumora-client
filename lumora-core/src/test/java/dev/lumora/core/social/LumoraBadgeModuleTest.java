@@ -21,7 +21,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class LumoraBadgeModuleTest {
     @Test
     void ownBadgeAndBothPlacesAreOnByDefault() {
-        LumoraBadgeModule m = new LumoraBadgeModule(() -> null, () -> null);
+        LeadingMarks marks = new LeadingMarks(() -> null);
+        LumoraBadgeModule m = new LumoraBadgeModule(() -> null, () -> null, marks, ServerPlayers::new);
         m.settings(new SettingsGroup("test."));
         assertTrue(m.own.get(), "players see their own badge without looking for the setting");
         assertTrue(m.aboveHead.get());
@@ -29,7 +30,7 @@ class LumoraBadgeModuleTest {
         assertTrue(m.ranks.get());
         assertTrue(m.share.get());
         // nobody known yet (not connected): no badge for a stranger
-        assertTrue(m.icon(UUID.randomUUID(), NameTags.Place.TAB_LIST).isEmpty());
+        assertTrue(marks.icon(UUID.randomUUID(), NameTags.Place.TAB_LIST).isEmpty());
     }
 
     @Test
@@ -59,6 +60,10 @@ class LumoraBadgeModuleTest {
                     .forEach(p -> p.getAsJsonObject().getAsJsonArray("chars").forEach(c -> s.append(c.getAsString())));
             chars = s.toString();
         }
+        for (int color : dev.lumora.social.Rules.COLORS) {
+            assertTrue(chars.contains(LeadingMarks.heart(color).glyph()), Integer.toHexString(color));
+        }
+        assertTrue(chars.contains(LeadingMarks.heart(LeadingMarks.NO_COLOR).glyph()));
         for (Rank r : Rank.values()) {
             for (char c : Ranks.withStar(r).glyph().toCharArray()) {
                 assertTrue(chars.indexOf(c) >= 0, r + " needs U+" + Integer.toHexString(c));

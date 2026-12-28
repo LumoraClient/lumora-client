@@ -70,6 +70,18 @@ public final class FriendMeta {
         return new FriendMeta(favorite, pinned, p, color, folders);
     }
 
+    /** The fields in which {@code to} differs from this. */
+    public JsonObject changes(FriendMeta to) {
+        JsonObject o = new JsonObject();
+        JsonObject before = json();
+        to.json().entrySet().forEach(e -> {
+            if (!e.getValue().equals(before.get(e.getKey()))) {
+                o.add(e.getKey(), e.getValue());
+            }
+        });
+        return o;
+    }
+
     /** Whether nothing is set, so that nothing has to be stored. */
     public boolean isEmpty() {
         return equals(NONE);

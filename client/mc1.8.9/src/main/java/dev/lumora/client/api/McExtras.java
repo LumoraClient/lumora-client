@@ -581,6 +581,15 @@ final class McExtras implements GameExtras {
     }
 
     @Override
+    public long pointer() {
+        int buttons = 0;
+        for (int i = 0; i < 5; i++) {
+            buttons |= org.lwjgl.input.Mouse.isButtonDown(i) ? 1 << i : 0;
+        }
+        return GameExtras.pointer(org.lwjgl.input.Mouse.getX(), org.lwjgl.input.Mouse.getY(), buttons);
+    }
+
+    @Override
     public void openChat(String text) {
         mc().setScreen(new net.minecraft.client.gui.screen.ChatScreen(text));
     }

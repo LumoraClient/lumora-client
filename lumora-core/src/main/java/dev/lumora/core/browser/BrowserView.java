@@ -7,7 +7,7 @@ import dev.lumora.api.render.TextureRef;
 import dev.lumora.api.screen.AddonView;
 import dev.lumora.core.Platform;
 import dev.lumora.core.social.GameSession;
-import dev.lumora.core.social.SocialView;
+import dev.lumora.core.social.Faces;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -347,7 +347,7 @@ abstract class BrowserView implements AddonView {
         int w = Math.max(g.textWidth(name), g.textWidth(status)) + 40;
         int x = right - w;
         g.card(x, y, w, 26, 5, SURFACE, BORDER);
-        SocialView.face(g, uuid, name, x + 5, y + 5, 16);
+        Faces.draw(g, uuid, name, x + 5, y + 5, 16);
         g.text(name, x + 26, y + 4, TEXT, false);
         g.text(status, x + 26, y + 14, premium ? OK : WARN, false);
     }

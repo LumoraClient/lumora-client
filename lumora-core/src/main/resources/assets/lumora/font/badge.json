@@ -17,6 +17,15 @@
       "chars": [
         "\uE001\uE002\uE003\uE004"
       ]
+    },
+    {
+      "type": "bitmap",
+      "file": "lumora:font/hearts.png",
+      "ascent": 7,
+      "height": 8,
+      "chars": [
+        "\uE010\uE011\uE012\uE013\uE014\uE015\uE016\uE017\uE018\uE019\uE01A"
+      ]
     }
   ]
 }

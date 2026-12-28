@@ -119,7 +119,7 @@ public final class LumoraClient implements ClientEntrypoint {
             return true;
         }
         if (button.id == SOCIAL_BUTTON_ID) {
-            MinecraftClient.getInstance().setScreen(new dev.lumora.client.gui.SocialScreen(screen));
+            MinecraftClient.getInstance().setScreen(dev.lumora.client.gui.SocialScreen.create(screen));
             return true;
         }
         if (button.id != HUB_BUTTON_ID) {

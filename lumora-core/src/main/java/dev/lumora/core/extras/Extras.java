@@ -35,6 +35,7 @@ public final class Extras {
      */
     public static List<AddonCandidate> candidates(Platform platform, java.util.function.Supplier<dev.lumora.core.social.LumoraSocial> social,
                                                   java.util.function.Supplier<dev.lumora.core.render.NameTagRegistry> nameTags) {
+        dev.lumora.core.social.LeadingMarks marks = new dev.lumora.core.social.LeadingMarks(nameTags);
         return List.of(
                 AddonCandidate.of(LumoraCore.builtInDescriptor("lumora-info", "Info Widgets",
                         "Potion effects, item counter, compass, memory, day, resource packs, combo", InfoWidgetsModule.class),
@@ -119,7 +120,20 @@ public final class Extras {
                         () -> new dev.lumora.core.social.LumoraBadgeModule(() -> {
                             dev.lumora.core.social.LumoraSocial ls = social.get();
                             return ls == null ? null : ls.client();
-                        }, () -> platform == null ? null : platform.world(), nameTags)),
+                        }, () -> platform == null ? null : platform.world(), marks, () -> social.get().serverPlayers())),
+                AddonCandidate.of(LumoraCore.builtInDescriptor(dev.lumora.core.social.FriendMarksModule.ID, "Friend Marks",
+                        "A heart in the friend's color in front of the names of friends on this server, "
+                                + "above their heads and in the tab list",
+                        dev.lumora.core.social.FriendMarksModule.class),
+                        () -> new dev.lumora.core.social.FriendMarksModule(social, marks)),
+                AddonCandidate.of(LumoraCore.builtInDescriptor(FriendsHudModule.ID, "Friends HUD",
+                        "Which friends are online and what they are doing, as a widget; click one with the chat open to write to him",
+                        FriendsHudModule.class),
+                        () -> new FriendsHudModule(platform, social)),
+                AddonCandidate.of(LumoraCore.builtInDescriptor(dev.lumora.core.social.AfkModule.ID, "AFK",
+                        "Friends see when nobody has touched the game for some minutes",
+                        dev.lumora.core.social.AfkModule.class),
+                        () -> new dev.lumora.core.social.AfkModule(platform, social)),
                 AddonCandidate.of(LumoraCore.builtInDescriptor(NameTagsModule.ID, "Name Tags",
                         "Show your own name tag in third person, text shadow and the background box of name tags",
                         NameTagsModule.class),

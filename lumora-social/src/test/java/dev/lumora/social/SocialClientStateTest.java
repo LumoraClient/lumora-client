@@ -1,0 +1,89 @@
+package dev.lumora.social;
+
+import com.google.gson.JsonNull;
+import com.google.gson.JsonObject;
+import dev.lumora.social.model.Friend;
+import dev.lumora.social.model.FriendMeta;
+import dev.lumora.social.model.FriendMetas;
+import dev.lumora.social.model.Presence;
+import dev.lumora.social.model.Privacy;
+import dev.lumora.social.model.Profile;
+import org.junit.jupiter.api.Test;
+
+import java.net.URI;
+import java.util.List;
+import java.util.Map;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+/** What the client keeps of the messages of old and new servers; without a connection. */
+class SocialClientStateTest {
+    private static final Profile ME = new Profile("99999999999949999999999999999999", "Me");
+    private static final Profile ALEX = new Profile("11111111111141118111111111111111", "Alex");
+    private static final Presence MENU = new Presence(Presence.State.MENU, "", "26.3");
+
+    private final SocialClient client = new SocialClient(URI.create("ws://127.0.0.1:1/"), new SocialClient.Identity() {
+        @Override
+        public Profile profile() {
+            return ME;
+        }
+
+        @Override
+        public void join(String serverId) {
+            throw new AssertionError("no login in this test");
+        }
+    }, "game", "26.3", MENU); // never started
+
+    private void receive(JsonObject o) throws Exception {
+        var handle = SocialClient.class.getDeclaredMethod("handle", String.class);
+        handle.setAccessible(true);
+        handle.invoke(client, o.toString());
+    }
+
+    private static Js.Obj welcome() {
+        return Js.op("welcome").put("self", ME.json()).put("friends", Js.array(List.of(new Friend(ALEX, MENU, 1)), Friend::json));
+    }
+
+    @Test
+    void anOldServerKnowsNothingOfPhaseTwo() throws Exception {
+        receive(welcome().json());
+        assertFalse(client.can("privacy") || client.can("friend.meta") || client.can("status") || client.can("report"));
+        assertNull(client.privacy());
+        assertSame(FriendMeta.NONE, client.metas().of(ALEX.uuid));
+        assertEquals("online", client.friend(ALEX.uuid).presence.mode);
+        assertEquals(0, client.friend(ALEX.uuid).lastSeen);
+    }
+
+    @Test
+    void pushesChangeOnlyWhatTheyName() throws Exception {
+        receive(welcome().put("caps", Js.array(List.of("privacy", "friend.meta", "status", "report"), Js::prim)).json());
+        assertTrue(client.can("privacy") && client.can("friend.meta") && client.can("status") && client.can("report"));
+        long before = client.revision();
+        List<Friend> friends = client.friends();
+        assertSame(friends, client.friends(), "the same list until something changes");
+        receive(FriendMetas.push(true, Map.of(ALEX.uuid, new FriendMeta(true, false, 1024, 0, List.of())), List.of()));
+        assertTrue(client.revision() > before);
+        assertTrue(client.metas().of(ALEX.uuid).favorite);
+        JsonObject gone = new JsonObject();
+        gone.add(ALEX.uuid, JsonNull.INSTANCE);
+        receive(Js.op("friend.meta").put("friends", gone).json());
+        assertFalse(client.metas().of(ALEX.uuid).favorite);
+
+        receive(Privacy.STANDARD.json());
+        assertNotNull(client.privacy());
+        receive(Js.op("presence").put("uuid", ALEX.uuid).put("presence", Presence.OFFLINE.json()).put("lastSeen", 5_000L).json());
+        assertEquals(5_000, client.friend(ALEX.uuid).lastSeen);
+        assertFalse(client.friend(ALEX.uuid).presence.online());
+        receive(Js.op("presence").put("uuid", ALEX.uuid).put("presence", MENU.json()).json());
+        assertEquals(5_000, client.friend(ALEX.uuid).lastSeen, "not named: stays");
+
+        receive(welcome().json());
+        assertFalse(client.can("privacy"), "another server");
+        assertNull(client.privacy());
+    }
+}

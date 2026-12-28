@@ -123,6 +123,11 @@ public final class ViewManager {
         return menus.containsKey(addon);
     }
 
+    /** One of the core's own views, guarded like those of addons: a failure is logged once and does not end the game. */
+    public AddonView guarded(String name, AddonView view) {
+        return new Tracked(name, view, new ArrayDeque<>(), log);
+    }
+
     /** Opens the main menu of {@code addon} (client thread); false if it has none or it failed. */
     public boolean openMenu(String addon) {
         Runnable menu = menus.get(addon);

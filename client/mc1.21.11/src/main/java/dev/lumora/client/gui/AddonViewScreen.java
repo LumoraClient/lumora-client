@@ -123,7 +123,11 @@ public final class AddonViewScreen extends Screen {
 
     @Override
     public boolean charTyped(CharacterEvent e) {
-        return Character.isBmpCodePoint(e.codepoint()) && view.charTyped((char) e.codepoint());
+        boolean used = false;
+        for (char c : Character.toChars(e.codepoint())) { // an emoji is two characters
+            used |= view.charTyped(c);
+        }
+        return used;
     }
 
     @Override

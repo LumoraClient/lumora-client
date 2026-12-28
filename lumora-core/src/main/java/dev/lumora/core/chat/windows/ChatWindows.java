@@ -7,6 +7,7 @@ import dev.lumora.core.chat.preview.HoverCard;
 import dev.lumora.core.chat.preview.LinkAt;
 import dev.lumora.core.chat.text.ClickInfo;
 import dev.lumora.core.theme.LumoraTheme;
+import dev.lumora.core.ui.PopupMenu;
 
 import java.util.ArrayList;
 import java.util.HashMap;
