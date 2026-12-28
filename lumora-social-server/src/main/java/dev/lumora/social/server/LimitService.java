@@ -23,10 +23,11 @@ final class LimitService {
 
     enum Limit {
         // never above the constants: clients cut there, and the columns of the database are no longer
+        // friends: a new order of all of them has to fit into a frame of WsServer
         MESSAGE_LENGTH("messages.length.max", Rules.MESSAGE_MAX, 20, Rules.MESSAGE_MAX),
         GROUP_NAME("groups.name.max", Rules.GROUP_NAME_MAX, 3, Rules.GROUP_NAME_MAX),
         GROUP_DESCRIPTION("groups.description.max", Rules.GROUP_DESCRIPTION_MAX, 0, Rules.GROUP_DESCRIPTION_MAX),
-        FRIENDS("friends.max", Rules.FRIENDS_MAX, 1, 2000),
+        FRIENDS("friends.max", Rules.FRIENDS_MAX, 1, 1800),
         FRIEND_REQUESTS("friends.requests.max", 20, 1, 500),
         FRIEND_REQUESTS_INCOMING("friends.requests.incoming.max", 50, 1, 500),
         FOLDERS("friends.folders.max", Rules.FOLDERS_MAX, 0, Rules.FOLDERS_MAX),
@@ -49,6 +50,8 @@ final class LimitService {
         RATE_CHANGES("rate.friends.changes", 60, 1, 600, MINUTE, "rate.changes"),
         RATE_BLOCKS("rate.friends.blocks", 30, 1, 600, MINUTE, "rate.changes"),
         RATE_SORTING("rate.friends.sorting", 240, 10, 2400, MINUTE, "rate.changes"),
+        /** Changes every friend at once. Clients need it only if there is no room left between two. */
+        RATE_ORDER("rate.friends.order", 10, 1, 60, MINUTE, "rate.changes"),
         RATE_CARDS("rate.friends.cards", 60, 1, 600, MINUTE, "rate.queries"),
         RATE_GROUPS("rate.groups.new", 5, 1, 200, 10 * MINUTE, "rate.groups"),
         RATE_GROUP_CHANGES("rate.groups.changes", 60, 1, 600, MINUTE, "rate.changes"),

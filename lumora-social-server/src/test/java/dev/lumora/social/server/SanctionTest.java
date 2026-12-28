@@ -3,9 +3,11 @@ package dev.lumora.social.server;
 import com.google.gson.JsonObject;
 import dev.lumora.social.Conv;
 import dev.lumora.social.Js;
+import dev.lumora.social.model.Profile;
 import org.junit.jupiter.api.Test;
 
 import java.io.IOException;
+import java.nio.file.Files;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -104,6 +106,40 @@ class SanctionTest extends ServerFixture {
         assertEquals("ban", Js.list(me, "sanctions", s -> Js.str(s, "kind", "")).get(0), "still an account with rights");
         assertTrue(api.lift(MOD.uuid, id));
         login(TOBY);
+    }
+
+    /** What the administrator does with --ban while the server runs. */
+    void lockOut(Profile p) throws Exception {
+        Files.writeString(data.resolve("banned.json"), "{\"" + p.uuid + "\": \"\"}");
+    }
+
+    /** For friends a ban looks like the end of the connection, also with clients that know only the presence. */
+    @Test
+    void friendsSeeABannedPlayerGoOffline() throws Exception {
+        startWithModerator();
+        for (Profile banned : List.of(TOBY, SARAH)) {
+            RawClient player = login(banned);
+            RawClient old = login(MAX);
+            befriend(player, banned, old, MAX);
+            try (RawClient modern = RawClient.login(server.port(), MAX, List.of("status"))) {
+                player.ok("{\"op\":\"privacy.set\",\"key\":\"last_seen\",\"level\":\"nobody\"}");
+                player.ok("{\"op\":\"presence\",\"presence\":{\"state\":\"MULTIPLAYER\",\"detail\":\"mc.example.org\"}}");
+                for (RawClient c : List.of(old, modern)) {
+                    awaitLast(c, "presence", o -> "MULTIPLAYER".equals(Js.str(Js.obj(o, "presence"), "state", "")));
+                }
+                if (banned == TOBY) {
+                    punish("ban", 0);
+                } else {
+                    lockOut(banned);
+                    api.sanction(MOD.uuid, MAX.uuid, "warning", "x", 0); // reads the store again
+                }
+                player.await("rejected");
+                for (RawClient c : List.of(old, modern)) {
+                    JsonObject o = awaitLast(c, "presence", x -> "OFFLINE".equals(Js.str(Js.obj(x, "presence"), "state", "")));
+                    assertEquals(banned.uuid, Js.str(o, "uuid", ""));
+                }
+            }
+        }
     }
 
     @Test

@@ -214,7 +214,7 @@ class FriendRulesTest {
 
     @Test
     void onlySoManyRequestsAtOnce() throws Exception {
-        server.hub().changeSetting("0".repeat(32), "friends.requests.incoming.max", 1);
+        TestLimits.set(server.hub(), "friends.requests.incoming.max", 1);
         TestPlayer max = login(MAX);
         TestPlayer toby = login(TOBY);
         TestPlayer sarah = login(SARAH);

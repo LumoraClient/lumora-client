@@ -7,7 +7,7 @@ ALTER TABLE users ADD COLUMN next_folder INTEGER NOT NULL DEFAULT 1;
 UPDATE users u SET last_visible = last_seen
     WHERE NOT EXISTS (SELECT 1 FROM user_settings s WHERE s.uuid = u.uuid AND s.presence_mode = 'invisible');
 
--- NULL: made by an older server
+-- NULL: made by an older server. All old ones end at the same moment, which costs little: only players who are online are told.
 ALTER TABLE friend_requests ADD COLUMN expires BIGINT;
 UPDATE friend_requests SET expires = CAST(EXTRACT(EPOCH FROM now()) * 1000 AS BIGINT) + 604800000;
 
@@ -81,7 +81,9 @@ CREATE TABLE user_status (
     shown_until BIGINT       NOT NULL
 );
 
--- how far a viewer still sees somebody having read, as long as the real mark would tell that this player is there
+-- how far others still see a player having read who became invisible, -1 if it is the real mark or one for each viewer
+ALTER TABLE conversation_members ADD COLUMN shown_read BIGINT NOT NULL DEFAULT -1;
+-- the same for a single viewer who may not see that this player is there
 CREATE TABLE conversation_shown_reads (
     conv        VARCHAR(80) NOT NULL,
     uuid        CHAR(32)    NOT NULL,

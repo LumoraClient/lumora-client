@@ -37,6 +37,13 @@ class SanctionPgTest extends SanctionTest {
     }
 
     @Override
+    void lockOut(Profile p) throws Exception {
+        try (ReleaseStore releases = new ReleaseStore(url, TestPostgres.USER, null)) {
+            releases.setBanned(p.uuid, true);
+        }
+    }
+
+    @Override
     void rank(Profile p, String rank) throws Exception {
         try (ReleaseStore releases = new ReleaseStore(url, TestPostgres.USER, null)) {
             SocialServerTest.await(() -> {

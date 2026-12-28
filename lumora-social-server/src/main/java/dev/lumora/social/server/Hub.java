@@ -171,7 +171,7 @@ final class Hub implements WsServer.Handler {
         } catch (IOException e) {
             throw new UncheckedIOException("Ranks and bans cannot be read", e); // never run without knowing the bans
         }
-        List.copyOf(state.shownReads.keySet()).forEach(conversations::showReads); // an older server may have changed what is shown
+        state.frozenReaders().forEach(conversations::showReads); // an older server may have changed what is shown
         reader.scheduleWithFixedDelay(accounts::refresh, rankRefreshSeconds, rankRefreshSeconds, TimeUnit.SECONDS);
         reader.scheduleWithFixedDelay(accounts::forgetOld, 1, 60, TimeUnit.MINUTES);
         every(1, accounts::endSanctions);

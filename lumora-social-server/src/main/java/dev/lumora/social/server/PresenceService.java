@@ -137,8 +137,8 @@ final class PresenceService {
         change(uuid, what, false);
     }
 
-    /** @param byOthers whether this can also happen to a player who is offline */
-    private void change(String uuid, Runnable what, boolean byOthers) {
+    /** @param textOnly whether only the text goes, which also happens to a player who is offline */
+    private void change(String uuid, Runnable what, boolean textOnly) {
         long now = System.currentTimeMillis();
         boolean invisible = hub.privacy.invisible(uuid);
         boolean seen = hub.online(uuid) && !hub.privacy.withdrawn(uuid);
@@ -161,10 +161,10 @@ final class PresenceService {
         } else {
             hub.parties.recheck(uuid);
         }
-        if (!invisible || !hub.privacy.invisible(uuid)) {
-            tellFriends(uuid, friends, now);
-        } else if (byOthers) {
+        if (textOnly) {
             tellOfText(uuid, friends, now);
+        } else if (!invisible || !hub.privacy.invisible(uuid)) {
+            tellFriends(uuid, friends, now);
         } else {
             friends.forEach((f, old) -> {
                 if (hub.privacy.friends(f, uuid) && !view(f, uuid, now).equals(old)) {
@@ -190,14 +190,19 @@ final class PresenceService {
         }
     }
 
-    /** The text of an invisible player goes: friends hear of that and of nothing else the player changed meanwhile. */
+    /**
+     * A text goes because of a mute: friends hear of that and of nothing else an invisible player changed meanwhile. For the
+     * same reason without the time of the last visit, which is left as it is.
+     */
     private void tellOfText(String uuid, Map<String, View> before, long now) {
         Map<String, View> late = unsaid.getOrDefault(uuid, Map.of());
         before.forEach((f, old) -> {
             View told = late.getOrDefault(f, old);
             View v = new View(told.presence, view(f, uuid, now).text, told.lastSeen);
             if (!Objects.equals(v.text, visible(told.text, now))) {
-                tell(f, push(uuid, v), true);
+                JsonObject msg = Friend.push(uuid, v.presence, v.text, 0);
+                msg.remove("lastSeen");
+                tell(f, msg.toString(), true);
                 if (late.containsKey(f)) {
                     late.put(f, v);
                 }
