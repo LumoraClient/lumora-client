@@ -152,13 +152,13 @@ class FriendsTest extends ServerFixture {
         RawClient sarah = login(SARAH);
         befriend(max, MAX, toby, TOBY);
         befriend(max, MAX, sarah, SARAH);
-        int folder = (int) Js.num(max.ok(json("{'op':'friend.folder.save','position':5,'color':16711680,'icon':'star'}")), "id", 0);
+        int folder = (int) Js.num(max.ok(json("{'op':'friend.folder.save','position':5,'color':9133302,'icon':'star'}")), "id", 0);
         assertEquals(1, folder);
-        max.ok(json("{'op':'friend.meta','uuid':'" + TOBY.uuid + "','favorite':true,'color':255,'folders':[1,2,1]}"));
+        max.ok(json("{'op':'friend.meta','uuid':'" + TOBY.uuid + "','favorite':true,'color':9133302,'folders':[1,2,1]}"));
         max.ok(json("{'op':'friend.meta','uuid':'" + TOBY.uuid + "','pinned':true}")); // the rest stays
         max.ok(json("{'op':'friend.order','uuids':['" + SARAH.uuid + "','" + TOBY.uuid + "','" + MOD.uuid + "','x',5]}"));
         SocialServerTest.await(() -> sorted(second).of(TOBY.uuid).position == 2048, "the other connection");
-        String expected = "{\"favorite\":true,\"pinned\":true,\"position\":2048,\"color\":255,\"folders\":[1]}";
+        String expected = "{\"favorite\":true,\"pinned\":true,\"position\":2048,\"color\":9133302,\"folders\":[1]}";
         assertEquals(expected, sorted(second).of(TOBY.uuid).json().toString());
         assertEquals(1024, sorted(second).of(SARAH.uuid).position);
         assertEquals("friend.not_friend", max.refused(json("{'op':'friend.meta','uuid':'" + MOD.uuid + "','favorite':true}")));

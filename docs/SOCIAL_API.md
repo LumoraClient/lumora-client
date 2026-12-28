@@ -26,6 +26,8 @@ Kontos wirken sofort. Tokens der Build-Pipeline haben hier keinen Zugang.
 | `GET /admin/social/users/{uuid}/sanctions` | `lumora.social.moderate` | 60 je Minute, alle `admin/social` zusammen | `{"sanctions":[…]}`, neueste zuerst |
 | `POST /admin/social/users/{uuid}/sanctions` | `lumora.social.moderate` | ebenso | die neue Strafe |
 | `DELETE /admin/social/sanctions/{id}` | `lumora.social.moderate` | ebenso | `{"lifted":true}` |
+| `GET /admin/social/reports?status=open` | `lumora.social.moderate` | ebenso | `{"reports":[…],"more"}`, neueste zuerst, höchstens 50 |
+| `PATCH /admin/social/reports/{id}` | `lumora.social.moderate` | ebenso | die geschlossene Meldung |
 | `GET /admin/social/settings` | `lumora.social.settings` | ebenso | `{"settings":[…]}` |
 | `PATCH /admin/social/settings` | `lumora.social.settings` | ebenso | danach geltende `{"settings":[…]}` |
 
@@ -40,6 +42,12 @@ Alle Zeiten sind Millisekunden seit 1970. UUIDs gehen mit und ohne Bindestriche.
   `reason`, `issued`, `expires`)
 - **Strafe:** `id`, `kind`, `reason`, `by`, `issued`, `expires`, `lifted`, `liftedBy`
 - **Neue Strafe:** genau `kind` (`warning`, `mute`, `ban`), `reason` (1 bis 500 Zeichen) und `expires` (Ende in der Zukunft, `0` = dauerhaft)
+- **Meldung:** `id`, `reporter` (`{"uuid","name"}` oder `null`, wenn das Konto gelöscht ist), `target` (`{"uuid","name"}`), `reason`
+  (`spam`, `insult`, `cheating`, `name`, `skin`, `other`), `text` (kann leer sein), `created`, `status` (`open`, `closed`), `closed`
+  (`0`, solange sie offen ist), `closedBy` (`{"uuid","name"}` oder `null`), `note`
+- **Meldungen abfragen:** `status` (`open` oder `closed`) ist Pflicht, danach auf Wunsch `&before=<id>` für die Seite mit älteren. `more`
+  sagt, ob es noch welche gibt.
+- **Meldung schließen:** genau `status` (`closed`) und `note` (höchstens 500 Zeichen, kann leer sein). Eine geschlossene bleibt geschlossen.
 - **Limit:** `key`, `value`, `default`, `min`, `max`
 - **Limit ändern:** genau `key` und `value` (ganze Zahl)
 
@@ -55,7 +63,7 @@ Ein Körper ist JSON mit höchstens 16 KB. Fehlende und unbekannte Felder werden
 | 400 | andere | der Lumora-Server lehnt ab, z. B. weil ein Limit außerhalb seiner Grenzen liegt; `args` gehören zum Text |
 | 401 | `invalid_token` | nicht angemeldet oder Sitzung abgelaufen: neu anmelden |
 | 403 | `not_allowed` | das Recht fehlt |
-| 404 | `not_found` | Route, Konto oder Strafe gibt es nicht (oder die Strafe gilt nicht mehr) |
+| 404 | `not_found` | Route, Konto, Strafe oder offene Meldung gibt es nicht (oder die Strafe gilt nicht mehr) |
 | 413 | `too_large` | Körper über 16 KB |
 | 429 | `rate_limited` | zu viele Anfragen; `args[0]` und `Retry-After` sagen, in wie vielen Sekunden es wieder geht |
 | 500 | `internal` | Fehler im Server |
@@ -85,3 +93,7 @@ Authorization: Bearer <token>
 - Antworten werden nie zwischengespeichert (`Cache-Control: no-store`). Kein CORS: Webseiten können die API nicht benutzen.
 - Limits zählen je Konto über alle Sitzungen, nicht je IP-Adresse. Der Dienst protokolliert keine Tokens, Inhalte oder IP-Adressen.
 - Ein unbekanntes Konto und eine fremde ID bekommen dieselbe Antwort, ohne Hinweis auf den Grund.
+- Moderatoren sehen keine Meldungen über sich selbst und keine über Konten mit gleichem oder höherem Rang. Solche sieht nur der Founder.
+  Das Recht wird beim Ausführen noch einmal geprüft.
+- Wer meldet, sieht im eigenen Export die Meldung und ob sie geschlossen ist, aber nicht, wer sie bearbeitet hat, und keine Notiz. Der
+  Gemeldete erfährt nichts, auch nicht im Export. Geschlossene Meldungen löscht der Server nach 180 Tagen.
