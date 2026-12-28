@@ -341,7 +341,6 @@ final class AccountService {
                 state.touch(State.Part.USER, me);
                 renamed(me);
             }
-            hub.conversations.showReads(me);
         }
         sendSettings(me);
         if (!policyBefore.equals(s.requestPolicy)) {

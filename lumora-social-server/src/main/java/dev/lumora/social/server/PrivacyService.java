@@ -1,5 +1,6 @@
 package dev.lumora.social.server;
 
+import dev.lumora.social.Conv;
 import dev.lumora.social.model.Privacy;
 import dev.lumora.social.model.Privacy.Key;
 
@@ -98,6 +99,14 @@ final class PrivacyService {
     boolean seesShared(String viewer, String player, String scope) {
         return viewer.equals(player)
                 || !hidden(viewer, player) && (scope.equals("all") || scope.equals("friends") && friends(viewer, player));
+    }
+
+    /**
+     * Whether others see right now how far the player reads a conversation, which tells that the player is there. A direct one
+     * can also be left over from a friendship or from before a block.
+     */
+    boolean showsReads(String player, String conv) {
+        return Conv.isDm(conv) ? may(Conv.other(conv, player), player, Key.ONLINE) : !withdrawn(player);
     }
 
     /** The Lumora badge of a player who is in the game with Lumora. */

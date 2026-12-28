@@ -23,7 +23,7 @@ final class FriendService {
     /** How long a request stays open, and how long its sender waits after a refusal (shortened by tests). */
     static long requestMs = 7L * 24 * 3600 * 1000;
     static long cooldownMs = 24L * 3600 * 1000;
-    /** Entries in the lists of friends sent in one second to those who wait for them, so that a player with many friends delays nobody. */
+    /** Entries of the lists sent in one second to those who wait for them, so that a player with many friends delays nobody. */
     private static final int WAITING_ENTRIES = 5_000;
 
     private final Hub hub;
@@ -107,7 +107,7 @@ final class FriendService {
         return state.requests.keySet().stream().filter(from -> state.asked(from, uuid)).count();
     }
 
-    /** Every second: requests that ended go without a word. */
+    /** Every few seconds: requests that ended go without a word. */
     void endRequests() {
         for (String from : List.copyOf(state.requests.keySet())) {
             for (String to : List.copyOf(state.requests.get(from).keySet())) {

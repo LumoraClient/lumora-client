@@ -155,6 +155,7 @@ final class PresenceService {
         }
         tellFriends(uuid, friends, now);
         hub.cosmetics.tell(uuid, near);
+        hub.conversations.showReads(uuid);
     }
 
     private void tellFriends(String uuid, Map<String, View> before, long now) {
