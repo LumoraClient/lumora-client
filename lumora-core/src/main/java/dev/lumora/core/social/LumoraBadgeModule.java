@@ -63,7 +63,8 @@ public final class LumoraBadgeModule implements LumoraAddon {
     private int ticks;
 
     /** @param players the list Lumora Social reads as well */
-    public LumoraBadgeModule(Supplier<SocialClient> client, Supplier<WorldAccess> world, LeadingMarks marks, Supplier<ServerPlayers> players) {
+    public LumoraBadgeModule(Supplier<SocialClient> client, Supplier<WorldAccess> world, LeadingMarks marks,
+            Supplier<ServerPlayers> players) {
         this.client = client;
         this.world = world;
         this.marks = marks;

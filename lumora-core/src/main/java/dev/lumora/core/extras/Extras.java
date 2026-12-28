@@ -122,7 +122,8 @@ public final class Extras {
                             return ls == null ? null : ls.client();
                         }, () -> platform == null ? null : platform.world(), marks, () -> social.get().serverPlayers())),
                 AddonCandidate.of(LumoraCore.builtInDescriptor(dev.lumora.core.social.FriendMarksModule.ID, "Friend Marks",
-                        "A heart in the friend's color in front of the names of friends on this server, above their heads and in the tab list",
+                        "A heart in the friend's color in front of the names of friends on this server, "
+                                + "above their heads and in the tab list",
                         dev.lumora.core.social.FriendMarksModule.class),
                         () -> new dev.lumora.core.social.FriendMarksModule(social, marks)),
                 AddonCandidate.of(LumoraCore.builtInDescriptor(FriendsHudModule.ID, "Friends HUD",

@@ -113,7 +113,8 @@ public final class LeadingMarks {
             return Optional.ofNullable(badge);
         }
         NameTags.Icon heart = heart(look.heart);
-        return Optional.of(badge == null ? heart : new NameTags.Icon(LumoraBadgeModule.FONT, badge.glyph() + heart.glyph(), LumoraBadgeModule.COLOR,
+        return Optional.of(badge == null ? heart
+                : new NameTags.Icon(LumoraBadgeModule.FONT, badge.glyph() + heart.glyph(), LumoraBadgeModule.COLOR,
                 badge.fallback() + " " + heart.fallback(), ""));
     }
 

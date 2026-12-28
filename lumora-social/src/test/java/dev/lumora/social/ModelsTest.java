@@ -116,7 +116,8 @@ class ModelsTest {
     @Test
     void metaPushes() {
         FriendMeta fav = new FriendMeta(true, false, 0, 0, List.of());
-        FriendMetas all = new FriendMetas(Map.of(ALEX.uuid, fav), List.of(new Folder(2, 5, 0, "star"), new Folder(1, 9, 0, "gem"), new Folder(3, 5, 0, "x")));
+        FriendMetas all = new FriendMetas(Map.of(ALEX.uuid, fav),
+                List.of(new Folder(2, 5, 0, "star"), new Folder(1, 9, 0, "gem"), new Folder(3, 5, 0, "x")));
         FriendMetas read = FriendMetas.EMPTY.with(again(all.json()));
         assertEquals(fav, read.of(ALEX.uuid));
         assertEquals(List.of(2, 3, 1), read.folders.stream().map(f -> f.id).toList(), "by position, then id");
@@ -137,12 +138,14 @@ class ModelsTest {
         assertNull(Privacy.Key.MESSAGES.level("everyone"));
         assertNull(Privacy.Key.of("REQUESTS"));
         Privacy p = Privacy.read(Js.object("{\"levels\":{\"online\":\"everyone\",\"messages\":\"everyone\",\"new\":\"x\"},\"exceptions\":["
-                + "{\"profile\":" + ALEX.json() + ",\"key\":\"online\",\"allow\":true},{\"profile\":" + ALEX.json() + ",\"key\":\"new\",\"allow\":true},"
+                + "{\"profile\":" + ALEX.json() + ",\"key\":\"online\",\"allow\":true},{\"profile\":" + ALEX.json()
+                        + ",\"key\":\"new\",\"allow\":true},"
                 + "{\"profile\":" + ALEX.json() + ",\"key\":\"server\"}]}"));
         assertEquals(Privacy.Level.EVERYONE, p.level(Privacy.Key.ONLINE));
         assertEquals(Privacy.Level.NOBODY, p.level(Privacy.Key.MESSAGES), "a level without effect is never shown");
         assertEquals(Privacy.Level.EVERYONE, p.level(Privacy.Key.PROFILE), "not named: the standard");
-        assertEquals(List.of(new Privacy.Rule(ALEX, Privacy.Key.ONLINE, true), new Privacy.Rule(ALEX, Privacy.Key.SERVER, false)), p.exceptions);
+        assertEquals(List.of(new Privacy.Rule(ALEX, Privacy.Key.ONLINE, true), new Privacy.Rule(ALEX, Privacy.Key.SERVER, false)),
+                p.exceptions);
         Privacy again = Privacy.read(again(p.json()));
         for (Privacy.Key k : Privacy.Key.values()) {
             assertEquals(p.level(k), again.level(k));

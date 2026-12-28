@@ -40,7 +40,8 @@ final class ReportDialog {
         List<String> reasons = Rules.REPORT_REASONS;
         for (int i = 0; i < reasons.size(); i++) {
             String r = reasons.get(i);
-            ui.button(g, x + 8 + (i % 2) * (bw + 4), yy + i / 2 * 16, bw, 14, label(r), r.equals(reason) ? SocialUi.SELECTED : SocialUi.SURFACE_2,
+            ui.button(g, x + 8 + (i % 2) * (bw + 4), yy + i / 2 * 16, bw, 14, label(r), r.equals(reason) ? SocialUi.SELECTED
+                    : SocialUi.SURFACE_2,
                     r.equals(reason) ? LumoraTheme.accentHover() : SocialUi.TEXT, () -> {
                         reason = r;
                         ui.focus(text);

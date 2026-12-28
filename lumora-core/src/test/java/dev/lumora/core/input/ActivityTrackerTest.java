@@ -20,7 +20,8 @@ class ActivityTrackerTest {
     private double look;
     private double x;
     private final GameExtras extras = (GameExtras) Proxy.newProxyInstance(getClass().getClassLoader(), new Class<?>[]{GameExtras.class},
-            (proxy, m, args) -> m.getName().equals("pointer") ? pointer : m.isDefault() ? InvocationHandler.invokeDefault(proxy, m, args) : null);
+            (proxy, m, args) -> m.getName().equals("pointer") ? pointer : m.isDefault() ? InvocationHandler.invokeDefault(proxy, m, args)
+                    : null);
     private final WorldAccess world = (WorldAccess) Proxy.newProxyInstance(getClass().getClassLoader(), new Class<?>[]{WorldAccess.class},
             (proxy, m, args) -> m.getName().equals("viewPoint")
                     ? Optional.of(new WorldAccess.ViewPoint(new UUID(1, 1), x++, 0, 0, look, 0, 1, false)) : null);

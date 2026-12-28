@@ -183,7 +183,8 @@ public final class LumoraSocial {
                 } else if (!notesHinted && (r == LocalNotes.Result.READ_ONLY || notesFailed >= NOTES_HINT)) {
                     notesHinted = true;
                     core.taskService().onClientThread(() -> show("Lumora Social",
-                            r == LocalNotes.Result.READ_ONLY ? texts.text("notes.read_only") : texts.text("notes.later"), NotificationType.WARNING));
+                            r == LocalNotes.Result.READ_ONLY ? texts.text("notes.read_only") : texts.text("notes.later"),
+                                    NotificationType.WARNING));
                 }
             });
         } catch (RejectedExecutionException ended) {
@@ -477,7 +478,8 @@ public final class LumoraSocial {
                 String sender = client.nameOf(e.message.sender);
                 Group g = Conv.isGroup(e.conv) ? client.group(Conv.groupId(e.conv)) : null;
                 String title = g == null ? sender : sender + " · " + g.name;
-                String text = e.message.text.length() > 90 ? e.message.text.substring(0, SocialUi.whole(e.message.text, 88)) + "…" : e.message.text;
+                String text = e.message.text.length() > 90 ? e.message.text.substring(0, SocialUi.whole(e.message.text, 88)) + "…"
+                        : e.message.text;
                 show(title, text.replace('\n', ' '), NotificationType.INFO);
             }
             case NOTICE -> {

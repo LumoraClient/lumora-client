@@ -105,7 +105,8 @@ class LumoraSocialTest {
         view.show(SocialView.Section.MESSAGES);
         FakeGraphics g = SocialFixture.draw(view);
         String open = view.selected();
-        String other = g.texts.stream().filter(t -> t.startsWith("Group ") && !Conv.group("g" + t.substring(6)).equals(open)).findFirst().orElseThrow();
+        String other = g.texts.stream().filter(t -> t.startsWith("Group ")
+                && !Conv.group("g" + t.substring(6)).equals(open)).findFirst().orElseThrow();
         int[] at = SocialFixture.at(g, other);
         view.mouseScrolled(at[0], at[1] + 60, -2);
         SocialFixture.draw(view);

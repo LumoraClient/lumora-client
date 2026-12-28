@@ -190,7 +190,8 @@ public final class SocialView implements AddonView {
         int sc;
         switch (c.status()) {
             case ONLINE -> {
-                st = c.self().name + " · " + (c.self().rank.shown() ? social.rankName(c.self().rank) + " · " : "") + Endpoint.display(c.uri());
+                st = c.self().name + " · " + (c.self().rank.shown() ? social.rankName(c.self().rank) + " · " : "")
+                        + Endpoint.display(c.uri());
                 sc = SocialUi.OK;
             }
             case CONNECTING -> {
@@ -237,7 +238,8 @@ public final class SocialView implements AddonView {
             }
         } else {
             g.text(symbol, x + 7, y + 5, color, false);
-            g.text(SocialUi.fit(g, label, w - 24 - (count > 0 ? 14 : 0), false), x + 19, y + 5, chosen ? SocialUi.TEXT : SocialUi.MUTED, false);
+            g.text(SocialUi.fit(g, label, w - 24 - (count > 0 ? 14 : 0), false), x + 19, y + 5, chosen ? SocialUi.TEXT : SocialUi.MUTED,
+                    false);
             SocialUi.badge(g, count, x + w - 5, y + 4);
         }
         ui.hit(x + 2, y, x + w - 2, y + 18, () -> show(s));

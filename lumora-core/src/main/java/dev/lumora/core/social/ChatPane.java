@@ -264,7 +264,8 @@ final class ChatPane {
         g.card(x, y, w, h, 4, SocialUi.SURFACE, SocialUi.BORDER);
         ui.standard = selected == null ? null : chatField;
         if (selected == null) {
-            String s = c.status() == SocialClient.Status.ONLINE ? c.groups().isEmpty() ? ui.t("groups.none") : ui.t("chat.choose") : ui.t("chat.offline");
+            String s = c.status() == SocialClient.Status.ONLINE ? c.groups().isEmpty() ? ui.t("groups.none") : ui.t("chat.choose")
+                    : ui.t("chat.offline");
             List<String> lines = ui.wrap(g, s, w - 20);
             for (int i = 0; i < lines.size(); i++) {
                 g.text(lines.get(i), x + (w - g.textWidth(lines.get(i))) / 2, y + h / 2 - 4 + i * 11, SocialUi.MUTED, false);
@@ -305,7 +306,8 @@ final class ChatPane {
                     groupInfo.back();
                 });
         String sel = selected;
-        ui.button(g, bxMute, hy + 1, bw, 13, muted ? ui.t("chat.unmute") : ui.t("chat.mute"), SocialUi.SURFACE_2, muted ? SocialUi.WARN : SocialUi.TEXT,
+        ui.button(g, bxMute, hy + 1, bw, 13, muted ? ui.t("chat.unmute") : ui.t("chat.mute"), SocialUi.SURFACE_2, muted ? SocialUi.WARN
+                : SocialUi.TEXT,
                 () -> ui.run(c.setMuted(sel, !muted), null));
         g.fill(x + 1, y + 23, x + w - 1, y + 24, SocialUi.BORDER);
         // input
@@ -379,7 +381,8 @@ final class ChatPane {
         int maxBubble = Math.max(60, (int) ((w - 30) * 0.75));
         int textMax = maxBubble - 10;
         // layout pass
-        record Item(int kind, String sender, String text, long at, boolean own, boolean header, int status, String nonce, List<String> lines, int h) {
+        record Item(int kind, String sender, String text, long at, boolean own, boolean header, int status, String nonce,
+                List<String> lines, int h) {
         }
         List<Item> items = new ArrayList<>();
         LocalDate lastDay = null;
@@ -482,7 +485,8 @@ final class ChatPane {
             int mxr = bx + bw - 4 - metaW;
             SocialUi.small(g, time, mxr, top + bh - 7, it.own ? 0xFFC4D3EA : SocialUi.MUTED);
             if (!marks.isEmpty()) {
-                SocialUi.small(g, marks, mxr + SocialUi.smallWidth(g, time), top + bh - 7, it.status == 2 ? 0xFFB5D7FD : it.status == 4 ? SocialUi.FAIL : 0xFFA9BEDC);
+                SocialUi.small(g, marks, mxr + SocialUi.smallWidth(g, time), top + bh - 7, it.status == 2 ? 0xFFB5D7FD : it.status == 4
+                        ? SocialUi.FAIL : 0xFFA9BEDC);
             }
             if (it.status == 4) {
                 String tip = ui.t("chat.not_sent");

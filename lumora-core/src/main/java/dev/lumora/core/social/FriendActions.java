@@ -151,11 +151,13 @@ final class FriendActions {
 
     /** A second menu that asks before something that cannot be undone. */
     void ask(String question, Runnable action) {
-        open().add(PopupMenu.Item.header(question)).add(PopupMenu.Item.of(ui.t("yes"), action)).add(PopupMenu.Item.of(ui.t("cancel"), () -> { }));
+        open().add(PopupMenu.Item.header(question)).add(PopupMenu.Item.of(ui.t("yes"), action)).add(PopupMenu.Item.of(ui.t("cancel"),
+                () -> { }));
     }
 
     void colors(String title, int now, java.util.function.IntConsumer pick) {
-        PopupMenu menu = open().add(PopupMenu.Item.header(title)).add(PopupMenu.Item.choice(ui.t("color.none"), now == 0, 0, () -> pick.accept(0)));
+        PopupMenu menu = open().add(PopupMenu.Item.header(title)).add(PopupMenu.Item.choice(ui.t("color.none"), now == 0, 0,
+                () -> pick.accept(0)));
         for (int rgb : Rules.COLORS) {
             menu.add(PopupMenu.Item.choice(colorName(rgb), now == rgb, rgb, () -> pick.accept(rgb)));
         }

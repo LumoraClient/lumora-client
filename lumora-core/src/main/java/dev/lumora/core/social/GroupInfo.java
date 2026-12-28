@@ -75,8 +75,10 @@ final class GroupInfo {
             int idx = i;
             boolean sel = tab == i;
             boolean hover = ui.over(tx, yy, tw, 13);
-            String label = SocialUi.fit(g, i == 0 ? ui.t("info.overview") : i == 1 ? ui.t("info.members") : ui.t("info.settings"), tw - 4, true);
-            SocialUi.small(g, label, tx + (tw - SocialUi.smallWidth(g, label)) / 2, yy + 3, sel ? SocialUi.TEXT : hover ? SocialUi.TEXT : SocialUi.MUTED);
+            String label = SocialUi.fit(g, i == 0 ? ui.t("info.overview") : i == 1 ? ui.t("info.members") : ui.t("info.settings"), tw - 4,
+                    true);
+            SocialUi.small(g, label, tx + (tw - SocialUi.smallWidth(g, label)) / 2, yy + 3, sel ? SocialUi.TEXT : hover ? SocialUi.TEXT
+                    : SocialUi.MUTED);
             if (sel) {
                 g.fill(tx + 4, yy + 11, tx + tw - 4, yy + 12, LumoraTheme.accent());
             }
@@ -123,7 +125,8 @@ final class GroupInfo {
                     yy += 16;
                 } else {
                     if (manage) {
-                        ui.button(g, x + 6, yy, w - 12, 13, ui.t("info.member.add"), SocialUi.SURFACE_2, SocialUi.TEXT, () -> picking = true);
+                        ui.button(g, x + 6, yy, w - 12, 13, ui.t("info.member.add"), SocialUi.SURFACE_2, SocialUi.TEXT,
+                                () -> picking = true);
                         yy += 17;
                     }
                     List<Member> list = new ArrayList<>(gr.members);
@@ -142,17 +145,21 @@ final class GroupInfo {
                         Faces.draw(g, m.profile.uuid, m.profile.name, x + 5, yy + 2, 14);
                         boolean self = m.profile.uuid.equals(me);
                         if (self || c.friend(m.profile.uuid) != null) {
-                            SocialUi.dot(g, self ? new Presence(Presence.State.MENU, "", "") : c.presenceOf(m.profile.uuid), x + 16, yy + 13, SocialUi.SURFACE);
+                            SocialUi.dot(g, self ? new Presence(Presence.State.MENU, "", "") : c.presenceOf(m.profile.uuid), x + 16, yy
+                                    + 13, SocialUi.SURFACE);
                         }
-                        boolean canKick = manage && !self && !m.profile.uuid.equals(gr.owner) && (me.equals(gr.owner) || !gr.canManage(m.profile.uuid));
+                        boolean canKick = manage && !self && !m.profile.uuid.equals(gr.owner)
+                                && (me.equals(gr.owner) || !gr.canManage(m.profile.uuid));
                         int textW = w - 28 - (canKick ? 14 : 0);
                         SocialUi.name(g, m.profile, self ? " " + ui.t("you") : "", x + 23, yy + 2, textW, SocialUi.TEXT);
-                        SocialUi.small(g, SocialUi.fit(g, SocialUi.glyph(r.icon) + " " + r.name, textW, true), x + 23, yy + 11, 0xFF000000 | r.color);
+                        SocialUi.small(g, SocialUi.fit(g, SocialUi.glyph(r.icon) + " " + r.name, textW, true), x + 23, yy + 11,
+                                0xFF000000 | r.color);
                         if (canKick) {
                             String key = "kick:" + gr.id + m.profile.uuid;
                             String uuid = m.profile.uuid;
                             String name = m.profile.name;
-                            ui.button(g, x + w - 16, yy + 3, 12, 12, "✖", ui.confirming(key) ? 0xAAF2555A : 0x33F2555A, SocialUi.FAIL, () -> {
+                            ui.button(g, x + w - 16, yy + 3, 12, 12, "✖", ui.confirming(key) ? 0xAAF2555A : 0x33F2555A, SocialUi.FAIL,
+                                    () -> {
                                 if (ui.confirmed(key)) {
                                     ui.run(c.kickMember(gr.id, uuid), ui.t("removed", name));
                                 } else {
@@ -169,7 +176,8 @@ final class GroupInfo {
                 ConversationInfo ci = c.conversation(gr.conv());
                 boolean muted = ci != null && ci.muted;
                 ui.button(g, x + 6, yy, w - 12, 13, muted ? ui.t("info.notifications.off") : ui.t("info.notifications.on"),
-                        muted ? SocialUi.SURFACE_2 : SocialUi.SELECTED, muted ? SocialUi.WARN : SocialUi.TEXT, () -> ui.run(c.setMuted(gr.conv(), !muted), null));
+                        muted ? SocialUi.SURFACE_2 : SocialUi.SELECTED, muted ? SocialUi.WARN : SocialUi.TEXT,
+                                () -> ui.run(c.setMuted(gr.conv(), !muted), null));
                 yy += 18;
                 yy = SocialUi.section(g, ui.t("info.group"), x, yy);
                 yy = ui.paragraph(g, ui.t("info.group.launcher"), x + 6, yy, w - 12, SocialUi.MUTED);

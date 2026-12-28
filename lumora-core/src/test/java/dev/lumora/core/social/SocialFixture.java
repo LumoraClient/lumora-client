@@ -78,7 +78,8 @@ public final class SocialFixture implements AutoCloseable {
     }
 
     public static Js.Obj welcome(List<Friend> friends) {
-        return settings("welcome", "online").put("self", ME.json()).put("caps", Js.array(CAPS, Js::prim)).put("friends", Js.array(friends, Friend::json));
+        return settings("welcome", "online").put("self", ME.json()).put("caps", Js.array(CAPS, Js::prim)).put("friends",
+                Js.array(friends, Friend::json));
     }
 
     public void metas(Map<String, FriendMeta> metas, Folder... folders) {

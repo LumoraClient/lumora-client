@@ -55,7 +55,8 @@ final class FriendRows {
         int titleWidth;
         private int width = -1;
 
-        Row(int part, FriendRequest request, Friend friend, FriendMeta meta, String title, String line, int color, int unread, boolean open) {
+        Row(int part, FriendRequest request, Friend friend, FriendMeta meta, String title, String line, int color, int unread,
+                boolean open) {
             this.part = part;
             this.request = request;
             this.friend = friend;
@@ -93,7 +94,8 @@ final class FriendRows {
     }
 
     /** Everything the rows are made of. */
-    record Source(List<FriendRequest> requests, List<Friend> friends, FriendMetas metas, LocalNotes.View notes, String search, Set<Integer> closed,
+    record Source(List<FriendRequest> requests, List<Friend> friends, FriendMetas metas, LocalNotes.View notes, String search,
+            Set<Integer> closed,
                   Predicate<String> here, ToIntFunction<String> unread, Function<Friend, String> line, IntFunction<String> title) {
     }
 
@@ -154,7 +156,8 @@ final class FriendRows {
         return l;
     }
 
-    private static void part(List<Row> rows, Source s, int part, int color, List<Friend> sorted, Predicate<Friend> in, Set<String> placed, boolean alsoEmpty) {
+    private static void part(List<Row> rows, Source s, int part, int color, List<Friend> sorted, Predicate<Friend> in, Set<String> placed,
+            boolean alsoEmpty) {
         List<Friend> found = new ArrayList<>();
         int online = 0;
         for (Friend f : sorted) {

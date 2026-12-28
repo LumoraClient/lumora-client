@@ -92,7 +92,8 @@ public final class HudFriends {
             }
         }
         Comparator<Friend> order = FriendRows.order(metas);
-        wanted.sort(options.hereFirst ? Comparator.<Friend>comparingInt(f -> here.contains(f.profile.uuid) ? 0 : 1).thenComparing(order) : order);
+        wanted.sort(options.hereFirst ? Comparator.<Friend>comparingInt(f -> here.contains(f.profile.uuid) ? 0 : 1).thenComparing(order)
+                : order);
         List<Row> next = new ArrayList<>();
         for (Friend f : wanted.subList(0, Math.min(options.count, wanted.size()))) {
             next.add(new Row(f.profile.uuid, f.profile.name, options.activity ? ui.friendLine(f) : "", metas.of(f.profile.uuid).color,

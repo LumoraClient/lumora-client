@@ -108,7 +108,8 @@ final class FriendDetails {
         y2 = y + h;
         Friend f = c.friend(uuid);
         PlayerCard k = card;
-        Profile p = f != null ? f.profile : k != null && k.name != null && !k.name.isEmpty() ? new Profile(uuid, k.name, k.rank) : new Profile(uuid, name);
+        Profile p = f != null ? f.profile : k != null && k.name != null && !k.name.isEmpty() ? new Profile(uuid, k.name, k.rank)
+                : new Profile(uuid, name);
         Presence presence = f != null ? f.presence : k != null && k.presence != null ? k.presence : Presence.OFFLINE;
         ui.clip(g, x, y, x + w, y + h);
         int yy = y - (int) scroll;
@@ -167,11 +168,13 @@ final class FriendDetails {
         int half = (w - 16) / 2;
         boolean party = f.presence.online();
         if (chatButton) {
-            ui.button(g, x + 6, yy, party ? half : w - 12, 14, ui.t("friend.message"), LumoraTheme.accent(), 0xFF070B14, () -> view.chat(player));
+            ui.button(g, x + 6, yy, party ? half : w - 12, 14, ui.t("friend.message"), LumoraTheme.accent(), 0xFF070B14,
+                    () -> view.chat(player));
         }
         if (party) {
             int bx = chatButton ? x + 10 + half : x + 6;
-            ui.button(g, bx, yy, x + w - 6 - bx, 14, ui.t("friend.party"), SocialUi.SURFACE_2, SocialUi.TEXT, () -> actions.invite(player, f.profile.name));
+            ui.button(g, bx, yy, x + w - 6 - bx, 14, ui.t("friend.party"), SocialUi.SURFACE_2, SocialUi.TEXT,
+                    () -> actions.invite(player, f.profile.name));
         }
         if (chatButton || party) {
             yy += 18;
@@ -188,7 +191,8 @@ final class FriendDetails {
         boolean muted = ci != null && ci.muted;
         yy = SocialUi.section(g, ui.t("info.notifications"), x, yy);
         ui.button(g, x + 6, yy, w - 12, 13, muted ? ui.t("info.notifications.off") : ui.t("info.notifications.on"),
-                muted ? SocialUi.SURFACE_2 : SocialUi.SELECTED, muted ? SocialUi.WARN : SocialUi.TEXT, () -> ui.run(c.setMuted(conv, !muted), null));
+                muted ? SocialUi.SURFACE_2 : SocialUi.SELECTED, muted ? SocialUi.WARN : SocialUi.TEXT,
+                        () -> ui.run(c.setMuted(conv, !muted), null));
         yy += 17;
         yy = SocialUi.section(g, ui.t("info.friend.since"), x, yy);
         SocialUi.small(g, ui.date(f.since), x + 6, yy, SocialUi.TEXT);
@@ -223,7 +227,8 @@ final class FriendDetails {
         int cx = x + 6;
         for (int i = -1; i < Rules.COLORS.size(); i++, cx += size + 1) {
             int rgb = i < 0 ? 0 : Rules.COLORS.get(i);
-            g.roundedRect(cx, yy, size, size, 2, m.color == rgb ? SocialUi.TEXT : ui.over(cx, yy, size, size) ? SocialUi.MUTED : SocialUi.BORDER);
+            g.roundedRect(cx, yy, size, size, 2, m.color == rgb ? SocialUi.TEXT : ui.over(cx, yy, size, size) ? SocialUi.MUTED
+                    : SocialUi.BORDER);
             g.roundedRect(cx + 1, yy + 1, size - 2, size - 2, 2, rgb == 0 ? SocialUi.SURFACE : 0xFF000000 | rgb);
             ui.hit(cx, yy, cx + size, yy + size, () -> actions.color(player, rgb));
         }
@@ -240,7 +245,8 @@ final class FriendDetails {
                 yy += 9;
             }
         }
-        ui.button(g, x + 6, yy + 1, w - 12, 13, ui.t("friend.folders.choose"), SocialUi.SURFACE_2, SocialUi.TEXT, () -> actions.folderMenu(player, name));
+        ui.button(g, x + 6, yy + 1, w - 12, 13, ui.t("friend.folders.choose"), SocialUi.SURFACE_2, SocialUi.TEXT,
+                () -> actions.folderMenu(player, name));
         return yy + 17;
     }
 
@@ -252,7 +258,8 @@ final class FriendDetails {
             yy = ui.paragraph(g, note.value(), x + 6, yy + 1, w - 12, SocialUi.TEXT) + 2;
         } else {
             int top = yy;
-            yy = ui.paragraph(g, e.note().isEmpty() ? ui.t("friend.note.none") : e.note(), x + 6, yy, w - 12, e.note().isEmpty() ? SocialUi.DIM : SocialUi.TEXT) + 2;
+            yy = ui.paragraph(g, e.note().isEmpty() ? ui.t("friend.note.none") : e.note(), x + 6, yy, w - 12, e.note().isEmpty()
+                    ? SocialUi.DIM : SocialUi.TEXT) + 2;
             ui.hit(x + 2, top - 2, x + w - 2, yy, () -> {
                 note.set(e.note());
                 ui.focus(note);
@@ -288,11 +295,13 @@ final class FriendDetails {
         String player = uuid;
         if (c.isBlocked(player)) {
             yy = ui.paragraph(g, ui.t("friend.is_blocked"), x + 6, yy, w - 12, SocialUi.MUTED) + 3;
-            ui.button(g, x + 6, yy, w - 12, 13, ui.t("friend.unblock"), SocialUi.SURFACE_2, SocialUi.TEXT, () -> ui.run(c.unblock(player), null));
+            ui.button(g, x + 6, yy, w - 12, 13, ui.t("friend.unblock"), SocialUi.SURFACE_2, SocialUi.TEXT,
+                    () -> ui.run(c.unblock(player), null));
             return yy + 17;
         }
         PlayerCard.Request request = request(c);
-        yy = ui.paragraph(g, k != null && !k.lumora && request == PlayerCard.Request.NONE ? ui.t("menu.reason.no_lumora") : ui.t("info.friend.none"),
+        yy = ui.paragraph(g, k != null && !k.lumora && request == PlayerCard.Request.NONE ? ui.t("menu.reason.no_lumora")
+                : ui.t("info.friend.none"),
                 x + 6, yy, w - 12, SocialUi.MUTED) + 3;
         switch (request) {
             case INCOMING -> ui.button(g, x + 6, yy, w - 12, 13, ui.t("menu.friend.accept"), SocialUi.SELECTED, SocialUi.TEXT,
@@ -323,7 +332,8 @@ final class FriendDetails {
     private int foot(HudGraphics g, SocialClient c, Friend f, Profile p, int x, int yy, int w) {
         String player = uuid;
         if (c.privacy() != null) {
-            ui.button(g, x + 6, yy, w - 12, 13, ui.t("privacy.for_player"), SocialUi.SURFACE_2, SocialUi.TEXT, () -> actions.privacyMenu(player, p.name));
+            ui.button(g, x + 6, yy, w - 12, 13, ui.t("privacy.for_player"), SocialUi.SURFACE_2, SocialUi.TEXT,
+                    () -> actions.privacyMenu(player, p.name));
             yy += 16;
         }
         if (c.can("report")) {
@@ -336,7 +346,8 @@ final class FriendDetails {
             yy += 16;
         }
         if (!c.isBlocked(player)) {
-            ui.danger(g, x + 6, yy, w - 12, 13, "block:" + player, ui.t("friend.block"), ui.t("friend.block.sure"), () -> actions.block(player, p.name));
+            ui.danger(g, x + 6, yy, w - 12, 13, "block:" + player, ui.t("friend.block"), ui.t("friend.block.sure"),
+                    () -> actions.block(player, p.name));
             yy += 16;
         }
         return yy;

@@ -49,7 +49,8 @@ class SocialViewTest {
             for (int i = 0; i < 100; i++) {
                 SocialFixture.draw(view);
             }
-            assertEquals(java.util.Set.of(ALEX), java.util.Set.copyOf(asked), "the UUID without dashes is the same player; nobody asks for who is offline");
+            assertEquals(java.util.Set.of(ALEX), java.util.Set.copyOf(asked),
+                    "the UUID without dashes is the same player; nobody asks for who is offline");
             assertTrue(asked.size() < 20, "not in every frame: " + asked.size());
         }
     }

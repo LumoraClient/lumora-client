@@ -89,7 +89,8 @@ final class FriendsPane {
         int dw = w - sideW - 6;
         g.card(dx, y, dw, h, 4, SocialUi.SURFACE, SocialUi.BORDER);
         if (selected == null) {
-            String s = SocialUi.fit(g, c.status() == SocialClient.Status.ONLINE ? ui.t("friends.choose") : ui.t("chat.offline"), dw - 12, false);
+            String s = SocialUi.fit(g, c.status() == SocialClient.Status.ONLINE ? ui.t("friends.choose") : ui.t("chat.offline"), dw - 12,
+                    false);
             g.text(s, dx + (dw - g.textWidth(s)) / 2, y + h / 2 - 4, SocialUi.MUTED, false);
         } else {
             details.render(g, c, dx + 1, y + 1, dw - 2, h - 2, true);
@@ -102,7 +103,8 @@ final class FriendsPane {
         Set<String> here = ui.social.serverPlayers().uuids();
         long revision = c.revision();
         long minute = System.currentTimeMillis() / 60_000;
-        if (!stale && revision == rowsRevision && minute == rowsMinute && v == rowsNotes && here == rowsHere && search.text.compareTo(rowsText) == 0) {
+        if (!stale && revision == rowsRevision && minute == rowsMinute && v == rowsNotes && here == rowsHere
+                && search.text.compareTo(rowsText) == 0) {
             return;
         }
         stale = false;
@@ -162,7 +164,8 @@ final class FriendsPane {
         listH = y + h - 1 - top;
         if (rows.isEmpty()) {
             boolean none = search.text.length() == 0;
-            ui.paragraph(g, none ? c.friends().isEmpty() ? ui.t("friends.none") : "" : ui.t("friends.not_found"), x + 6, top + 4, w - 12, SocialUi.MUTED);
+            ui.paragraph(g, none ? c.friends().isEmpty() ? ui.t("friends.none") : "" : ui.t("friends.not_found"), x + 6, top + 4, w - 12,
+                    SocialUi.MUTED);
             return;
         }
         int maxScroll = Math.max(0, rows.size() * ROW - listH);
@@ -426,7 +429,8 @@ final class FriendsPane {
     }
 
     void dragged(double x, double y) {
-        if (pressed == null || !ui.social.client().can("friend.meta") || pressed.part == FriendRows.HERE || pressed.part == FriendRows.FOUND) {
+        if (pressed == null || !ui.social.client().can("friend.meta") || pressed.part == FriendRows.HERE
+                || pressed.part == FriendRows.FOUND) {
             return;
         }
         if (!dragging && Math.abs(x - pressX) + Math.abs(y - pressY) >= DRAG_FROM) {

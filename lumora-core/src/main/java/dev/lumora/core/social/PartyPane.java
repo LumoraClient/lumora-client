@@ -62,7 +62,8 @@ final class PartyPane {
             for (Profile p : party.members) {
                 boolean self = p.uuid.equals(me);
                 boolean leader = p.uuid.equals(party.leader);
-                row(g, p, leader ? ui.t("party.leader") : self ? ui.t("you") : ui.t("party.member"), leader ? LumoraTheme.accentHover() : SocialUi.MUTED,
+                row(g, p, leader ? ui.t("party.leader") : self ? ui.t("you") : ui.t("party.member"), leader ? LumoraTheme.accentHover()
+                        : SocialUi.MUTED,
                         SocialUi.TEXT, x, yy, w, lead && !self ? 16 : 4);
                 if (lead && !self) {
                     kick(g, c, p, x + w - 16, yy + 5);
@@ -96,7 +97,8 @@ final class PartyPane {
         if (revision != c.revision()) {
             revision = c.revision();
             Party p = c.party();
-            online = c.friends().stream().filter(f -> f.presence.online() && (p == null || !p.member(f.profile.uuid) && !p.isInvited(f.profile.uuid))).toList();
+            online = c.friends().stream().filter(f -> f.presence.online()
+                    && (p == null || !p.member(f.profile.uuid) && !p.isInvited(f.profile.uuid))).toList();
         }
         SocialUi.small(g, ui.t("party.invite"), x + 6, y + 7, SocialUi.MUTED);
         listX = x + 1;
@@ -113,7 +115,8 @@ final class PartyPane {
         for (int i = (int) scroll / ROW; i < online.size() && yy < listY + listH; i++, yy += ROW) {
             Friend f = online.get(i);
             row(g, f.profile, ui.presenceText(f.presence), SocialUi.MUTED, SocialUi.TEXT, x, yy, w, 18);
-            ui.button(g, x + w - 18, yy + 4, 13, 13, "+", SocialUi.SELECTED, SocialUi.TEXT, () -> actions.invite(f.profile.uuid, f.profile.name));
+            ui.button(g, x + w - 18, yy + 4, 13, 13, "+", SocialUi.SELECTED, SocialUi.TEXT,
+                    () -> actions.invite(f.profile.uuid, f.profile.name));
         }
         ui.unclip(g);
     }

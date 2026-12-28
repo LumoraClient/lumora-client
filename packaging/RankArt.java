@@ -19,7 +19,8 @@ import java.io.File;
 public class RankArt {
     static final int W = 18, H = 16, GAP = 2, SS = 16;
     static final int[] COLORS = {0x3DD68C, 0x8B5CF6, 0xF2555A, 0xF5B342};
-    static final int[] HEARTS = {0xF472B6, 0x18B4CC, 0x4F7CFF, 0x8B5CF6, 0xEC4899, 0xF2555A, 0xF5B342, 0x3DD68C, 0x22C3A6, 0x98A1AD, 0xE8EAED};
+    static final int[] HEARTS = {0xF472B6, 0x18B4CC, 0x4F7CFF, 0x8B5CF6, 0xEC4899, 0xF2555A, 0xF5B342, 0x3DD68C, 0x22C3A6, 0x98A1AD,
+            0xE8EAED};
     /** Outlines in a 16x16 cell. */
     static final double[][] SHAPES = {
             {9.6, 1.4, 3.2, 9, 7.2, 9, 6.0, 14.6, 12.8, 6.6, 8.6, 6.6},

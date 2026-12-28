@@ -61,7 +61,8 @@ final class SettingsPane {
             int ph = Math.min(panel.height(), h - 24);
             panelX = x + (w - pw) / 2;
             panelY = y + h - ph - 2;
-            ui.hit(panelX, panelY, panelX + pw, panelY + ph, () -> panel.mouseClicked((int) ui.clickX - panelX, (int) ui.clickY - panelY, 0));
+            ui.hit(panelX, panelY, panelX + pw, panelY + ph,
+                    () -> panel.mouseClicked((int) ui.clickX - panelX, (int) ui.clickY - panelY, 0));
             g.card(panelX - 1, panelY - 1, pw + 2, ph + 2, 3, SocialUi.BG, LumoraTheme.accent());
             panel.resized(pw, ph);
             g.push();
@@ -133,7 +134,8 @@ final class SettingsPane {
                     yy += 15;
                 }
                 int index = i;
-                ui.button(g, cx, yy, Math.min(lw, w - 12), 13, label, duration == i ? SocialUi.SELECTED : SocialUi.SURFACE_2, SocialUi.TEXT, () -> duration = index);
+                ui.button(g, cx, yy, Math.min(lw, w - 12), 13, label, duration == i ? SocialUi.SELECTED : SocialUi.SURFACE_2,
+                        SocialUi.TEXT, () -> duration = index);
                 cx += lw + 3;
             }
             yy += 18;
@@ -163,7 +165,8 @@ final class SettingsPane {
     }
 
     private void mode(HudGraphics g, SocialClient c, String mode, String label, int color, String now, int x, int y, int w) {
-        ui.button(g, x, y, w, 15, label, mode.equals(now) ? SocialUi.SELECTED : SocialUi.SURFACE_2, SocialUi.TEXT, () -> ui.run(c.setPresenceMode(mode), null));
+        ui.button(g, x, y, w, 15, label, mode.equals(now) ? SocialUi.SELECTED : SocialUi.SURFACE_2, SocialUi.TEXT,
+                () -> ui.run(c.setPresenceMode(mode), null));
         g.fill(x + 5, y + 6, x + 8, y + 9, color);
     }
 
@@ -243,7 +246,8 @@ final class SettingsPane {
                 int nameW = (w - 60) / 2;
                 g.text(SocialUi.fit(g, r.profile().name, nameW, false), x + 24, yy + 4, SocialUi.TEXT, false);
                 String rule = (r.allow() ? ui.t("privacy.rule.allow") : ui.t("privacy.rule.deny")) + " · " + name(r.key());
-                SocialUi.small(g, SocialUi.fit(g, rule, w - 48 - nameW, true), x + 28 + nameW, yy + 5, r.allow() ? SocialUi.OK : SocialUi.FAIL);
+                SocialUi.small(g, SocialUi.fit(g, rule, w - 48 - nameW, true), x + 28 + nameW, yy + 5, r.allow() ? SocialUi.OK
+                        : SocialUi.FAIL);
                 ui.button(g, x + w - 19, yy + 2, 12, 12, "✖", SocialUi.SURFACE_2, SocialUi.MUTED,
                         () -> ui.run(c.setPrivacyException(r.profile().uuid, r.key(), null), null));
             }
@@ -255,7 +259,8 @@ final class SettingsPane {
         return yy + 22;
     }
 
-    private void level(HudGraphics g, Privacy.Key key, Privacy.Level now, int x, int y, int w, java.util.function.Consumer<Privacy.Level> pick) {
+    private void level(HudGraphics g, Privacy.Key key, Privacy.Level now, int x, int y, int w,
+            java.util.function.Consumer<Privacy.Level> pick) {
         int bw = Math.min(110, (w - 16) / 2);
         SocialUi.small(g, SocialUi.fit(g, name(key), w - 18 - bw, true), x + 6, y + 5, SocialUi.TEXT);
         ui.button(g, x + w - 6 - bw, y + 1, bw, 14, name(now), SocialUi.SURFACE_2, SocialUi.TEXT, () -> {
@@ -278,7 +283,8 @@ final class SettingsPane {
                 Faces.draw(g, p.uuid, p.name, x + 6, yy + 1, 14);
                 int bw = Math.min(80, w / 2 - 12);
                 g.text(SocialUi.fit(g, p.name, w - 36 - bw, false), x + 24, yy + 4, SocialUi.TEXT, false);
-                ui.button(g, x + w - 6 - bw, yy + 1, bw, 13, ui.t("friend.unblock"), SocialUi.SURFACE_2, SocialUi.TEXT, () -> ui.run(c.unblock(p.uuid), null));
+                ui.button(g, x + w - 6 - bw, yy + 1, bw, 13, ui.t("friend.unblock"), SocialUi.SURFACE_2, SocialUi.TEXT,
+                        () -> ui.run(c.unblock(p.uuid), null));
             }
             yy += ROW;
         }
