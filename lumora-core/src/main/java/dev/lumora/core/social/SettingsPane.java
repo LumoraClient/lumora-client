@@ -28,6 +28,8 @@ final class SettingsPane {
     /** The status text the fields show; read again when another device changed it. */
     private StatusText shown;
     private boolean read;
+    /** Until when it stays, in words. */
+    private String until = "";
     private boolean privacyTab;
     private double scroll;
     private EmojiPanel panel;
@@ -107,6 +109,7 @@ final class SettingsPane {
             text.set(own == null ? "" : own.text);
             emoji = own == null ? "" : own.emoji;
             duration = 0;
+            until = own == null || own.until == 0 ? "" : ui.t("status.until", ui.texts.time(Long.toString(own.until)));
         }
         boolean muted = SocialUi.muted(c);
         if (muted) {
@@ -144,7 +147,7 @@ final class SettingsPane {
         }
         yy += 18;
         if (own != null && own.until > 0) {
-            yy = ui.paragraph(g, ui.t("status.until", ui.texts.time(Long.toString(own.until))), x + 6, yy, w - 12, SocialUi.MUTED) + 2;
+            yy = ui.paragraph(g, until, x + 6, yy, w - 12, SocialUi.MUTED) + 2;
         }
         return yy;
     }

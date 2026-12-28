@@ -31,6 +31,8 @@ public final class SocialTexts {
     private static final int KEPT = 256;
     /** Codes whose first argument is a time in epoch milliseconds. */
     private static final Set<String> TIMES = Set.of("account.muted_until");
+    /** Codes whose first argument is a time span in milliseconds. */
+    private static final Set<String> DURATIONS = Set.of("friend.cooldown");
 
     private final Translations translations;
     private final Map<String, String> plain = new ConcurrentHashMap<>();
@@ -59,6 +61,8 @@ public final class SocialTexts {
                 }
                 if (TIMES.contains(t.code) && !given.isEmpty()) {
                     args[0] = time(given.get(0));
+                } else if (DURATIONS.contains(t.code) && !given.isEmpty()) {
+                    args[0] = duration(given.get(0));
                 }
                 return translations.translate(key, args);
             }
@@ -67,11 +71,21 @@ public final class SocialTexts {
     }
 
     /** Date and time where the player is; what is no time stays as it is. */
-    private String time(String millis) {
+    String time(String millis) {
         try {
             return DateTimeFormatter.ofLocalizedDateTime(FormatStyle.MEDIUM, FormatStyle.SHORT).withLocale(dates()).withZone(ZoneId.systemDefault())
                     .format(Instant.ofEpochMilli(Long.parseLong(millis)));
         } catch (NumberFormatException | DateTimeException e) {
+            return millis;
+        }
+    }
+
+    /** Whole hours, below that minutes, rounded up; what is no number stays as it is. */
+    private String duration(String millis) {
+        try {
+            long minutes = Math.max(1, (Long.parseLong(millis) + 59_999) / 60_000);
+            return minutes < 60 ? text("duration.minutes", minutes) : text("duration.hours", (minutes + 59) / 60);
+        } catch (NumberFormatException e) {
             return millis;
         }
     }
