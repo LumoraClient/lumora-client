@@ -84,13 +84,13 @@ final class Hub implements WsServer.Handler {
     }
 
     /** What this server offers beyond the first version of the protocol ({@code welcome.caps}). */
-    private static final List<String> CAPS = List.of("account");
+    private static final List<String> CAPS = List.of("account", "privacy", "friend.meta", "status", "report");
 
     /**
      * Clients send these by themselves and without a request id. They would show the player an error nobody understands, so
      * a refusal without an id stays silent.
      */
-    private static final Set<String> SILENT = Set.of("presence", "msg.read", "status.set");
+    private static final Set<String> SILENT = Set.of("presence", "presence.afk", "msg.read", "status.set");
 
     private static final SecureRandom RANDOM = new SecureRandom();
     /** Messages per user in 10 seconds unless the settings say otherwise (raised by tests that page through history). */
@@ -104,24 +104,26 @@ final class Hub implements WsServer.Handler {
     private final Map<String, List<Client>> online = new HashMap<>();
 
     final PrivacyService privacy;
+    final PrivacySettingsService privacySettings;
     final LimitService limits;
     final AccountService accounts;
     final DeletionService deletions;
     final PresenceService presence;
     final CosmeticsService cosmetics;
     final FriendService friends;
+    final SortingService sorting;
     final ConversationService conversations;
     final GroupService groups;
     final PartyService parties;
+    final ReportService reports;
     /** For the REST service: overview, export and deletion of an account, punishments, limits. */
     final SocialAdmin admin;
 
     private final ExecutorService verifyPool = Executors.newVirtualThreadPerTaskExecutor();
-    private final ScheduledExecutorService timer = Executors.newSingleThreadScheduledExecutor(r -> {
-        Thread t = new Thread(r, "social-timer");
-        t.setDaemon(true);
-        return t;
-    });
+    /** Never asks the store, which can hang: logins that take too long, saving and deletions depend on it. */
+    private final ScheduledExecutorService timer = timer("social-timer");
+    /** What is read from the store or removed there regularly. */
+    private final ScheduledExecutorService reader = timer("social-reader");
     /** Writes to the store, one after the other and never under the lock. */
     private final ExecutorService saver = Executors.newSingleThreadExecutor(r -> {
         Thread t = new Thread(r, "social-store");
@@ -150,30 +152,55 @@ final class Hub implements WsServer.Handler {
         this.state = state;
         this.verifier = verifier;
         this.dev = dev;
-        privacy = new PrivacyService(state);
+        privacy = new PrivacyService(state, this::banned);
         limits = new LimitService();
         accounts = new AccountService(this);
+        privacySettings = new PrivacySettingsService(this);
         deletions = new DeletionService(this);
         presence = new PresenceService(this);
         cosmetics = new CosmeticsService(this);
         friends = new FriendService(this);
+        sorting = new SortingService(this);
         conversations = new ConversationService(this);
         groups = new GroupService(this);
         parties = new PartyService(this);
+        reports = new ReportService(this);
         admin = new SocialAdmin(this);
         try {
             accounts.load();
         } catch (IOException e) {
             throw new UncheckedIOException("Ranks and bans cannot be read", e); // never run without knowing the bans
         }
-        timer.scheduleWithFixedDelay(accounts::refresh, rankRefreshSeconds, rankRefreshSeconds, TimeUnit.SECONDS);
-        timer.scheduleWithFixedDelay(accounts::forgetOld, 1, 60, TimeUnit.MINUTES);
+        List.copyOf(state.shownReads.keySet()).forEach(conversations::showReads); // an older server may have changed what is shown
+        reader.scheduleWithFixedDelay(accounts::refresh, rankRefreshSeconds, rankRefreshSeconds, TimeUnit.SECONDS);
+        reader.scheduleWithFixedDelay(accounts::forgetOld, 1, 60, TimeUnit.MINUTES);
         every(1, accounts::endSanctions);
         every(1, deletions::run);
         every(1, this::saveChanges);
         every(10, () -> writeAll |= store.checkNext(state));
         every(600, limits::prune);
         every(30, parties::pruneInvites);
+        every(1, friends::sendWaiting);
+        every(5, friends::endRequests);
+        every(600, presence::forgetTexts);
+        every(600, reports::prune);
+    }
+
+    private static ScheduledExecutorService timer(String name) {
+        return Executors.newSingleThreadScheduledExecutor(r -> {
+            Thread t = new Thread(r, name);
+            t.setDaemon(true);
+            return t;
+        });
+    }
+
+    private boolean banned(String uuid) {
+        return accounts.banned(uuid);
+    }
+
+    /** All operations clients can send once they are signed in. */
+    Set<String> ops() {
+        return Set.copyOf(ops.keySet());
     }
 
     /** Runs something again and again under the lock. An exception must not end it: the timer would stop calling. */
@@ -327,6 +354,7 @@ final class Hub implements WsServer.Handler {
 
     void shutdown() {
         timer.shutdownNow();
+        reader.shutdownNow();
         verifyPool.shutdownNow();
         saver.shutdown();
         try {
@@ -379,6 +407,8 @@ final class Hub implements WsServer.Handler {
         volatile Profile profile;
         String kind = "game";
         Presence presence = Presence.OFFLINE;
+        /** Since when nobody has touched the game, 0 if somebody does. Gone with the connection. */
+        long afk;
         /** Shared status lines of this session by key (addon id): text and scope; gone with the connection. */
         final Map<String, String[]> statuses = new HashMap<>();
         /** Worn cosmetics (cleaned loadout) and who sees them; null if none. Gone with the connection. */
@@ -527,20 +557,19 @@ final class Hub implements WsServer.Handler {
 
     private void login(Client c, Profile p) {
         boolean renamed = accounts.seen(p);
-        Presence before = presence.shown(p.uuid);
-        c.presence = c.idle();
-        c.profile = p;
-        online.computeIfAbsent(p.uuid, k -> new ArrayList<>()).add(c);
-        Log.info("Login " + p.name + " (" + c.kind + ")");
-        audit(p.uuid, "login", c.kind, renamed ? "renamed to " + p.name : null);
-        c.conn.send(welcome(p.uuid).toString());
-        c.conn.send(accounts.json(p.uuid));
+        presence.change(p.uuid, () -> {
+            c.presence = c.idle();
+            c.profile = p;
+            online.computeIfAbsent(p.uuid, k -> new ArrayList<>()).add(c);
+            Log.info("Login " + p.name + " (" + c.kind + ")");
+            audit(p.uuid, "login", c.kind, renamed ? "renamed to " + p.name : null);
+            c.conn.send(welcome(p.uuid).toString());
+            c.conn.send(accounts.json(p.uuid));
+            privacySettings.welcome(c);
+            sorting.welcome(c);
+        });
         if (renamed) {
             accounts.renamed(p.uuid);
-        }
-        presence.changed(p.uuid, before);
-        if (c.game() && !privacy.invisible(p.uuid)) {
-            cosmetics.badgeChanged(p.uuid);
         }
     }
 
@@ -549,7 +578,7 @@ final class Hub implements WsServer.Handler {
         List<ConversationInfo> convs = new ArrayList<>();
         groups.welcome(uuid, groupList, convs);
         conversations.welcome(uuid, convs);
-        return Js.op("welcome").put("self", accounts.ranked(uuid).json()).put("friends", friends.json(uuid))
+        return Js.op("welcome").put("self", accounts.self(uuid).json()).put("friends", friends.json(uuid))
                 .put("requests", friends.requestsJson(uuid)).put("groups", groupList)
                 .put("conversations", Js.array(convs, ConversationInfo::json))
                 .put("party", parties.json(uuid)).put("partyInvites", parties.invitesJson(uuid))
@@ -559,25 +588,17 @@ final class Hub implements WsServer.Handler {
 
     private void logout(Client c) {
         String uuid = c.profile.uuid;
-        Presence before = presence.shown(uuid);
-        boolean hadCosmetics = cosmetics.end(c);
-        List<Client> list = online.get(uuid);
-        if (list != null) {
-            list.remove(c);
-            if (list.isEmpty()) {
-                online.remove(uuid);
-                parties.leave(uuid);
-                parties.dropInvites(uuid);
-            }
-        }
         accounts.left(uuid);
-        presence.changed(uuid, before);
-        if (hadCosmetics && !privacy.invisible(uuid)) {
-            cosmetics.changed(uuid);
-        }
-        if (c.game() && !privacy.invisible(uuid)) {
-            cosmetics.badgeChanged(uuid);
-        }
+        presence.change(uuid, () -> {
+            cosmetics.end(c);
+            List<Client> list = online.get(uuid);
+            if (list != null) {
+                list.remove(c);
+                if (list.isEmpty()) {
+                    online.remove(uuid);
+                }
+            }
+        });
     }
 
     // ------------------------------------------------------------------ requests
@@ -656,6 +677,15 @@ final class Hub implements WsServer.Handler {
     void sendTo(String uuid, String msg) {
         for (Client c : sessions(uuid)) {
             c.conn.send(msg);
+        }
+    }
+
+    /** Only to connections whose client said that it knows such messages. */
+    void sendTo(String uuid, String cap, String msg) {
+        for (Client c : sessions(uuid)) {
+            if (c.caps.contains(cap)) {
+                c.conn.send(msg);
+            }
         }
     }
 

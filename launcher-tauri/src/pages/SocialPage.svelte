@@ -2,16 +2,21 @@
   // "Freunde" page (SocialPage.java): friends with their live status and requests, groups with roles, direct and group
   // chat. Three columns as in the game: list | information about the group or friend (can be hidden) | chat.
   import { onMount, tick } from "svelte";
+  import { matches } from "../lib/friendList";
   import { dateTime, t, te, tn } from "../lib/i18n";
   import { settings } from "../lib/settings";
   import {
     canManage,
+    afkText,
     COLORS,
-    listText,
-    presenceColor,
+    FOLDERS_MAX,
+    LAUNCHER,
+    lastSeenText,
+    OFFLINE,
     presenceText,
     sharedServer,
     social,
+    type Folder,
     type Friend,
     type Presence,
     type PresenceMode,
@@ -20,11 +25,14 @@
   import ContextMenu, { type MenuEntry } from "../components/ContextMenu.svelte";
   import Icon from "../components/Icon.svelte";
   import ChatView from "../components/social/ChatView.svelte";
+  import FriendList from "../components/social/FriendList.svelte";
   import PlayerFace from "../components/social/PlayerFace.svelte";
   import SocialAccount from "../components/social/SocialAccount.svelte";
   import SocialDialog, { type SocialForm } from "../components/social/SocialDialog.svelte";
   import SocialInfo from "../components/social/SocialInfo.svelte";
-  import SocialRow, { type RowAction } from "../components/social/SocialRow.svelte";
+  import SocialModeration from "../components/social/SocialModeration.svelte";
+  import SocialPrivacy from "../components/social/SocialPrivacy.svelte";
+  import SocialRow from "../components/social/SocialRow.svelte";
   import Symbol from "../components/social/Symbol.svelte";
 
   let { onsignin, onjoin }: { onsignin: () => void; onjoin: (address: string, version: string) => void } = $props();
@@ -37,17 +45,23 @@
   let form = $state.raw<SocialForm | null>(null);
   let chatView = $state<ChatView>();
   let input = $state<HTMLInputElement>();
+  let lists = $state<HTMLDivElement>();
   let shareServer = $state(true);
+  let onlineFirst = $state(false);
   /** "Konto behalten" was pressed; its error. */
   let keeping = $state(false);
   let keepError = $state("");
 
   onMount(() => {
     social.show(true);
-    settings.get().then((s) => (shareServer = s.values.socialShareServer)).catch(() => {});
+    const kept = (s: { values: { socialShareServer: boolean; socialOnlineFirst: boolean } }) => {
+      shareServer = s.values.socialShareServer;
+      onlineFirst = s.values.socialOnlineFirst;
+    };
+    settings.get().then(kept).catch(() => {});
     return () => {
       social.show(false);
-      social.showAccount(false);
+      social.open(null);
     };
   });
 
@@ -77,11 +91,11 @@
 
   function select(conv: string) {
     social.select(conv); // first: the chat from before is not read just because the account closes
-    closeAccount();
+    closePanel();
   }
 
-  async function closeAccount() {
-    social.showAccount(false);
+  async function closePanel() {
+    social.open(null);
     await tick();
     input?.focus();
   }
@@ -133,13 +147,102 @@
     onjoin(p.detail, p.version);
   }
 
-  function rowActions(f: Friend): RowAction[] {
-    const server = sharedServer(f.presence);
-    return server ? [{ icon: "play", tip: t("social.join_server", server), color: "var(--accent-hover)", run: () => join(f.presence) }] : [];
-  }
 
   function confirm(title: string, text: string, action: string, run: () => void) {
     form = { kind: "confirm", title, text, action, run };
+  }
+
+  function sort(f: Friend, meta: Parameters<typeof social.sort>[1]) {
+    social.sort(f.uuid, meta).catch((e) => social.say(te(e)));
+  }
+
+  /** `f`: put into the new folder at once. */
+  function createFolder(f: Friend | null) {
+    form = {
+      kind: "folder",
+      title: t("social.folder.create"),
+      value: { name: "", icon: "star", color: COLORS[1] },
+      action: t("common.create"),
+      save: async (v) => {
+        const before = new Set(s?.folders.map((x) => x.id));
+        await social.saveFolder(null, v.name, v.icon, v.color);
+        if (!f) return;
+        await social.refresh();
+        const made = s?.folders.find((x) => !before.has(x.id));
+        if (made) sort(f, { folders: [...(social.friend(f.uuid)?.meta.folders ?? []), made.id] });
+      },
+    };
+  }
+
+  function folderMenu(f: Folder): MenuEntry[] {
+    const all = s?.folders ?? [];
+    const at = all.findIndex((x) => x.id === f.id);
+    const name = social.folderName(f.id);
+    return [
+      {
+        icon: "edit",
+        text: t("social.folder.edit_dots"),
+        action: () =>
+          (form = {
+            kind: "folder",
+            title: t("social.folder.edit"),
+            value: { name: social.notes?.folders[f.id] ?? "", icon: f.icon, color: f.color || COLORS[8] },
+            action: t("common.save"),
+            save: (v) => social.saveFolder(f.id, v.name, v.icon, v.color),
+          }),
+      },
+      { text: t("social.folder.up"), disabled: at <= 0, action: () => social.moveFolder(f.id, true) },
+      { text: t("social.folder.down"), disabled: at < 0 || at === all.length - 1, action: () => social.moveFolder(f.id, false) },
+      "separator",
+      {
+        icon: "trash",
+        text: t("social.folder.delete"),
+        danger: true,
+        action: () =>
+          confirm(t("social.folder.delete"), t("social.folder.delete.confirm", name), t("social.folder.delete"), () =>
+            social.deleteFolder(f.id).catch((e) => social.say(te(e))),
+          ),
+      },
+    ];
+  }
+
+  /** Favourite, pinned and folders of a friend. */
+  function sortMenu(f: Friend): MenuEntry[] {
+    const m = f.meta;
+    const folders = s?.folders ?? [];
+    return [
+      { text: t("social.favorite"), checked: m.favorite, action: () => sort(f, { favorite: !m.favorite }) },
+      { text: t("social.pinned"), checked: m.pinned, action: () => sort(f, { pinned: !m.pinned }) },
+      {
+        icon: "folder",
+        text: t("social.folders"),
+        children: [
+          ...folders.map(({ id }) => {
+            const inside = m.folders.includes(id);
+            return {
+              text: social.folderName(id),
+              checked: inside,
+              action: () => sort(f, { folders: inside ? m.folders.filter((x) => x !== id) : [...m.folders, id] }),
+            };
+          }),
+          ...(folders.length > 0 ? ["separator" as const] : []),
+          {
+            icon: "plus" as const,
+            text: t("social.folder.create_dots"),
+            disabled: folders.length >= FOLDERS_MAX,
+            action: () => createFolder(f),
+          },
+        ],
+      },
+    ];
+  }
+
+  function editNote(f: Friend) {
+    form = { kind: "note", title: t("social.note.title", f.name), friend: f, action: t("common.save") };
+  }
+
+  function report(who: { uuid: string; name: string }) {
+    form = { kind: "report", title: t("social.report.title", who.name), who: { ...who, rank: "" }, action: t("social.report.send") };
   }
 
   function friendMenu(f: Friend): MenuEntry[] {
@@ -155,6 +258,10 @@
         children: groups.map((g) => ({ text: g.name, action: () => social.run({ do: "addMember", id: g.id, uuid: f.uuid }) })),
       },
       "separator",
+      ...(social.can("friend.meta") ? sortMenu(f) : []),
+      { icon: "edit", text: t("social.note.edit_dots"), action: () => editNote(f) },
+      "separator",
+      ...(social.can("report") ? [{ icon: "r_flag" as const, text: t("social.report_dots"), action: () => report(f) }] : []),
       {
         icon: "trash",
         text: t("social.remove_friend"),
@@ -176,8 +283,24 @@
   function settingsMenu(): MenuEntry[] {
     if (!s) return [];
     return [
-      { icon: "info", text: t("social.account.title"), action: () => social.showAccount(true) },
+      { icon: "info", text: t("social.account.title"), action: () => social.open("account") },
+      ...(s.privacy && social.can("privacy")
+        ? [{ icon: "lock" as const, text: t("social.privacy.title"), action: () => social.open("privacy") }]
+        : []),
+      ...(social.rights.moderate || social.rights.limits
+        ? [{ icon: "r_shield" as const, text: t("social.moderation.title"), action: () => social.open("moderation") }]
+        : []),
       "separator",
+      ...(social.can("status")
+        ? [
+            {
+              icon: "chat" as const,
+              text: t("social.status_text_dots"),
+              disabled: !social.online,
+              action: () => (form = { kind: "status", title: t("social.status_text"), action: t("common.save") }),
+            },
+          ]
+        : []),
       {
         icon: "user",
         text: t("social.status_mode"),
@@ -204,7 +327,18 @@
       },
       "separator",
       { text: t("settings.chat.share_server.title"), checked: shareServer, action: () => setShareServer(!shareServer) },
+      ...(social.can("friend.meta")
+        ? [{ text: t("settings.chat.online_first.title"), checked: onlineFirst, action: () => setOnlineFirst(!onlineFirst) }]
+        : []),
     ];
+  }
+
+  async function setOnlineFirst(on: boolean) {
+    try {
+      onlineFirst = (await settings.set("socialOnlineFirst", on)).values.socialOnlineFirst;
+    } catch (e) {
+      social.say(te(e));
+    }
   }
 
   async function setShareServer(on: boolean) {
@@ -222,12 +356,6 @@
   }
 </script>
 
-{#snippet caption(text: string, icon: "user_plus" | "plus", tip: string, run: () => void)}
-  <div class="caption">
-    <span>{text}</span>
-    <button class="tool borderless" title={tip} aria-label={tip} disabled={!social.online} onclick={run}><Icon kind={icon} size={20} /></button>
-  </div>
-{/snippet}
 
 {#snippet toast()}
   {#if social.toast}<div class="toast" role="status">{social.toast}</div>{/if}
@@ -249,7 +377,7 @@
       <div class="notice card">
         <Icon kind="lock" size={20} color="var(--fail)" />
         <div class="grow" role="status">{te(s.statusText)} {t("social.account.banned.hint")}</div>
-        {#if !social.accountOpen}<button onclick={() => social.showAccount(true)}>{t("social.account.title")}</button>{/if}
+        {#if social.panel !== "account"}<button onclick={() => social.open("account")}>{t("social.account.title")}</button>{/if}
       </div>
     {/if}
     {#if deletion}
@@ -264,60 +392,87 @@
     {/if}
     <div class="social" bind:clientWidth={width}>
       <div class="side card">
-        <div class="lists">
-          {@render caption(t("social.friends"), "user_plus", t("social.add_friend"), () => (form = { kind: "friend" }))}
-          <div role="list">
-            {#each s.requests as r (r.uuid)}
-              <SocialRow
-                title={r.name}
-                subtitle={r.incoming ? t("social.request.incoming") : t("social.request.outgoing")}
-                tip={r.incoming ? t("social.request.incoming") : t("social.request.outgoing")}
-                subtitleColor={r.incoming ? "var(--accent-hover)" : "var(--muted)"}
-                actions={[
-                  ...(r.incoming
-                    ? [{ icon: "check" as const, tip: t("social.request.accept"), color: "var(--ok)", run: () => social.run({ do: "acceptFriend", uuid: r.uuid }) }]
-                    : []),
-                  {
-                    icon: "x",
-                    tip: r.incoming ? t("social.request.decline") : t("social.request.withdraw"),
-                    color: "var(--fail)",
-                    run: () => social.run({ do: "declineFriend", uuid: r.uuid }),
-                  },
-                ]}>
-                {#snippet picture()}<PlayerFace uuid={r.uuid} name={r.name} size={40} />{/snippet}
-              </SocialRow>
-            {/each}
-            {#each s.friends as f (f.uuid)}
-              {@const conv = social.dm(f.uuid)}
-              {@const online = f.presence.state !== "offline"}
-              <SocialRow
-                title={f.name}
-                rank={f.rank}
-                titleColor={online ? presenceColor(f.presence) : "var(--text)"}
-                subtitle={listText(f.presence)}
-                strong={sharedServer(f.presence) ?? ""}
-                subtitleColor={online ? "var(--muted)" : "#6b7280"}
-                selected={!social.accountOpen && social.selected === conv}
-                badge={social.unread(conv)}
-                actions={rowActions(f)}
-                onclick={() => select(conv)}
-                onmenu={(x, y) => (menu = { x, y, entries: friendMenu(f) })}>
-                {#snippet picture()}<PlayerFace uuid={f.uuid} name={f.name} size={40} presence={f.presence} />{/snippet}
-              </SocialRow>
-            {/each}
+        <div class="lists" bind:this={lists}>
+          <div class="caption">
+            <span title={t("social.friends.count", s.friends.length, s.limits.friends)}>{t("social.friends")}</span>
+            <span class="tools">
+              {#if social.can("friend.meta")}
+                {@const tip = t("social.folder.create")}
+                <button
+                  class="tool borderless"
+                  title={tip}
+                  aria-label={tip}
+                  disabled={!social.online || s.folders.length >= FOLDERS_MAX}
+                  onclick={() => createFolder(null)}>
+                  <Icon kind="folder" size={18} />
+                </button>
+              {/if}
+              <button
+                class="tool borderless"
+                title={t("social.add_friend")}
+                aria-label={t("social.add_friend")}
+                disabled={!social.online}
+                onclick={() => (form = { kind: "friend" })}><Icon kind="user_plus" size={20} /></button>
+            </span>
           </div>
+          {#if s.friends.length > 0}
+            <div class="find">
+              <Icon kind="search" size={14} color="var(--muted)" />
+              <input
+                bind:value={social.search}
+                maxlength="40"
+                spellcheck="false"
+                autocomplete="off"
+                aria-label={t("social.search")}
+                placeholder={t("social.search")}
+                onkeydown={(e) => e.key === "Escape" && (social.search = "")} />
+              {#if social.search}
+                <button
+                  class="clear borderless"
+                  title={t("social.search.clear")}
+                  aria-label={t("social.search.clear")}
+                  onclick={() => (social.search = "")}>
+                  <Icon kind="x" size={12} />
+                </button>
+              {/if}
+            </div>
+          {/if}
+          {#if social.notes && (social.notes.waiting || social.notes.readOnly || social.notes.unreadable)}
+            {@const n = social.notes}
+            <div class="empty" role="status">
+              {n.readOnly ? t("social.notes.read_only") : n.unreadable ? t("social.notes.unreadable") : t("social.notes.waiting")}
+            </div>
+          {/if}
+          <FriendList
+            scroller={lists}
+            {onlineFirst}
+            onselect={select}
+            onjoin={join}
+            onmenu={(x, y, f) => (menu = { x, y, entries: friendMenu(f) })}
+            onfolder={(x, y, f) => (menu = { x, y, entries: folderMenu(f) })} />
+          {#if social.search.trim() && !s.friends.some((f) => matches(f, social.search.trim().toLocaleLowerCase(), social.notes))}
+            <div class="empty">{t("social.search.none")}</div>
+          {/if}
           {#if s.friends.length === 0 && s.requests.length === 0}
             <div class="empty">{social.online ? t("social.no_friends") : t("social.not_connected")}</div>
           {/if}
           <div class="gap"></div>
-          {@render caption(t("social.groups"), "plus", t("social.group.create"), createGroup)}
+          <div class="caption">
+            <span>{t("social.groups")}</span>
+            <button
+              class="tool borderless"
+              title={t("social.group.create")}
+              aria-label={t("social.group.create")}
+              disabled={!social.online}
+              onclick={createGroup}><Icon kind="plus" size={20} /></button>
+          </div>
           <div role="list">
             {#each s.groups as g (g.id)}
               {@const muted = social.muted(g.conv)}
               <SocialRow
                 title={g.name}
                 subtitle={tn("social.members", g.members.length) + (muted ? ` · ${t("social.muted")}` : "")}
-                selected={!social.accountOpen && social.selected === g.conv}
+                selected={!social.panel && social.selected === g.conv}
                 badge={muted ? 0 : social.unread(g.conv)}
                 onclick={() => select(g.conv)}>
                 {#snippet picture()}<Symbol icon={g.icon} color={g.color} size={40} />{/snippet}
@@ -333,8 +488,9 @@
             subtitle={connection.text}
             subtitleColor={connection.color}
             tip={connection.text}
-            selected={social.accountOpen}
-            onclick={() => social.showAccount(true)}
+            status={social.online ? social.valid(s.ownStatus) : null}
+            selected={social.panel === "account"}
+            onclick={() => social.open("account")}
             actions={[
               ...(s.status === "rejected" || s.status === "offline"
                 ? [{ icon: "refresh" as const, tip: t("social.reconnect"), color: "var(--text)", run: () => social.reconnect() }]
@@ -342,28 +498,37 @@
               { icon: "sliders", tip: t("social.settings"), color: "var(--text)", run: (e) => menuAt(e, settingsMenu()) },
             ]}>
             {#snippet picture()}
-              <PlayerFace uuid={s.me.uuid} name={s.me.name} size={40} presence={{ state: social.online ? "launcher" : "offline", detail: "", version: "", mode: "online" }} />
+              <PlayerFace uuid={s.me.uuid} name={s.me.name} size={40} presence={social.online ? LAUNCHER : OFFLINE} />
             {/snippet}
           </SocialRow>
         </div>
       </div>
 
-      {#if social.accountOpen}
-        <SocialAccount {toast} onform={(f) => (form = f)} onclose={closeAccount} />
+      {#if social.panel === "account"}
+        <SocialAccount {toast} onform={(f) => (form = f)} onclose={closePanel} />
+      {:else if social.panel === "privacy"}
+        <SocialPrivacy {toast} onform={(f) => (form = f)} onclose={closePanel} />
+      {:else if social.panel === "moderation"}
+        <SocialModeration {toast} onform={(f) => (form = f)} onclose={closePanel} />
       {:else}
         {#if infoShown}
-          <SocialInfo onselect={select} onjoin={join} onform={(f) => (form = f)} onmenu={menuAt} />
+          <SocialInfo onselect={select} onjoin={join} onform={(f) => (form = f)} onmenu={menuAt} onnote={editNote} onreport={report} />
         {/if}
 
         <div class="chat card">
           <div class="head">
             {#if social.selected && (group || partner)}
               {@const presence = social.presenceOf(partner)}
+              {@const friend = social.friend(partner)}
+              {@const seen = friend && lastSeenText(friend, social.now)}
               <div class="who" role="list">
                 <SocialRow
                   title={group ? group.name : social.nameOf(partner)}
-                  rank={group ? "" : (social.friend(partner)?.rank ?? "")}
-                  subtitle={group ? tn("social.members", group.members.length) : presenceText(presence)}
+                  rank={group ? "" : (friend?.rank ?? "")}
+                  subtitle={group
+                    ? tn("social.members", group.members.length)
+                    : seen || [presenceText(presence), afkText(presence, social.now)].filter(Boolean).join(" · ")}
+                  status={presence.state === "offline" ? null : social.valid(friend?.statusText)}
                   height={48}>
                   {#snippet picture()}
                     {#if group}
@@ -398,7 +563,7 @@
               <div class="field stepped silenced">
                 <Icon kind="bell_off" size={18} />
                 <span class="grow" role="status">{social.muteText}</span>
-                <button class="borderless" onclick={() => social.showAccount(true)}>{t("social.account.details")}</button>
+                <button class="borderless" onclick={() => social.open("account")}>{t("social.account.details")}</button>
               </div>
             </div>
           {:else}
@@ -490,6 +655,40 @@
     justify-content: space-between;
     padding: 0 4px 0 12px;
     font-weight: 700;
+    color: var(--muted);
+  }
+  .tools {
+    display: flex;
+  }
+  .find {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    height: 32px;
+    margin: 0 4px 6px;
+    padding: 0 6px 0 10px;
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    border-radius: 7px;
+  }
+  .find:focus-within {
+    border-color: color-mix(in srgb, var(--accent) 63%, transparent);
+  }
+  .find input {
+    flex: 1;
+    min-width: 0;
+    min-height: 0;
+    padding: 0;
+    background: transparent;
+    border: none;
+  }
+  .clear {
+    width: 22px;
+    height: 22px;
+    min-height: 0;
+    padding: 0;
+    display: grid;
+    place-items: center;
     color: var(--muted);
   }
   .tool {

@@ -1,26 +1,26 @@
 <script lang="ts">
   // "Mein Social-Konto", in place of the chat: who the player is for Lumora Social, punishments in force, export and
   // deletion of the data. Loaded over the REST API when it opens, so it also works for a banned account.
-  import { onMount, untrack, type Snippet } from "svelte";
+  import { untrack, type Snippet } from "svelte";
   import { dateTime, t, te } from "../../lib/i18n";
   import { longDay, social } from "../../lib/social.svelte";
   import Icon from "../Icon.svelte";
   import PlayerFace from "./PlayerFace.svelte";
   import RankBadge from "./RankBadge.svelte";
   import type { SocialForm } from "./SocialDialog.svelte";
+  import SocialPanel from "./SocialPanel.svelte";
 
   let { toast, onform, onclose }: { toast: Snippet; onform: (f: SocialForm) => void; onclose: () => void } = $props();
 
   let loading = $state(false);
   let failure = $state("");
-  let title: HTMLHeadingElement;
+
   let run = 0;
 
   const uuid = $derived(social.me);
   const me = $derived(social.details ?? social.state?.me);
   const deletion = $derived(social.state?.account.deletion ?? null);
 
-  onMount(() => title.focus());
 
   // again when the account changes while the section is open
   $effect(() => {
@@ -50,13 +50,8 @@
   }
 </script>
 
-<section class="account card" aria-labelledby="social-account-title" aria-busy={loading}>
-  <div class="head">
-    <h2 id="social-account-title" class="section-title" tabindex="-1" bind:this={title}>{t("social.account.title")}</h2>
-    <button class="close borderless" title={t("common.close")} aria-label={t("common.close")} onclick={onclose}><Icon kind="x" size={20} /></button>
-  </div>
-  {@render toast()}
-  <div class="body">
+<SocialPanel id="social-account-title" title={t("social.account.title")} busy={loading} {toast} {onclose}>
+  <div class="content">
     {#if me}
       <div class="who">
         <PlayerFace uuid={me.uuid} name={me.name} size={64} />
@@ -115,46 +110,10 @@
       <button class="danger fail" onclick={remove}><Icon kind="trash" size={16} /> {t("social.account.delete_dots")}</button>
     {/if}
   </div>
-</section>
+</SocialPanel>
 
 <style>
-  .account {
-    flex: 1;
-    min-width: 0;
-    display: flex;
-    flex-direction: column;
-    padding: 0;
-  }
-  .head {
-    flex: none;
-    min-height: 77px;
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    padding: 14px 14px 14px 22px;
-    border-bottom: 1px solid var(--border);
-  }
-  h2 {
-    margin: 0;
-    outline: none;
-  }
-  .close {
-    width: 32px;
-    height: 32px;
-    padding: 0;
-    display: grid;
-    place-items: center;
-    color: var(--muted);
-  }
-  .body {
-    flex: 1;
-    min-height: 0;
-    overflow-y: auto;
-    padding: 20px 22px;
-    font-size: 13.5px;
-    line-height: 1.45;
-  }
-  .body > * {
+  .content > * {
     max-width: 620px;
   }
   .who {
@@ -205,7 +164,7 @@
     margin-left: 6px;
     color: var(--muted);
   }
-  .body button {
+  .content button {
     display: inline-flex;
     align-items: center;
     gap: 8px;

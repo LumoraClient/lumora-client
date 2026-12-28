@@ -8,7 +8,7 @@ import dev.lumora.social.Rules;
 
 import java.util.HashMap;
 import java.util.HashSet;
-import java.util.List;
+import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
@@ -39,13 +39,10 @@ final class CosmeticsService {
         Hub.Client c = r.client();
         JsonArray loadout = Rules.cosmetics(r.body().get("loadout"));
         String scope = Rules.statusScope(Js.str(r.body(), "scope", "all"));
-        JsonArray before = c.cosmetics;
-        String beforeScope = c.cosmeticsScope;
+        Map<Hub.Client, Look> before = looks(r.me());
         c.cosmeticsScope = scope;
         c.cosmetics = loadout.size() == 0 || scope.equals("none") ? null : loadout;
-        if (!hub.privacy.invisible(r.me()) && (!Objects.equals(before, c.cosmetics) || !beforeScope.equals(scope))) {
-            changed(r.me());
-        }
+        tell(r.me(), before);
         return null;
     }
 
@@ -85,15 +82,13 @@ final class CosmeticsService {
         }
     }
 
-    /** The session is over; whether it wore cosmetics. */
-    boolean end(Hub.Client c) {
+    /** The session is over. */
+    void end(Hub.Client c) {
         for (String w : c.watching) {
             unwatch(w, c);
         }
         c.watching.clear();
-        boolean had = c.cosmetics != null;
         c.cosmetics = null;
-        return had;
     }
 
     /** The loadout {@code viewer} may see of {@code player} (its game session), null if none. */
@@ -106,15 +101,37 @@ final class CosmeticsService {
         return null;
     }
 
-    /** Tells every session watching {@code player} what it now sees of the player's cosmetics. */
-    void changed(String player) {
-        for (Hub.Client w : List.copyOf(watchers.getOrDefault(player, Set.of()))) {
-            if (w.profile == null) {
-                continue;
+    /** What a session sees of a player in the game: the loadout (null if none), the badge and the rank next to it. */
+    record Look(JsonArray loadout, boolean lumora, String rank) {
+    }
+
+    /** What every session watching {@code player} sees now. */
+    Map<Hub.Client, Look> looks(String player) {
+        Map<Hub.Client, Look> l = new LinkedHashMap<>();
+        for (Hub.Client w : watchers.getOrDefault(player, Set.of())) {
+            if (w.profile != null) {
+                boolean lumora = recognized(w.profile.uuid, player);
+                l.put(w, new Look(visible(w.profile.uuid, player), lumora, lumora ? hub.accounts.rankId(player) : null));
             }
-            JsonArray l = visible(w.profile.uuid, player);
-            w.conn.send(Js.op("cosmetics").put("uuid", player).put("loadout", l == null ? new JsonArray() : l).toString());
         }
+        return l;
+    }
+
+    /** Tells those for whom something changed since {@code before}. Any other message would tell of the change itself. */
+    void tell(String player, Map<Hub.Client, Look> before) {
+        looks(player).forEach((w, now) -> {
+            Look old = before.get(w);
+            if (old == null) {
+                return;
+            }
+            if (!Objects.equals(old.loadout, now.loadout)) {
+                w.conn.send(Js.op("cosmetics").put("uuid", player).put("loadout", now.loadout == null ? new JsonArray() : now.loadout)
+                        .toString());
+            }
+            if (old.lumora != now.lumora || !Objects.equals(old.rank, now.rank)) {
+                w.conn.send(Js.op("recognized").put("uuid", player).put("lumora", now.lumora).put("rank", now.rank).toString());
+            }
+        });
     }
 
     // ------------------------------------------------------------------ badge
@@ -145,17 +162,6 @@ final class CosmeticsService {
             o.put(e.getAsString(), hub.accounts.rankId(e.getAsString()));
         }
         return o.json();
-    }
-
-    /** Tells every session watching {@code player} whether it now sees the player's Lumora badge. */
-    void badgeChanged(String player) {
-        for (Hub.Client w : List.copyOf(watchers.getOrDefault(player, Set.of()))) {
-            if (w.profile != null) {
-                boolean lumora = recognized(w.profile.uuid, player);
-                w.conn.send(Js.op("recognized").put("uuid", player).put("lumora", lumora)
-                        .put("rank", lumora ? hub.accounts.rankId(player) : null).toString());
-            }
-        }
     }
 
     // ------------------------------------------------------------------ emotes

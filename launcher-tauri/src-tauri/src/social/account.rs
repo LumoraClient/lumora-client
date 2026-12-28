@@ -9,6 +9,7 @@ use tauri_plugin_dialog::DialogExt;
 
 use super::client::{code_text, Client, Status};
 use super::model::{num, Deletion, Failure, Overview};
+use super::notes::Said;
 use crate::{AppState, UiError};
 
 type Result<T> = std::result::Result<T, Failure>;
@@ -40,6 +41,12 @@ async fn ask(app: &AppHandle, client: &Client, what: Own) -> Result<Option<Strin
 fn overview(data: Option<&str>, uuid: &str) -> Result<Overview> {
     let read = data.and_then(|d| serde_json::from_str::<Value>(d).ok()).and_then(|o| Overview::read(&o));
     read.filter(|o| o.profile.uuid == uuid).ok_or_else(|| plain("social.account.error.unreadable"))
+}
+
+/// Since when the server knows the account; None without an answer.
+pub(super) async fn first_seen(app: &AppHandle, uuid: &str) -> Option<i64> {
+    let data = crate::builds::own_account(app, uuid, Own::Overview).await.ok()?.ok()?;
+    overview(data.as_deref(), uuid).ok().map(|me| me.first_seen)
 }
 
 #[tauri::command]
@@ -132,11 +139,16 @@ pub async fn social_account_delete(app: AppHandle, state: State<'_, AppState>, n
     let data = ask(&app, &client, Own::Delete).await?;
     log::info!("Lumora Social: deletion of the account requested");
     let due = data.and_then(|d| serde_json::from_str::<Value>(&d).ok()).map_or(0, |o| num(&o, "due"));
-    if due > 0 {
-        client.set_deletion(Some(Deletion { requested: crate::game::stats::now_millis() as i64, due }));
-    } else if let Ok(me) = overview(ask(&app, &client, Own::Overview).await.unwrap_or(None).as_deref(), client.uuid()) {
+    let deletion = if due > 0 {
+        Some(Deletion { requested: crate::game::stats::now_millis() as i64, due })
+    } else {
         // it is asked for, only the answer did not say until when
-        client.set_deletion(me.deletion);
+        overview(ask(&app, &client, Own::Overview).await.unwrap_or(None).as_deref(), client.uuid()).ok().and_then(|me| me.deletion)
+    };
+    if let Some(d) = deletion {
+        client.set_deletion(deletion);
+        // a banned account has no connection that would tell
+        super::follow_deletion(&app, client.uuid(), Said::Due(d));
     }
     Ok(())
 }
@@ -148,5 +160,6 @@ pub async fn social_account_keep(app: AppHandle, state: State<'_, AppState>) -> 
     ask(&app, &client, Own::Keep).await?;
     log::info!("Lumora Social: the account stays");
     client.set_deletion(None);
+    super::follow_deletion(&app, client.uuid(), Said::Stays);
     Ok(())
 }

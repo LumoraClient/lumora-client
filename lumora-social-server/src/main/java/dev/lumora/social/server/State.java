@@ -5,9 +5,15 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import dev.lumora.social.Js;
 import dev.lumora.social.Rules;
+import dev.lumora.social.model.Folder;
+import dev.lumora.social.model.FriendMeta;
+import dev.lumora.social.model.Privacy;
 import dev.lumora.social.model.Role;
+import dev.lumora.social.model.StatusText;
 
 import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.EnumMap;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Iterator;
@@ -15,6 +21,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.TreeMap;
 
 /**
  * Everything the server keeps except message texts (those live in {@code messages/*.jsonl}, see {@link Persistence}).
@@ -26,6 +33,10 @@ final class State {
         String name;
         long firstSeen;
         long lastSeen;
+        /** When others could last see the player online, 0 for never. A time spent invisible does not move it. */
+        long lastVisible;
+        /** The id of the next folder; none is given twice, see {@link Folder}. */
+        int nextFolder = 1;
 
         User(String uuid, String name) {
             this.uuid = uuid;
@@ -71,8 +82,15 @@ final class State {
         }
     }
 
+    /**
+     * The status text of a player: the own one, and what others see. The two differ while the player is invisible: somebody
+     * who is offline could not change it. Null where there is none.
+     */
+    record Status(StatusText own, StatusText shown) {
+    }
+
     /** What is written together: the parts of an account, a group with its roles and members. */
-    enum Part { USER, RELATIONS, READS, SETTINGS, GROUP }
+    enum Part { USER, RELATIONS, READS, SETTINGS, META, PRIVACY, STATUS, GROUP }
 
     /** @param id uuid of the account or id of the group */
     record Key(Part part, String id) {
@@ -105,11 +123,29 @@ final class State {
     final Map<String, User> users = new HashMap<>();
     /** uuid -> (friend uuid -> since); always stored in both directions */
     final Map<String, Map<String, Long>> friends = new HashMap<>();
-    /** requester uuid -> (target uuid -> at) */
+    /** requester uuid -> (target uuid -> at); whether one is still open says {@link #asked} */
     final Map<String, Map<String, Long>> requests = new HashMap<>();
+    /** The same requests: when they end. One without an end stays. */
+    final Map<String, Map<String, Long>> requestEnds = new HashMap<>();
+    /** requester uuid -> (who declined -> until when the requester may not ask again) */
+    final Map<String, Map<String, Long>> cooldowns = new HashMap<>();
+    /** owner uuid -> (friend uuid -> how the owner sorted the friend), without those nothing is set for */
+    final Map<String, Map<String, FriendMeta>> metas = new HashMap<>();
+    /** owner uuid -> folders by id */
+    final Map<String, Map<Integer, Folder>> folders = new HashMap<>();
+    /** uuid -> levels that differ from the standard; {@link Privacy.Key#REQUESTS} is in {@link Settings#requestPolicy} */
+    final Map<String, Map<Privacy.Key, Privacy.Level>> levels = new HashMap<>();
+    /** uuid -> (other player -> what is allowed or forbidden whatever the level says) */
+    final Map<String, Map<String, Map<Privacy.Key, Boolean>>> exceptions = new HashMap<>();
+    final Map<String, Status> statuses = new HashMap<>();
     final Map<String, GroupRec> groups = new LinkedHashMap<>();
     /** uuid -> (conv -> last read message id) */
     final Map<String, Map<String, Long>> reads = new HashMap<>();
+    /**
+     * Read marks others still see of a player who reads while they may not see the player online (uuid to conversation to
+     * message id): the real ones would tell that the player is there.
+     */
+    final Map<String, Map<String, Long>> shownReads = new HashMap<>();
     /** uuid -> muted conversations */
     final Map<String, Set<String>> muted = new HashMap<>();
     /** blocker uuid -> (blocked uuid -> at) */
@@ -117,6 +153,9 @@ final class State {
     /** uuid -> privacy and status settings (absent = defaults) */
     final Map<String, Settings> settings = new HashMap<>();
     long nextMessageId = 1;
+    long nextReportId = 1;
+    /** Reports that are open, and closed ones of the last day (they count for its limit). Written by the store, not as a change. */
+    final Map<Long, Persistence.Report> reports = new HashMap<>();
     /**
      * uuid -> conversation and nonce of the messages sent last -> message id: a message sent again is recognised. The same
      * nonce in another conversation is another message.
@@ -156,11 +195,16 @@ final class State {
         o.addProperty("nextMessageId", nextMessageId);
         JsonArray us = new JsonArray();
         for (User u : users.values()) {
-            us.add(Js.obj().put("uuid", u.uuid).put("name", u.name).put("firstSeen", u.firstSeen).put("lastSeen", u.lastSeen).json());
+            us.add(Js.obj().put("uuid", u.uuid).put("name", u.name).put("firstSeen", u.firstSeen).put("lastSeen", u.lastSeen)
+                    .put("lastVisible", u.lastVisible).put("nextFolder", u.nextFolder).json());
         }
         o.add("users", us);
         o.add("friends", pairs(friends));
         o.add("requests", pairs(requests));
+        o.add("requestEnds", pairs(requestEnds));
+        o.add("cooldowns", pairs(cooldowns));
+        o.add("shownReads", pairs(shownReads));
+        o.addProperty("nextReportId", nextReportId);
         JsonArray gs = new JsonArray();
         for (GroupRec g : groups.values()) {
             JsonArray roles = new JsonArray();
@@ -193,6 +237,41 @@ final class State {
             mu.add(e.getKey(), a);
         }
         o.add("muted", mu);
+        JsonObject sorted = new JsonObject();
+        JsonObject privacy = new JsonObject();
+        JsonObject texts = new JsonObject();
+        for (String uuid : users.keySet()) {
+            Map<String, FriendMeta> m = metas.getOrDefault(uuid, Map.of());
+            Map<Integer, Folder> f = folders.getOrDefault(uuid, Map.of());
+            if (!m.isEmpty() || !f.isEmpty()) {
+                Js.Obj friends = Js.obj();
+                m.forEach((friend, meta) -> friends.put(friend, meta.json()));
+                sorted.add(uuid, Js.obj().put("friends", friends.json()).put("folders", Js.array(new ArrayList<>(f.values()), Folder::json))
+                        .json());
+            }
+            Map<Privacy.Key, Privacy.Level> l = levels.getOrDefault(uuid, Map.of());
+            Map<String, Map<Privacy.Key, Boolean>> x = exceptions.getOrDefault(uuid, Map.of());
+            if (!l.isEmpty() || !x.isEmpty()) {
+                Js.Obj own = Js.obj();
+                l.forEach((k, v) -> own.put(k.id, v.id));
+                Js.Obj players = Js.obj();
+                x.forEach((player, rules) -> {
+                    Js.Obj r = Js.obj();
+                    rules.forEach((k, allow) -> r.put(k.id, allow.booleanValue()));
+                    players.put(player, r.json());
+                });
+                privacy.add(uuid, Js.obj().put("levels", own.json()).put("exceptions", players.json()).json());
+            }
+            Status s = statuses.get(uuid);
+            if (s != null) {
+                texts.add(uuid, Js.obj().put("own", s.own == null ? null : s.own.json())
+                        .put("shown", s.shown == null ? null : s.shown.json())
+                        .json());
+            }
+        }
+        o.add("sorted", sorted);
+        o.add("privacy", privacy);
+        o.add("statusTexts", texts);
         return o;
     }
 
@@ -212,16 +291,54 @@ final class State {
         if (were) {
             touch(Part.RELATIONS, a);
             touch(Part.RELATIONS, b);
+            sort(a, b, FriendMeta.NONE);
+            sort(b, a, FriendMeta.NONE);
         }
         return were;
     }
 
-    void request(String from, String to, long at) {
+    void request(String from, String to, long at, long end) {
         requests.computeIfAbsent(from, k -> new HashMap<>()).put(to, at);
+        requestEnds.computeIfAbsent(from, k -> new HashMap<>()).put(to, end);
+        touch(Part.RELATIONS, from);
+    }
+
+    /** Whether there is a request that has not ended. */
+    boolean asked(String from, String to) {
+        return requests.getOrDefault(from, Map.of()).containsKey(to) && !ended(from, to, System.currentTimeMillis());
+    }
+
+    private boolean ended(String from, String to, long now) {
+        Long end = requestEnds.getOrDefault(from, Map.of()).get(to);
+        return end != null && end <= now;
+    }
+
+    /** The requests of a player that are still open: whom, and when they were asked. */
+    Map<String, Long> open(String from) {
+        long now = System.currentTimeMillis();
+        Map<String, Long> open = new HashMap<>(requests.getOrDefault(from, Map.of()));
+        open.keySet().removeIf(to -> ended(from, to, now));
+        return open;
+    }
+
+    /** Until when {@code from} may not ask {@code to} again, 0 if nothing is in the way. */
+    long cooldown(String from, String to) {
+        long until = cooldowns.getOrDefault(from, Map.of()).getOrDefault(to, 0L);
+        return until > System.currentTimeMillis() ? until : 0;
+    }
+
+    /** @param until 0 to end it */
+    void cooldown(String from, String to, long until) {
+        if (until > 0) {
+            cooldowns.computeIfAbsent(from, k -> new HashMap<>()).put(to, until);
+        } else if (!remove(cooldowns, from, to)) {
+            return;
+        }
         touch(Part.RELATIONS, from);
     }
 
     boolean dropRequest(String from, String to) {
+        remove(requestEnds, from, to);
         boolean was = remove(requests, from, to);
         if (was) {
             touch(Part.RELATIONS, from);
@@ -247,6 +364,42 @@ final class State {
         return inner != null && inner.remove(b) != null;
     }
 
+    /** How {@code owner} sorted {@code friend}; false if that is no change. */
+    boolean sort(String owner, String friend, FriendMeta meta) {
+        Map<String, FriendMeta> own = metas.computeIfAbsent(owner, k -> new HashMap<>());
+        FriendMeta before = meta.isEmpty() ? own.remove(friend) : own.put(friend, meta);
+        if (own.isEmpty()) {
+            metas.remove(owner);
+        }
+        boolean changed = !meta.equals(before == null ? FriendMeta.NONE : before);
+        if (changed) {
+            touch(Part.META, owner);
+        }
+        return changed;
+    }
+
+    FriendMeta metaOf(String owner, String friend) {
+        return metas.getOrDefault(owner, Map.of()).getOrDefault(friend, FriendMeta.NONE);
+    }
+
+    Map<Integer, Folder> foldersOf(String owner) {
+        return folders.getOrDefault(owner, Map.of());
+    }
+
+    void folder(String owner, Folder f) {
+        folders.computeIfAbsent(owner, k -> new TreeMap<>()).put(f.id, f);
+        touch(Part.META, owner);
+    }
+
+    boolean dropFolder(String owner, int id) {
+        Map<Integer, Folder> own = folders.get(owner);
+        if (own == null || own.remove(id) == null) {
+            return false;
+        }
+        touch(Part.META, owner);
+        return true;
+    }
+
     void read(String uuid, String conv, long id) {
         reads.computeIfAbsent(uuid, k -> new HashMap<>()).put(conv, id);
         touch(Part.READS, uuid);
@@ -267,7 +420,22 @@ final class State {
         boolean was = remove(reads, uuid, conv);
         Set<String> m = muted.get(uuid);
         was |= m != null && m.remove(conv);
+        was |= remove(shownReads, uuid, conv);
         if (was) {
+            touch(Part.READS, uuid);
+        }
+    }
+
+    /** Others go on seeing this read mark, whatever the player reads. */
+    void freezeRead(String uuid, String conv, long id) {
+        if (shownReads.computeIfAbsent(uuid, k -> new HashMap<>()).putIfAbsent(conv, id) == null) {
+            touch(Part.READS, uuid);
+        }
+    }
+
+    /** Others see the real read mark again. */
+    void thawRead(String uuid, String conv) {
+        if (remove(shownReads, uuid, conv)) {
             touch(Part.READS, uuid);
         }
     }
@@ -284,9 +452,14 @@ final class State {
 
     /** An account is gone; nothing refers to it any more ({@link DeletionService}). */
     void remove(String uuid) {
-        for (Map<String, ?> m : List.of(users, friends, requests, blocks, settings, reads, muted, nonces)) {
+        for (Map<String, ?> m : List.of(users, friends, requests, requestEnds, cooldowns, blocks, settings, reads, shownReads, muted,
+                nonces, metas, folders, levels, exceptions, statuses)) {
             m.remove(uuid);
         }
+        for (String other : List.copyOf(cooldowns.keySet())) {
+            cooldown(other, uuid, 0);
+        }
+        reports.values().removeIf(r -> uuid.equals(r.reporter()) || uuid.equals(r.target()));
         for (Part p : Part.values()) {
             if (p != Part.GROUP) {
                 touch(p, uuid);
@@ -308,6 +481,86 @@ final class State {
     }
 
     private static final Settings DEFAULT_SETTINGS = new Settings();
+
+    /** The level a player chose, or the standard. */
+    Privacy.Level level(String uuid, Privacy.Key key) {
+        if (key == Privacy.Key.REQUESTS) {
+            return stored(key, settingsOf(uuid).requestPolicy);
+        }
+        return levels.getOrDefault(uuid, Map.of()).getOrDefault(key, key.standard);
+    }
+
+    void level(String uuid, Privacy.Key key, Privacy.Level level) {
+        if (key == Privacy.Key.REQUESTS) {
+            editSettings(uuid).requestPolicy = level.id;
+            return;
+        }
+        Map<Privacy.Key, Privacy.Level> own = levels.computeIfAbsent(uuid, k -> new EnumMap<>(Privacy.Key.class));
+        if (level == key.standard) {
+            own.remove(key);
+        } else {
+            own.put(key, level);
+        }
+        touch(Part.PRIVACY, uuid);
+    }
+
+    /** What the player set for this one, null if nothing. */
+    Boolean exception(String uuid, String player, Privacy.Key key) {
+        return exceptions.getOrDefault(uuid, Map.of()).getOrDefault(player, Map.of()).get(key);
+    }
+
+    /** @param allow null to remove it */
+    void exception(String uuid, String player, Privacy.Key key, Boolean allow) {
+        Map<String, Map<Privacy.Key, Boolean>> own = exceptions.computeIfAbsent(uuid, k -> new HashMap<>());
+        Map<Privacy.Key, Boolean> rules = own.computeIfAbsent(player, k -> new EnumMap<>(Privacy.Key.class));
+        if (allow == null) {
+            rules.remove(key);
+        } else {
+            rules.put(key, allow);
+        }
+        if (rules.isEmpty()) {
+            own.remove(player);
+        }
+        touch(Part.PRIVACY, uuid);
+    }
+
+    /** All that was set for the player goes. */
+    boolean dropExceptions(String uuid, String player) {
+        Map<String, Map<Privacy.Key, Boolean>> own = exceptions.get(uuid);
+        if (own == null || own.remove(player) == null) {
+            return false;
+        }
+        touch(Part.PRIVACY, uuid);
+        return true;
+    }
+
+    void status(String uuid, StatusText own, StatusText shown) {
+        if (own == null && shown == null) {
+            statuses.remove(uuid);
+        } else {
+            statuses.put(uuid, new Status(own, shown));
+        }
+        touch(Part.STATUS, uuid);
+    }
+
+    /** A stored level this version does not know counts as the strictest one, never as the most open. */
+    static Privacy.Level stored(Privacy.Key key, String level) {
+        Privacy.Level l = key.level(level);
+        return l == null ? Privacy.Level.NOBODY : l;
+    }
+
+    /**
+     * Once after loading: a text that is only held back while somebody is invisible does not stay behind if an older server,
+     * which does not know it, made the player visible. For read marks {@link ConversationService#showReads} does the same.
+     */
+    void settle() {
+        for (Map.Entry<String, Status> e : List.copyOf(statuses.entrySet())) {
+            StatusText own = e.getValue().own;
+            if (!settingsOf(e.getKey()).presenceMode.equals("invisible") && !java.util.Objects.equals(own, e.getValue().shown)) {
+                status(e.getKey(), own, own);
+            }
+        }
+    }
 
     static final Set<String> REQUEST_POLICIES = Set.of("everyone", "friends_of_friends", "nobody");
     static final Set<String> PRESENCE_MODES = Set.of("online", "busy", "away", "invisible");
@@ -371,12 +624,17 @@ final class State {
                 User user = new User(uuid, name);
                 user.firstSeen = Js.num(u, "firstSeen", 0);
                 user.lastSeen = Js.num(u, "lastSeen", 0);
+                user.lastVisible = Js.num(u, "lastVisible", 0);
+                user.nextFolder = Math.max(1, Folder.id(Js.num(u, "nextFolder", 1)));
                 s.users.put(uuid, user);
             }
         }
         readPairs(Js.obj(o, "friends"), s.friends);
         readPairs(Js.obj(o, "requests"), s.requests);
+        readPairs(Js.obj(o, "requestEnds"), s.requestEnds);
+        readPairs(Js.obj(o, "cooldowns"), s.cooldowns);
         readPairs(Js.obj(o, "reads"), s.reads);
+        readPairs(Js.obj(o, "shownReads"), s.shownReads);
         readPairs(Js.obj(o, "blocks"), s.blocks);
         JsonObject st = Js.obj(o, "settings");
         if (st != null) {
@@ -432,6 +690,57 @@ final class State {
                 s.muted.put(e.getKey(), set);
             }
         }
+        s.nextReportId = Math.max(1, Js.num(o, "nextReportId", 1));
+        long end = System.currentTimeMillis() + FriendService.requestMs;
+        s.requests.forEach((from, to) -> to.keySet()
+                .forEach(t -> s.requestEnds.computeIfAbsent(from, k -> new HashMap<>()).putIfAbsent(t, end)));
+        for (String uuid : s.users.keySet()) {
+            s.readSorted(uuid, Js.obj(Js.obj(o, "sorted"), uuid));
+            s.readPrivacy(uuid, Js.obj(Js.obj(o, "privacy"), uuid));
+            JsonObject t = Js.obj(Js.obj(o, "statusTexts"), uuid);
+            if (t != null) {
+                s.statuses.put(uuid, new Status(StatusText.read(Js.obj(t, "own")), StatusText.read(Js.obj(t, "shown"))));
+            }
+            if (!o.has("privacy")) { // from before: everybody could invite everybody and saw who was there, see V7
+                User u = s.users.get(uuid);
+                u.lastVisible = s.settingsOf(uuid).presenceMode.equals("invisible") ? 0 : u.lastSeen;
+                s.levels.computeIfAbsent(uuid, k -> new EnumMap<>(Privacy.Key.class)).put(Privacy.Key.PARTY, Privacy.Level.EVERYONE);
+            }
+        }
         return s;
+    }
+
+    private void readSorted(String uuid, JsonObject o) {
+        for (Folder f : Js.list(o, "folders", Folder::read)) {
+            folders.computeIfAbsent(uuid, k -> new TreeMap<>()).put(f.id, f);
+        }
+        JsonObject m = Js.obj(o, "friends");
+        for (String friend : m == null ? Set.<String>of() : m.keySet()) {
+            FriendMeta meta = FriendMeta.NONE.with(m.getAsJsonObject(friend));
+            if (friends.getOrDefault(uuid, Map.of()).containsKey(friend) && !meta.isEmpty()) {
+                metas.computeIfAbsent(uuid, k -> new HashMap<>()).put(friend, meta);
+            }
+        }
+    }
+
+    private void readPrivacy(String uuid, JsonObject o) {
+        JsonObject l = Js.obj(o, "levels");
+        for (String id : l == null ? Set.<String>of() : l.keySet()) {
+            Privacy.Key key = Privacy.Key.of(id);
+            if (key != null) {
+                levels.computeIfAbsent(uuid, k -> new EnumMap<>(Privacy.Key.class)).put(key, stored(key, Js.str(l, id, "")));
+            }
+        }
+        JsonObject x = Js.obj(o, "exceptions");
+        for (String player : x == null ? Set.<String>of() : x.keySet()) {
+            JsonObject rules = x.getAsJsonObject(player);
+            for (String id : rules.keySet()) {
+                Privacy.Key key = Privacy.Key.of(id);
+                if (key != null) {
+                    exceptions.computeIfAbsent(uuid, k -> new HashMap<>()).computeIfAbsent(player, k -> new EnumMap<>(Privacy.Key.class))
+                            .put(key, Js.bool(rules, id, false));
+                }
+            }
+        }
     }
 }

@@ -21,9 +21,11 @@ use tokio_tungstenite::tungstenite::{Error as WsError, Message};
 use tokio_util::sync::CancellationToken;
 
 use super::model::{
-    flag, list, num, text, Account, ChatMessage, Conversation, Deletion, Failure, Friend, FriendRequest, Group, Limits, Presence, Profile,
+    flag, list, num, text, Account, ChatMessage, Conversation, Deletion, Failure, Folder, Friend, FriendMeta, FriendRequest, Group, Limits,
+    Privacy, Profile, StatusText,
 };
-use super::rules;
+use super::sort::{self, MetaPatch, Place, Placing};
+use super::{rules, Said};
 use crate::UiError;
 
 const WATCHDOG: Duration = Duration::from_secs(75);
@@ -56,6 +58,9 @@ pub enum Event {
     /// A new message from someone else (for notifications).
     #[serde(skip)]
     Message(ChatMessage),
+    /// What the server said about the deletion of the own account.
+    #[serde(skip)]
+    Account(Said),
     Notice { notice: UiError },
     Error { error: Failure },
 }
@@ -77,7 +82,15 @@ struct State {
     me: Profile,
     account: Account,
     limits: Limits,
+    /// Those of [`rules::CAPS`] the server has, too.
+    caps: Vec<&'static str>,
     friends: HashMap<String, Friend>,
+    metas: HashMap<String, FriendMeta>,
+    /// By position.
+    folders: Vec<Folder>,
+    /// None until the server tells it.
+    privacy: Option<Privacy>,
+    own_status: Option<StatusText>,
     requests: Vec<FriendRequest>,
     request_policy: &'static str,
     presence_mode: &'static str,
@@ -94,6 +107,13 @@ struct State {
     focused: Option<String>,
 }
 
+#[derive(Serialize)]
+pub struct FriendRow {
+    #[serde(flatten)]
+    friend: Friend,
+    meta: FriendMeta,
+}
+
 /// Everything the Social page shows except the messages.
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -104,8 +124,13 @@ pub struct Snapshot {
     me: Profile,
     account: Account,
     limits: Limits,
+    caps: Vec<&'static str>,
     /// Online first (in game before launcher), then by name.
-    friends: Vec<Friend>,
+    friends: Vec<FriendRow>,
+    folders: Vec<Folder>,
+    privacy: Option<Privacy>,
+    /// What the player wrote about himself; `status_text` belongs to the connection.
+    own_status: Option<StatusText>,
     requests: Vec<FriendRequest>,
     /// Most recent activity first.
     groups: Vec<Group>,
@@ -217,7 +242,12 @@ impl Client {
                 me: profile.clone(),
                 account: Account::default(),
                 limits: Limits::default(),
+                caps: Vec::new(),
                 friends: HashMap::new(),
+                metas: HashMap::new(),
+                folders: Vec::new(),
+                privacy: None,
+                own_status: None,
                 requests: Vec::new(),
                 request_policy: "everyone",
                 presence_mode: "online",
@@ -466,6 +496,9 @@ impl Client {
                 return Next::Online;
             }
             "rejected" => {
+                if text(&o, "code") == "account.deleted" {
+                    self.fire(Event::Account(Said::Deleted));
+                }
                 let e = server_text(&o, "reason").unwrap_or_else(|| error("social.error.rejected"));
                 return Next::End(if flag(&o, "retry") { End::Lost(e) } else { End::Rejected(e) });
             }
@@ -478,7 +511,17 @@ impl Client {
             }
             // a deletion that was asked for, a mute; comes after `welcome` and with every change
             "account" => {
-                self.state().account = Account::read(&o);
+                let account = Account::read(&o);
+                self.state().account = account;
+                self.fire(Event::Account(account.deletion.map_or(Said::Stays, Said::Due)));
+                self.fire(Event::State);
+            }
+            "friend.meta" => {
+                self.state().sorted(&o);
+                self.fire(Event::State);
+            }
+            "privacy" => {
+                self.state().privacy = Some(Privacy::read(&o));
                 self.fire(Event::State);
             }
             "friends" => {
@@ -491,7 +534,7 @@ impl Client {
             }
             "presence" => {
                 let known = rules::uuid(text(&o, "uuid")).is_some_and(|u| {
-                    self.state().friends.get_mut(&u).map(|f| f.presence = Presence::read(o.get("presence"))).is_some()
+                    self.state().friends.get_mut(&u).map(|f| f.update(&o)).is_some()
                 });
                 if known {
                     self.fire(Event::State);
@@ -568,10 +611,20 @@ impl Client {
             if let Some(me) = o.get("self").and_then(Profile::read) {
                 s.me = me;
             }
-            // `account` follows, until then the last word counts; an older server says nothing about it
-            if !o.get("caps").and_then(Value::as_array).is_some_and(|c| c.iter().any(|c| c == "account")) {
+            let theirs = o.get("caps").and_then(Value::as_array);
+            s.caps = rules::CAPS.iter().filter(|c| theirs.is_some_and(|t| t.iter().any(|x| x == **c))).copied().collect();
+            // these follow with their own messages, until then the last word counts; an older server says nothing about them
+            if !s.can("account") {
                 s.account = Account::default();
             }
+            if !s.can(rules::FRIEND_META) {
+                s.metas.clear();
+                s.folders.clear();
+            }
+            if !s.can(rules::PRIVACY) {
+                s.privacy = None;
+            }
+            s.own_status = None;
             s.limits = Limits::read(o.get("limits"));
             s.friends = by_uuid(list(o, "friends", Friend::read));
             s.requests = list(o, "requests", FriendRequest::read);
@@ -773,6 +826,133 @@ impl Client {
         self.conversation_changed(conv);
     }
 
+    // ---- order of the friends
+
+    /// Changes how a friend is sorted: visible at once, taken back when the server refuses.
+    pub async fn sort_friend(&self, uuid: &str, mut patch: MetaPatch, to: Option<Place>) -> Result<(), Failure> {
+        patch.color = patch.color.map(|c| rules::mark_color(c.into()));
+        let renumber = {
+            let s = self.state();
+            if !s.friends.contains_key(uuid) {
+                return Err(error("social.sort.gone").into());
+            }
+            if let Some(f) = &mut patch.folders {
+                f.retain(|id| s.folders.iter().any(|x| x.id == *id));
+            }
+            let position = |u: &str| s.metas.get(u).map_or(0, |m| m.position);
+            match to.and_then(|to| sort::place(&sort::order(&s.friends, &s.metas), position, uuid, &to)) {
+                Some(Placing::Position(p)) => {
+                    patch.position = Some(p);
+                    None
+                }
+                Some(Placing::Renumber(order)) => Some(order),
+                None => None,
+            }
+        };
+        if let Some(order) = renumber {
+            let positions = order.iter().zip(1..).map(|(u, n)| (u.clone(), json!({"position": n * rules::POSITION_STEP}))).collect();
+            self.set_metas(json!({"op": "friend.order", "uuids": order}), positions).await?;
+        }
+        if patch != MetaPatch::default() {
+            let change = serde_json::to_value(&patch).map_err(|_| error("common.failed"))?;
+            let mut body = change.clone();
+            body["op"] = "friend.meta".into();
+            body["uuid"] = uuid.into();
+            self.set_metas(body, vec![(uuid.to_string(), change)]).await?;
+        }
+        Ok(())
+    }
+
+    async fn set_metas(&self, body: Value, changes: Vec<(String, Value)>) -> Result<(), Failure> {
+        let undo: Vec<(String, Option<FriendMeta>, FriendMeta)> = {
+            let mut s = self.state();
+            let undo = changes.into_iter().map(|(uuid, change)| {
+                let old = s.metas.get(&uuid).cloned();
+                let new = old.clone().unwrap_or_default().with(&change);
+                s.metas.insert(uuid.clone(), new.clone());
+                (uuid, old, new)
+            });
+            undo.collect()
+        };
+        self.fire(Event::State);
+        let answer = self.call(body).await;
+        if answer.is_err() {
+            let mut s = self.state();
+            for (uuid, old, new) in undo {
+                // unless the server said something else about this friend meanwhile
+                if s.metas.get(&uuid) == Some(&new) {
+                    match old {
+                        Some(m) => s.metas.insert(uuid, m),
+                        None => s.metas.remove(&uuid),
+                    };
+                }
+            }
+            drop(s);
+            self.fire(Event::State);
+        }
+        answer.map(|_| ())
+    }
+
+    /// Creates a folder (at the end) or changes how it looks. Returns its id.
+    pub async fn save_folder(&self, id: Option<u32>, icon: &str, color: u32) -> Result<u32, Failure> {
+        let position = {
+            let s = self.state();
+            match id {
+                Some(id) => s.folders.iter().find(|f| f.id == id).ok_or_else(|| error("social.folder.gone"))?.position,
+                None => s.folders.last().map_or(0, |f| f.position + rules::POSITION_STEP),
+            }
+        };
+        let (color, icon) = (rules::mark_color(color.into()), rules::icon(icon));
+        let mut body = json!({"op": "friend.folder.save", "position": position, "color": color, "icon": icon});
+        if let Some(id) = id {
+            body["id"] = id.into();
+        }
+        let answer = self.call(body).await?;
+        id.or_else(|| rules::folder_id(num(&answer, "id"))).ok_or_else(|| error("common.failed").into())
+    }
+
+    pub async fn delete_folder(&self, id: u32) -> Result<(), Failure> {
+        self.call(json!({"op": "friend.folder.delete", "id": id})).await.map(|_| ())
+    }
+
+    pub async fn move_folder(&self, id: u32, up: bool) -> Result<(), Failure> {
+        let (old, changed) = {
+            let mut s = self.state();
+            let old = s.folders.clone();
+            let changed = sort::move_folder(&old, id, up);
+            for c in &changed {
+                s.put_folder(c.clone());
+            }
+            (old, changed)
+        };
+        self.fire(Event::State);
+        for f in &changed {
+            let body = json!({"op": "friend.folder.save", "id": f.id, "position": f.position, "color": f.color, "icon": f.icon});
+            if let Err(e) = self.call(body).await {
+                {
+                    let mut s = self.state();
+                    for was in changed.iter().skip_while(|c| c.id != f.id) {
+                        let mine = s.folders.contains(was);
+                        if let Some(o) = old.iter().find(|o| o.id == was.id).filter(|_| mine) {
+                            s.put_folder(o.clone());
+                        }
+                    }
+                }
+                self.fire(Event::State);
+                return Err(e);
+            }
+        }
+        Ok(())
+    }
+
+    /// Friends both have, if both let others see that.
+    pub async fn mutual(&self, uuid: &str) -> Result<Vec<Profile>, Failure> {
+        let answer = self.call(json!({"op": "player.card", "uuid": uuid})).await?;
+        let mut mutual = answer.get("card").map(|c| list(c, "mutual", Profile::read)).unwrap_or_default();
+        mutual.truncate(rules::MUTUAL_MAX);
+        Ok(mutual)
+    }
+
     // ---- state
 
     pub fn uuid(&self) -> &str {
@@ -786,6 +966,11 @@ impl Client {
 
     pub fn limits(&self) -> Limits {
         self.state().limits
+    }
+
+    /// The Lumora rank of the own account, "" for a normal user.
+    pub fn rank(&self) -> &'static str {
+        self.state().me.rank
     }
 
     /// What the REST API said about a deletion: a banned account has no connection that would tell.
@@ -802,8 +987,9 @@ impl Client {
 
     pub fn snapshot(&self) -> Snapshot {
         let s = self.state();
-        let mut friends: Vec<Friend> = s.friends.values().cloned().collect();
-        friends.sort_by_cached_key(|f| (std::cmp::Reverse(f.presence.state), f.profile.name.to_lowercase()));
+        let row = |f: &Friend| FriendRow { friend: f.clone(), meta: s.metas.get(&f.profile.uuid).cloned().unwrap_or_default() };
+        let mut friends: Vec<FriendRow> = s.friends.values().map(row).collect();
+        friends.sort_by_cached_key(|f| (std::cmp::Reverse(f.friend.presence.state), f.friend.profile.name.to_lowercase()));
         let mut groups: Vec<Group> = s.groups.values().cloned().collect();
         groups.sort_by_cached_key(|g| {
             let last = s.convs.get(&g.conv).and_then(|c| c.last.as_ref()).map_or(g.created, |m| m.at);
@@ -816,7 +1002,11 @@ impl Client {
             me: s.me.clone(),
             account: s.account,
             limits: s.limits,
+            caps: s.caps.clone(),
             friends,
+            folders: s.folders.clone(),
+            privacy: s.privacy.clone(),
+            own_status: s.own_status.clone(),
             requests: s.requests.clone(),
             groups,
             conversations: s.convs.clone(),
@@ -858,8 +1048,41 @@ impl Client {
 }
 
 impl State {
+    fn can(&self, cap: &str) -> bool {
+        self.caps.contains(&cap)
+    }
+
+    /// The push `friend.meta`: with `full` it replaces what was known, a friend that is null has nothing set any more,
+    /// and `folders` are all of them if there are any changes.
+    fn sorted(&mut self, o: &Value) {
+        let full = flag(o, "full");
+        if full {
+            self.metas.clear();
+        }
+        for (uuid, meta) in o.get("friends").and_then(Value::as_object).into_iter().flatten() {
+            let Some(uuid) = rules::uuid(uuid) else { continue };
+            if meta.is_null() {
+                self.metas.remove(&uuid);
+            } else if meta.is_object() {
+                let old = self.metas.remove(&uuid).unwrap_or_default();
+                self.metas.insert(uuid, old.with(meta));
+            }
+        }
+        if full || o.get("folders").is_some_and(Value::is_array) {
+            self.folders = list(o, "folders", Folder::read);
+            self.folders.sort_by_key(|f| (f.position, f.id));
+        }
+    }
+
+    fn put_folder(&mut self, folder: Folder) {
+        self.folders.retain(|f| f.id != folder.id);
+        self.folders.push(folder);
+        self.folders.sort_by_key(|f| (f.position, f.id));
+    }
+
     fn apply_settings(&mut self, o: &Value) {
         if let Some(st) = o.get("settings") {
+            self.own_status = StatusText::read(st.get("statusText"));
             self.request_policy = match text(st, "requestPolicy") {
                 "friends_of_friends" => "friends_of_friends",
                 "nobody" => "nobody",

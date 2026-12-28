@@ -1,0 +1,52 @@
+// Reports, punishments and limits for the Lumora team (Rust: social/moderation.rs).
+import { invoke } from "@tauri-apps/api/core";
+
+/** The name is empty where the server only knows the id. */
+export interface Who {
+  uuid: string;
+  name: string;
+}
+
+export interface Report {
+  id: number;
+  /** null: that account is gone. */
+  reporter: Who | null;
+  target: Who;
+  reason: string;
+  text: string;
+  created: number;
+}
+
+/** A punishment, also one that is lifted or over. */
+export interface Entry {
+  id: number;
+  kind: "warning" | "mute" | "ban";
+  reason: string;
+  by: Who | null;
+  issued: number;
+  /** 0 = for good. */
+  expires: number;
+  /** 0 = not lifted. */
+  lifted: number;
+  liftedBy: Who | null;
+}
+
+export interface Limit {
+  key: string;
+  value: number;
+  standard: number;
+  min: number;
+  max: number;
+}
+
+export const moderation = {
+  /** Open reports, the newest first; `before`: older than this one. */
+  reports: (before: number | null) => invoke<Report[]>("social_reports", { before }),
+  close: (id: number, note: string) => invoke<void>("social_report_close", { id, note }),
+  sanctions: (uuid: string) => invoke<Entry[]>("social_sanctions", { uuid }),
+  /** `minutes` null: for good. */
+  punish: (p: { uuid: string; kind: Entry["kind"]; reason: string; minutes: number | null }) => invoke<void>("social_punish", p),
+  lift: (id: number) => invoke<void>("social_lift", { id }),
+  limits: () => invoke<Limit[]>("social_limits"),
+  setLimit: (key: string, value: number) => invoke<Limit[]>("social_limit_set", { key, value }),
+};

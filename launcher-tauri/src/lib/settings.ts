@@ -22,6 +22,7 @@ export interface SettingsValues {
   performanceFlags: boolean;
   rememberPatch: boolean;
   socialShareServer: boolean;
+  socialOnlineFirst: boolean;
   unreadBadge: boolean;
   discordShowServer: boolean;
   anonymousStats: boolean;

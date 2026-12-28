@@ -7,11 +7,14 @@
 pub mod account;
 mod client;
 mod model;
+pub mod moderation;
+mod notes;
 mod rules;
+mod sort;
 #[cfg(test)]
 mod tests;
 
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
 use serde::Deserialize;
@@ -21,6 +24,8 @@ use tauri::{AppHandle, Emitter, Manager, State};
 use crate::{toast, AppState, UiError};
 use client::{Chat, Client, End, Event, Snapshot, Status};
 use model::{Failure, Limits, Profile};
+use notes::{Change, Notes, Said, View};
+use sort::{MetaPatch, Place};
 
 /// The Lumora backend every client connects to (TLS, Let's Encrypt certificate).
 const OFFICIAL: &str = "wss://lumora.jardateien.de/";
@@ -31,6 +36,16 @@ type CmdResult<T> = Result<T, UiError>;
 #[derive(Default)]
 pub struct Social {
     client: Mutex<Option<Arc<Client>>>,
+    notes: OnceLock<Arc<Notes>>,
+}
+
+/// Where launcher and game keep notes for friends; the game is told with `-Dlumora.socialDir`.
+pub fn notes_dir(data: &std::path::Path) -> std::path::PathBuf {
+    data.join("social")
+}
+
+fn notes(state: &AppState) -> Arc<Notes> {
+    state.social.notes.get_or_init(|| Arc::new(Notes::new(notes_dir(state.game.config().1.root())))).clone()
 }
 
 impl Social {
@@ -72,6 +87,8 @@ fn target(state: &AppState) -> Option<(String, Profile)> {
 pub fn apply(app: &AppHandle) {
     let state = app.state::<AppState>();
     let target = target(&state);
+    let (kept, active) = (notes(&state), target.as_ref().map(|(_, me)| me.uuid.clone()));
+    tauri::async_runtime::spawn_blocking(move || kept.sweep(active.as_deref(), crate::game::stats::now_millis() as i64));
     {
         let mut slot = state.social.client.lock().unwrap_or_else(|e| e.into_inner());
         if let (Some(c), Some((url, me))) = (slot.as_ref(), &target) {
@@ -137,10 +154,31 @@ fn joined(status: u16) -> Result<(), End> {
 }
 
 fn on_event(app: &AppHandle, client: &Client, event: &Event) {
+    if let Event::Account(said) = event {
+        follow_deletion(app, client.uuid(), *said);
+        return;
+    }
     if !matches!(event, Event::Message(_)) {
         let _ = app.emit("social", event);
     }
     notify(app, client, event);
+}
+
+/// The notes on this computer go with the account, but not before it is really deleted: until then it can be kept.
+fn follow_deletion(app: &AppHandle, uuid: &str, said: Said) {
+    let (app, uuid) = (app.clone(), uuid.to_string());
+    let kept = notes(&app.state::<AppState>());
+    tauri::async_runtime::spawn(async move {
+        let (n, u) = (kept.clone(), uuid.clone());
+        let now = crate::game::stats::now_millis() as i64;
+        if !tauri::async_runtime::spawn_blocking(move || n.said(&u, said, now)).await.unwrap_or(false) {
+            return;
+        }
+        // kept from another computer, or deleted and signed in anew? Without an answer it is asked again the next time
+        if let Some(since) = account::first_seen(&app, &uuid).await {
+            let _ = tauri::async_runtime::spawn_blocking(move || kept.settle(&uuid, since)).await;
+        }
+    });
 }
 
 /// Windows notification for new messages and requests while the window is not in front and the player is not busy.
@@ -265,6 +303,13 @@ pub enum Action {
     MemberRole { id: String, uuid: String, role: String },
     SaveRole { id: String, role: RoleFields },
     Mute { conv: String, muted: bool },
+    PrivacyLevel { key: String, level: String },
+    /// `allow` None: no rule for this player any more.
+    PrivacyException { uuid: String, key: String, allow: Option<bool> },
+    PrivacyReset,
+    /// Empty text and emoji: none. `until` in ms, 0 = stays.
+    StatusText { text: String, emoji: String, until: i64 },
+    Report { uuid: String, reason: String, text: String },
 }
 
 impl Action {
@@ -311,6 +356,23 @@ impl Action {
                 json!({"op": "group.role.save", "id": id, "role": r})
             }
             Action::Mute { conv, muted } => json!({"op": "conv.mute", "conv": conv, "muted": muted}),
+            Action::PrivacyLevel { key, level } => {
+                let known = rules::privacy_key(&key).filter(|(_, levels, _)| levels.contains(&level.as_str()));
+                known.ok_or_else(|| UiError { key: "common.failed".into(), args: Vec::new() })?;
+                json!({"op": "privacy.set", "key": key, "level": level})
+            }
+            Action::PrivacyException { uuid, key, allow } => json!({"op": "privacy.exception", "uuid": uuid, "key": key, "allow": allow}),
+            Action::PrivacyReset => json!({"op": "privacy.reset"}),
+            Action::StatusText { text, emoji, until } => {
+                let text = rules::clean(&text, rules::STATUS_TEXT_MAX, false);
+                json!({"op": "status.text.set", "text": text, "emoji": rules::emoji(&emoji), "until": until.max(0)})
+            }
+            Action::Report { uuid, reason, text } => {
+                if !rules::REPORT_REASONS.contains(&reason.as_str()) {
+                    return Err(UiError { key: "social.report.reason_required".into(), args: Vec::new() });
+                }
+                json!({"op": "report", "uuid": uuid, "reason": reason, "text": rules::clean(&text, rules::REPORT_TEXT_MAX, true)})
+            }
         })
     }
 }
@@ -321,4 +383,71 @@ pub async fn social_action(state: State<'_, AppState>, action: Action) -> Result
     let client = state.social.online()?;
     let answer = client.call(action.request(&client.limits())?).await?;
     Ok(answer.get("id").and_then(Value::as_str).filter(|i| rules::id(i, 24)).map(str::to_string))
+}
+
+// ---- order of the friends, folders
+
+/// Changes how a friend is sorted; `place`: the new neighbours, None keeps the position.
+#[tauri::command]
+pub async fn social_friend_sort(state: State<'_, AppState>, uuid: String, meta: MetaPatch, place: Option<Place>) -> Result<(), Failure> {
+    state.social.online()?.sort_friend(&uuid, meta, place).await
+}
+
+/// Creates or changes a folder. The name goes only into the file on this computer.
+#[tauri::command]
+pub async fn social_folder_save(
+    state: State<'_, AppState>,
+    id: Option<u32>,
+    name: String,
+    icon: String,
+    color: u32,
+) -> Result<View, Failure> {
+    let client = state.social.online()?;
+    let id = client.save_folder(id, &icon, color).await?;
+    change_notes(&state, client.uuid(), vec![Change::Folder { id, name }]).await.map_err(Into::into)
+}
+
+#[tauri::command]
+pub async fn social_folder_delete(state: State<'_, AppState>, id: u32) -> Result<View, Failure> {
+    let client = state.social.online()?;
+    client.delete_folder(id).await?;
+    change_notes(&state, client.uuid(), vec![Change::Folder { id, name: String::new() }]).await.map_err(Into::into)
+}
+
+#[tauri::command]
+pub async fn social_folder_move(state: State<'_, AppState>, id: u32, up: bool) -> Result<(), Failure> {
+    state.social.online()?.move_folder(id, up).await
+}
+
+/// Friends the player and `uuid` share, as far as both let others see that.
+#[tauri::command]
+pub async fn social_mutual(state: State<'_, AppState>, uuid: String) -> Result<Vec<Profile>, Failure> {
+    state.social.online()?.mutual(&uuid).await
+}
+
+// ---- notes, tags and names of folders: only on this computer, also without a connection
+
+async fn change_notes(state: &AppState, uuid: &str, changes: Vec<Change>) -> CmdResult<View> {
+    let (kept, uuid) = (notes(state), uuid.to_string());
+    let done = tauri::async_runtime::spawn_blocking(move || kept.change(&uuid, changes)).await;
+    done.unwrap_or_else(|_| Err(UiError { key: "common.failed".into(), args: Vec::new() }))
+}
+
+/// The notes of the active account; None while they are still those of `seen`.
+#[tauri::command]
+pub async fn social_notes(state: State<'_, AppState>, seen: Option<u64>) -> CmdResult<Option<View>> {
+    let Some(client) = state.social.get() else { return Ok(None) };
+    let (kept, uuid) = (notes(&state), client.uuid().to_string());
+    Ok(tauri::async_runtime::spawn_blocking(move || kept.view(&uuid, seen)).await.unwrap_or(None))
+}
+
+/// Only what is given changes, so that the game can change the other one at the same time.
+#[tauri::command]
+pub async fn social_note_set(state: State<'_, AppState>, uuid: String, note: Option<String>, tags: Option<Vec<String>>) -> CmdResult<View> {
+    let failed = || UiError { key: "common.failed".into(), args: Vec::new() };
+    let client = state.social.get().ok_or_else(failed)?;
+    let uuid = rules::uuid(&uuid).ok_or_else(failed)?;
+    let note = note.map(|text| Change::Note { uuid: uuid.clone(), text });
+    let changes = note.into_iter().chain(tags.map(|tags| Change::Tags { uuid, tags })).collect();
+    change_notes(&state, client.uuid(), changes).await
 }

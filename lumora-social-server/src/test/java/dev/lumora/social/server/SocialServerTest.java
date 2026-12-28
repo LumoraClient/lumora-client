@@ -339,6 +339,9 @@ class SocialServerTest {
         assertFalse(get(max.playerCard("44444444444444444444444444444444")).lumora, "never used Lumora");
 
         // max invites toby: a party with max as leader and toby invited
+        String stranger = assertThrows(SocialClient.SocialException.class, () -> get(max.inviteToParty(TOBY.uuid))).getMessage();
+        assertTrue(stranger.contains("kann gerade nicht eingeladen werden"), stranger);
+        everybodyMayInvite(TOBY, SARAH);
         get(max.inviteToParty(TOBY.uuid));
         await(() -> toby.partyInvites().size() == 1 && max.party() != null, "invite");
         assertEquals(MAX.uuid, max.party().leader);
@@ -744,12 +747,22 @@ class SocialServerTest {
         assertEquals(SocialClient.Status.ONLINE, toby.status());
     }
 
+    /** New accounts are invited by friends only. */
+    private void everybodyMayInvite(Profile... players) throws Exception {
+        for (Profile p : players) {
+            try (RawClient c = RawClient.login(server.port(), p)) {
+                c.ok("{\"op\":\"privacy.set\",\"key\":\"party\",\"level\":\"everyone\"}");
+            }
+        }
+    }
+
     @Test
     void blockingEndsPartiesAndInvitationsInBothDirections() throws Exception {
         startServer();
         SocialClient max = connect(MAX, "game");
         SocialClient toby = connect(TOBY, "game");
         SocialClient sarah = connect(SARAH, "game");
+        everybodyMayInvite(MAX, TOBY, SARAH);
         // the invited player blocks the leader
         get(max.inviteToParty(TOBY.uuid));
         await(() -> toby.partyInvites().size() == 1, "invitation");

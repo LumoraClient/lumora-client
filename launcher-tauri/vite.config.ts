@@ -9,6 +9,8 @@ export default defineConfig({
     port: 1420,
     strictPort: true,
     watch: { ignored: ["**/src-tauri/**"] },
+    // the emoji list and pictures come from the client
+    fs: { allow: [".", "../lumora-core/src/main/resources/assets/lumora"] },
   },
   build: {
     target: "es2022",
