@@ -483,6 +483,7 @@ final class WsServer implements Closeable {
 
     /** One open WebSocket: thread-safe {@link #send}, own writer thread. */
     static final class Conn {
+        private static final boolean WINDOWS = System.getProperty("os.name", "").startsWith("Windows");
         private final Socket socket;
         private final OutputStream out;
         private final ScheduledThreadPoolExecutor timer;
@@ -500,7 +501,15 @@ final class WsServer implements Closeable {
             this.socket = socket;
             this.out = out;
             this.timer = timer;
-            Thread.ofVirtual().name("ws-writer").start(this::writeLoop);
+            writer().name("ws-writer").start(this::writeLoop);
+        }
+
+        /**
+         * On Windows (development and tests) Java 25 can miss that a full socket takes data again if a virtual thread waits for
+         * it: a login with 500 friends then stopped after the first 128 KB, for good. Other systems do not have this.
+         */
+        private static Thread.Builder writer() {
+            return WINDOWS ? Thread.ofPlatform().daemon() : Thread.ofVirtual();
         }
 
         void send(String text) {
