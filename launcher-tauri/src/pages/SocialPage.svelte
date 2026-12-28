@@ -66,6 +66,7 @@
   });
 
   const s = $derived(social.state);
+  const me = $derived(social.me);
   const group = $derived(social.selected ? social.group(social.selected) : undefined);
   const partner = $derived(social.selected ? social.other(social.selected) : "");
   const infoShown = $derived(social.infoWanted && !!social.selected && width >= INFO_FROM);
@@ -89,6 +90,14 @@
     }
   });
 
+  // what is open was meant for the account from before
+  $effect.pre(() => {
+    void me;
+    form = null;
+    menu = null;
+    keepError = "";
+  });
+
   function select(conv: string) {
     social.select(conv); // first: the chat from before is not read just because the account closes
     closePanel();
@@ -101,12 +110,13 @@
   }
 
   async function keepAccount() {
+    const who = me;
     keeping = true;
     keepError = "";
     try {
       await social.keepAccount();
     } catch (e) {
-      keepError = te(e);
+      if (me === who) keepError = te(e);
     }
     keeping = false;
   }
@@ -134,11 +144,11 @@
       value: { name: "", description: "", icon: "flag", color: COLORS[2] },
       action: t("common.create"),
       save: async (group) => {
+        const who = me;
         const id = await social.act({ do: "createGroup", group });
-        if (id) {
-          await social.refresh();
-          select(`g:${id}`);
-        }
+        if (!id) return;
+        await social.refresh();
+        if (me === who) select(`g:${id}`);
       },
     };
   }
@@ -156,7 +166,7 @@
     social.sort(f.uuid, meta).catch((e) => social.say(te(e)));
   }
 
-  /** `f`: put into the new folder at once. */
+  /** `f`: put into the new folder at once. When only that fails, the dialog closes all the same: the folder is there. */
   function createFolder(f: Friend | null) {
     form = {
       kind: "folder",
@@ -164,12 +174,11 @@
       value: { name: "", icon: "star", color: COLORS[1] },
       action: t("common.create"),
       save: async (v) => {
-        const before = new Set(s?.folders.map((x) => x.id));
-        await social.saveFolder(null, v.name, v.icon, v.color);
+        const who = me;
+        const made = await social.saveFolder(null, v.name, v.icon, v.color, who);
         if (!f) return;
-        await social.refresh();
-        const made = s?.folders.find((x) => !before.has(x.id));
-        if (made) sort(f, { folders: [...(social.friend(f.uuid)?.meta.folders ?? []), made.id] });
+        const folders = [...(social.friend(f.uuid) ?? f).meta.folders.filter((x) => x !== made), made];
+        await social.sort(f.uuid, { folders }, null, who).catch((e) => social.say(te(e)));
       },
     };
   }
@@ -182,6 +191,7 @@
       {
         icon: "edit",
         text: t("social.folder.edit_dots"),
+        disabled: !social.notesKnown,
         action: () =>
           (form = {
             kind: "folder",
@@ -390,204 +400,216 @@
         <button class="primary" disabled={keeping} onclick={keepAccount}>{t("social.account.keep")}</button>
       </div>
     {/if}
-    <div class="social" bind:clientWidth={width}>
-      <div class="side card">
-        <div class="lists" bind:this={lists}>
-          <div class="caption">
-            <span title={t("social.friends.count", s.friends.length, s.limits.friends)}>{t("social.friends")}</span>
-            <span class="tools">
-              {#if social.can("friend.meta")}
-                {@const tip = t("social.folder.create")}
+    {#key me}
+      <div class="social" bind:clientWidth={width}>
+        <div class="side card">
+          <div class="lists" bind:this={lists}>
+            <div class="caption">
+              <span title={t("social.friends.count", s.friends.length, s.limits.friends)}>{t("social.friends")}</span>
+              <span class="tools">
+                {#if social.can("friend.meta")}
+                  {@const tip = t("social.folder.create")}
+                  <button
+                    class="tool borderless"
+                    title={tip}
+                    aria-label={tip}
+                    disabled={!social.online || s.folders.length >= FOLDERS_MAX}
+                    onclick={() => createFolder(null)}>
+                    <Icon kind="folder" size={18} />
+                  </button>
+                {/if}
                 <button
                   class="tool borderless"
-                  title={tip}
-                  aria-label={tip}
-                  disabled={!social.online || s.folders.length >= FOLDERS_MAX}
-                  onclick={() => createFolder(null)}>
-                  <Icon kind="folder" size={18} />
-                </button>
-              {/if}
-              <button
-                class="tool borderless"
-                title={t("social.add_friend")}
-                aria-label={t("social.add_friend")}
-                disabled={!social.online}
-                onclick={() => (form = { kind: "friend" })}><Icon kind="user_plus" size={20} /></button>
-            </span>
-          </div>
-          {#if s.friends.length > 0}
-            <div class="find">
-              <Icon kind="search" size={14} color="var(--muted)" />
-              <input
-                bind:value={social.search}
-                maxlength="40"
-                spellcheck="false"
-                autocomplete="off"
-                aria-label={t("social.search")}
-                placeholder={t("social.search")}
-                onkeydown={(e) => e.key === "Escape" && (social.search = "")} />
-              {#if social.search}
-                <button
-                  class="clear borderless"
-                  title={t("social.search.clear")}
-                  aria-label={t("social.search.clear")}
-                  onclick={() => (social.search = "")}>
-                  <Icon kind="x" size={12} />
-                </button>
-              {/if}
+                  title={t("social.add_friend")}
+                  aria-label={t("social.add_friend")}
+                  disabled={!social.online}
+                  onclick={() => (form = { kind: "friend" })}><Icon kind="user_plus" size={20} /></button>
+              </span>
             </div>
-          {/if}
-          {#if social.notes && (social.notes.waiting || social.notes.readOnly || social.notes.unreadable)}
-            {@const n = social.notes}
-            <div class="empty" role="status">
-              {n.readOnly ? t("social.notes.read_only") : n.unreadable ? t("social.notes.unreadable") : t("social.notes.waiting")}
-            </div>
-          {/if}
-          <FriendList
-            scroller={lists}
-            {onlineFirst}
-            onselect={select}
-            onjoin={join}
-            onmenu={(x, y, f) => (menu = { x, y, entries: friendMenu(f) })}
-            onfolder={(x, y, f) => (menu = { x, y, entries: folderMenu(f) })} />
-          {#if social.search.trim() && !s.friends.some((f) => matches(f, social.search.trim().toLocaleLowerCase(), social.notes))}
-            <div class="empty">{t("social.search.none")}</div>
-          {/if}
-          {#if s.friends.length === 0 && s.requests.length === 0}
-            <div class="empty">{social.online ? t("social.no_friends") : t("social.not_connected")}</div>
-          {/if}
-          <div class="gap"></div>
-          <div class="caption">
-            <span>{t("social.groups")}</span>
-            <button
-              class="tool borderless"
-              title={t("social.group.create")}
-              aria-label={t("social.group.create")}
-              disabled={!social.online}
-              onclick={createGroup}><Icon kind="plus" size={20} /></button>
-          </div>
-          <div role="list">
-            {#each s.groups as g (g.id)}
-              {@const muted = social.muted(g.conv)}
-              <SocialRow
-                title={g.name}
-                subtitle={tn("social.members", g.members.length) + (muted ? ` · ${t("social.muted")}` : "")}
-                selected={!social.panel && social.selected === g.conv}
-                badge={muted ? 0 : social.unread(g.conv)}
-                onclick={() => select(g.conv)}>
-                {#snippet picture()}<Symbol icon={g.icon} color={g.color} size={40} />{/snippet}
-              </SocialRow>
-            {/each}
-          </div>
-          {#if s.groups.length === 0}<div class="empty">{t("social.no_groups")}</div>{/if}
-        </div>
-        <div class="self">
-          <SocialRow
-            title={s.me.name}
-            rank={s.me.rank}
-            subtitle={connection.text}
-            subtitleColor={connection.color}
-            tip={connection.text}
-            status={social.online ? social.valid(s.ownStatus) : null}
-            selected={social.panel === "account"}
-            onclick={() => social.open("account")}
-            actions={[
-              ...(s.status === "rejected" || s.status === "offline"
-                ? [{ icon: "refresh" as const, tip: t("social.reconnect"), color: "var(--text)", run: () => social.reconnect() }]
-                : []),
-              { icon: "sliders", tip: t("social.settings"), color: "var(--text)", run: (e) => menuAt(e, settingsMenu()) },
-            ]}>
-            {#snippet picture()}
-              <PlayerFace uuid={s.me.uuid} name={s.me.name} size={40} presence={social.online ? LAUNCHER : OFFLINE} />
-            {/snippet}
-          </SocialRow>
-        </div>
-      </div>
-
-      {#if social.panel === "account"}
-        <SocialAccount {toast} onform={(f) => (form = f)} onclose={closePanel} />
-      {:else if social.panel === "privacy"}
-        <SocialPrivacy {toast} onform={(f) => (form = f)} onclose={closePanel} />
-      {:else if social.panel === "moderation"}
-        <SocialModeration {toast} onform={(f) => (form = f)} onclose={closePanel} />
-      {:else}
-        {#if infoShown}
-          <SocialInfo onselect={select} onjoin={join} onform={(f) => (form = f)} onmenu={menuAt} onnote={editNote} onreport={report} />
-        {/if}
-
-        <div class="chat card">
-          <div class="head">
-            {#if social.selected && (group || partner)}
-              {@const presence = social.presenceOf(partner)}
-              {@const friend = social.friend(partner)}
-              {@const seen = friend && lastSeenText(friend, social.now)}
-              <div class="who" role="list">
-                <SocialRow
-                  title={group ? group.name : social.nameOf(partner)}
-                  rank={group ? "" : (friend?.rank ?? "")}
-                  subtitle={group
-                    ? tn("social.members", group.members.length)
-                    : seen || [presenceText(presence), afkText(presence, social.now)].filter(Boolean).join(" · ")}
-                  status={presence.state === "offline" ? null : social.valid(friend?.statusText)}
-                  height={48}>
-                  {#snippet picture()}
-                    {#if group}
-                      <Symbol icon={group.icon} color={group.color} size={42} />
-                    {:else}
-                      <PlayerFace uuid={partner} name={social.nameOf(partner)} size={42} {presence} />
-                    {/if}
-                  {/snippet}
-                </SocialRow>
+            {#if s.friends.length > 0}
+              <div class="find">
+                <Icon kind="search" size={14} color="var(--muted)" />
+                <input
+                  bind:value={social.search}
+                  maxlength="40"
+                  spellcheck="false"
+                  autocomplete="off"
+                  aria-label={t("social.search")}
+                  placeholder={t("social.search")}
+                  onkeydown={(e) => e.key === "Escape" && (social.search = "")} />
+                {#if social.search}
+                  <button
+                    class="clear borderless"
+                    title={t("social.search.clear")}
+                    aria-label={t("social.search.clear")}
+                    onclick={() => (social.search = "")}>
+                    <Icon kind="x" size={12} />
+                  </button>
+                {/if}
               </div>
-              {@const muted = social.muted(social.selected)}
-              {@const infoTip = social.infoWanted ? t("social.info.hide") : t("social.info.show")}
-              {@const muteTip = muted ? t("social.notify.on") : t("social.mute")}
-              <button class="tool borderless" title={infoTip} aria-label={infoTip} aria-pressed={social.infoWanted} onclick={() => (social.infoWanted = !social.infoWanted)}>
-                <Icon kind="info" size={20} />
-              </button>
+            {/if}
+            {#if social.notes && (social.notes.waiting || social.notes.readOnly || social.notes.unreadable)}
+              {@const n = social.notes}
+              <div class="empty" role="status">
+                {n.readOnly ? t("social.notes.read_only") : n.unreadable ? t("social.notes.unreadable") : t("social.notes.waiting")}
+              </div>
+            {/if}
+            <FriendList
+              scroller={lists}
+              {onlineFirst}
+              onselect={select}
+              onjoin={join}
+              onmenu={(x, y, f) => (menu = { x, y, entries: friendMenu(f) })}
+              onfolder={(x, y, f) => (menu = { x, y, entries: folderMenu(f) })} />
+            {#if social.search.trim() && !s.friends.some((f) => matches(f, social.search.trim().toLocaleLowerCase(), social.notes))}
+              <div class="empty">{t("social.search.none")}</div>
+            {/if}
+            {#if s.friends.length === 0 && s.requests.length === 0}
+              <div class="empty">{social.online ? t("social.no_friends") : t("social.not_connected")}</div>
+            {/if}
+            <div class="gap"></div>
+            <div class="caption">
+              <span>{t("social.groups")}</span>
               <button
                 class="tool borderless"
-                title={muteTip}
-                aria-label={muteTip}
-                onclick={() => social.selected && social.run({ do: "mute", conv: social.selected, muted: !muted })}>
-                <Icon kind={muted ? "bell_off" : "bell"} size={20} />
-              </button>
+                title={t("social.group.create")}
+                aria-label={t("social.group.create")}
+                disabled={!social.online}
+                onclick={createGroup}><Icon kind="plus" size={20} /></button>
+            </div>
+            <div role="list">
+              {#each s.groups as g (g.id)}
+                {@const muted = social.muted(g.conv)}
+                <SocialRow
+                  title={g.name}
+                  subtitle={tn("social.members", g.members.length) + (muted ? ` · ${t("social.muted")}` : "")}
+                  selected={!social.panel && social.selected === g.conv}
+                  badge={muted ? 0 : social.unread(g.conv)}
+                  onclick={() => select(g.conv)}>
+                  {#snippet picture()}<Symbol icon={g.icon} color={g.color} size={40} />{/snippet}
+                </SocialRow>
+              {/each}
+            </div>
+            {#if s.groups.length === 0}<div class="empty">{t("social.no_groups")}</div>{/if}
+          </div>
+          <div class="self">
+            <SocialRow
+              title={s.me.name}
+              rank={s.me.rank}
+              subtitle={connection.text}
+              subtitleColor={connection.color}
+              tip={connection.text}
+              status={social.online ? social.valid(s.ownStatus) : null}
+              selected={social.panel === "account"}
+              onclick={() => social.open("account")}
+              actions={[
+                ...(s.status === "rejected" || s.status === "offline"
+                  ? [{ icon: "refresh" as const, tip: t("social.reconnect"), color: "var(--text)", run: () => social.reconnect() }]
+                  : []),
+                { icon: "sliders", tip: t("social.settings"), color: "var(--text)", run: (e) => menuAt(e, settingsMenu()) },
+              ]}>
+              {#snippet picture()}
+                <PlayerFace uuid={s.me.uuid} name={s.me.name} size={40} presence={social.online ? LAUNCHER : OFFLINE} />
+              {/snippet}
+            </SocialRow>
+          </div>
+        </div>
+
+        {#if social.panel === "account"}
+          <SocialAccount {toast} onform={(f) => (form = f)} onclose={closePanel} />
+        {:else if social.panel === "privacy"}
+          <SocialPrivacy {toast} onform={(f) => (form = f)} onclose={closePanel} />
+        {:else if social.panel === "moderation"}
+          <SocialModeration {toast} onform={(f) => (form = f)} onclose={closePanel} />
+        {:else}
+          {#if infoShown}
+            <SocialInfo onselect={select} onjoin={join} onform={(f) => (form = f)} onmenu={menuAt} onnote={editNote} onreport={report} />
+          {/if}
+
+          <div class="chat card">
+            <div class="head">
+              {#if social.selected && (group || partner)}
+                {@const presence = social.presenceOf(partner)}
+                {@const friend = social.friend(partner)}
+                {@const seen = friend && lastSeenText(friend, social.now)}
+                <div class="who" role="list">
+                  <SocialRow
+                    title={group ? group.name : social.nameOf(partner)}
+                    rank={group ? "" : (friend?.rank ?? "")}
+                    subtitle={group
+                      ? tn("social.members", group.members.length)
+                      : seen || [presenceText(presence), afkText(presence, social.now)].filter(Boolean).join(" · ")}
+                    status={presence.state === "offline" ? null : social.valid(friend?.statusText)}
+                    height={48}>
+                    {#snippet picture()}
+                      {#if group}
+                        <Symbol icon={group.icon} color={group.color} size={42} />
+                      {:else}
+                        <PlayerFace uuid={partner} name={social.nameOf(partner)} size={42} {presence} />
+                      {/if}
+                    {/snippet}
+                  </SocialRow>
+                </div>
+                {@const muted = social.muted(social.selected)}
+                {@const infoTip = social.infoWanted ? t("social.info.hide") : t("social.info.show")}
+                {@const muteTip = muted ? t("social.notify.on") : t("social.mute")}
+                <button
+                  class="tool borderless"
+                  title={infoTip}
+                  aria-label={infoTip}
+                  aria-pressed={social.infoWanted}
+                  onclick={() => (social.infoWanted = !social.infoWanted)}>
+                  <Icon kind="info" size={20} />
+                </button>
+                <button
+                  class="tool borderless"
+                  title={muteTip}
+                  aria-label={muteTip}
+                  onclick={() => social.selected && social.run({ do: "mute", conv: social.selected, muted: !muted })}>
+                  <Icon kind={muted ? "bell_off" : "bell"} size={20} />
+                </button>
+              {:else}
+                <div class="pick">{social.online ? t("social.pick_chat") : t("social.not_connected_short")}</div>
+              {/if}
+            </div>
+            {@render toast()}
+            <ChatView bind:this={chatView} />
+            {#if social.mutedUntil}
+              <div class="write">
+                <div class="field stepped silenced">
+                  <Icon kind="bell_off" size={18} />
+                  <span class="grow" role="status">{social.muteText}</span>
+                  <button class="borderless" onclick={() => social.open("account")}>{t("social.account.details")}</button>
+                </div>
+              </div>
             {:else}
-              <div class="pick">{social.online ? t("social.pick_chat") : t("social.not_connected_short")}</div>
+              <form class="write" onsubmit={send}>
+                <div class="field stepped">
+                  <input
+                    bind:this={input}
+                    value={draft}
+                    oninput={(e) => setDraft(e.currentTarget.value)}
+                    maxlength={messageMax}
+                    disabled={!social.selected}
+                    autocomplete="off"
+                    aria-label={t("social.write_message")}
+                    placeholder={t("social.write_message.placeholder")} />
+                  {#if draft.length > messageMax - 100}<span class="count">{draft.length} / {messageMax}</span>{/if}
+                </div>
+                <button
+                  type="submit"
+                  class="primary send"
+                  title={t("social.send")}
+                  aria-label={t("social.send")}
+                  disabled={!social.selected}>
+                  <Icon kind="send" size={22} color="var(--bg)" />
+                </button>
+              </form>
             {/if}
           </div>
-          {@render toast()}
-          <ChatView bind:this={chatView} />
-          {#if social.mutedUntil}
-            <div class="write">
-              <div class="field stepped silenced">
-                <Icon kind="bell_off" size={18} />
-                <span class="grow" role="status">{social.muteText}</span>
-                <button class="borderless" onclick={() => social.open("account")}>{t("social.account.details")}</button>
-              </div>
-            </div>
-          {:else}
-            <form class="write" onsubmit={send}>
-              <div class="field stepped">
-                <input
-                  bind:this={input}
-                  value={draft}
-                  oninput={(e) => setDraft(e.currentTarget.value)}
-                  maxlength={messageMax}
-                  disabled={!social.selected}
-                  autocomplete="off"
-                  aria-label={t("social.write_message")}
-                  placeholder={t("social.write_message.placeholder")} />
-                {#if draft.length > messageMax - 100}<span class="count">{draft.length} / {messageMax}</span>{/if}
-              </div>
-              <button type="submit" class="primary send" title={t("social.send")} aria-label={t("social.send")} disabled={!social.selected}>
-                <Icon kind="send" size={22} color="var(--bg)" />
-              </button>
-            </form>
-          {/if}
-        </div>
-      {/if}
-    </div>
+        {/if}
+      </div>
+    {/key}
   </div>
 {/if}
 

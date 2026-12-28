@@ -1599,6 +1599,7 @@
   "social.emoji.none": "Kein passendes Emoji gefunden.",
   "social.emoji.remove": "Emoji entfernen",
   "social.emoji.search": "Emoji suchen (englisch)",
+  "social.error.account_changed": "Das Konto wurde gewechselt. Es wurde nichts geändert.",
   "social.error.bad_challenge": "Unsichere Anmeldung vom Server abgelehnt",
   "social.error.closed": "Verbindung geschlossen",
   "social.error.disconnected": "Verbindung getrennt",

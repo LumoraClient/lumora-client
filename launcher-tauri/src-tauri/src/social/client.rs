@@ -908,7 +908,11 @@ impl Client {
             body["id"] = id.into();
         }
         let answer = self.call(body).await?;
-        id.or_else(|| rules::folder_id(num(&answer, "id"))).ok_or_else(|| error("common.failed").into())
+        let id = id.or_else(|| rules::folder_id(num(&answer, "id"))).ok_or_else(|| error("common.failed"))?;
+        // a friend can go into it at once, whenever the server's own word about it arrives
+        self.state().put_folder(Folder { id, position: rules::position(position), color, icon });
+        self.fire(Event::State);
+        Ok(id)
     }
 
     pub async fn delete_folder(&self, id: u32) -> Result<(), Failure> {

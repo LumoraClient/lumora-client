@@ -17,7 +17,7 @@ mod tests;
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use tauri::{AppHandle, Emitter, Manager, State};
 
@@ -55,6 +55,13 @@ impl Social {
 
     fn online(&self) -> CmdResult<Arc<Client>> {
         self.get().ok_or_else(|| UiError { key: "social.error.not_connected".into(), args: Vec::new() })
+    }
+
+    /// The client of the account the page showed when the player did this. The account may have changed since: then
+    /// nothing happens.
+    fn of(&self, me: &str) -> CmdResult<Arc<Client>> {
+        let client = self.get().filter(|c| c.uuid() == me);
+        client.ok_or_else(|| UiError { key: "social.error.account_changed".into(), args: Vec::new() })
     }
 }
 
@@ -243,10 +250,9 @@ pub fn social_history(state: State<'_, AppState>, conv: String) {
 }
 
 #[tauri::command]
-pub fn social_send(state: State<'_, AppState>, conv: String, text: String) {
-    if let Some(c) = state.social.get() {
-        c.send_message(&conv, &text);
-    }
+pub fn social_send(state: State<'_, AppState>, me: String, conv: String, text: String) -> CmdResult<()> {
+    state.social.of(&me)?.send_message(&conv, &text);
+    Ok(())
 }
 
 #[tauri::command]
@@ -262,6 +268,8 @@ pub fn social_reconnect(state: State<'_, AppState>) {
         c.reconnect();
     }
 }
+
+// `me` in the commands: the account they are meant for
 
 #[derive(Deserialize)]
 pub struct GroupFields {
@@ -379,8 +387,8 @@ impl Action {
 
 /// Runs an action and waits for the server's answer; the id of a new group, else None.
 #[tauri::command]
-pub async fn social_action(state: State<'_, AppState>, action: Action) -> Result<Option<String>, Failure> {
-    let client = state.social.online()?;
+pub async fn social_action(state: State<'_, AppState>, me: String, action: Action) -> Result<Option<String>, Failure> {
+    let client = state.social.of(&me)?;
     let answer = client.call(action.request(&client.limits())?).await?;
     Ok(answer.get("id").and_then(Value::as_str).filter(|i| rules::id(i, 24)).map(str::to_string))
 }
@@ -389,34 +397,72 @@ pub async fn social_action(state: State<'_, AppState>, action: Action) -> Result
 
 /// Changes how a friend is sorted; `place`: the new neighbours, None keeps the position.
 #[tauri::command]
-pub async fn social_friend_sort(state: State<'_, AppState>, uuid: String, meta: MetaPatch, place: Option<Place>) -> Result<(), Failure> {
-    state.social.online()?.sort_friend(&uuid, meta, place).await
+pub async fn social_friend_sort(
+    state: State<'_, AppState>,
+    me: String,
+    uuid: String,
+    meta: MetaPatch,
+    place: Option<Place>,
+) -> Result<(), Failure> {
+    state.social.of(&me)?.sort_friend(&uuid, meta, place).await
+}
+
+#[derive(Debug, Serialize)]
+pub struct SavedFolder {
+    id: u32,
+    notes: View,
+}
+
+/// The name has to fit into the file before the server knows the folder: another try would create a second one.
+async fn save_folder(
+    client: &Client,
+    kept: Arc<Notes>,
+    id: Option<u32>,
+    name: String,
+    icon: &str,
+    color: u32,
+) -> Result<SavedFolder, Failure> {
+    // the number of a new one is not known yet: the longest
+    let named = Change::Folder { id: id.unwrap_or(u32::MAX), name: name.clone() };
+    with_notes(kept.clone(), client.uuid(), move |n, uuid| n.fits(uuid, vec![named])).await?;
+    let saved = client.save_folder(id, icon, color).await?;
+    let named = vec![Change::Folder { id: saved, name }];
+    match with_notes(kept, client.uuid(), move |n, uuid| n.change(uuid, named)).await {
+        Ok(notes) => Ok(SavedFolder { id: saved, notes }),
+        Err(e) => {
+            // the game filled the file meanwhile
+            if id.is_none() {
+                let _ = client.delete_folder(saved).await;
+            }
+            Err(e.into())
+        }
+    }
 }
 
 /// Creates or changes a folder. The name goes only into the file on this computer.
 #[tauri::command]
 pub async fn social_folder_save(
     state: State<'_, AppState>,
+    me: String,
     id: Option<u32>,
     name: String,
     icon: String,
     color: u32,
-) -> Result<View, Failure> {
-    let client = state.social.online()?;
-    let id = client.save_folder(id, &icon, color).await?;
-    change_notes(&state, client.uuid(), vec![Change::Folder { id, name }]).await.map_err(Into::into)
+) -> Result<SavedFolder, Failure> {
+    let client = state.social.of(&me)?;
+    save_folder(&client, notes(&state), id, name, &icon, color).await
 }
 
 #[tauri::command]
-pub async fn social_folder_delete(state: State<'_, AppState>, id: u32) -> Result<View, Failure> {
-    let client = state.social.online()?;
+pub async fn social_folder_delete(state: State<'_, AppState>, me: String, id: u32) -> Result<View, Failure> {
+    let client = state.social.of(&me)?;
     client.delete_folder(id).await?;
     change_notes(&state, client.uuid(), vec![Change::Folder { id, name: String::new() }]).await.map_err(Into::into)
 }
 
 #[tauri::command]
-pub async fn social_folder_move(state: State<'_, AppState>, id: u32, up: bool) -> Result<(), Failure> {
-    state.social.online()?.move_folder(id, up).await
+pub async fn social_folder_move(state: State<'_, AppState>, me: String, id: u32, up: bool) -> Result<(), Failure> {
+    state.social.of(&me)?.move_folder(id, up).await
 }
 
 /// Friends the player and `uuid` share, as far as both let others see that.
@@ -427,26 +473,39 @@ pub async fn social_mutual(state: State<'_, AppState>, uuid: String) -> Result<V
 
 // ---- notes, tags and names of folders: only on this computer, also without a connection
 
-async fn change_notes(state: &AppState, uuid: &str, changes: Vec<Change>) -> CmdResult<View> {
-    let (kept, uuid) = (notes(state), uuid.to_string());
-    let done = tauri::async_runtime::spawn_blocking(move || kept.change(&uuid, changes)).await;
+async fn with_notes<T: Send + 'static>(
+    kept: Arc<Notes>,
+    uuid: &str,
+    work: impl FnOnce(&Notes, &str) -> CmdResult<T> + Send + 'static,
+) -> CmdResult<T> {
+    let uuid = uuid.to_string();
+    let done = tauri::async_runtime::spawn_blocking(move || work(&kept, &uuid)).await;
     done.unwrap_or_else(|_| Err(UiError { key: "common.failed".into(), args: Vec::new() }))
 }
 
-/// The notes of the active account; None while they are still those of `seen`.
+async fn change_notes(state: &AppState, uuid: &str, changes: Vec<Change>) -> CmdResult<View> {
+    with_notes(notes(state), uuid, move |n, uuid| n.change(uuid, changes)).await
+}
+
+/// The notes of the account; None while they are still those of `seen`, and when another account is active.
 #[tauri::command]
-pub async fn social_notes(state: State<'_, AppState>, seen: Option<u64>) -> CmdResult<Option<View>> {
-    let Some(client) = state.social.get() else { return Ok(None) };
+pub async fn social_notes(state: State<'_, AppState>, me: String, seen: Option<u64>) -> CmdResult<Option<View>> {
+    let Ok(client) = state.social.of(&me) else { return Ok(None) };
     let (kept, uuid) = (notes(&state), client.uuid().to_string());
     Ok(tauri::async_runtime::spawn_blocking(move || kept.view(&uuid, seen)).await.unwrap_or(None))
 }
 
 /// Only what is given changes, so that the game can change the other one at the same time.
 #[tauri::command]
-pub async fn social_note_set(state: State<'_, AppState>, uuid: String, note: Option<String>, tags: Option<Vec<String>>) -> CmdResult<View> {
-    let failed = || UiError { key: "common.failed".into(), args: Vec::new() };
-    let client = state.social.get().ok_or_else(failed)?;
-    let uuid = rules::uuid(&uuid).ok_or_else(failed)?;
+pub async fn social_note_set(
+    state: State<'_, AppState>,
+    me: String,
+    uuid: String,
+    note: Option<String>,
+    tags: Option<Vec<String>>,
+) -> CmdResult<View> {
+    let client = state.social.of(&me)?;
+    let uuid = rules::uuid(&uuid).ok_or_else(|| UiError { key: "common.failed".into(), args: Vec::new() })?;
     let note = note.map(|text| Change::Note { uuid: uuid.clone(), text });
     let changes = note.into_iter().chain(tags.map(|tags| Change::Tags { uuid, tags })).collect();
     change_notes(&state, client.uuid(), changes).await

@@ -39,14 +39,16 @@ export interface Limit {
   max: number;
 }
 
-export const moderation = {
+/** Requests of the account `me`; when another one is active by now, nothing is sent. */
+export const moderation = (me: string) => ({
   /** Open reports, the newest first; `before`: older than this one. */
-  reports: (before: number | null) => invoke<Report[]>("social_reports", { before }),
-  close: (id: number, note: string) => invoke<void>("social_report_close", { id, note }),
-  sanctions: (uuid: string) => invoke<Entry[]>("social_sanctions", { uuid }),
+  reports: (before: number | null) => invoke<Report[]>("social_reports", { me, before }),
+  close: (id: number, note: string) => invoke<void>("social_report_close", { me, id, note }),
+  sanctions: (uuid: string) => invoke<Entry[]>("social_sanctions", { me, uuid }),
   /** `minutes` null: for good. */
-  punish: (p: { uuid: string; kind: Entry["kind"]; reason: string; minutes: number | null }) => invoke<void>("social_punish", p),
-  lift: (id: number) => invoke<void>("social_lift", { id }),
-  limits: () => invoke<Limit[]>("social_limits"),
-  setLimit: (key: string, value: number) => invoke<Limit[]>("social_limit_set", { key, value }),
-};
+  punish: (p: { uuid: string; kind: Entry["kind"]; reason: string; minutes: number | null }) =>
+    invoke<void>("social_punish", { me, ...p }),
+  lift: (id: number) => invoke<void>("social_lift", { me, id }),
+  limits: () => invoke<Limit[]>("social_limits", { me }),
+  setLimit: (key: string, value: number) => invoke<Limit[]>("social_limit_set", { me, key, value }),
+});

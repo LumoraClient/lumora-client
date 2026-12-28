@@ -1599,6 +1599,7 @@
   "social.emoji.none": "No matching emoji found.",
   "social.emoji.remove": "Remove emoji",
   "social.emoji.search": "Search emojis",
+  "social.error.account_changed": "The account was switched. Nothing was changed.",
   "social.error.bad_challenge": "Unsafe sign-in from the server refused",
   "social.error.closed": "Connection closed",
   "social.error.disconnected": "Connection lost",

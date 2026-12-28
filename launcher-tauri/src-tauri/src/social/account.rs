@@ -154,8 +154,8 @@ pub async fn social_account_delete(app: AppHandle, state: State<'_, AppState>, n
 }
 
 #[tauri::command]
-pub async fn social_account_keep(app: AppHandle, state: State<'_, AppState>) -> Result<()> {
-    let client = state.social.online()?;
+pub async fn social_account_keep(app: AppHandle, state: State<'_, AppState>, me: String) -> Result<()> {
+    let client = state.social.of(&me)?;
     // the server also says whether there was a deletion at all: there is none now in both cases
     ask(&app, &client, Own::Keep).await?;
     log::info!("Lumora Social: the account stays");

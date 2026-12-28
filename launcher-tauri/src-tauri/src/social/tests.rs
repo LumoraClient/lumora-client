@@ -16,7 +16,8 @@ use super::account::{explain, readable};
 use super::model::{Deletion, Limits, Overview, Profile};
 use super::moderation::{Entry, Limit, Report};
 use super::sort::{MetaPatch, Place};
-use super::{Action, GroupFields, RoleFields};
+use super::notes::{Change, Notes};
+use super::{save_folder, Action, GroupFields, RoleFields, Social};
 use crate::UiError;
 
 const ALEX: &str = "11111111111111111111111111111111";
@@ -605,6 +606,69 @@ async fn privacy_status_and_order_of_the_friends() {
     let s = state(&c);
     assert_eq!((&s["caps"], &s["privacy"], &s["ownStatus"]), (&json!([]), &json!(null), &json!(null)));
     assert_eq!(friend("Carl")["meta"]["position"], 0);
+    c.close();
+}
+
+/// Whatever was open or on its way for the account from before does nothing to the new one.
+#[tokio::test]
+async fn commands_are_only_for_the_account_they_were_meant_for() {
+    let social = Social::default();
+    let switch = |to: Option<(&str, &str)>| {
+        let new = |(name, uuid): (&str, &str)| {
+            Client::new("ws://127.0.0.1:1/", Profile::new(uuid.into(), name.into()), proven(), Box::new(|_, _| {}))
+        };
+        *social.client.lock().unwrap() = to.map(new);
+    };
+    let of = |me: &str| social.of(me).map(|c| c.uuid().to_string()).map_err(|e| e.key);
+    let changed = || Err("social.error.account_changed".to_string());
+    switch(Some(("Alex", ALEX)));
+    assert_eq!((of(ALEX), of(STEVE), of("")), (Ok(ALEX.into()), changed(), changed()));
+    switch(Some(("Steve", STEVE)));
+    assert_eq!((of(ALEX), of(STEVE)), (changed(), Ok(STEVE.into())));
+    switch(None);
+    assert_eq!((of(STEVE), of("")), (changed(), changed()));
+}
+
+#[tokio::test]
+async fn a_new_folder_needs_room_for_its_name_and_takes_a_friend_at_once() {
+    let asked = Arc::new(Mutex::new(Vec::new()));
+    let a = asked.clone();
+    let url = server(move |mut ws, _| {
+        let asked = a.clone();
+        async move {
+            let friends = json!([{"profile": {"uuid": STEVE, "name": "Steve"}, "presence": {"state": "OFFLINE"}, "since": 1}]);
+            sign_in(&mut ws, json!({"op": "welcome", "caps": ["friend.meta"], "friends": friends})).await;
+            // says nothing about the folder but its number
+            for _ in 0..2 {
+                let m = read(&mut ws).await;
+                write(&mut ws, json!({"op": "ok", "rid": m["rid"], "id": 7})).await;
+                asked.lock().unwrap().push(m);
+            }
+            tokio::time::sleep(Duration::from_secs(5)).await;
+        }
+    })
+    .await;
+    let (c, _) = client(&url, "Alex", ALEX, proven());
+    until("online", || state(&c)["status"] == "online").await;
+    let d = tempfile::tempdir().unwrap();
+    let file = d.path().join(format!("{ALEX}.json"));
+    std::fs::write(&file, json!({"schema": 1, "newer": "x".repeat((1 << 20) - 60)}).to_string()).unwrap();
+    let kept = Arc::new(Notes::new(d.path().into()));
+    let full = save_folder(&c, kept.clone(), None, "Bauen".into(), "star", 0).await.unwrap_err();
+    assert_eq!(full.error.key, "social.notes.full");
+    assert!(asked.lock().unwrap().is_empty() && state(&c)["folders"] == json!([]), "the server was not asked");
+
+    std::fs::remove_file(&file).unwrap();
+    let saved = save_folder(&c, kept.clone(), None, "Bauen".into(), "star", 0).await.unwrap();
+    assert_eq!((saved.id, saved.notes.folders["7"].as_str()), (7, "Bauen"));
+    assert_eq!(state(&c)["folders"], json!([{"id": 7, "position": 0, "color": 0, "icon": "star"}]));
+    c.sort_friend(STEVE, MetaPatch { folders: Some(vec![7]), ..MetaPatch::default() }, None).await.unwrap();
+    {
+        let sent = asked.lock().unwrap();
+        assert_eq!((&sent[0]["op"], &sent[1]["op"]), (&json!("friend.folder.save"), &json!("friend.meta")));
+        assert_eq!(sent[1]["folders"], json!([7]));
+    }
+    assert!(kept.change(ALEX, vec![Change::Folder { id: 7, name: String::new() }]).unwrap().folders.is_empty());
     c.close();
 }
 

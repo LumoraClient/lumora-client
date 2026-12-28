@@ -151,21 +151,21 @@ pub async fn social_rights(app: AppHandle, state: State<'_, AppState>) -> Result
 }
 
 #[tauri::command]
-pub async fn social_reports(app: AppHandle, state: State<'_, AppState>, before: Option<i64>) -> Result<Vec<Report>> {
-    let client = state.social.online()?;
+pub async fn social_reports(app: AppHandle, state: State<'_, AppState>, me: String, before: Option<i64>) -> Result<Vec<Report>> {
+    let client = state.social.of(&me)?;
     read(&app, &client, Admin::Reports { before }, "reports", Report::read).await
 }
 
 #[tauri::command]
-pub async fn social_report_close(app: AppHandle, state: State<'_, AppState>, id: i64, note: String) -> Result<()> {
-    let client = state.social.online()?;
+pub async fn social_report_close(app: AppHandle, state: State<'_, AppState>, me: String, id: i64, note: String) -> Result<()> {
+    let client = state.social.of(&me)?;
     let note = rules::clean(&note, 500, true);
     ask(&app, &client, Admin::CloseReport { id, note }).await.map(|_| ())
 }
 
 #[tauri::command]
-pub async fn social_sanctions(app: AppHandle, state: State<'_, AppState>, uuid: String) -> Result<Vec<Entry>> {
-    let client = state.social.online()?;
+pub async fn social_sanctions(app: AppHandle, state: State<'_, AppState>, me: String, uuid: String) -> Result<Vec<Entry>> {
+    let client = state.social.of(&me)?;
     let uuid = rules::uuid(&uuid).ok_or_else(|| plain("social.server.not_found"))?;
     read(&app, &client, Admin::Sanctions { uuid }, "sanctions", Entry::read).await
 }
@@ -175,12 +175,13 @@ pub async fn social_sanctions(app: AppHandle, state: State<'_, AppState>, uuid: 
 pub async fn social_punish(
     app: AppHandle,
     state: State<'_, AppState>,
+    me: String,
     uuid: String,
     kind: String,
     reason: String,
     minutes: Option<i64>,
 ) -> Result<()> {
-    let client = state.social.online()?;
+    let client = state.social.of(&me)?;
     let invalid = || plain("social.server.sanction.invalid");
     let uuid = rules::uuid(&uuid).ok_or_else(invalid)?;
     let kind = self::kind(&kind).ok_or_else(invalid)?;
@@ -197,21 +198,21 @@ pub async fn social_punish(
 }
 
 #[tauri::command]
-pub async fn social_lift(app: AppHandle, state: State<'_, AppState>, id: i64) -> Result<()> {
-    let client = state.social.online()?;
+pub async fn social_lift(app: AppHandle, state: State<'_, AppState>, me: String, id: i64) -> Result<()> {
+    let client = state.social.of(&me)?;
     ask(&app, &client, Admin::Lift { id }).await.map(|_| ())
 }
 
 #[tauri::command]
-pub async fn social_limits(app: AppHandle, state: State<'_, AppState>) -> Result<Vec<Limit>> {
-    let client = state.social.online()?;
+pub async fn social_limits(app: AppHandle, state: State<'_, AppState>, me: String) -> Result<Vec<Limit>> {
+    let client = state.social.of(&me)?;
     read(&app, &client, Admin::Settings, "settings", Limit::read).await
 }
 
 /// Changes one limit; the answer are all of them as they are now.
 #[tauri::command]
-pub async fn social_limit_set(app: AppHandle, state: State<'_, AppState>, key: String, value: i64) -> Result<Vec<Limit>> {
-    let client = state.social.online()?;
+pub async fn social_limit_set(app: AppHandle, state: State<'_, AppState>, me: String, key: String, value: i64) -> Result<Vec<Limit>> {
+    let client = state.social.of(&me)?;
     if !limit_key(&key) {
         return Err(plain("social.server.limits.unknown_key"));
     }
