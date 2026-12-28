@@ -81,7 +81,7 @@ class SocialViewTest {
         f.left();
         f.backspace(false);
         assertEquals(0, f.cursor);
-        f.cursor = f.text.length();
+        f.cursor = f.length();
         f.right();
         f.delete();
         assertEquals("axy😀b", f.value());

@@ -9,7 +9,8 @@ import java.util.List;
 
 /**
  * A small menu at the mouse (message and tab menus of the chat, friends in Lumora Social): entries, headers, separators,
- * a dot or a color in front and an optional pencil at the right end of an entry.
+ * a dot or a color in front and an optional pencil at the right end of an entry. What does not fit on the screen can be
+ * reached with the mouse wheel.
  */
 public final class PopupMenu {
     static final int ITEM_H = 12;
@@ -60,6 +61,9 @@ public final class PopupMenu {
     public int w;
     public int h;
     private boolean laidOut;
+    /** Height of all entries; more than {@link #h} if they do not fit on the screen. */
+    private int content;
+    private int scroll;
     private boolean marks;
 
     public PopupMenu(int x, int y) {
@@ -91,7 +95,9 @@ public final class PopupMenu {
             height += i.height();
         }
         w = width;
-        h = height;
+        content = height;
+        h = Math.min(height, Math.max(HEADER_H + 2 * ITEM_H, screenH - 4));
+        scroll = Math.max(0, Math.min(content - h, scroll));
         x = Math.max(2, Math.min(x, screenW - w - 2));
         if (y + h > screenH - 16) {
             y = Math.max(2, y - h);
@@ -101,10 +107,10 @@ public final class PopupMenu {
 
     /** Index of the entry at the mouse, -1 if none (headers and separators never count). */
     public int itemAt(double mx, double my) {
-        if (!laidOut || mx < x || mx >= x + w) {
+        if (!contains(mx, my)) {
             return -1;
         }
-        int iy = y + 2;
+        int iy = y + 2 - scroll;
         for (int i = 0; i < items.size(); i++) {
             Item it = items.get(i);
             if (my >= iy && my < iy + it.height()) {
@@ -123,14 +129,31 @@ public final class PopupMenu {
         return laidOut && mx >= x && mx < x + w && my >= y && my < y + h;
     }
 
+    /** The mouse wheel; false if the mouse is not on the menu. */
+    public boolean scrolled(double mx, double my, double delta) {
+        if (!contains(mx, my)) {
+            return false;
+        }
+        scroll = (int) Math.max(0, Math.min(content - h, scroll - delta * 2 * ITEM_H));
+        return true;
+    }
+
     public void render(HudGraphics g, int screenW, int screenH, int mx, int my) {
         layout(g, screenW, screenH);
         int accent = LumoraTheme.accent();
         g.card(x, y, w, h, 4, BG, LumoraTheme.alpha(accent, 0x90));
         int hover = itemAt(mx, my);
-        int iy = y + 2;
+        int iy = y + 2 - scroll;
+        boolean cut = content > h;
+        if (cut) {
+            g.enableScissor(x, y + 1, x + w, y + h - 1);
+        }
         for (int i = 0; i < items.size(); i++) {
             Item it = items.get(i);
+            if (cut && (iy + it.height() < y || iy > y + h)) {
+                iy += it.height();
+                continue;
+            }
             switch (it.kind()) {
                 case HEADER -> g.text(it.label(), x + 6, iy + 2, MUTED, false);
                 case SEPARATOR -> g.fill(x + 4, iy + 2, x + w - 4, iy + 3, 0x40FFFFFF);
@@ -169,6 +192,12 @@ public final class PopupMenu {
                 }
             }
             iy += it.height();
+        }
+        if (cut) {
+            g.disableScissor();
+            int bar = Math.max(8, h * h / content);
+            int by = y + (h - bar) * scroll / (content - h);
+            g.fill(x + w - 2, by, x + w - 1, by + bar, 0x80FFFFFF);
         }
     }
 }

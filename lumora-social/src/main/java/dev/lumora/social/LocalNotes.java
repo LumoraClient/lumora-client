@@ -22,6 +22,7 @@ import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.nio.file.StandardOpenOption;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
@@ -90,7 +91,9 @@ public final class LocalNotes {
         /** Not possible right now; the changes are kept and tried again with the next {@link #sync}. */
         LATER,
         /** A newer Lumora wrote the file: it can be read, but this version could break it. */
-        READ_ONLY
+        READ_ONLY,
+        /** The file would become too large: the last changes that do not fit are given up, the others are written. */
+        FULL
     }
 
     /** One field: {@code value} null removes it. */
@@ -103,8 +106,6 @@ public final class LocalNotes {
     private final Object io = new Object();
     /** Changes not in the file yet, by what they change. */
     private final Map<String, Change> changes = new LinkedHashMap<>();
-    /** The file as read last, without {@link #changes}. */
-    private JsonObject known = new JsonObject();
     // guarded by io
     private boolean readOnly;
     private long stamp = -1;
@@ -169,7 +170,7 @@ public final class LocalNotes {
         String key = section + "/" + id + "/" + field;
         changes.remove(key); // the order of the last changes
         changes.put(key, c);
-        show();
+        view = with(view, List.of(c)); // on the game's thread: only this entry, never the whole file
     }
 
     /** Whether something waits for {@link #sync}. */
@@ -212,7 +213,7 @@ public final class LocalNotes {
                 }
                 Files.deleteIfExists(file);
                 sweep(".corrupt-");
-                known(new JsonObject(), List.of());
+                known(View.EMPTY, List.of());
                 stamp = -1;
                 size = -1;
                 return true;
@@ -228,21 +229,50 @@ public final class LocalNotes {
 
     // ------------------------------------------------------------------ content
 
-    /** The file is {@code o} now, with the changes {@code written}; one made in the meantime stays. */
-    private synchronized void known(JsonObject o, List<Change> written) {
-        known = o;
-        changes.values().removeIf(c -> written.stream().anyMatch(w -> w == c));
-        show();
+    /** The file says {@code read} now, {@code done} are settled; a change made in the meantime stays. */
+    private synchronized void known(View read, List<Change> done) {
+        changes.values().removeIf(c -> done.stream().anyMatch(d -> d == c));
+        view = with(read, changes.values());
     }
 
     private synchronized List<Change> waiting() {
         return List.copyOf(changes.values());
     }
 
-    private synchronized void show() {
-        JsonObject o = Js.object(known.toString());
-        changes.values().forEach(c -> apply(o, c));
-        view = read(o);
+    /** {@code v} with changes, as {@link #read} would show them after {@link #apply}. */
+    private static View with(View v, Collection<Change> changes) {
+        if (changes.isEmpty()) {
+            return v;
+        }
+        Map<String, Entry> friends = new HashMap<>(v.friends);
+        Map<Integer, String> folders = new HashMap<>(v.folders);
+        for (Change c : changes) {
+            if (c.section.equals("folders")) {
+                int id = folderId(c.id);
+                if (c.value == null) {
+                    folders.remove(id);
+                } else {
+                    folders.put(id, string(c.value));
+                }
+                continue;
+            }
+            Entry e = friends.getOrDefault(c.id, Entry.NONE);
+            e = c.field.equals("note") ? new Entry(string(c.value), e.tags) : new Entry(e.note, tags(c.value));
+            if (e.isEmpty()) {
+                friends.remove(c.id);
+            } else {
+                friends.put(c.id, e);
+            }
+        }
+        return new View(friends, folders);
+    }
+
+    private static List<String> tags(JsonElement e) {
+        List<String> tags = new ArrayList<>();
+        if (e != null && e.isJsonArray()) {
+            e.getAsJsonArray().forEach(t -> tags.add(string(t)));
+        }
+        return List.copyOf(cleanTags(tags));
     }
 
     private static View read(JsonObject o) {
@@ -251,11 +281,7 @@ public final class LocalNotes {
         for (Map.Entry<String, JsonElement> e : section(o, "friends").entrySet()) {
             if (e.getValue().isJsonObject() && e.getKey().equals(Rules.uuid(e.getKey()))) {
                 JsonObject f = e.getValue().getAsJsonObject();
-                List<String> tags = new ArrayList<>();
-                if (f.has("tags") && f.get("tags").isJsonArray()) {
-                    f.getAsJsonArray("tags").forEach(t -> tags.add(string(t)));
-                }
-                Entry entry = new Entry(Rules.clean(string(f.get("note")), Rules.NOTE_MAX, true), List.copyOf(cleanTags(tags)));
+                Entry entry = new Entry(Rules.clean(string(f.get("note")), Rules.NOTE_MAX, true), tags(f.get("tags")));
                 if (!entry.isEmpty()) {
                     friends.put(e.getKey(), entry);
                 }
@@ -335,7 +361,7 @@ public final class LocalNotes {
         size = s;
         if (c.json != null) { // a broken file is only moved away while writing, nothing is lost until then
             readOnly = c.readOnly;
-            known(c.json, List.of());
+            known(read(c.json), List.of());
         }
     }
 
@@ -370,7 +396,7 @@ public final class LocalNotes {
             Content c = load();
             if (c.readOnly) {
                 readOnly = true;
-                known(c.json, List.of());
+                known(read(c.json), List.of());
                 return Result.READ_ONLY;
             }
             JsonObject o = c.json;
@@ -379,17 +405,29 @@ public final class LocalNotes {
                 o = new JsonObject();
             }
             String before = o.toString();
-            JsonObject now = o;
             List<Change> mine = waiting();
-            mine.forEach(change -> apply(now, change));
-            if (!now.toString().equals(before)) {
+            int fit = mine.size();
+            JsonObject now;
+            while (true) {
+                now = fit == mine.size() ? o : Js.object(before);
+                for (Change change : mine.subList(0, fit)) {
+                    apply(now, change);
+                }
+                if (now.toString().equals(before)) {
+                    break;
+                }
                 now.addProperty("schema", SCHEMA);
                 byte[] out = now.toString().getBytes(StandardCharsets.UTF_8);
-                if (out.length > FILE_MAX || !store(out, token)) {
+                if (out.length > FILE_MAX) {
+                    fit--; // waiting would not help, and the launcher refuses it as well
+                    continue;
+                }
+                if (!store(out, token)) {
                     return Result.LATER;
                 }
+                break;
             }
-            known(now, mine);
+            known(read(now), mine);
             try {
                 stamp = Files.getLastModifiedTime(file).toMillis();
                 size = Files.size(file);
@@ -397,7 +435,7 @@ public final class LocalNotes {
                 stamp = -1;
                 size = -1;
             }
-            return Result.OK;
+            return fit == mine.size() ? Result.OK : Result.FULL;
         } finally {
             release(token);
         }

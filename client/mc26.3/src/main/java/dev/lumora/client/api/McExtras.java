@@ -617,8 +617,8 @@ final class McExtras implements GameExtras {
     @Override
     public long pointer() {
         var m = mc().mouseHandler;
-        return GameExtras.pointer(m.xpos(), m.ypos(),
-                (m.isLeftPressed() ? 1 : 0) | (m.isRightPressed() ? 2 : 0) | (mouseMiddleDown() ? 4 : 0));
+        // one bit per button, the ones at the side too
+        return GameExtras.pointer(m.xpos(), m.ypos(), org.lwjgl.sdl.SDLMouse.SDL_GetMouseState(null, null));
     }
 
     @Override

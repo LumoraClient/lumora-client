@@ -30,6 +30,16 @@ final class ChatPane {
     private record Row(String conv, String title, String line, Group group, Friend friend, int unread) {
     }
 
+    /**
+     * What stands above the open chat, made again only after a change.
+     *
+     * @param group null in a direct conversation
+     * @param other the other player there, else null
+     */
+    private record Header(Group group, String other, Presence presence, String title, String line, int color, boolean muted,
+            boolean canSend) {
+    }
+
     private final SocialUi ui;
     private final SocialView view;
     private final FriendActions actions;
@@ -38,10 +48,11 @@ final class ChatPane {
     private final TextInput chatField = new TextInput(Rules.MESSAGE_MAX);
     private final TextInput groupField = new TextInput(Rules.GROUP_NAME_MAX);
     private List<Row> rows = List.of();
-    private long rowsRevision = -1;
-    private long rowsMinute;
-    private String rowsFor;
+    private int rowsMade;
     private String selected;
+    /** What the chat is about, null as long as none is chosen. */
+    private Header header;
+    private int headerMade;
     private boolean infoOpen = true;
     private boolean infoDecided;
     private double listScroll;
@@ -71,14 +82,12 @@ final class ChatPane {
         return selected;
     }
 
-    void refresh() {
-        rowsRevision = -1;
-    }
-
     /** Opens a conversation; null leaves the choice to the list. */
     void select(String conv) {
         ui.focus(null);
         selected = conv;
+        rowsMade = 0;
+        headerMade = 0;
         chatScroll = 0;
         lastFirstId = -1;
         ui.social.viewing(conv);
@@ -114,8 +123,12 @@ final class ChatPane {
             pendingSelect = null;
             select(created);
         }
-        if (selected == null || !exists(c, selected)) {
-            autoSelect(c);
+        if (headerMade != ui.state()) {
+            if (selected == null || !exists(c, selected)) {
+                autoSelect(c);
+            }
+            headerMade = ui.state();
+            header = selected == null || Conv.isGroup(selected) && c.group(Conv.groupId(selected)) == null ? null : header(c);
         }
         int sideW = Math.max(100, Math.min(170, (int) (w * 0.30)));
         renderList(g, c, x, y, sideW, h);
@@ -126,14 +139,10 @@ final class ChatPane {
 
     /** Groups in the order of their last message, then friends you wrote with. */
     private void rebuild(SocialClient c) {
-        long revision = c.revision();
-        long minute = System.currentTimeMillis() / 60_000;
-        if (revision == rowsRevision && minute == rowsMinute && java.util.Objects.equals(selected, rowsFor)) {
+        if (rowsMade == ui.state()) {
             return;
         }
-        rowsRevision = revision;
-        rowsMinute = minute;
-        rowsFor = selected;
+        rowsMade = ui.state();
         List<Row> l = new ArrayList<>();
         l.add(new Row(null, ui.t("groups"), "", null, null, 0));
         for (Group gr : c.groups()) {
@@ -208,14 +217,14 @@ final class ChatPane {
         int textW = listW - 30 - (r.unread > 0 ? 16 : 0);
         if (r.group != null) {
             SocialUi.groupTile(g, r.group, listX + 4, y + 3, 16);
-            g.text(SocialUi.fit(g, r.title, textW, false), listX + 24, y + 3, SocialUi.TEXT, false);
+            ui.text(g, r.title, listX + 24, y + 3, textW, SocialUi.TEXT);
         } else {
             Faces.draw(g, r.friend.profile.uuid, r.title, listX + 4, y + 3, 16);
             SocialUi.dot(g, r.friend.presence, listX + 17, y + 16, chosen ? SocialUi.SELECTED : SocialUi.SURFACE);
-            SocialUi.name(g, r.friend.profile, "", listX + 24, y + 3, textW, r.friend.presence.online() ? SocialUi.TEXT : SocialUi.MUTED);
+            ui.name(g, r.friend.profile, listX + 24, y + 3, textW, r.friend.presence.online() ? SocialUi.TEXT : SocialUi.MUTED);
         }
-        SocialUi.small(g, SocialUi.fit(g, r.line, textW, true), listX + 24, y + 13, SocialUi.MUTED);
-        SocialUi.badge(g, r.unread, listX + listW - 5, y + 6);
+        ui.small(g, r.line, listX + 24, y + 13, textW, SocialUi.MUTED);
+        ui.badge(g, r.unread, listX + listW - 5, y + 6);
     }
 
     private Row at(double x, double y) {
@@ -260,46 +269,48 @@ final class ChatPane {
 
     // ------------------------------------------------------------------ chat
 
+    private Header header(SocialClient c) {
+        ConversationInfo ci = c.conversation(selected);
+        boolean muted = ci != null && ci.muted;
+        if (Conv.isGroup(selected)) {
+            Group gr = c.group(Conv.groupId(selected));
+            return new Header(gr, null, null, gr.name, ui.members(gr.members.size()), SocialUi.MUTED, muted, true);
+        }
+        String other = Conv.other(selected, c.self().uuid);
+        Presence p = c.presenceOf(other);
+        return new Header(null, other, p, c.nameOf(other), ui.presenceText(p), p.online() ? SocialUi.MUTED : SocialUi.DIM, muted,
+                c.friend(other) != null);
+    }
+
     private void renderChat(HudGraphics g, SocialClient c, int x, int y, int w, int h) {
         g.card(x, y, w, h, 4, SocialUi.SURFACE, SocialUi.BORDER);
-        ui.standard = selected == null ? null : chatField;
-        if (selected == null) {
+        Header head = header;
+        ui.standard = head == null ? null : chatField;
+        if (head == null) {
             String s = c.status() == SocialClient.Status.ONLINE ? c.groups().isEmpty() ? ui.t("groups.none") : ui.t("chat.choose")
                     : ui.t("chat.offline");
             List<String> lines = ui.wrap(g, s, w - 20);
             for (int i = 0; i < lines.size(); i++) {
-                g.text(lines.get(i), x + (w - g.textWidth(lines.get(i))) / 2, y + h / 2 - 4 + i * 11, SocialUi.MUTED, false);
+                ui.centered(g, lines.get(i), x, y + h / 2 - 4 + i * 11, w, SocialUi.MUTED);
             }
             return;
         }
-        String me = c.self().uuid;
-        Group gr = Conv.isGroup(selected) ? c.group(Conv.groupId(selected)) : null;
-        String other = gr == null ? Conv.other(selected, me) : null;
-        // header
+        Group gr = head.group;
+        String other = head.other;
         int hy = y + 4;
-        String title;
-        String sub;
-        int subColor = SocialUi.MUTED;
         if (gr != null) {
             SocialUi.groupTile(g, gr, x + 6, hy, 16);
-            title = gr.name;
-            sub = ui.members(gr.members.size());
         } else {
-            Presence p = c.presenceOf(other);
-            title = c.nameOf(other);
-            Faces.draw(g, other, title, x + 6, hy, 16);
-            SocialUi.dot(g, p, x + 19, hy + 13, SocialUi.SURFACE);
-            sub = ui.presenceText(p);
-            subColor = p.online() ? SocialUi.MUTED : SocialUi.DIM;
+            Faces.draw(g, other, head.title, x + 6, hy, 16);
+            SocialUi.dot(g, head.presence, x + 19, hy + 13, SocialUi.SURFACE);
         }
-        ConversationInfo ci = c.conversation(selected);
-        boolean muted = ci != null && ci.muted;
+        boolean muted = head.muted;
         int bw = 34;
         int bxInfo = x + w - 6 - bw;
         int bxMute = bxInfo - 4 - bw;
         int titleW = bxMute - (x + 27) - 4;
-        g.text(SocialUi.fit(g, title, titleW, false), x + 27, hy, SocialUi.TEXT, false);
-        SocialUi.small(g, SocialUi.fit(g, sub, titleW, true), x + 27, hy + 10, subColor);
+        ui.text(g, head.title, x + 27, hy, titleW, SocialUi.TEXT);
+        ui.small(g, head.line, x + 27, hy + 10, titleW, head.color);
         ui.button(g, bxInfo, hy + 1, bw, 13, infoOpen ? ui.t("chat.info.open") : ui.t("chat.info.closed"),
                 infoOpen ? SocialUi.SELECTED : SocialUi.SURFACE_2, SocialUi.TEXT, () -> {
                     infoOpen = !infoOpen;
@@ -316,10 +327,9 @@ final class ChatPane {
         if (SocialUi.muted(c)) {
             ui.standard = null;
             g.card(x + 6, iy, w - 12, 16, 3, SocialUi.SURFACE_2, SocialUi.WARN);
-            SocialUi.small(g, SocialUi.fit(g, ui.mutedText(c), w - 22, true), x + 11, iy + 5, SocialUi.WARN);
+            ui.small(g, ui.mutedText(c), x + 11, iy + 5, w - 22, SocialUi.WARN);
         } else {
-            boolean canSend = gr != null || c.friend(other) != null;
-            ui.field(g, chatField, x + 6, iy, w - 12 - 20, 16, canSend ? ui.t("chat.write") : ui.t("chat.no_friends"));
+            ui.field(g, chatField, x + 6, iy, w - 12 - 20, 16, head.canSend ? ui.t("chat.write") : ui.t("chat.no_friends"));
             ui.button(g, x + w - 6 - 17, iy, 17, 16, "➤", LumoraTheme.accent(), 0xFF070B14, this::send);
         }
         // info column: beside the chat when both fit, else (small GUI) as an overlay that starts closed
@@ -347,7 +357,7 @@ final class ChatPane {
             if (gr != null) {
                 groupInfo.render(g, c, gr, ix + 1, y + 24, infoW - 2, iy - 3 - (y + 24));
             } else {
-                details.show(other, title);
+                details.show(other, head.title);
                 details.render(g, c, ix + 1, y + 24, infoW - 2, iy - 3 - (y + 24), false);
             }
         }
@@ -431,7 +441,7 @@ final class ChatPane {
         ui.clip(g, x1, y1, x2, y2);
         if (items.isEmpty()) {
             String s = c.historyLoaded(selected) ? ui.t("chat.empty") : ui.t("chat.loading");
-            g.text(s, x1 + (w - g.textWidth(s)) / 2, y1 + 20, SocialUi.MUTED, false);
+            ui.centered(g, s, x1, y1 + 20, w, SocialUi.MUTED);
         }
         y += 4;
         for (Item it : items) {

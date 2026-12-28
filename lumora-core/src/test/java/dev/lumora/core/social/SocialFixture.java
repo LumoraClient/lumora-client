@@ -1,5 +1,6 @@
 package dev.lumora.core.social;
 
+import com.google.gson.JsonObject;
 import dev.lumora.api.game.WorldAccess;
 import dev.lumora.core.FakeGraphics;
 import dev.lumora.core.FakePlatform;
@@ -15,13 +16,16 @@ import dev.lumora.social.model.Presence;
 import dev.lumora.social.model.Profile;
 
 import java.lang.reflect.Method;
+import java.lang.reflect.Proxy;
 import java.net.URI;
+import java.net.http.WebSocket;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
 
 /** Lumora Social with a client that gets the messages of a server without a connection. */
 public final class SocialFixture implements AutoCloseable {
@@ -61,6 +65,51 @@ public final class SocialFixture implements AutoCloseable {
         core.stopping();
     }
 
+    /** From now on there is a connection; returns what the client sends. */
+    public List<String> connect() {
+        List<String> sent = new java.util.concurrent.CopyOnWriteArrayList<>();
+        WebSocket ws = (WebSocket) Proxy.newProxyInstance(getClass().getClassLoader(), new Class<?>[]{WebSocket.class},
+                (proxy, m, args) -> {
+            if (m.getName().equals("sendText")) {
+                sent.add(args[0].toString());
+            }
+            if (m.getReturnType() == CompletableFuture.class) {
+                return CompletableFuture.completedFuture(proxy);
+            }
+            return m.getReturnType() == boolean.class ? false : null;
+        });
+        set("ws", ws);
+        set("sendChain", CompletableFuture.completedFuture(ws));
+        return sent;
+    }
+
+    private void set(String field, Object value) {
+        try {
+            var f = SocialClient.class.getDeclaredField(field);
+            f.setAccessible(true);
+            f.set(client, value);
+        } catch (ReflectiveOperationException e) {
+            throw new AssertionError(e);
+        }
+    }
+
+    /** The last message with this op the client sent, or null. */
+    static JsonObject last(List<String> sent, String op) {
+        JsonObject last = null;
+        for (String s : sent) {
+            JsonObject o = Js.object(s);
+            if (op.equals(Js.str(o, "op", ""))) {
+                last = o;
+            }
+        }
+        return last;
+    }
+
+    /** Answers a message of the client. */
+    void answer(JsonObject call, String op) {
+        receive(Js.op(op).put("rid", Js.num(call, "rid", 0)));
+    }
+
     /** A message of the server. */
     public void receive(Js.Obj message) {
         try {
@@ -97,8 +146,7 @@ public final class SocialFixture implements AutoCloseable {
             tab.add(new WorldAccess.TabEntry(SocialInfoImpl.uuid(p.uuid), p.name));
         }
         platform.worldAccess = world(tab);
-        social.serverPlayers().clear();
-        social.serverPlayers().refresh(platform.worldAccess);
+        social.serverPlayers().read(platform.worldAccess);
     }
 
     public static WorldAccess world(List<WorldAccess.TabEntry> tab) {
@@ -120,7 +168,7 @@ public final class SocialFixture implements AutoCloseable {
     }
 
     public SocialView view() {
-        return new SocialView(social, platform.views());
+        return new SocialView(social, platform.views(), null);
     }
 
     static FakeGraphics draw(SocialView view) {
@@ -133,6 +181,17 @@ public final class SocialFixture implements AutoCloseable {
     static void click(SocialView view, String label) {
         int[] at = at(draw(view), label);
         view.mouseClicked(at[0] + 2, at[1] + 4, 0);
+    }
+
+    /** Clicks a small text. */
+    static void clickSmall(SocialView view, String label) {
+        FakeGraphics g = draw(view);
+        int i = g.texts.indexOf(label);
+        if (i < 0) {
+            throw new AssertionError("no " + label + " in " + g.texts);
+        }
+        int[] at = g.textOnScreen.get(i);
+        view.mouseClicked(at[0] + 1, at[1] + 1, 0);
     }
 
     static int[] at(FakeGraphics g, String label) {

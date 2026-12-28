@@ -145,6 +145,7 @@ public final class SocialClient implements AutoCloseable {
     private List<Friend> friendList;
     private List<Group> groupList;
     private volatile long revision;
+    private volatile int logins;
     private final Map<String, Group> groups = new LinkedHashMap<>();
     private final Map<String, ConversationInfo> convs = new HashMap<>();
     private final Map<String, List<ChatMessage>> messages = new HashMap<>();
@@ -663,13 +664,12 @@ public final class SocialClient implements AutoCloseable {
         JsonObject settingsJson = Js.obj(o, "settings");
         List<Profile> bl = Js.list(o, "blocked", Profile::read);
         List<Pending> resend;
-        Presence p;
         String focus;
         Map<String, String[]> ownStatuses;
         String ownCosmetics;
-        boolean away;
         synchronized (this) {
             self = me;
+            logins++;
             friendList = null;
             groupList = null;
             friends.clear();
@@ -687,7 +687,6 @@ public final class SocialClient implements AutoCloseable {
             serverCaps = Rules.caps(o.get("caps"));
             privacy = null;
             metas = FriendMetas.EMPTY;
-            away = afk && serverCaps.contains("status");
             groups.clear();
             for (Group g : gl) {
                 groups.put(g.id, g);
@@ -703,15 +702,16 @@ public final class SocialClient implements AutoCloseable {
             historyLoading.clear();
             historyRetry.clear();
             resend = new ArrayList<>(pending.values());
-            p = presence;
             focus = focused;
             ownStatuses = new LinkedHashMap<>(statuses);
             ownCosmetics = cosmetics == null ? null : cosmeticsOp(cosmetics, cosmeticsScope).toString();
         }
         setStatus(Status.ONLINE, SocialText.NONE);
-        sendRaw(Js.op("presence").put("presence", p.json()).toString());
-        if (away) {
-            sendRaw(Js.op("presence.afk").put("afk", true).toString());
+        synchronized (this) { // together with setPresence and setAfk: a change while logging in is not lost
+            sendRaw(Js.op("presence").put("presence", presence.json()).toString());
+            if (afk && serverCaps.contains("status")) {
+                sendRaw(Js.op("presence.afk").put("afk", true).toString());
+            }
         }
         ownStatuses.forEach((key, st) -> sendRaw(statusOp(key, st[0], st[1]).toString()));
         if (ownCosmetics != null) {
@@ -865,9 +865,9 @@ public final class SocialClient implements AutoCloseable {
                 return;
             }
             presence = p;
-        }
-        if (status() == Status.ONLINE) {
-            sendRaw(Js.op("presence").put("presence", p.json()).toString());
+            if (status == Status.ONLINE) {
+                sendRaw(Js.op("presence").put("presence", p.json()).toString());
+            }
         }
     }
 
@@ -881,8 +881,8 @@ public final class SocialClient implements AutoCloseable {
             if (status != Status.ONLINE || !serverCaps.contains("status")) {
                 return; // told after the login
             }
+            sendRaw(Js.op("presence.afk").put("afk", away).toString()); // in the order of the changes
         }
-        sendRaw(Js.op("presence.afk").put("afk", away).toString());
     }
 
     /** What you write about yourself; empty text and emoji clear it. {@code until} in epoch milliseconds, 0 = stays. */
@@ -1480,6 +1480,11 @@ public final class SocialClient implements AutoCloseable {
     /** Counts up with every change, so that a view knows without a lock whether it has to look again. */
     public long revision() {
         return revision;
+    }
+
+    /** Counts the logins: what a view asked the server before the last one may be out of date. */
+    public int logins() {
+        return logins;
     }
 
     /** Whether the server knows {@code cap} ("privacy", "friend.meta", "status", "report"). */

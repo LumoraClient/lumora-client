@@ -177,6 +177,45 @@ class LocalNotesTest {
         assertEquals(big, Files.readString(file()));
     }
 
+    /** Waiting would never help: the change is refused as in the launcher, what fits is written. */
+    @Test
+    void changesThatDoNotFitAreGivenUp() throws IOException {
+        Files.writeString(file(), "{\"schema\":1,\"x\":\"" + "y".repeat(LocalNotes.FILE_MAX - 300) + "\"}");
+        LocalNotes n = read();
+        n.setNote(A, "short");
+        n.setNote(B, "z".repeat(400));
+        assertEquals(400, n.view().friend(B).note().length(), "shown until the file is written");
+        assertEquals(LocalNotes.Result.FULL, n.sync());
+        assertFalse(n.unsaved(), "does not wait for ever");
+        assertEquals("", n.view().friend(B).note());
+        assertEquals("short", read().view().friend(A).note());
+        n.setNote(A, "");
+        assertEquals(LocalNotes.Result.OK, n.sync(), "less always fits");
+        assertEquals(List.of(ME + ".json"), files());
+    }
+
+    /** Runs on the game's thread: a change touches its own entry, whatever else is in the file. */
+    @Test
+    void aChangeReplacesOnlyItsEntry() {
+        LocalNotes n = read();
+        n.setNote(B, "b");
+        n.setFolderName(3, "Folder");
+        n.sync();
+        LocalNotes.Entry b = n.view().friend(B);
+        n.setNote(A, "one\ntwo");
+        n.setTags(A, List.of("x", "X", " y "));
+        assertEquals(new LocalNotes.Entry("one\ntwo", List.of("x", "y")), n.view().friend(A));
+        assertSame(b, n.view().friend(B), "not read again");
+        assertEquals("Folder", n.view().folder(3));
+        n.setNote(A, "");
+        n.setTags(A, List.of());
+        n.setFolderName(3, "");
+        assertSame(LocalNotes.Entry.NONE, n.view().friend(A));
+        assertEquals("", n.view().folder(3));
+        assertEquals(LocalNotes.Result.OK, n.sync());
+        assertEquals("b", read().view().friend(B).note());
+    }
+
     @Test
     void deletingTheAccountRemovesEverything() throws IOException {
         Files.writeString(dir.resolve(ME + ".json.corrupt-1"), "{");

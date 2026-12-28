@@ -587,8 +587,12 @@ final class McExtras implements GameExtras {
     @Override
     public long pointer() {
         var m = mc().mouseHandler;
-        return GameExtras.pointer(m.xpos(), m.ypos(),
-                (m.isLeftPressed() ? 1 : 0) | (m.isRightPressed() ? 2 : 0) | (mouseMiddleDown() ? 4 : 0));
+        long window = mc().getWindow().getWindow();
+        int buttons = 0;
+        for (int i = 0; i < 5; i++) { // the ones at the side too
+            buttons |= org.lwjgl.glfw.GLFW.glfwGetMouseButton(window, i) == org.lwjgl.glfw.GLFW.GLFW_PRESS ? 1 << i : 0;
+        }
+        return GameExtras.pointer(m.xpos(), m.ypos(), buttons);
     }
 
     @Override

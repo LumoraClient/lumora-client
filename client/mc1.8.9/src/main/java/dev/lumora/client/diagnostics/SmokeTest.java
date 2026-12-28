@@ -267,9 +267,9 @@ public final class SmokeTest {
                             return dev.lumora.client.gui.SocialScreen.create(parent);
                         }, 240));
                         pending.add(new Shot("social-sent", parent -> {
-                            var s = dev.lumora.client.gui.SocialScreen.create(parent);
+                            // first: the view takes the conversation when it is made
                             dev.lumora.core.social.SocialSmoke.send(ApiSmoke.core().social(), Diagnostics.profile());
-                            return s;
+                            return dev.lumora.client.gui.SocialScreen.create(parent);
                         }, 140));
                     }
                     if (CosmeticsCheck.ONLY) {

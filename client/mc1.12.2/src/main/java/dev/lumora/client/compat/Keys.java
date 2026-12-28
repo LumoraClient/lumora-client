@@ -13,7 +13,8 @@ import java.util.Map;
 public final class Keys {
     public static final int NONE = -1;
     private static final Map<Integer, Integer> TO_GLFW = new HashMap<>();
-    private static final Map<Integer, Integer> TO_LWJGL = new HashMap<>();
+    /** By GLFW code; the AFK check asks for every key in each tick. */
+    private static final int[] TO_LWJGL = new int[dev.lumora.api.input.Keys.LAST + 1];
 
     static {
         // letters: GLFW uses ASCII 'A'..'Z'
@@ -95,7 +96,7 @@ public final class Keys {
 
     private static void put(int lwjgl, int glfw) {
         TO_GLFW.put(lwjgl, glfw);
-        TO_LWJGL.put(glfw, lwjgl);
+        TO_LWJGL[glfw] = lwjgl;
     }
 
     public static int toGlfw(int lwjgl) {
@@ -104,6 +105,6 @@ public final class Keys {
 
     /** LWJGL 2 code for a GLFW code; {@link Keyboard#KEY_NONE} if there is none. */
     public static int toLwjgl(int glfw) {
-        return TO_LWJGL.getOrDefault(glfw, Keyboard.KEY_NONE);
+        return glfw >= 0 && glfw < TO_LWJGL.length ? TO_LWJGL[glfw] : Keyboard.KEY_NONE; // 0, as in the gaps of the table
     }
 }

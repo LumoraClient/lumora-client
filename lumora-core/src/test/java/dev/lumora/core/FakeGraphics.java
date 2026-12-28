@@ -14,6 +14,13 @@ public final class FakeGraphics implements HudGraphics {
     public final List<String> textures = new ArrayList<>();
     /** x and y of every text, untransformed. */
     public final List<int[]> textAt = new ArrayList<>();
+    /** The same moved by the translations around it, for small texts and overlays. */
+    public final List<int[]> textOnScreen = new ArrayList<>();
+    /** Texts whose width was asked for. */
+    public final List<String> measured = new ArrayList<>();
+    private final List<float[]> origins = new ArrayList<>();
+    private float originX;
+    private float originY;
     public int fills;
     /** x1, y1, x2, y2 of every plain fill (untransformed coordinates). */
     public final List<int[]> rects = new ArrayList<>();
@@ -24,6 +31,7 @@ public final class FakeGraphics implements HudGraphics {
 
     @Override
     public int textWidth(String text) {
+        measured.add(text);
         return text.length() * 6;
     }
 
@@ -36,6 +44,7 @@ public final class FakeGraphics implements HudGraphics {
     public void text(String text, int x, int y, int color, boolean shadow) {
         texts.add(text);
         textAt.add(new int[]{x, y});
+        textOnScreen.add(new int[]{(int) originX + x, (int) originY + y});
     }
 
     @Override
@@ -55,6 +64,7 @@ public final class FakeGraphics implements HudGraphics {
     public void push() {
         depth++;
         maxDepth = Math.max(maxDepth, depth);
+        origins.add(new float[]{originX, originY});
     }
 
     @Override
@@ -63,6 +73,9 @@ public final class FakeGraphics implements HudGraphics {
         if (depth < 0) {
             throw new IllegalStateException("pop without push");
         }
+        float[] before = origins.remove(origins.size() - 1);
+        originX = before[0];
+        originY = before[1];
     }
 
     @Override
@@ -70,6 +83,8 @@ public final class FakeGraphics implements HudGraphics {
         translations.add(new float[]{x, y});
         tx += x;
         ty += y;
+        originX += x;
+        originY += y;
     }
 
     @Override
