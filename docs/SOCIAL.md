@@ -78,10 +78,17 @@ Name, Symbol, Beschreibung und Rollen einer Gruppe bearbeitet man im Launcher. I
 
   „Alle vier“ sind alle, Freunde von Freunden, Freunde, niemand. Konten aus der Zeit davor behalten „alle“ bei `party`, weil sie bis dahin
   jeder einladen konnte. Nicht erlaubt, blockiert, unsichtbar und offline ergeben dieselbe Antwort. Steht `online` auf „niemand“,
-  fehlen auch Badge, Cosmetics, Emotes und Statuszeilen. Lesebestätigungen in Direktunterhaltungen bekommt nur, wer dich online sehen darf, in Gruppen
-  nur niemand, solange du unsichtbar bist oder `online` auf „niemand“ steht. Was du in der Zeit gelesen hast, erscheint danach.
+  fehlen auch Badge, Cosmetics, Emotes und Statuszeilen. Lesebestätigungen in
+  Direktunterhaltungen bekommt nur, wer dich online sehen darf. In Gruppen bekommen sie alle, außer du bist unsichtbar, einer hat den anderen
+  blockiert, `online` steht auf „niemand“ oder eine Ausnahme verbietet es dem Mitglied. Was du in der Zeit gelesen hast, erscheint danach.
+  Was du unsichtbar an deinen Einstellungen änderst, gilt sofort, aber niemand bekommt in dem Moment eine Nachricht davon.
 - **Was sich nicht verbergen lässt:** Blockieren und Melden gehen bei jedem Konto, das es gibt. Wer eine UUID kennt, erfährt so, ob sie
-  Lumora Social schon benutzt hat, auch wenn `profile` es verbietet. Sonst könnte man genau diese Spieler nicht blockieren.
+  Lumora Social schon benutzt hat, auch wenn `profile` es verbietet, und dazu
+  den Minecraft-Namen, sonst nichts. Sonst könnte man genau diese Spieler nicht blockieren.
+- **Bekannte Grenzen:** `online` auf „niemand“ ist schwächer als „Unsichtbar“: Einen neuen Minecraft-Namen und einen neuen Statustext
+  bekommen Freunde sofort und merken daran, dass du da bist. Solange das Lumora-Badge an ist, kann jeder, der deine UUID kennt, darüber
+  abfragen, ob du gerade spielst. Wer das nicht möchte, schaltet das Badge aus oder stellt „Unsichtbar“ ein. Lädt ein Dritter zwei Spieler
+  ein, von denen einer den anderen blockiert hat, sehen sie sich in derselben Party.
 - **Statustext:** höchstens 80 Zeichen, ein Emoji und auf Wunsch ein Ende. Während du unsichtbar bist, sehen andere den alten. Eine
   Stummschaltung löscht ihn.
 - **Zuletzt online:** zählt nur Zeiten, in denen andere dich sehen konnten. Unsichtbar bewegt die Angabe nie. Auch einen neuen

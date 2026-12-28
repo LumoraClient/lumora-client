@@ -180,7 +180,10 @@ class LeakTest {
         return reached;
     }
 
-    /** Whoever does not show the profile is unknown to strangers, whatever they ask with the uuid. */
+    /**
+     * Whoever does not show the profile is unknown to strangers, whatever they ask with the uuid. Only a block and a report
+     * always work, as they protect somebody; they tell nothing but the name, and the same about everybody.
+     */
     @Test
     void aHiddenProfileIsUnknownToEveryRequest() throws Exception {
         start(data);
@@ -190,8 +193,7 @@ class LeakTest {
         TestPlayer by = login(STRANGER);
         List<String> known = new ArrayList<>();
         for (String request : List.of("{'op':'player.card','uuid':'$player'}", "{'op':'party.invite','uuid':'$player'}",
-                "{'op':'privacy.exception','uuid':'$player','key':'online','allow':true}",
-                "{'op':'report','uuid':'$player','reason':'spam','text':'x'}", "{'op':'block','uuid':'$player'}")) {
+                "{'op':'privacy.exception','uuid':'$player','key':'online','allow':true}")) {
             String unknown = answer(by, request, NOBODY);
             String hidden = answer(by, request, TARGET.uuid);
             if (!hidden.equals(unknown)) {
@@ -201,10 +203,34 @@ class LeakTest {
         assertEquals("", String.join("\n", known));
         by.wire.sync();
         assertFalse(by.told.toString().contains(TARGET.name), "the name is in no list either");
-        // what the player does towards somebody makes them known: then a block and a report have to be possible
-        target.ok("{'op':'friend.request','name':'" + STRANGER.name + "'}");
-        by.ok("{'op':'report','uuid':'" + TARGET.uuid + "','reason':'spam','text':'x'}");
-        by.ok("{'op':'block','uuid':'" + TARGET.uuid + "'}");
+        List<String> hidden = blockAndReport(by);
+        String only = "\"blocked\":[{\"uuid\":\"$player\",\"name\":\"Target\"}]";
+        assertTrue(hidden.toString().contains(only), "no more than the name: " + hidden);
+        by.ok("{'op':'unblock','uuid':'" + TARGET.uuid + "'}");
+        // the same about somebody invisible, somebody who made a block of their own, and somebody who hides nothing
+        target.ok("{'op':'settings.set','presenceMode':'invisible'}");
+        assertEquals(hidden, blockAndReport(login(FRIEND)), "invisible");
+        TestPlayer blocked = login(BLOCKED);
+        target.ok("{'op':'block','uuid':'" + BLOCKED.uuid + "'}");
+        assertEquals(hidden, blockAndReport(blocked), "blocked");
+        target.ok("{'op':'privacy.reset'}");
+        target.ok("{'op':'settings.set','presenceMode':'online'}");
+        assertEquals(hidden, blockAndReport(login(new Profile("d0000000000000000000000000000004", "Other"))), "nothing hidden");
+    }
+
+    /** All a player hears of a report and a block, without the numbers that count on. */
+    private static List<String> blockAndReport(TestPlayer by) throws IOException {
+        List<String> all = new ArrayList<>();
+        int before = pushed(by).size();
+        for (String request : List.of("{'op':'report','uuid':'$player','reason':'spam','text':'x'}", "{'op':'block','uuid':'$player'}")) {
+            JsonObject o = by.ok(request.replace("$player", TARGET.uuid));
+            o.remove("rid");
+            o.remove("id");
+            all.add(o.toString());
+        }
+        List<JsonObject> told = pushed(by);
+        told.subList(before, told.size()).forEach(o -> all.add(o.toString().replace(TARGET.uuid, "$player")));
+        return all;
     }
 
     /** Whoever is blocked finds the player offline and otherwise like any stranger does, also one with a rank. */

@@ -73,7 +73,7 @@ class PrivacyTest {
             assertFalse(p.seesShared(A, B, "none"), what);
             assertFalse(p.seesShared(A, B, "something new"), what);
             assertEquals(reachable && c.bBadge, p.seesBadge(A, B), what);
-            assertEquals(c.friends || c.bBadge && !c.blocked(), p.seesRank(A, B), what);
+            assertEquals(c.friends || c.bBadge, p.seesRank(A, B), what);
             for (Key live : List.of(Key.ONLINE, Key.ACTIVITY, Key.SERVER)) {
                 assertEquals(reachable && c.friends, p.may(A, B, live), what);
             }

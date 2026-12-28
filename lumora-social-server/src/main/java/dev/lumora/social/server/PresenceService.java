@@ -21,6 +21,8 @@ import java.util.Objects;
  */
 final class PresenceService {
     private final Hub hub;
+    /** Player to friend to what the friend was told last: changes of invisible players nobody was told of. */
+    private final Map<String, Map<String, View>> unsaid = new HashMap<>();
 
     PresenceService(Hub hub) {
         this.hub = hub;
@@ -128,9 +130,15 @@ final class PresenceService {
 
     /**
      * Runs something that can change what others see of a player: a login, the end of a connection, another status, another
-     * setting. Then tells each of the friends and of the players near who sees something else now, and nobody else.
+     * setting. Then tells each of the friends and of the players near who sees something else now, and nobody else. What an
+     * invisible player changes is told once the player is visible: whoever is offline changes nothing.
      */
     void change(String uuid, Runnable what) {
+        change(uuid, what, false);
+    }
+
+    /** @param byOthers whether this can also happen to a player who is offline */
+    private void change(String uuid, Runnable what, boolean byOthers) {
         long now = System.currentTimeMillis();
         boolean invisible = hub.privacy.invisible(uuid);
         boolean seen = hub.online(uuid) && !hub.privacy.withdrawn(uuid);
@@ -153,26 +161,65 @@ final class PresenceService {
         } else {
             hub.parties.recheck(uuid);
         }
-        tellFriends(uuid, friends, now);
+        if (!invisible || !hub.privacy.invisible(uuid)) {
+            tellFriends(uuid, friends, now);
+        } else if (byOthers) {
+            tellOfText(uuid, friends, now);
+        } else {
+            friends.forEach((f, old) -> {
+                if (hub.privacy.friends(f, uuid) && !view(f, uuid, now).equals(old)) {
+                    unsaid.computeIfAbsent(uuid, k -> new HashMap<>()).putIfAbsent(f, old);
+                }
+            });
+        }
         hub.cosmetics.tell(uuid, near);
         hub.conversations.showReads(uuid);
     }
 
     private void tellFriends(String uuid, Map<String, View> before, long now) {
+        Map<String, View> late = unsaid.getOrDefault(uuid, Map.of());
+        unsaid.remove(uuid);
         Map<View, String> messages = new HashMap<>(); // most see the same
         for (String f : hub.friends.of(uuid)) {
             View old = before.get(f);
             View v = old == null ? null : view(f, uuid, now);
-            if (v == null || v.equals(old)) {
-                continue;
-            }
-            String msg = messages.computeIfAbsent(v, x -> Friend.push(uuid, x.presence, x.text, x.lastSeen).toString());
-            for (Hub.Client c : List.copyOf(hub.sessions(f))) {
-                if (c.caps.contains("status") || !v.sameBefore(old)) {
-                    c.conn.send(msg);
-                }
+            // a friend who connected again meanwhile knows "old", all others what they were told last
+            if (v != null && !(v.equals(old) && v.equals(late.getOrDefault(f, old)))) {
+                tell(f, messages.computeIfAbsent(v, x -> push(uuid, x)), v.sameBefore(old));
             }
         }
+    }
+
+    /** The text of an invisible player goes: friends hear of that and of nothing else the player changed meanwhile. */
+    private void tellOfText(String uuid, Map<String, View> before, long now) {
+        Map<String, View> late = unsaid.getOrDefault(uuid, Map.of());
+        before.forEach((f, old) -> {
+            View told = late.getOrDefault(f, old);
+            View v = new View(told.presence, view(f, uuid, now).text, told.lastSeen);
+            if (!Objects.equals(v.text, visible(told.text, now))) {
+                tell(f, push(uuid, v), true);
+                if (late.containsKey(f)) {
+                    late.put(f, v);
+                }
+            }
+        });
+    }
+
+    private static String push(String uuid, View v) {
+        return Friend.push(uuid, v.presence, v.text, v.lastSeen).toString();
+    }
+
+    private void tell(String friend, String msg, boolean sameBefore) {
+        for (Hub.Client c : List.copyOf(hub.sessions(friend))) {
+            if (c.caps.contains("status") || !sameBefore) {
+                c.conn.send(msg);
+            }
+        }
+    }
+
+    void forgetAccount(String uuid) {
+        unsaid.remove(uuid);
+        unsaid.values().forEach(m -> m.remove(uuid));
     }
 
     /** The player is visible again: what was held back is there for others now. Within a {@link #change}. */
@@ -212,7 +259,7 @@ final class PresenceService {
     /** A mute began: what the player wrote goes, also while nobody is connected. */
     void dropText(String uuid) {
         if (hub.state.statuses.containsKey(uuid)) {
-            change(uuid, () -> hub.state.status(uuid, null, null));
+            change(uuid, () -> hub.state.status(uuid, null, null), true);
             hub.accounts.sendSettings(uuid);
         }
     }

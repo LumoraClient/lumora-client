@@ -50,12 +50,9 @@ final class FriendService {
     private Js.Obj request(Hub.Request r) {
         String me = r.me();
         String name = Js.str(r.body(), "name", "");
-        State.User target = null;
-        for (State.User u : state.users.values()) {
-            if (u.name.equalsIgnoreCase(name) && (target == null || u.lastSeen > target.lastSeen)) {
-                target = u;
-            }
-        }
+        // two accounts have the same name until the one that lost it logs in again
+        State.User target = state.users.values().stream().filter(u -> u.name.equalsIgnoreCase(name))
+                .max(Comparator.comparingLong((State.User u) -> lastThere(me, u)).thenComparing(u -> u.uuid)).orElse(null);
         // whoever may not be found is unknown, except to those who have something to do with them
         if (target == null || !target.uuid.equals(me) && !knows(me, target.uuid) && !hub.privacy.finds(me, target.uuid)) {
             throw new Hub.Refusal("friend.unknown_player", Rules.clean(name, 32, false));
@@ -95,6 +92,11 @@ final class FriendService {
         sendRequests(me);
         sendRequests(target.uuid);
         return null;
+    }
+
+    /** When the player was there last as far as {@code viewer} may know: a login that is hidden from them changes nothing. */
+    private long lastThere(String viewer, State.User u) {
+        return hub.online(u.uuid) && !hub.privacy.withdrawn(u.uuid) && !hub.privacy.hidden(viewer, u.uuid) ? Long.MAX_VALUE : u.lastVisible;
     }
 
     /** Whether the player's own data tells of the other one. */

@@ -81,8 +81,16 @@ CREATE TABLE user_status (
     shown_until BIGINT       NOT NULL
 );
 
--- the read mark others see while the player is invisible, -1 if it is the real one
-ALTER TABLE conversation_members ADD COLUMN shown_read BIGINT NOT NULL DEFAULT -1;
+-- how far a viewer still sees somebody having read, as long as the real mark would tell that this player is there
+CREATE TABLE conversation_shown_reads (
+    conv        VARCHAR(80) NOT NULL,
+    uuid        CHAR(32)    NOT NULL,
+    viewer      CHAR(32)    NOT NULL REFERENCES users (uuid) ON DELETE CASCADE,
+    shown       BIGINT      NOT NULL,
+    PRIMARY KEY (conv, uuid, viewer),
+    FOREIGN KEY (conv, uuid) REFERENCES conversation_members (conv, uuid) ON DELETE CASCADE
+);
+CREATE INDEX conversation_shown_reads_viewer ON conversation_shown_reads (viewer);
 
 -- an open report outlives the account of the reporter
 CREATE TABLE user_reports (
@@ -94,12 +102,13 @@ CREATE TABLE user_reports (
     created     BIGINT        NOT NULL,
     status      VARCHAR(8)    NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'closed')),
     closed      BIGINT,
-    closed_by   CHAR(32),
+    closed_by   CHAR(32)      REFERENCES users (uuid) ON DELETE SET NULL,
     note        VARCHAR(500)  NOT NULL DEFAULT ''
 );
 CREATE INDEX user_reports_status ON user_reports (status, id DESC);
 CREATE INDEX user_reports_reporter ON user_reports (reporter);
 CREATE INDEX user_reports_target ON user_reports (target);
+CREATE INDEX user_reports_closed_by ON user_reports (closed_by);
 INSERT INTO counters (name, value) VALUES ('next_report_id', 1);
 
 -- deleting and exporting an account look for all messages of one sender

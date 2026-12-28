@@ -309,14 +309,16 @@ final class ConversationService {
             send(me, conv);
             return Hub.ANSWERED;
         }
-        boolean hidden = !hub.privacy.showsReads(me, conv);
-        if (hidden) {
-            state.freezeRead(me, conv, before);
+        List<String> told = new ArrayList<>();
+        for (String p : participants(conv)) {
+            if (p.equals(me) || hub.privacy.seesReads(p, me, conv)) {
+                told.add(p);
+            } else {
+                state.freezeRead(me, conv, p);
+            }
         }
         state.read(me, conv, id);
-        for (String p : hidden ? List.of(me) : participants(conv)) {
-            send(p, conv);
-        }
+        told.forEach(p -> send(p, conv)); // for the others even a message that says nothing new would tell
         return Hub.ANSWERED;
     }
 
@@ -325,15 +327,14 @@ final class ConversationService {
         return q == null || q.isEmpty() ? 0 : q.peekLast().id;
     }
 
-    /** Others may see again that the player is there: also how far they read meanwhile, as far as that is so. */
+    /** Whoever may see again that the player is there also sees how far the player read meanwhile. */
     void showReads(String uuid) {
-        for (String conv : List.copyOf(state.shownReads.getOrDefault(uuid, Map.of()).keySet())) {
-            if (hub.privacy.showsReads(uuid, conv)) {
-                state.thawRead(uuid, conv);
-                for (String p : participants(conv)) {
-                    if (!p.equals(uuid)) {
-                        send(p, conv);
-                    }
+        Map<String, Map<String, Long>> shown = state.shownReads.getOrDefault(uuid, Map.of());
+        for (String conv : List.copyOf(shown.keySet())) {
+            for (String viewer : List.copyOf(shown.get(conv).keySet())) {
+                if (hub.privacy.seesReads(viewer, uuid, conv)) {
+                    state.thawRead(uuid, conv, viewer);
+                    send(viewer, conv);
                 }
             }
         }
@@ -419,8 +420,7 @@ final class ConversationService {
         long others = 0;
         for (String p : participants(conv)) {
             if (!p.equals(uuid)) {
-                Long shown = state.shownReads.getOrDefault(p, Map.of()).get(conv);
-                others = Math.max(others, shown != null ? shown : state.reads.getOrDefault(p, Map.of()).getOrDefault(conv, 0L));
+                others = Math.max(others, state.shownRead(uuid, p, conv, !hub.privacy.seesReads(uuid, p, conv)));
             }
         }
         boolean muted = state.muted.getOrDefault(uuid, Set.of()).contains(conv);
