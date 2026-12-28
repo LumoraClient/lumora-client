@@ -1,47 +1,87 @@
 <script lang="ts" module>
-  import type { Friend, GroupFields, RoleFields } from "../../lib/social.svelte";
+  import type { Friend, GroupFields, Profile, RoleFields } from "../../lib/social.svelte";
 
   export type SocialForm =
     | { kind: "friend" }
     | { kind: "group"; title: string; value: GroupFields; action: string; save: (v: GroupFields) => Promise<unknown> }
     /** `fixed`: owner and member role, their rights cannot change. */
     | { kind: "role"; title: string; value: RoleFields; fixed: boolean; action: string; save: (v: RoleFields) => Promise<unknown> }
+    | { kind: "folder"; title: string; value: { name: string; icon: string; color: number }; action: string; save: SaveFolder }
     | { kind: "pick"; title: string; friends: Friend[]; pick: (f: Friend) => Promise<unknown> }
+    /** Note, tags and colour of a friend. */
+    | { kind: "note"; title: string; friend: Friend; action: string }
+    /** The own status text. */
+    | { kind: "status"; title: string; action: string }
+    | { kind: "report"; title: string; who: Profile; action: string }
+    /** A privacy rule for one player. */
+    | { kind: "exception"; title: string; people: Profile[]; action: string }
     | { kind: "confirm"; title: string; text: string; action: string; run: () => void }
     /** Confirmed by typing the own name. */
     | { kind: "deleteAccount"; title: string; name: string; action: string; run: (typed: string) => Promise<unknown> };
+
+  type SaveFolder = (v: { name: string; icon: string; color: number }) => Promise<unknown>;
 </script>
 
 <script lang="ts">
   // Dialogs of the Social page (SocialDialogs.java): add a friend, create or edit a group or role, choose a friend,
-  // confirm, delete the own account. Enter confirms, Escape cancels; the dialog stays open with the server's reason when
-  // an action fails. Tab stays inside, and the focus goes back to where it was.
+  // confirm, delete the own account, folders, notes, the status text, reports and privacy rules. Enter confirms, Escape
+  // cancels; the dialog stays open with the server's reason when an action fails. Tab stays inside, and the focus goes
+  // back to where it was.
   import { onMount } from "svelte";
-  import { t, te } from "../../lib/i18n";
+  import { dateTime, t, te } from "../../lib/i18n";
   import {
     COLORS,
+    FOLDER_NAME_MAX,
     ICONS,
+    NOTE_MAX,
     presenceText,
+    REPORT_REASONS,
+    REPORT_TEXT_MAX,
     rgb,
     ROLE_NAME_MAX,
     social,
+    STATUS_TEXT_MAX,
     symbol,
+    TAG_MAX,
+    TAGS_MAX,
   } from "../../lib/social.svelte";
   import Icon from "../Icon.svelte";
   import ToggleSwitch from "../ToggleSwitch.svelte";
+  import VirtualList from "../VirtualList.svelte";
+  import EmojiIcon from "./EmojiIcon.svelte";
+  import EmojiPicker from "./EmojiPicker.svelte";
   import PlayerFace from "./PlayerFace.svelte";
   import SocialRow from "./SocialRow.svelte";
 
   let { form, onclose }: { form: SocialForm; onclose: () => void } = $props();
 
   // svelte-ignore state_referenced_locally
-  const start = form.kind === "group" || form.kind === "role" ? form.value : null;
-  let name = $state(start?.name ?? "");
-  let description = $state(start && "description" in start ? start.description : "");
+  const start: { name: string; icon: string; color: number; description?: string; manage?: boolean } | null =
+    form.kind === "group" || form.kind === "role" || form.kind === "folder" ? form.value : null;
+  // svelte-ignore state_referenced_locally
+  const friend = form.kind === "note" ? form.friend : null;
+  const written = friend && social.notes?.friends[friend.uuid];
+  // svelte-ignore state_referenced_locally
+  const status = form.kind === "status" ? social.valid(social.state?.ownStatus) : null;
+  let name = $state(start?.name ?? status?.text ?? "");
+  let description = $state(start?.description ?? written?.note ?? "");
   let icon = $state(start?.icon ?? "circle");
-  let color = $state(start?.color ?? COLORS[0]);
-  let manage = $state(start && "manage" in start ? start.manage : false);
-  let chosen = $state.raw<Friend | null>(null);
+  let color = $state(start?.color ?? friend?.meta.color ?? COLORS[0]);
+  let manage = $state(start?.manage ?? false);
+  let chosen = $state.raw<Profile | null>(null);
+  let tags = $state.raw<string[]>(written?.tags ?? []);
+  let tag = $state("");
+  let emojiName = $state(status?.emoji ?? "");
+  let emojiOpen = $state(false);
+  /** Minutes, "today", "stays" or "same" (the end from before). */
+  let lasts = $state(status?.until ? "same" : "stays");
+  let reason = $state("");
+  // svelte-ignore state_referenced_locally
+  const keys = form.kind === "exception" ? (social.state?.privacy?.settings.map((x) => x.key) ?? []) : [];
+  let key = $state(keys[0] ?? "");
+  let allow = $state(false);
+  let search = $state("");
+  let scroller = $state<HTMLDivElement>();
   let error = $state("");
   let busy = $state(false);
   let dialog: HTMLDivElement;
@@ -58,6 +98,50 @@
   const title = $derived(form.kind === "friend" ? t("social.add_friend") : form.title);
   const action = $derived(form.kind === "friend" ? t("social.add_friend.send") : form.kind === "pick" ? t("common.add") : form.action);
 
+  /** The end of the own status text (ms), 0 = stays. */
+  function until(): number {
+    if (lasts === "same") return status?.until ?? 0;
+    if (lasts === "stays") return 0;
+    const now = new Date();
+    if (lasts === "today") return new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1).getTime();
+    return now.getTime() + Number(lasts) * 60_000;
+  }
+
+  function addTag() {
+    const next = tag.trim();
+    if (next && tags.length < TAGS_MAX && !tags.some((x) => x.toLowerCase() === next.toLowerCase())) tags = [...tags, next];
+    tag = "";
+  }
+
+  function tagKey(e: KeyboardEvent) {
+    if ((e.key === "Enter" && tag.trim()) || e.key === ",") {
+      e.preventDefault();
+      addTag();
+    } else if (e.key === "Backspace" && !tag && tags.length) {
+      tags = tags.slice(0, -1);
+    }
+  }
+
+  async function saveNote(f: Friend) {
+    addTag();
+    const same = tags.length === (written?.tags ?? []).length && tags.every((x, i) => x === written?.tags[i]);
+    const change = { note: description === (written?.note ?? "") ? undefined : description, tags: same ? undefined : tags };
+    if (change.note !== undefined || change.tags) await social.setNote(f.uuid, change);
+    if (color !== f.meta.color) await social.sort(f.uuid, { color });
+  }
+
+  async function clearStatus() {
+    if (busy) return;
+    busy = true;
+    try {
+      await social.act({ do: "statusText", text: "", emoji: "", until: 0 });
+      if (!closed) onclose();
+    } catch (ex) {
+      error = te(ex);
+    }
+    busy = false;
+  }
+
   /** What is missing, or the action to run. */
   function submission(): string | (() => Promise<unknown>) {
     const n = name.trim();
@@ -72,10 +156,30 @@
         const { save, value } = form;
         return n ? () => save({ id: value.id, name: n, icon, color, manage }) : t("social.role.name_required");
       }
+      case "folder": {
+        const save = form.save;
+        return n ? () => save({ name: n, icon, color }) : t("social.folder.name_required");
+      }
       case "pick": {
-        const pick = form.pick;
-        const f = chosen;
+        const { pick, friends } = form;
+        const f = friends.find((x) => x.uuid === chosen?.uuid);
         return f ? () => pick(f) : t("social.pick.required");
+      }
+      case "note": {
+        const f = form.friend;
+        return () => saveNote(f);
+      }
+      case "status":
+        if (social.mutedUntil && (n || emojiName)) return social.muteText;
+        return () => social.act({ do: "statusText", text: n, emoji: emojiName, until: n || emojiName ? until() : 0 });
+      case "report": {
+        const { uuid, name: who } = form.who;
+        if (!reason) return t("social.report.reason_required");
+        return () => social.act({ do: "report", uuid, reason, text: description }).then(() => social.say(t("social.report.sent", who)));
+      }
+      case "exception": {
+        const uuid = chosen?.uuid;
+        return uuid ? () => social.act({ do: "privacyException", uuid, key, allow }) : t("social.privacy.exception.required");
       }
       case "confirm": {
         const run = form.run;
@@ -111,10 +215,10 @@
     if (el instanceof HTMLInputElement) el.select();
   }
 
-  function key(e: KeyboardEvent) {
+  function pressed(e: KeyboardEvent) {
     if (e.key === "Escape") onclose();
     if (e.key !== "Tab") return;
-    const all = [...dialog.querySelectorAll<HTMLElement>("button, input, textarea")].filter((el) => !el.matches(":disabled"));
+    const all = [...dialog.querySelectorAll<HTMLElement>("button, input, select, textarea")].filter((el) => !el.matches(":disabled"));
     const now = document.activeElement;
     const edge = e.shiftKey ? all[0] : all[all.length - 1];
     if (now === edge || !dialog.contains(now)) {
@@ -124,7 +228,46 @@
   }
 </script>
 
-<svelte:window onkeydown={key} />
+<svelte:window onkeydown={pressed} />
+
+{#snippet colors(none: boolean)}
+  <div class="colors">
+    {#if none}
+      <button
+        type="button"
+        class="color none"
+        class:on={color === 0}
+        title={t("social.color.none")}
+        aria-label={t("social.color.none")}
+        aria-pressed={color === 0}
+        onclick={() => (color = 0)}><Icon kind="x" size={14} /></button>
+    {/if}
+    {#each COLORS as c (c)}
+      <button type="button" class="color" class:on={c === color} style:--c={rgb(c)} aria-label={rgb(c)} aria-pressed={c === color} onclick={() => (color = c)}></button>
+    {/each}
+  </div>
+{/snippet}
+
+{#snippet people(all: Profile[])}
+  {@const wanted = search.trim().toLowerCase()}
+  {@const rows = all.filter((p) => p.name.toLowerCase().includes(wanted)).map((p) => ({ key: p.uuid, p }))}
+  <input bind:value={search} maxlength="16" spellcheck="false" autocomplete="off" aria-label={t("social.search_player")} placeholder={t("social.search_player")} />
+  <div class="friends" bind:this={scroller}>
+    <VirtualList items={rows} height={() => 58} {scroller} label={t("social.friends")}>
+      {#snippet row({ p }, i)}
+        {@const f = social.friend(p.uuid)}
+        <SocialRow
+          title={p.name}
+          subtitle={f ? presenceText(f.presence) : t("social.group.tab.members")}
+          selected={chosen?.uuid === p.uuid}
+          place={{ pos: i + 1, count: rows.length }}
+          onclick={() => (chosen = p)}>
+          {#snippet picture()}<PlayerFace uuid={p.uuid} name={p.name} size={40} />{/snippet}
+        </SocialRow>
+      {/snippet}
+    </VirtualList>
+  </div>
+{/snippet}
 
 {#snippet look()}
   <div class="caption">{t("social.field.icon_color")}</div>
@@ -140,11 +283,7 @@
         onclick={() => (icon = key)}><Icon kind={symbol(key)} size={18} /></button>
     {/each}
   </div>
-  <div class="colors">
-    {#each COLORS as c (c)}
-      <button type="button" class="color" class:on={c === color} style:--c={rgb(c)} aria-label={rgb(c)} aria-pressed={c === color} onclick={() => (color = c)}></button>
-    {/each}
-  </div>
+  {@render colors(false)}
 {/snippet}
 
 <div class="backdrop" role="presentation">
@@ -177,13 +316,97 @@
         {#if form.friends.length === 0}
           <div class="hint">{t("social.pick.none")}</div>
         {:else}
-          <div class="friends" role="list">
-            {#each form.friends as f (f.uuid)}
-              <SocialRow title={f.name} subtitle={presenceText(f.presence)} selected={chosen?.uuid === f.uuid} onclick={() => (chosen = f)}>
-                {#snippet picture()}<PlayerFace uuid={f.uuid} name={f.name} size={40} />{/snippet}
-              </SocialRow>
+          {@render people(form.friends)}
+        {/if}
+      {:else if form.kind === "folder"}
+        <label class="caption" for="social-name">{t("social.field.name")}</label>
+        <input id="social-name" use:first bind:value={name} maxlength={FOLDER_NAME_MAX} autocomplete="off" placeholder={t("social.folder.name.placeholder")} />
+        <div class="hint">{t("social.folder.local")}</div>
+        {@render look()}
+      {:else if form.kind === "note"}
+        <label class="caption" for="social-text">{t("social.note")}</label>
+        <textarea id="social-text" use:first bind:value={description} maxlength={NOTE_MAX} rows="5"></textarea>
+        <label class="caption" for="social-tag">{t("social.tags")}</label>
+        {#if tags.length > 0}
+          <div class="tags">
+            {#each tags as x (x)}
+              <button type="button" class="tag" title={t("social.tag.remove", x)} aria-label={t("social.tag.remove", x)} onclick={() => (tags = tags.filter((y) => y !== x))}>
+                {x} <Icon kind="x" size={11} />
+              </button>
             {/each}
           </div>
+        {/if}
+        <input
+          id="social-tag"
+          bind:value={tag}
+          onkeydown={tagKey}
+          maxlength={TAG_MAX}
+          disabled={tags.length >= TAGS_MAX}
+          autocomplete="off"
+          placeholder={tags.length >= TAGS_MAX ? t("social.tags.full", TAGS_MAX) : t("social.tags.placeholder")} />
+        <div class="hint">{t("social.note.local")}</div>
+        {#if social.can("friend.meta")}
+          <div class="caption">{t("social.color")}</div>
+          {@render colors(true)}
+        {/if}
+      {:else if form.kind === "status"}
+        <label class="caption" for="social-name">{t("social.status_text.field")}</label>
+        <div class="line">
+          <button
+            type="button"
+            class="pick"
+            title={t("social.emoji.choose")}
+            aria-label={t("social.emoji.choose")}
+            aria-expanded={emojiOpen}
+            onclick={() => (emojiOpen = !emojiOpen)}>
+            {#if emojiName}<EmojiIcon name={emojiName} size={22} />{:else}<Icon kind="plus" size={16} />{/if}
+          </button>
+          <input id="social-name" use:first bind:value={name} maxlength={STATUS_TEXT_MAX} autocomplete="off" placeholder={t("social.status_text.placeholder")} />
+        </div>
+        {#if emojiOpen}
+          <EmojiPicker
+            chosen={emojiName}
+            onpick={(e) => {
+              emojiName = e;
+              emojiOpen = false;
+            }} />
+        {/if}
+        {#if emojiName}
+          <div><button type="button" class="borderless small" onclick={() => (emojiName = "")}>{t("social.emoji.remove")}</button></div>
+        {/if}
+        <label class="caption" for="social-lasts">{t("social.status_text.lasts")}</label>
+        <select id="social-lasts" bind:value={lasts}>
+          {#if status?.until}<option value="same">{t("social.account.sanction.until", dateTime(status.until))}</option>{/if}
+          <option value="stays">{t("social.status_text.stays")}</option>
+          <option value="30">{t("social.status_text.minutes", 30)}</option>
+          <option value="60">{t("social.status_text.hour")}</option>
+          <option value="240">{t("social.status_text.hours", 4)}</option>
+          <option value="today">{t("social.status_text.today")}</option>
+        </select>
+        <div class="hint">{social.mutedUntil ? social.muteText : t("social.status_text.who")}</div>
+      {:else if form.kind === "report"}
+        <label class="caption" for="social-reason">{t("social.report.reason")}</label>
+        <select id="social-reason" use:first bind:value={reason}>
+          <option value="" disabled>{t("social.report.choose")}</option>
+          {#each REPORT_REASONS as r (r)}<option value={r}>{t(`social.report.reason.${r}`)}</option>{/each}
+        </select>
+        <label class="caption" for="social-text">{t("social.report.text")}</label>
+        <textarea id="social-text" bind:value={description} maxlength={REPORT_TEXT_MAX} rows="5"></textarea>
+        <div class="hint">{t("social.report.hint", form.who.name)}</div>
+      {:else if form.kind === "exception"}
+        {#if form.people.length === 0}
+          <div class="hint">{t("social.privacy.exception.nobody")}</div>
+        {:else}
+          {@render people(form.people)}
+          <label class="caption" for="social-key">{t("social.privacy.exception.what")}</label>
+          <select id="social-key" bind:value={key}>
+            {#each keys as k (k)}<option value={k}>{t(`social.privacy.${k}`)}</option>{/each}
+          </select>
+          <label class="caption" for="social-allow">{t("social.privacy.exception.rule")}</label>
+          <select id="social-allow" bind:value={allow}>
+            <option value={false}>{t("social.privacy.exception.never")}</option>
+            <option value={true}>{t("social.privacy.exception.always")}</option>
+          </select>
         {/if}
       {:else if form.kind === "deleteAccount"}
         <div class="text">{t("social.account.delete.what")}</div>
@@ -191,6 +414,7 @@
           <li>{t("social.account.delete.friends")}</li>
           <li>{t("social.account.delete.messages")}</li>
           <li>{t("social.account.delete.groups")}</li>
+          <li>{t("social.account.delete.notes")}</li>
         </ul>
         <div class="text">{t("social.account.delete.when")}</div>
         <div class="hint">{t("social.account.delete.stays")}</div>
@@ -201,6 +425,9 @@
       {/if}
       <div class="error" role="alert">{error}</div>
       <div class="buttons">
+        {#if form.kind === "status" && status}
+          <button type="button" class="left" disabled={busy} onclick={clearStatus}>{t("social.status_text.clear")}</button>
+        {/if}
         <button type="button" onclick={onclose}>{t("common.cancel")}</button>
         {#if form.kind === "confirm"}
           <button type="submit" class="primary" use:first disabled={busy}>{action}</button>
@@ -312,6 +539,55 @@
   .color.on {
     border-color: var(--text);
   }
+  .color.none {
+    display: grid;
+    place-items: center;
+    color: var(--muted);
+    background: var(--surface-2) !important;
+  }
+  select {
+    height: 36px;
+    font-size: 14px;
+  }
+  .tags {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .tag {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    min-height: 0;
+    max-width: 100%;
+    padding: 4px 9px;
+    font-size: 12.5px;
+    overflow-wrap: anywhere;
+  }
+  .line {
+    display: flex;
+    gap: 8px;
+  }
+  .line input {
+    flex: 1;
+    min-width: 0;
+  }
+  .pick {
+    flex: none;
+    width: 40px;
+    height: 36px;
+    padding: 0;
+    display: grid;
+    place-items: center;
+  }
+  .small {
+    min-height: 0;
+    padding: 4px 8px;
+    font-size: 12.5px;
+  }
+  .left {
+    margin-right: auto;
+  }
   .rights {
     display: flex;
     align-items: flex-start;
@@ -321,10 +597,8 @@
     flex: 1;
   }
   .friends {
-    max-height: 320px;
+    height: min(290px, 40vh);
     overflow-y: auto;
-    display: flex;
-    flex-direction: column;
   }
   .error {
     min-height: 18px;

@@ -1,11 +1,15 @@
 <script lang="ts">
   // The middle column of the Social page: a group (overview with description and roles, members, settings) or a friend
-  // (since when, server, notifications, shared groups), under a banner in the colour of the group or player.
-  import { t, tn } from "../../lib/i18n";
+  // (status, since when, server, own notes, notifications, shared friends and groups), under a banner in the colour of
+  // the group or player.
+  import { untrack } from "svelte";
+  import { dateTime, t, te, tn } from "../../lib/i18n";
   import type { IconKind } from "../../lib/icons";
   import {
+    afkText,
     canManage,
     COLORS,
+    lastSeenText,
     longDay,
     nameColor,
     OWNER,
@@ -19,14 +23,17 @@
     social,
     sortedMembers,
     symbol,
+    type Friend,
     type Group,
     type Member,
     type Presence,
+    type Profile,
     type Role,
   } from "../../lib/social.svelte";
   import type { MenuEntry } from "../ContextMenu.svelte";
   import Icon from "../Icon.svelte";
   import ToggleSwitch from "../ToggleSwitch.svelte";
+  import EmojiIcon from "./EmojiIcon.svelte";
   import PlayerFace from "./PlayerFace.svelte";
   import type { SocialForm } from "./SocialDialog.svelte";
   import RankBadge from "./RankBadge.svelte";
@@ -38,12 +45,19 @@
     onjoin,
     onform,
     onmenu,
+    onnote,
+    onreport,
   }: {
     onselect: (conv: string) => void;
     onjoin: (p: Presence) => void;
     onform: (f: SocialForm) => void;
     onmenu: (e: MouseEvent, entries: MenuEntry[]) => void;
+    onnote: (f: Friend) => void;
+    onreport: (who: Profile) => void;
   } = $props();
+
+  /** So many shared friends are shown until the player wants all. */
+  const MUTUAL_SHOWN = 5;
 
   const TABS: { id: typeof social.infoTab; label: string; icon: IconKind }[] = [
     { id: "overview", label: t("social.group.tab.overview"), icon: "info" },
@@ -54,6 +68,28 @@
   const conv = $derived(social.selected ?? "");
   const group = $derived(social.group(conv));
   const partner = $derived(social.other(conv));
+  const asked = $derived(social.online && social.can("privacy") && social.friend(partner) ? partner : "");
+
+  /** Friends both share, as far as both let others see that. */
+  let mutual = $state.raw<Profile[]>([]);
+  let mutualError = $state("");
+  let mutualAll = $state(false);
+
+  $effect(() => {
+    const uuid = asked;
+    mutual = [];
+    mutualError = "";
+    mutualAll = false;
+    if (!uuid) return;
+    untrack(() => social.mutual(uuid)).then(
+      (list) => {
+        if (uuid === asked) mutual = list;
+      },
+      (e) => {
+        if (uuid === asked) mutualError = te(e);
+      },
+    );
+  });
 
   /** Small stars in the banner, always the same for one colour. */
   function stars(color: number): { x: number; y: number }[] {
@@ -176,8 +212,13 @@
           }),
       });
     }
+    if (social.can("report")) {
+      if (out.length) out.push("separator");
+      out.push({ icon: "r_flag", text: t("social.report_dots"), action: () => onreport(m) });
+    }
     if (allowed) {
-      out.push("separator", {
+      if (out.at(-2) !== "separator") out.push("separator");
+      out.push({
         icon: "trash",
         text: t("social.group.kick"),
         danger: true,
@@ -324,20 +365,50 @@
     <div class="titles">
       <div class="grow">
         <div class="big">{social.nameOf(partner)} <RankBadge rank={f?.rank ?? ""} named /></div>
-        <div class="under" style:color={presenceColor(p)}>● {presenceText(p)}</div>
+        <div class="under" style:color={presenceColor(p)}>● {[presenceText(p), afkText(p, social.now)].filter(Boolean).join(" · ")}</div>
+        {#if f && lastSeenText(f, social.now)}<div class="under" title={dateTime(f.lastSeen)}>{lastSeenText(f, social.now)}</div>{/if}
       </div>
     </div>
     <div class="body">
       {#if !f}
         <div class="muted">{t("social.not_friends")}</div>
       {:else}
+        {@const status = social.valid(f.statusText)}
+        {#if status}
+          <div class="section">{t("social.section.status")}</div>
+          <div class="description"><EmojiIcon name={status.emoji} size={18} /> {status.text}</div>
+          {#if status.until}<div class="note">{t("social.account.sanction.until", dateTime(status.until))}</div>{/if}
+        {/if}
         <div class="section">{t("social.section.friend_since")}</div>
         <div class="description">{longDay(f.since)}</div>
         {#if server}
           <div class="section">{t("social.section.playing_on")}</div>
           <button class="wide primary" onclick={() => onjoin(p)}><Icon kind="play" size={16} /> <span class="cut">{t("social.join_server", server)}</span></button>
         {/if}
+        {@const own = social.notes?.friends[partner]}
+        <div class="section">{t("social.section.note")}</div>
+        {#if own?.note}<div class="description">{own.note}</div>{/if}
+        {#if own?.tags.length}
+          <div class="tags" class:space={!!own.note}>{#each own.tags as x (x)}<span class="tag">{x}</span>{/each}</div>
+        {/if}
+        <button class="wide" class:space={!!own} title={t("social.note.local")} onclick={() => onnote(f)}><Icon kind="edit" size={16} /> {t("social.note.edit_dots")}</button>
         {@render notifications()}
+        {#if mutual.length > 0}
+          <div class="section">{t("social.section.mutual", mutual.length)}</div>
+          <div role="list">
+            {#each mutualAll ? mutual : mutual.slice(0, MUTUAL_SHOWN) as m (m.uuid)}
+              <SocialRow title={m.name} rank={m.rank} height={44} onclick={social.friend(m.uuid) ? () => onselect(social.dm(m.uuid)) : undefined}>
+                {#snippet picture()}<PlayerFace uuid={m.uuid} name={m.name} size={30} />{/snippet}
+              </SocialRow>
+            {/each}
+          </div>
+          {#if mutual.length > MUTUAL_SHOWN && !mutualAll}
+            <button class="wide space" onclick={() => (mutualAll = true)}>{t("social.mutual.all", mutual.length)}</button>
+          {/if}
+        {:else if mutualError}
+          <div class="section">{t("social.section.mutual", 0)}</div>
+          <div class="note">{mutualError}</div>
+        {/if}
         {@const common = (social.state?.groups ?? []).filter((g) => g.members.some((m) => m.uuid === partner))}
         {#if common.length > 0}
           <div class="section">{t("social.section.shared_groups")}</div>
@@ -350,7 +421,10 @@
             {/each}
           </div>
         {/if}
-        <button class="wide fail last" onclick={() => removeFriend(partner)}><Icon kind="trash" size={16} /> {t("social.remove_friend")}</button>
+        {#if social.can("report")}
+          <button class="wide last" onclick={() => onreport(f)}><Icon kind="r_flag" size={16} /> {t("social.report_dots")}</button>
+        {/if}
+        <button class="wide fail {social.can('report') ? 'space' : 'last'}" onclick={() => removeFriend(partner)}><Icon kind="trash" size={16} /> {t("social.remove_friend")}</button>
       {/if}
     </div>
   {/if}
@@ -496,6 +570,18 @@
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
+  }
+  .tags {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .tag {
+    padding: 3px 8px;
+    border-radius: 5px;
+    font-size: 12px;
+    overflow-wrap: anywhere;
+    background: var(--surface-2);
   }
   .wide.fail {
     color: var(--fail);

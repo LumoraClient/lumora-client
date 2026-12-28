@@ -5,6 +5,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import type { UiError } from "./api";
 import type { IconKind } from "./icons";
+import { ago, playTime } from "./instanceUi";
 import { dateTime, language, t, te } from "./i18n";
 
 /** Lumora's own ranks (dev.lumora.social.model.Rank), given by the Lumora server only; "" is a normal user. */
@@ -22,17 +23,87 @@ export interface Presence {
   detail: string;
   version: string;
   mode: "online" | "busy" | "away";
+  /** Since when nobody has touched the running game, 0 if somebody does. */
+  afk: number;
+  /** False: the friend is online but does not say what he is doing. */
+  activity: boolean;
+}
+
+/** What a player wrote about himself; `emoji` is a gemoji name or "", `until` 0 = stays. */
+export interface StatusText {
+  text: string;
+  emoji: string;
+  until: number;
+}
+
+/** How the player sorted a friend; `color` 0 = none. */
+export interface FriendMeta {
+  favorite: boolean;
+  pinned: boolean;
+  position: number;
+  color: number;
+  folders: number[];
 }
 
 export interface Friend extends Profile {
   presence: Presence;
   since: number;
+  statusText: StatusText | null;
+  /** 0 = unknown or not to be told. */
+  lastSeen: number;
+  meta: FriendMeta;
+}
+
+/** A folder for friends; its name is only in the notes of this computer. */
+export interface Folder {
+  id: number;
+  position: number;
+  color: number;
+  icon: string;
 }
 
 export interface FriendRequest extends Profile {
   incoming: boolean;
   at: number;
+  /** When it goes away by itself, 0 if the server does not say. */
+  expires: number;
 }
+
+export type Level = "everyone" | "friends_of_friends" | "friends" | "nobody";
+
+export interface PrivacySetting {
+  key: string;
+  level: Level;
+  /** Those that can be chosen. */
+  levels: Level[];
+  standard: Level;
+}
+
+/** A rule for one player, which counts before the level. */
+export interface PrivacyException {
+  profile: Profile;
+  key: string;
+  allow: boolean;
+}
+
+export interface Privacy {
+  settings: PrivacySetting[];
+  exceptions: PrivacyException[];
+}
+
+/** Notes, tags and names of folders from the file on this computer, shared with the game. */
+export interface Notes {
+  revision: number;
+  friends: Record<string, { note: string; tags: string[] }>;
+  folders: Record<string, string>;
+  /** Changes that are not in the file yet. */
+  waiting: boolean;
+  readOnly: boolean;
+  unreadable: boolean;
+}
+
+/** What a server can do beyond the first version; older servers know none of it. */
+export type Cap = "account" | "privacy" | "friend.meta" | "status" | "report";
 
 export interface Role {
   id: string;
@@ -107,6 +178,7 @@ export interface Limits {
   message: number;
   groupName: number;
   groupDescription: number;
+  friends: number;
 }
 
 /** A punishment in force; `expires` 0 = for good. */
@@ -132,7 +204,14 @@ export interface SocialState {
   /** `mutedUntil`: 0 = not muted, -1 = for good. */
   account: { deletion: Deletion | null; mutedUntil: number };
   limits: Limits;
+  caps: Cap[];
+  /** Online first, then by name. */
   friends: Friend[];
+  folders: Folder[];
+  /** null: not told yet. */
+  privacy: Privacy | null;
+  /** What the player wrote about himself; `statusText` belongs to the connection. */
+  ownStatus: StatusText | null;
   requests: FriendRequest[];
   groups: Group[];
   conversations: Record<string, Conversation>;
@@ -167,7 +246,16 @@ export type Action =
   | { do: "addMember" | "kickMember"; id: string; uuid: string }
   | { do: "memberRole"; id: string; uuid: string; role: string }
   | { do: "saveRole"; id: string; role: RoleFields }
-  | { do: "mute"; conv: string; muted: boolean };
+  | { do: "mute"; conv: string; muted: boolean }
+  | { do: "privacyLevel"; key: string; level: Level }
+  /** `allow` null: no rule for this player any more. */
+  | { do: "privacyException"; uuid: string; key: string; allow: boolean | null }
+  | { do: "privacyReset" }
+  | ({ do: "statusText" } & StatusText)
+  | { do: "report"; uuid: string; reason: string; text: string };
+
+/** What takes the place of the chat. */
+export type Panel = "account" | "privacy" | "moderation";
 
 type SocialEvent =
   | { kind: "state" }
@@ -178,6 +266,14 @@ type SocialEvent =
 /** Limits, icons and colours of dev.lumora.social.Rules (the server enforces them); see also {@link Limits}. */
 export const ROLE_NAME_MAX = 20;
 export const ROLES_MAX = 12;
+export const FOLDER_NAME_MAX = 32;
+export const FOLDERS_MAX = 50;
+export const STATUS_TEXT_MAX = 80;
+export const NOTE_MAX = 500;
+export const TAG_MAX = 24;
+export const TAGS_MAX = 10;
+export const REPORT_REASONS = ["spam", "insult", "cheating", "name", "skin", "other"];
+export const REPORT_TEXT_MAX = 1000;
 export const ICONS = ["circle", "crown", "shield", "sword", "star", "bow", "pickaxe", "heart", "flame", "bolt", "gem", "flag"];
 export const COLORS = [0x18b4cc, 0x4f7cff, 0x8b5cf6, 0xec4899, 0xf2555a, 0xf5b342, 0x3dd68c, 0x22c3a6, 0x98a1ad, 0xe8eaed];
 const NAME_COLORS = ["#a78bfa", "#f472b6", "#4ade80", "#fbbf24", "#38bdf8", "#818cf8", "#fb7185", "#2dd4bf"];
@@ -192,14 +288,18 @@ export const RANKS = {
 
 export const OWNER = "owner";
 export const MEMBER = "member";
-const OFFLINE: Presence = { state: "offline", detail: "", version: "", mode: "online" };
-const LAUNCHER: Presence = { ...OFFLINE, state: "launcher" };
+export const OFFLINE: Presence = { state: "offline", detail: "", version: "", mode: "online", afk: 0, activity: true };
+export const LAUNCHER: Presence = { ...OFFLINE, state: "launcher" };
 const NO_CHAT: Chat = { messages: [], pending: [], complete: false, loaded: false, error: null };
 const TOAST_MS = 6000;
 /** So many notices wait for the player at most. */
 const NOTICES_MAX = 20;
 /** The longest time setTimeout can wait. */
 const TIMER_MAX = 2 ** 31 - 1;
+/** So often the page looks whether the game changed a note. */
+const NOTES_MS = 2000;
+/** So often times like "vor 5 Min." and the end of a status text are looked at again. */
+const NOW_MS = 20_000;
 
 class Social {
   /** null: no account signed in. */
@@ -213,8 +313,17 @@ class Social {
   unreadBadge = $state(true);
   /** The text being typed, per conversation. */
   drafts = $state<Record<string, string>>({});
-  /** "Mein Social-Konto" is open instead of the chat. */
-  accountOpen = $state(false);
+  /** Open instead of the chat. */
+  panel = $state<Panel | null>(null);
+  /** null: not loaded yet. */
+  notes = $state.raw<Notes | null>(null);
+  /** What this account may do for the Lumora team; the server checks every request again. */
+  rights = $state.raw({ moderate: false, limits: false });
+  /** The time as the page shows it. */
+  now = $state(Date.now());
+  /** The friends list as the player left it. */
+  search = $state("");
+  closed = $state.raw<ReadonlySet<string>>(new Set());
   /** null: not loaded yet. */
   details = $state.raw<AccountDetails | null>(null);
   /** The export of the own data: running, saved as `file`, or why not. */
@@ -222,6 +331,10 @@ class Social {
   /** End of the own mute, 0 = not muted (any more), -1 = for good. */
   mutedUntil = $state(0);
   #muteTimer: ReturnType<typeof setTimeout> | undefined;
+  #notesTimer: ReturnType<typeof setTimeout> | undefined;
+  #clock: ReturnType<typeof setInterval> | undefined;
+  /** The account whose rights were asked for. */
+  #rightsOf = "";
   #shown = false;
   #loading = false;
   #again = false;
@@ -245,15 +358,21 @@ class Social {
   show(shown: boolean) {
     this.#shown = shown;
     this.#attention();
+    clearInterval(this.#clock);
+    if (!shown) return;
+    this.now = Date.now();
+    this.#clock = setInterval(() => (this.now = Date.now()), NOW_MS);
+    this.#watchNotes();
+    this.#loadRights();
   }
 
   #focus() {
-    invoke("social_focus", { conv: this.#shown && !this.accountOpen && document.hasFocus() ? this.selected : null });
+    invoke("social_focus", { conv: this.#shown && !this.panel && document.hasFocus() ? this.selected : null });
   }
 
-  showAccount(open: boolean) {
-    if (open === this.accountOpen) return;
-    this.accountOpen = open;
+  open(panel: Panel | null) {
+    if (panel === this.panel) return;
+    this.panel = panel;
     this.#focus();
   }
 
@@ -279,12 +398,21 @@ class Social {
         this.#watchMute();
         if (this.me !== me) {
           this.details = null;
+          this.notes = null;
+          this.search = "";
+          this.closed = new Set();
+          this.rights = { moderate: false, limits: false };
+          this.#rightsOf = "";
+          this.#watchNotes();
           if (!this.exported?.busy) this.exported = null;
         }
         if (me && this.me !== me) {
           this.#notices = []; // they were for the other account
           this.#nextNotice();
         }
+        if (this.panel === "privacy" && !this.state?.privacy) this.open(null); // another account or server
+        if (this.panel === "moderation" && !this.team) this.open(null);
+        this.#loadRights();
         await this.#loadChat();
         if (this.selected && !this.#exists(this.selected)) this.select(null);
         if (!this.selected) this.#selectFirst();
@@ -336,7 +464,81 @@ class Social {
     else invoke("social_retry", { nonce });
   }
 
+  // ---- notes and order of the friends
+
+  /** The game writes into the same file: looked at again while the page is shown or a change waits to be written. */
+  #watchNotes() {
+    clearTimeout(this.#notesTimer);
+    if (!this.me || !(this.#shown || this.notes?.waiting)) return;
+    const me = this.me;
+    const seen = this.notes?.revision ?? null;
+    invoke<Notes | null>("social_notes", { seen })
+      .catch(() => null)
+      .then((notes) => {
+        if (this.me !== me) return;
+        if (notes && (this.notes?.revision ?? null) === seen) this.notes = notes;
+        clearTimeout(this.#notesTimer);
+        this.#notesTimer = setTimeout(() => this.#watchNotes(), NOTES_MS);
+      });
+  }
+
+  async #changeNotes(change: Promise<Notes>) {
+    const me = this.me;
+    const notes = await change;
+    if (this.me === me) this.notes = notes;
+  }
+
+  /** Only what is given changes. */
+  setNote(uuid: string, change: { note?: string; tags?: string[] }): Promise<void> {
+    return this.#changeNotes(invoke("social_note_set", { uuid, ...change }));
+  }
+
+  saveFolder(id: number | null, name: string, icon: string, color: number): Promise<void> {
+    return this.#changeNotes(invoke("social_folder_save", { id, name, icon, color }));
+  }
+
+  deleteFolder(id: number): Promise<void> {
+    return this.#changeNotes(invoke("social_folder_delete", { id }));
+  }
+
+  moveFolder(id: number, up: boolean) {
+    invoke("social_folder_move", { id, up }).catch((e) => this.say(te(e)));
+  }
+
+  /** Changes how a friend is sorted; `place`: the new neighbours, null keeps the position. */
+  sort(uuid: string, meta: Partial<Omit<FriendMeta, "position">>, place: { after: string | null; before: string | null } | null = null) {
+    return invoke<void>("social_friend_sort", { uuid, meta, place });
+  }
+
+  /** The name the player gave a folder, else "Ordner 3". */
+  folderName(id: number): string {
+    return this.notes?.folders[id] || t("social.folder.unnamed", id);
+  }
+
+  toggle(section: string) {
+    const closed = new Set(this.closed);
+    if (!closed.delete(section)) closed.add(section);
+    this.closed = closed;
+  }
+
+  mutual(uuid: string): Promise<Profile[]> {
+    return invoke("social_mutual", { uuid });
+  }
+
   // ---- own account
+
+  /** Asked once per account, and again when it failed and the page is opened the next time. */
+  async #loadRights() {
+    const me = this.me;
+    if (!this.#shown || !this.online || !this.team || this.#rightsOf === me) return;
+    this.#rightsOf = me;
+    try {
+      const rights = await invoke<{ moderate: boolean; limits: boolean }>("social_rights");
+      if (this.me === me) this.rights = rights;
+    } catch {
+      if (this.#rightsOf === me) this.#rightsOf = "";
+    }
+  }
 
   /** The mute ends by itself at its time. */
   #watchMute() {
@@ -427,6 +629,22 @@ class Social {
 
   get me(): string {
     return this.state?.me.uuid ?? "";
+  }
+
+  /** The own rank belongs to the Lumora team. */
+  get team(): boolean {
+    const rank = this.state?.me.rank;
+    return rank === "team" || rank === "founder";
+  }
+
+  /** The server can do this; false for an older one. */
+  can(cap: Cap): boolean {
+    return this.state?.caps.includes(cap) ?? false;
+  }
+
+  /** A status text that is still in force. */
+  valid(s: StatusText | null | undefined): StatusText | null {
+    return s && (!s.until || s.until > this.now) ? s : null;
   }
 
   /** Conversation id of the direct chat with a player: both UUIDs sorted, so both sides use the same id. */
@@ -530,6 +748,7 @@ const version = (p: Presence) => (p.version ? ` · ${p.version}` : "");
 
 /** "Online", "Im Hauptmenü · 1.8.9", "Auf hypixel.net", "Offline" … */
 export function presenceText(p: Presence): string {
+  if (p.state !== "offline" && !p.activity) return t("presence.online");
   switch (p.state) {
     case "offline":
       return t("presence.offline");
@@ -546,10 +765,19 @@ export function presenceText(p: Presence): string {
 
 /** Line in the friends list; for a shared server only the beginning (the address follows in bold). */
 export function listText(p: Presence): string {
+  if (p.state !== "offline" && !p.activity) return t("presence.list.online");
   if (p.state === "multiplayer" && p.detail) return t("presence.list.playing_on");
   const text = t(`presence.list.${p.state}`);
   return p.state === "offline" || p.state === "launcher" ? text : text + version(p);
 }
+
+/** "abwesend seit 12 Min." while nobody touches the game, else "". */
+export const afkText = (p: Presence, now: number) =>
+  p.afk && p.state !== "offline" ? t("presence.afk", playTime(Math.max(1, (now - p.afk) / 1000))) : "";
+
+/** "zuletzt online vor 3 Std.", "" while online or when the friend does not tell it. */
+export const lastSeenText = (f: Friend, now: number) =>
+  f.lastSeen && f.presence.state === "offline" ? t("social.last_seen", ago(f.lastSeen, now)) : "";
 
 /** The server a friend plays on and shares, else null. */
 export const sharedServer = (p: Presence) => (p.state === "multiplayer" && p.detail ? p.detail : null);

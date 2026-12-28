@@ -53,13 +53,25 @@ export const dateTime = (ms: number) =>
 /** Errors whose argument is a point in time (epoch ms). */
 const WITH_TIME = new Set(["social.server.account.muted_until"]);
 
+/** Errors whose argument is how long to wait (ms). */
+const WITH_DURATION = new Set(["social.server.friend.cooldown"]);
+
+/** "45 Min.", "23 Std. 10 Min.", always rounded up. */
+function duration(ms: number): string {
+  const minutes = Math.max(1, Math.ceil(ms / 60_000));
+  return minutes < 60 ? t("time.minutes", minutes) : t("time.hours_minutes", Math.floor(minutes / 60), minutes % 60);
+}
+
 /** Text of an error from Rust; with the waiting time where the server named one. */
 export function te(e: unknown, fallback = "common.failed"): string {
   if (typeof e === "object" && e !== null && typeof (e as { key?: unknown }).key === "string") {
     const err = e as { key: string; args?: string[]; retryAfter?: number };
     const args = err.args ?? [];
-    const text = t(err.key, ...(WITH_TIME.has(err.key) ? args.map((a) => (/^\d{1,15}$/.test(a) ? dateTime(Number(a)) : a)) : args));
-    if (!err.retryAfter) return text;
+    const wait = WITH_DURATION.has(err.key);
+    const shown = WITH_TIME.has(err.key) ? dateTime : wait ? duration : null;
+    const text = t(err.key, ...(shown ? args.map((a) => (/^\d{1,15}$/.test(a) ? shown(Number(a)) : a)) : args));
+    if (!err.retryAfter || wait) return text;
+    if (err.retryAfter > 2 * 3_600_000) return `${text} ${t("social.retry_after.long", duration(err.retryAfter))}`;
     const seconds = Math.ceil(err.retryAfter / 1000);
     return `${text} ${seconds < 120 ? tn("social.retry_after.seconds", seconds) : tn("social.retry_after.minutes", Math.ceil(seconds / 60))}`;
   }

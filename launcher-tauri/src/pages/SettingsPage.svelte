@@ -360,6 +360,7 @@
       { id: "log_keep", cat: "storage", icon: "terminal", title: t("settings.storage.logs.title"), desc: t("settings.storage.logs.desc"), adv: false },
       // Freunde & Chat
       { id: "share_server", cat: "chat", icon: "server", title: t("settings.chat.share_server.title"), desc: t("settings.chat.share_server.desc"), adv: false, bool: b("socialShareServer") },
+      { id: "online_first", cat: "chat", icon: "users", title: t("settings.chat.online_first.title"), desc: t("settings.chat.online_first.desc"), adv: false, bool: b("socialOnlineFirst") },
       { id: "badge", cat: "chat", icon: "bell", title: t("settings.chat.badge.title"), desc: t("settings.chat.badge.desc"), adv: false, bool: b("unreadBadge") },
       { id: "notify", cat: "chat", icon: "chat", title: t("settings.chat.notify.title"), desc: t("settings.chat.notify.desc"), adv: false },
       // Integrationen

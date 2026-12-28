@@ -14,7 +14,8 @@
   // on the right a counter or small round buttons.
   import type { Snippet } from "svelte";
   import Icon from "../Icon.svelte";
-  import type { Rank } from "../../lib/social.svelte";
+  import type { Rank, StatusText } from "../../lib/social.svelte";
+  import EmojiIcon from "./EmojiIcon.svelte";
   import RankBadge from "./RankBadge.svelte";
 
   let {
@@ -22,6 +23,9 @@
     rank = "",
     subtitle = "",
     strong = "",
+    status = null,
+    mark = "",
+    place = null,
     titleColor = "var(--text)",
     subtitleColor = "var(--muted)",
     height = 58,
@@ -39,6 +43,12 @@
     subtitle?: string;
     /** Bold end of the line below, e.g. the server in "spielt auf hypixel.net". */
     strong?: string;
+    /** What the player wrote about himself, after the line below. */
+    status?: StatusText | null;
+    /** Colour the player gave this friend. */
+    mark?: string;
+    /** The place in a list of which only a part is drawn. */
+    place?: { pos: number; count: number } | null;
     titleColor?: string;
     subtitleColor?: string;
     height?: number;
@@ -59,6 +69,8 @@
   style:height="{height}px"
   title={tip}
   role="listitem"
+  aria-posinset={place?.pos}
+  aria-setsize={place?.count}
   oncontextmenu={(e) => {
     if (!onmenu) return;
     e.preventDefault();
@@ -67,8 +79,15 @@
   {#if onclick}<button class="hit" aria-label={title} aria-current={selected} {onclick}></button>{/if}
   {@render picture()}
   <div class="texts">
-    <div class="head"><span class="title" style:color={titleColor}>{title}</span><RankBadge {rank} /></div>
-    {#if subtitle}<div class="sub" style:color={subtitleColor}>{subtitle}{#if strong}{" "}<b>{strong}</b>{/if}</div>{/if}
+    <div class="head">
+      <span class="title" style:color={titleColor}>{title}</span><RankBadge {rank} />
+      {#if mark}<span class="mark" style:background={mark}></span>{/if}
+    </div>
+    {#if subtitle}
+      <div class="sub" style:color={subtitleColor}>
+        {subtitle}{#if strong}{" "}<b>{strong}</b>{/if}{#if status}{" · "}<EmojiIcon name={status.emoji} size={15} /> {status.text}{/if}
+      </div>
+    {/if}
   </div>
   {#if badge > 0}<span class="badge">{badge > 99 ? "99+" : badge}</span>{/if}
   {#each actions as a (a.icon)}
@@ -135,6 +154,12 @@
   }
   .sub b {
     color: var(--text);
+  }
+  .mark {
+    flex: none;
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
   }
   .badge {
     flex: none;
