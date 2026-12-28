@@ -226,7 +226,12 @@
             };
           }),
           ...(folders.length > 0 ? ["separator" as const] : []),
-          { icon: "plus" as const, text: t("social.folder.create_dots"), disabled: folders.length >= FOLDERS_MAX, action: () => createFolder(f) },
+          {
+            icon: "plus" as const,
+            text: t("social.folder.create_dots"),
+            disabled: folders.length >= FOLDERS_MAX,
+            action: () => createFolder(f),
+          },
         ],
       },
     ];
@@ -279,7 +284,9 @@
     if (!s) return [];
     return [
       { icon: "info", text: t("social.account.title"), action: () => social.open("account") },
-      ...(s.privacy && social.can("privacy") ? [{ icon: "lock" as const, text: t("social.privacy.title"), action: () => social.open("privacy") }] : []),
+      ...(s.privacy && social.can("privacy")
+        ? [{ icon: "lock" as const, text: t("social.privacy.title"), action: () => social.open("privacy") }]
+        : []),
       ...(social.rights.moderate || social.rights.limits
         ? [{ icon: "r_shield" as const, text: t("social.moderation.title"), action: () => social.open("moderation") }]
         : []),
@@ -391,7 +398,12 @@
             <span class="tools">
               {#if social.can("friend.meta")}
                 {@const tip = t("social.folder.create")}
-                <button class="tool borderless" title={tip} aria-label={tip} disabled={!social.online || s.folders.length >= FOLDERS_MAX} onclick={() => createFolder(null)}>
+                <button
+                  class="tool borderless"
+                  title={tip}
+                  aria-label={tip}
+                  disabled={!social.online || s.folders.length >= FOLDERS_MAX}
+                  onclick={() => createFolder(null)}>
                   <Icon kind="folder" size={18} />
                 </button>
               {/if}
@@ -415,7 +427,11 @@
                 placeholder={t("social.search")}
                 onkeydown={(e) => e.key === "Escape" && (social.search = "")} />
               {#if social.search}
-                <button class="clear borderless" title={t("social.search.clear")} aria-label={t("social.search.clear")} onclick={() => (social.search = "")}>
+                <button
+                  class="clear borderless"
+                  title={t("social.search.clear")}
+                  aria-label={t("social.search.clear")}
+                  onclick={() => (social.search = "")}>
                   <Icon kind="x" size={12} />
                 </button>
               {/if}

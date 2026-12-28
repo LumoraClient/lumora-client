@@ -153,6 +153,15 @@
     return min < 1440 ? t("social.moderation.hours", min / 60) : t("social.moderation.days", min / 1440);
   }
 
+  const ends = (x: Entry) => (x.expires ? t("social.account.sanction.until", dateTime(x.expires)) : t("social.account.sanction.forever"));
+
+  /** A limit of a newer server has no name here yet: its key says what it is. */
+  function limitName(key: string): string {
+    const id = `social.limit.${key}`;
+    const name = t(id);
+    return name === id ? key : name;
+  }
+
   const over = (x: Entry) => x.lifted > 0 || (x.expires > 0 && x.expires <= social.now);
 
   function saveLimit(e: SubmitEvent, l: Limit) {
@@ -182,7 +191,12 @@
           <div class="muted">{r.reporter ? t("social.moderation.from", called(r.reporter)) : t("social.moderation.from_deleted")}</div>
           {#if r.text}<div class="text">{r.text}</div>{/if}
           <div class="act">
-            <input bind:value={notes[r.id]} maxlength="500" autocomplete="off" aria-label={t("social.moderation.note")} placeholder={t("social.moderation.note")} />
+            <input
+              bind:value={notes[r.id]}
+              maxlength="500"
+              autocomplete="off"
+              aria-label={t("social.moderation.note")}
+              placeholder={t("social.moderation.note")} />
             <button disabled={busy > 0} onclick={() => close(r)}>{t("social.moderation.close")}</button>
             <button disabled={busy > 0} onclick={() => look(r.target)}>{t("social.moderation.look")}</button>
           </div>
@@ -198,7 +212,13 @@
     {/if}
   {:else if tab === "player"}
     <form class="act" onsubmit={find}>
-      <input bind:value={name} maxlength="16" spellcheck="false" autocomplete="off" aria-label={t("social.minecraft_name")} placeholder={t("social.minecraft_name")} />
+      <input
+        bind:value={name}
+        maxlength="16"
+        spellcheck="false"
+        autocomplete="off"
+        aria-label={t("social.minecraft_name")}
+        placeholder={t("social.minecraft_name")} />
       <button type="submit" class="primary" disabled={busy > 0 || !name.trim()}>{t("social.moderation.find")}</button>
     </form>
     {#if player}
@@ -209,14 +229,16 @@
             <div class="top">
               <b>{t(`social.account.sanction.${x.kind}`)}</b>
               <span class="muted">
-                {dateTime(x.issued)} · {x.expires ? t("social.account.sanction.until", dateTime(x.expires)) : t("social.account.sanction.forever")}
+                {dateTime(x.issued)} · {ends(x)}
               </span>
             </div>
             <div class="text">{x.reason}</div>
             {#if x.by}<div class="muted">{t("social.moderation.by", called(x.by))}</div>{/if}
             {#if x.lifted}
               <div class="muted">
-                {x.liftedBy ? t("social.moderation.lifted_by", dateTime(x.lifted), called(x.liftedBy)) : t("social.moderation.lifted", dateTime(x.lifted))}
+                {x.liftedBy
+                  ? t("social.moderation.lifted_by", dateTime(x.lifted), called(x.liftedBy))
+                  : t("social.moderation.lifted", dateTime(x.lifted))}
               </div>
             {:else if !over(x)}
               <div class="act"><button disabled={busy > 0} onclick={() => lift(x)}>{t("social.moderation.lift")}</button></div>
@@ -252,8 +274,8 @@
     {#each limits ?? [] as l (l.key)}
       <form class="limit" onsubmit={(e) => saveLimit(e, l)}>
         <label for="limit-{l.key}">
-          <code>{l.key}</code>
-          <span class="muted">{t("social.moderation.limits.range", l.standard, l.min, l.max)}</span>
+          <span class="name">{limitName(l.key)}</span>
+          <span class="muted"><code>{l.key}</code> · {t("social.moderation.limits.range", l.standard, l.min, l.max)}</span>
         </label>
         <input id="limit-{l.key}" type="number" bind:value={values[l.key]} min={l.min} max={l.max} step="1" required />
         <button type="submit" disabled={busy > 0 || values[l.key] === l.value}>{t("common.save")}</button>
@@ -341,9 +363,12 @@
     flex: 1;
     min-width: 0;
   }
-  .limit code {
+  .limit .name {
     display: block;
     overflow-wrap: anywhere;
+  }
+  .limit code {
+    font-size: 11.5px;
   }
   .limit label .muted {
     font-size: 12px;

@@ -47,7 +47,9 @@ export function rows(friends: Friend[], requests: FriendRequest[], folders: Fold
     .filter((r) => !search || lower(r.name).includes(search))
     .map((request) => ({ kind: "request", key: `r/${request.uuid}`, request }));
   const add = (section: Section, list: Friend[]) =>
-    list.forEach((friend, i) => out.push({ kind: "friend", key: `${section}/${friend.uuid}`, section, friend, pos: i + 1, count: list.length }));
+    list.forEach((friend, i) => {
+      out.push({ kind: "friend", key: `${section}/${friend.uuid}`, section, friend, pos: i + 1, count: list.length });
+    });
   if (!o.sections) {
     add("", shown);
     return out;

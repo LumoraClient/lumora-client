@@ -47,7 +47,8 @@ pub enum Change {
 impl Change {
     fn same_place(&self, o: &Change) -> bool {
         match (self, o) {
-            (Change::Note { uuid: a, .. }, Change::Note { uuid: b, .. }) | (Change::Tags { uuid: a, .. }, Change::Tags { uuid: b, .. }) => a == b,
+            (Change::Note { uuid: a, .. }, Change::Note { uuid: b, .. }) => a == b,
+            (Change::Tags { uuid: a, .. }, Change::Tags { uuid: b, .. }) => a == b,
             (Change::Folder { id: a, .. }, Change::Folder { id: b, .. }) => a == b,
             _ => false,
         }
@@ -161,7 +162,8 @@ fn read(file: &Path) -> io::Result<Content> {
     if raw.len() > FILE_MAX {
         return Ok(Content::ReadOnly(Map::new()));
     }
-    let Ok(Value::Object(o)) = serde_json::from_slice(raw.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(&raw)) else { return Ok(Content::Corrupt) };
+    let json = raw.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(&raw);
+    let Ok(Value::Object(o)) = serde_json::from_slice(json) else { return Ok(Content::Corrupt) };
     // anything else than a number is from a version nobody knows here
     let ours = o.get("schema").is_none_or(|s| s.as_f64().is_some_and(|n| n.trunc() <= SCHEMA as f64));
     Ok(if ours { Content::Good(o) } else { Content::ReadOnly(o) })
@@ -491,7 +493,9 @@ impl Book {
         let mut data = self.data.clone();
         self.pending.iter().for_each(|c| c.apply(&mut data));
         let entries = |key: &str| data.get(key).and_then(Value::as_object).into_iter().flatten();
-        let text = |o: &Value, key: &str, max: usize, lines: bool| rules::clean(o.get(key).and_then(Value::as_str).unwrap_or(""), max, lines);
+        let text = |o: &Value, key: &str, max: usize, lines: bool| {
+            rules::clean(o.get(key).and_then(Value::as_str).unwrap_or(""), max, lines)
+        };
         let friends = entries("friends").filter_map(|(k, o)| {
             let tags = o.get("tags").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str);
             let n = Note { note: text(o, "note", rules::NOTE_MAX, true), tags: clean_tags(tags) };

@@ -31,7 +31,9 @@
 <section class="panel card" aria-labelledby={id} aria-busy={busy}>
   <div class="head">
     <h2 {id} class="section-title" tabindex="-1" bind:this={heading}>{title}</h2>
-    <button class="close borderless" title={t("common.close")} aria-label={t("common.close")} onclick={onclose}><Icon kind="x" size={20} /></button>
+    <button class="close borderless" title={t("common.close")} aria-label={t("common.close")} onclick={onclose}>
+      <Icon kind="x" size={20} />
+    </button>
   </div>
   {@render toast()}
   <div class="body" bind:this={body}>{@render children()}</div>

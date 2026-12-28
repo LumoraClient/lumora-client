@@ -516,20 +516,24 @@ async fn privacy_status_and_order_of_the_friends() {
                 tokio::time::sleep(Duration::from_secs(5)).await;
                 return;
             }
-            sign_in(&mut ws, json!({"op": "welcome", "caps": ["account", "privacy", "friend.meta", "status", "report", "newer"], "friends": friends,
-                "settings": {"requestPolicy": "everyone", "presenceMode": "online", "statusText": {"text": "Hi", "emoji": "../x", "until": 9}}}))
+            let caps = ["account", "privacy", "friend.meta", "status", "report", "newer"];
+            sign_in(&mut ws, json!({"op": "welcome", "caps": caps, "friends": friends,
+                "settings": {"requestPolicy": "everyone", "presenceMode": "online",
+                    "statusText": {"text": "Hi", "emoji": "../x", "until": 9}}}))
             .await;
             write(&mut ws, json!({"op": "privacy", "levels": {"online": "nobody", "party": "of_a_newer_server"},
                 "exceptions": [{"profile": {"uuid": STEVE, "name": "Steve"}, "key": "online", "allow": true}, {"key": "online"}]}))
             .await;
-            write(&mut ws, json!({"op": "friend.meta", "full": true, "friends": {(STEVE): {"favorite": true, "position": 5, "folders": [2, 2, -1]}},
+            write(&mut ws, json!({"op": "friend.meta", "full": true,
+                "friends": {(STEVE): {"favorite": true, "position": 5, "folders": [2, 2, -1]}},
                 "folders": [{"id": 2, "position": 9, "color": 1, "icon": "star"}, {"id": 1, "position": 3, "color": 0xF5B342}, {"id": 0}]}))
             .await;
             go.notified().await;
             write(&mut ws, json!({"op": "presence", "uuid": STEVE, "presence": {"state": "SINGLEPLAYER", "afk": 3}})).await;
             write(&mut ws, json!({"op": "friend.meta", "friends": {(STEVE): {"pinned": true}}})).await;
             go.notified().await;
-            write(&mut ws, json!({"op": "presence", "uuid": STEVE, "presence": {"state": "OFFLINE"}, "statusText": null, "lastSeen": 0})).await;
+            let gone = json!({"op": "presence", "uuid": STEVE, "presence": {"state": "OFFLINE"}, "statusText": null, "lastSeen": 0});
+            write(&mut ws, gone).await;
             write(&mut ws, json!({"op": "friend.meta", "friends": {(STEVE): null}, "folders": []})).await;
             // the player pins Carl: refused, then sorts him: accepted
             for code in [Some("rate.changes"), None] {
@@ -552,17 +556,21 @@ async fn privacy_status_and_order_of_the_friends() {
     let s = state(&c);
     assert_eq!(s["caps"], json!(["account", "privacy", "friend.meta", "status", "report"]));
     assert_eq!(s["ownStatus"], json!({"text": "Hi", "emoji": "", "until": 9}));
-    assert_eq!(s["folders"], json!([{"id": 1, "position": 3, "color": 0xF5B342, "icon": "circle"}, {"id": 2, "position": 9, "color": 0, "icon": "star"}]));
+    let first = json!({"id": 1, "position": 3, "color": 0xF5B342, "icon": "circle"});
+    assert_eq!(s["folders"], json!([first, {"id": 2, "position": 9, "color": 0, "icon": "star"}]));
     let level = |key: &str| s["privacy"]["settings"].as_array().unwrap().iter().find(|p| p["key"] == key).unwrap()["level"].clone();
-    assert_eq!((level("online"), level("party"), level("search")), (json!("nobody"), json!("nobody"), json!("everyone")), "never a wrong promise");
+    let levels = (level("online"), level("party"), level("search"));
+    assert_eq!(levels, (json!("nobody"), json!("nobody"), json!("everyone")), "never a wrong promise");
     assert_eq!(s["privacy"]["exceptions"].as_array().unwrap().len(), 1);
     let steve = friend("Steve");
-    assert_eq!((&steve["statusText"]["text"], &steve["lastSeen"], &steve["presence"]["activity"]), (&json!("Baut"), &json!(7), &json!(false)));
+    let told = (&steve["statusText"]["text"], &steve["lastSeen"], &steve["presence"]["activity"]);
+    assert_eq!(told, (&json!("Baut"), &json!(7), &json!(false)));
     assert_eq!(steve["meta"], json!({"favorite": true, "pinned": false, "position": 5, "color": 0, "folders": [2]}));
     go.notify_one();
     until("a part changed", || friend("Steve")["meta"]["pinned"] == true).await;
     let steve = friend("Steve");
-    assert_eq!((&steve["meta"]["favorite"], &steve["statusText"]["emoji"], &steve["presence"]["afk"]), (&json!(true), &json!("house"), &json!(3)));
+    let told = (&steve["meta"]["favorite"], &steve["statusText"]["emoji"], &steve["presence"]["afk"]);
+    assert_eq!(told, (&json!(true), &json!("house"), &json!(3)));
     go.notify_one();
     until("cleared", || state(&c)["folders"].as_array().unwrap().is_empty()).await;
     let steve = friend("Steve");
@@ -582,9 +590,14 @@ async fn privacy_status_and_order_of_the_friends() {
     c.sort_friend(CARL, MetaPatch { folders: Some(vec![7]), ..MetaPatch::default() }, Some(up)).await.unwrap();
     assert_eq!(friend("Carl")["meta"]["position"], -1024);
     let sent = asked.lock().unwrap().clone();
-    let without_rid = |m: &Value| -> Value { m.as_object().unwrap().iter().filter(|(k, _)| *k != "rid").map(|(k, v)| (k.clone(), v.clone())).collect() };
+    let without_rid = |m: &Value| {
+        let mut m = m.clone();
+        m.as_object_mut().unwrap().remove("rid");
+        m
+    };
     assert_eq!(without_rid(&sent[0]), json!({"op": "friend.meta", "uuid": CARL, "pinned": true}));
-    assert_eq!(without_rid(&sent[1]), json!({"op": "friend.meta", "uuid": CARL, "position": -1024, "folders": []}), "unknown folders are left out");
+    let first = json!({"op": "friend.meta", "uuid": CARL, "position": -1024, "folders": []});
+    assert_eq!(without_rid(&sent[1]), first, "unknown folders are left out");
 
     until("lost", || state(&c)["status"] == "offline").await;
     c.reconnect();
@@ -598,10 +611,13 @@ async fn privacy_status_and_order_of_the_friends() {
 #[test]
 fn reports_punishments_and_limits_are_read_tolerantly() {
     let read = |o: Value| Report::read(&o).map(|r| serde_json::to_value(r).unwrap());
-    let r = json!({"id": 3, "reporter": null, "target": STEVE, "targetName": "Steve", "reason": "of_a_newer_server", "text": "§cx\u{202e}\n\n\ny", "created": 5});
-    let shown = json!({"id": 3, "reporter": null, "target": {"uuid": STEVE, "name": "Steve"}, "reason": "other", "text": "x\n\ny", "created": 5});
+    let r = json!({"id": 3, "reporter": null, "target": STEVE, "targetName": "Steve", "reason": "of_a_newer_server",
+        "text": "§cx\u{202e}\n\n\ny", "created": 5});
+    let steve = json!({"uuid": STEVE, "name": "Steve"});
+    let shown = json!({"id": 3, "reporter": null, "target": steve, "reason": "other", "text": "x\n\ny", "created": 5});
     assert_eq!(read(r), Some(shown));
-    let profile = read(json!({"id": 3, "reporter": {"uuid": ALEX, "name": "Alex"}, "target": {"uuid": STEVE, "name": "<b>"}, "reason": "spam"})).unwrap();
+    let (alex, wrong) = (json!({"uuid": ALEX, "name": "Alex"}), json!({"uuid": STEVE, "name": "<b>"}));
+    let profile = read(json!({"id": 3, "reporter": alex, "target": wrong, "reason": "spam"})).unwrap();
     assert_eq!((&profile["reporter"]["name"], &profile["target"]["name"]), (&json!("Alex"), &json!("")));
     assert!(read(json!({"id": 3, "target": "x"})).is_none() && read(json!({"target": STEVE})).is_none());
     let e = json!({"id": 1, "kind": "mute", "reason": "x", "by": ALEX, "issued": 2, "expires": 3, "lifted": null, "liftedBy": null});
@@ -633,6 +649,27 @@ fn every_code_of_the_server_has_a_text() {
             .map(|(code, _)| code)
             .collect();
         assert!(wrong.is_empty(), "{lang}: missing or with other placeholders: {wrong:?}");
+    }
+}
+
+/// The page shows the limits with a name; the list of them is only in the server's code.
+#[test]
+fn every_limit_of_the_server_has_a_name() {
+    let read = |file: &str| {
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..").join(file);
+        std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()))
+    };
+    let java = read("lumora-social-server/src/main/java/dev/lumora/social/server/LimitService.java");
+    let constant = regex::Regex::new(r#"(?m)^\s+[A-Z][A-Z_]*\("([^"]+)","#).unwrap();
+    let keys: BTreeSet<&str> = constant.captures_iter(&java).map(|c| c.get(1).unwrap().as_str()).collect();
+    assert!(keys.len() >= 39 && keys.contains("friends.max") && keys.contains("rate.emotes"), "not all found: {keys:?}");
+    for lang in ["de_de", "en_us"] {
+        let own: BTreeMap<String, String> = serde_json::from_str(&read(&format!("launcher-tauri/resources/lang/{lang}.json"))).unwrap();
+        let name = |key: &str| own.get(&format!("social.limit.{key}")).is_some_and(|t| !t.trim().is_empty());
+        let missing: Vec<&&str> = keys.iter().filter(|k| !name(k)).collect();
+        assert!(missing.is_empty(), "{lang}: {missing:?}");
+        let gone: Vec<&str> = own.keys().filter_map(|k| k.strip_prefix("social.limit.")).filter(|k| !keys.contains(k)).collect();
+        assert!(gone.is_empty(), "{lang}: names of limits that do not exist: {gone:?}");
     }
 }
 

@@ -12,7 +12,8 @@ const STEVE: &str = "22222222222222222222222222222222";
 async fn asks_as_the_server_expects_it() {
     let s = MockServer::start().await;
     let session = json!({"token": "secret-token", "permissions": ["lumora.social.moderate"]});
-    Mock::given(method("POST")).and(path("/api/v1/session")).respond_with(ResponseTemplate::new(200).set_body_json(session)).mount(&s).await;
+    let signed_in = ResponseTemplate::new(200).set_body_json(session);
+    Mock::given(method("POST")).and(path("/api/v1/session")).respond_with(signed_in).mount(&s).await;
     let api = ReleaseApi::new(reqwest::Client::new(), &format!("{}/api/v1/", s.uri())).unwrap();
     assert!(matches!(api.admin(TEAM, &Admin::Settings).await, Err(Error::NotSignedIn)));
     api.sign_in("0", TEAM).await.unwrap();
@@ -52,7 +53,8 @@ async fn asks_as_the_server_expects_it() {
 #[tokio::test]
 async fn a_missing_right_is_told() {
     let s = MockServer::start().await;
-    Mock::given(path("/api/v1/session")).respond_with(ResponseTemplate::new(200).set_body_json(json!({"token": "t", "permissions": []}))).mount(&s).await;
+    let signed_in = ResponseTemplate::new(200).set_body_json(json!({"token": "t", "permissions": []}));
+    Mock::given(path("/api/v1/session")).respond_with(signed_in).mount(&s).await;
     let refused = json!({"error": {"code": "not_allowed", "args": []}});
     Mock::given(path("/api/v1/admin/social/settings")).respond_with(ResponseTemplate::new(403).set_body_json(refused)).mount(&s).await;
     let api = ReleaseApi::new(reqwest::Client::new(), &format!("{}/api/v1/", s.uri())).unwrap();

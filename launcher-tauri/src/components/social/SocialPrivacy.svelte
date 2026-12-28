@@ -88,20 +88,26 @@
               <b>{e.profile.name}</b>
               <span class="hint">{t(`social.privacy.${e.key}`)}</span>
             </div>
-            <span class={e.allow ? "yes" : "no"}>{e.allow ? t("social.privacy.exception.always") : t("social.privacy.exception.never")}</span>
+            <span class={e.allow ? "yes" : "no"}>
+              {e.allow ? t("social.privacy.exception.always") : t("social.privacy.exception.never")}
+            </span>
             <button
               class="borderless remove"
               title={t("social.privacy.exception.remove")}
               aria-label={t("social.privacy.exception.remove")}
               disabled={!!busy || !social.online}
-              onclick={() => run(what, { do: "privacyException", uuid: e.profile.uuid, key: e.key, allow: null })}><Icon kind="trash" size={15} /></button>
+              onclick={() => run(what, { do: "privacyException", uuid: e.profile.uuid, key: e.key, allow: null })}>
+              <Icon kind="trash" size={15} />
+            </button>
           </li>
         {/each}
       </ul>
     {/if}
     <div class="buttons">
       <button disabled={!!busy || !social.online} onclick={add}><Icon kind="plus" size={16} /> {t("social.privacy.exception.add")}</button>
-      <button disabled={!!busy || !social.online} onclick={reset}><Icon kind="refresh" size={16} /> {t("social.privacy.reset_dots")}</button>
+      <button disabled={!!busy || !social.online} onclick={reset}>
+        <Icon kind="refresh" size={16} /> {t("social.privacy.reset_dots")}
+      </button>
     </div>
   {/if}
 </SocialPanel>

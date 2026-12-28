@@ -38,7 +38,8 @@ class EmojiTable {
         all.forEach((e, i) => e.aliases.forEach((a) => names.set(a, i)));
         all.forEach((e, i) => names.set(e.name, i));
         this.#names = names;
-        this.list = all.map((e, index) => ({ key: e.name, index, words: [e.name, ...e.aliases, ...e.tags].join(" ").replaceAll("_", " ") }));
+        const words = (e: Entry) => [e.name, ...e.aliases, ...e.tags].join(" ").replaceAll("_", " ");
+        this.list = all.map((e, index) => ({ key: e.name, index, words: words(e) }));
       },
       () => {
         this.#loading = null;

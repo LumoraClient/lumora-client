@@ -21,8 +21,8 @@ use tokio_tungstenite::tungstenite::{Error as WsError, Message};
 use tokio_util::sync::CancellationToken;
 
 use super::model::{
-    flag, list, num, text, Account, ChatMessage, Conversation, Deletion, Failure, Folder, Friend, FriendMeta, FriendRequest, Group, Limits, Privacy,
-    Profile, StatusText,
+    flag, list, num, text, Account, ChatMessage, Conversation, Deletion, Failure, Folder, Friend, FriendMeta, FriendRequest, Group, Limits,
+    Privacy, Profile, StatusText,
 };
 use super::sort::{self, MetaPatch, Place, Placing};
 use super::{rules, Said};
@@ -902,7 +902,8 @@ impl Client {
                 None => s.folders.last().map_or(0, |f| f.position + rules::POSITION_STEP),
             }
         };
-        let mut body = json!({"op": "friend.folder.save", "position": position, "color": rules::mark_color(color.into()), "icon": rules::icon(icon)});
+        let (color, icon) = (rules::mark_color(color.into()), rules::icon(icon));
+        let mut body = json!({"op": "friend.folder.save", "position": position, "color": color, "icon": icon});
         if let Some(id) = id {
             body["id"] = id.into();
         }

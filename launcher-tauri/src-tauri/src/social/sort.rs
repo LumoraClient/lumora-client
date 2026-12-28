@@ -103,7 +103,8 @@ mod tests {
 
     fn friend(n: usize, state: &str) -> Friend {
         let uuid = format!("{n:032x}");
-        Friend::read(&json!({"profile": {"uuid": uuid, "name": format!("Player{n:03}")}, "presence": {"state": state}, "since": 1})).unwrap()
+        let profile = json!({"uuid": uuid, "name": format!("Player{n:03}")});
+        Friend::read(&json!({"profile": profile, "presence": {"state": state}, "since": 1})).unwrap()
     }
 
     fn at(p: i64) -> FriendMeta {

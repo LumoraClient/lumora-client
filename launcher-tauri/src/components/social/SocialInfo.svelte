@@ -391,13 +391,19 @@
         {#if own?.tags.length}
           <div class="tags" class:space={!!own.note}>{#each own.tags as x (x)}<span class="tag">{x}</span>{/each}</div>
         {/if}
-        <button class="wide" class:space={!!own} title={t("social.note.local")} onclick={() => onnote(f)}><Icon kind="edit" size={16} /> {t("social.note.edit_dots")}</button>
+        <button class="wide" class:space={!!own} title={t("social.note.local")} onclick={() => onnote(f)}>
+          <Icon kind="edit" size={16} /> {t("social.note.edit_dots")}
+        </button>
         {@render notifications()}
         {#if mutual.length > 0}
           <div class="section">{t("social.section.mutual", mutual.length)}</div>
           <div role="list">
             {#each mutualAll ? mutual : mutual.slice(0, MUTUAL_SHOWN) as m (m.uuid)}
-              <SocialRow title={m.name} rank={m.rank} height={44} onclick={social.friend(m.uuid) ? () => onselect(social.dm(m.uuid)) : undefined}>
+              <SocialRow
+                title={m.name}
+                rank={m.rank}
+                height={44}
+                onclick={social.friend(m.uuid) ? () => onselect(social.dm(m.uuid)) : undefined}>
                 {#snippet picture()}<PlayerFace uuid={m.uuid} name={m.name} size={30} />{/snippet}
               </SocialRow>
             {/each}
@@ -424,7 +430,9 @@
         {#if social.can("report")}
           <button class="wide last" onclick={() => onreport(f)}><Icon kind="r_flag" size={16} /> {t("social.report_dots")}</button>
         {/if}
-        <button class="wide fail {social.can('report') ? 'space' : 'last'}" onclick={() => removeFriend(partner)}><Icon kind="trash" size={16} /> {t("social.remove_friend")}</button>
+        <button class="wide fail {social.can('report') ? 'space' : 'last'}" onclick={() => removeFriend(partner)}>
+          <Icon kind="trash" size={16} /> {t("social.remove_friend")}
+        </button>
       {/if}
     </div>
   {/if}

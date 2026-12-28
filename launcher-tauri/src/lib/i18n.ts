@@ -60,7 +60,10 @@ const WITH_DURATION = new Set(["social.server.friend.cooldown"]);
 function duration(ms: number): string {
   const minutes = Math.max(1, Math.ceil(ms / 60_000));
   const hours = Math.floor(minutes / 60);
-  const parts = [hours > 0 && t("social.server.duration.hours", hours), minutes % 60 > 0 && t("social.server.duration.minutes", minutes % 60)];
+  const parts = [
+    hours > 0 && t("social.server.duration.hours", hours),
+    minutes % 60 > 0 && t("social.server.duration.minutes", minutes % 60),
+  ];
   return parts.filter(Boolean).join(" ");
 }
 

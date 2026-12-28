@@ -243,7 +243,14 @@
         onclick={() => (color = 0)}><Icon kind="x" size={14} /></button>
     {/if}
     {#each COLORS as c (c)}
-      <button type="button" class="color" class:on={c === color} style:--c={rgb(c)} aria-label={rgb(c)} aria-pressed={c === color} onclick={() => (color = c)}></button>
+      <button
+        type="button"
+        class="color"
+        class:on={c === color}
+        style:--c={rgb(c)}
+        aria-label={rgb(c)}
+        aria-pressed={c === color}
+        onclick={() => (color = c)}></button>
     {/each}
   </div>
 {/snippet}
@@ -251,7 +258,13 @@
 {#snippet people(all: Profile[])}
   {@const wanted = search.trim().toLowerCase()}
   {@const rows = all.filter((p) => p.name.toLowerCase().includes(wanted)).map((p) => ({ key: p.uuid, p }))}
-  <input bind:value={search} maxlength="16" spellcheck="false" autocomplete="off" aria-label={t("social.search_player")} placeholder={t("social.search_player")} />
+  <input
+    bind:value={search}
+    maxlength="16"
+    spellcheck="false"
+    autocomplete="off"
+    aria-label={t("social.search_player")}
+    placeholder={t("social.search_player")} />
   <div class="friends" bind:this={scroller}>
     <VirtualList items={rows} height={() => 58} {scroller} label={t("social.friends")}>
       {#snippet row({ p }, i)}
@@ -320,7 +333,13 @@
         {/if}
       {:else if form.kind === "folder"}
         <label class="caption" for="social-name">{t("social.field.name")}</label>
-        <input id="social-name" use:first bind:value={name} maxlength={FOLDER_NAME_MAX} autocomplete="off" placeholder={t("social.folder.name.placeholder")} />
+        <input
+          id="social-name"
+          use:first
+          bind:value={name}
+          maxlength={FOLDER_NAME_MAX}
+          autocomplete="off"
+          placeholder={t("social.folder.name.placeholder")} />
         <div class="hint">{t("social.folder.local")}</div>
         {@render look()}
       {:else if form.kind === "note"}
@@ -330,7 +349,12 @@
         {#if tags.length > 0}
           <div class="tags">
             {#each tags as x (x)}
-              <button type="button" class="tag" title={t("social.tag.remove", x)} aria-label={t("social.tag.remove", x)} onclick={() => (tags = tags.filter((y) => y !== x))}>
+              <button
+                type="button"
+                class="tag"
+                title={t("social.tag.remove", x)}
+                aria-label={t("social.tag.remove", x)}
+                onclick={() => (tags = tags.filter((y) => y !== x))}>
                 {x} <Icon kind="x" size={11} />
               </button>
             {/each}
@@ -361,7 +385,13 @@
             onclick={() => (emojiOpen = !emojiOpen)}>
             {#if emojiName}<EmojiIcon name={emojiName} size={22} />{:else}<Icon kind="plus" size={16} />{/if}
           </button>
-          <input id="social-name" use:first bind:value={name} maxlength={STATUS_TEXT_MAX} autocomplete="off" placeholder={t("social.status_text.placeholder")} />
+          <input
+            id="social-name"
+            use:first
+            bind:value={name}
+            maxlength={STATUS_TEXT_MAX}
+            autocomplete="off"
+            placeholder={t("social.status_text.placeholder")} />
         </div>
         {#if emojiOpen}
           <EmojiPicker

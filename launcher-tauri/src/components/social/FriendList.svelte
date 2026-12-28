@@ -69,18 +69,34 @@
   const sections = $derived(social.can("friend.meta"));
   const searching = $derived(social.search.trim() !== "");
   const items = $derived(
-    s ? rows(s.friends, s.requests, s.folders, { sections, onlineFirst, search: social.search, closed: social.closed, notes: social.notes }) : [],
+    s
+      ? rows(s.friends, s.requests, s.folders, {
+          sections,
+          onlineFirst,
+          search: social.search,
+          closed: social.closed,
+          notes: social.notes,
+        })
+      : [],
   );
   const movable = $derived(sections && social.online && !searching);
 
   function actions(f: Friend): RowAction[] {
     const server = sharedServer(f.presence);
-    return server ? [{ icon: "play", tip: t("social.join_server", server), color: "var(--accent-hover)", run: () => onjoin(f.presence) }] : [];
+    if (!server) return [];
+    return [{ icon: "play", tip: t("social.join_server", server), color: "var(--accent-hover)", run: () => onjoin(f.presence) }];
   }
 
   function requestActions(r: FriendRequest): RowAction[] {
     const accept: RowAction[] = r.incoming
-      ? [{ icon: "check", tip: t("social.request.accept"), color: "var(--ok)", run: () => social.run({ do: "acceptFriend", uuid: r.uuid }) }]
+      ? [
+          {
+            icon: "check",
+            tip: t("social.request.accept"),
+            color: "var(--ok)",
+            run: () => social.run({ do: "acceptFriend", uuid: r.uuid }),
+          },
+        ]
       : [];
     return [
       ...accept,
@@ -93,7 +109,10 @@
     ];
   }
 
-  const line = (f: Friend) => lastSeenText(f, social.now) || [listText(f.presence), afkText(f.presence, social.now)].filter(Boolean).join(" · ");
+  function line(f: Friend): string {
+    const now = [listText(f.presence), afkText(f.presence, social.now)].filter(Boolean).join(" · ");
+    return lastSeenText(f, social.now) || now;
+  }
 
   function title(section: Section): string {
     const id = folderOf(section);
@@ -278,7 +297,9 @@
             }}>
             <button class="toggle" aria-expanded={r.open} disabled={searching} onclick={() => social.toggle(r.section)}>
               <span class="arrow" class:shut={!r.open}><Icon kind="chevron_down" size={13} /></span>
-              {#if r.folder}<Icon kind={symbol(r.folder.icon)} size={14} color={r.folder.color ? rgb(r.folder.color) : "var(--muted)"} />{/if}
+              {#if r.folder}
+                <Icon kind={symbol(r.folder.icon)} size={14} color={r.folder.color ? rgb(r.folder.color) : "var(--muted)"} />
+              {/if}
               <span class="name">{title(r.section)}</span>
               {#if unread > 0}<span class="unread">{unread > 99 ? "99+" : unread}</span>{/if}
               <span class="count" title={t("social.section.online", r.online, r.friends.length)}>{r.online}/{r.friends.length}</span>

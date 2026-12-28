@@ -30,13 +30,24 @@
   });
 </script>
 
-<input bind:value={search} maxlength="40" spellcheck="false" autocomplete="off" aria-label={t("social.emoji.search")} placeholder={t("social.emoji.search")} />
+<input
+  bind:value={search}
+  maxlength="40"
+  spellcheck="false"
+  autocomplete="off"
+  aria-label={t("social.emoji.search")}
+  placeholder={t("social.emoji.search")} />
 <div class="grid" bind:this={scroller}>
   <VirtualList items={rows} height={() => ROW} {scroller} label={t("social.emoji")}>
     {#snippet row(r)}
       <div class="row" role="listitem">
         {#each r.names as name (name)}
-          <button type="button" class:on={name === chosen} title={name.replaceAll("_", " ")} aria-pressed={name === chosen} onclick={() => onpick(name)}>
+          <button
+            type="button"
+            class:on={name === chosen}
+            title={name.replaceAll("_", " ")}
+            aria-pressed={name === chosen}
+            onclick={() => onpick(name)}>
             <EmojiIcon {name} size={24} />
           </button>
         {/each}

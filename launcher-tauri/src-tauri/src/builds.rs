@@ -8,7 +8,8 @@ use std::sync::{Arc, Mutex, MutexGuard};
 
 use lumora_builds::manager::Sources;
 use lumora_builds::{
-    player_data, Admin, BuildInfo, BuildManager, Channel, Downgrade, Error, Keys, Layout, Mode, Own, Progress, ReleaseApi, Selection, Status,
+    player_data, Admin, BuildInfo, BuildManager, Channel, Downgrade, Error, Keys, Layout, Mode, Own, Progress, ReleaseApi, Selection,
+    Status,
 };
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager, State};
@@ -499,8 +500,12 @@ async fn log_in(app: &AppHandle, account: Account) -> CmdResult<()> {
         match joined.await {
             Ok(permissions) => {
                 let may = |what: &str| permissions.iter().any(|p| p == what);
-                *lock(&b.access) =
-                    Some(Access { uuid: account.uuid, snapshot: may(SNAPSHOT_ACCESS), moderate: may(SOCIAL_MODERATE), limits: may(SOCIAL_SETTINGS) });
+                *lock(&b.access) = Some(Access {
+                    uuid: account.uuid,
+                    snapshot: may(SNAPSHOT_ACCESS),
+                    moderate: may(SOCIAL_MODERATE),
+                    limits: may(SOCIAL_SETTINGS),
+                });
                 return Ok(());
             }
             Err(e) => {
