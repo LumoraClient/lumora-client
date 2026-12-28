@@ -54,7 +54,8 @@ class AccountTest extends ServerFixture {
             String other = pair[1].profile.uuid;
             String own = p == a ? text : "Fremdes";
             String folder = p.ok("{'op':'friend.folder.save','position':3,'color':9133302,'icon':'star'}").get("id").toString();
-            p.ok("{'op':'friend.meta','uuid':'" + other + "','favorite':true,'pinned':true,'position':7,'color':9133302,'folders':[" + folder + "]}");
+            p.ok("{'op':'friend.meta','uuid':'" + other + "','favorite':true,'pinned':true,'position':7,'color':9133302,'folders':["
+                    + folder + "]}");
             p.ok("{'op':'privacy.set','key':'online','level':'friends_of_friends'}");
             p.ok("{'op':'privacy.exception','uuid':'" + other + "','key':'last_seen','allow':false}");
             p.ok("{'op':'status.text.set','text':'" + own + "','emoji':'house','until':0}");
@@ -81,7 +82,8 @@ class AccountTest extends ServerFixture {
             sarah.ok("{'op':'report','uuid':'" + MAX.uuid + "','reason':'other','text':'Nur fuer das Team'}");
         }
         String all = api.export(MAX.uuid).toString();
-        for (String part : List.of("Eigenes", "house", "Eigenes gemeldet", "cheating", "last_seen", "friends_of_friends", "9133302", "favorite",
+        for (String part : List.of("Eigenes", "house", "Eigenes gemeldet", "cheating", "last_seen", "friends_of_friends", "9133302",
+                "favorite",
                 "pinned", "star")) {
             assertTrue(all.contains(part), part + " is missing in " + all);
         }

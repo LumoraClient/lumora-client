@@ -289,7 +289,8 @@ class RestHubTest {
 
         long first = Js.num(toby.ok("{'op':'report','uuid':'" + SARAH.uuid + "','reason':'insult','text':'Beleidigt mich'}"), "id", 0);
         assertTrue(first > 0);
-        assertFalse("ok".equals(toby.code("{'op':'report','uuid':'" + SARAH.uuid + "','reason':'spam','text':'Nochmal'}")), "one open each");
+        assertFalse("ok".equals(toby.code("{'op':'report','uuid':'" + SARAH.uuid + "','reason':'spam','text':'Nochmal'}")),
+                "one open each");
         assertFalse("ok".equals(toby.code("{'op':'report','uuid':'" + TOBY.uuid + "','reason':'spam','text':''}")), "not oneself");
         assertFalse("ok".equals(toby.code("{'op':'report','uuid':'" + "9".repeat(32) + "','reason':'spam','text':''}")));
         assertFalse("ok".equals(toby.code("{'op':'report','uuid':'" + FOUNDER.uuid + "','reason':'boring','text':''}")));

@@ -107,7 +107,7 @@ class InvisibleTest {
             OPEN.put(op, others);
         }
         for (String op : List.of("privacy.set", "privacy.exception", "privacy.reset")) {
-            OPEN.put(op, "decides what others see of the player from now on, online or not");
+            OPEN.put(op, "decides what others get to see from now on; that nobody is told at that moment is part of LeakTest");
         }
 
         ASKED.put("friend.accept", List.of("{'op':'friend.accept','uuid':'$target'}"));
@@ -135,14 +135,17 @@ class InvisibleTest {
         ASKED.put("privacy.exception", List.of("{'op':'privacy.exception','uuid':'$target','key':'online','allow':true}",
                 "{'op':'privacy.exception','uuid':'$target','key':'online','allow':null}"));
         ASKED.put("report", List.of("{'op':'report','uuid':'$target','reason':'other','text':'Is this player online?'}"));
-        ASKED.put("group.add", List.of("{'op':'group.add','id':'$own','uuid':'$target'}", "{'op':'group.add','id':'$group','uuid':'$target'}"));
+        ASKED.put("group.add", List.of("{'op':'group.add','id':'$own','uuid':'$target'}",
+                "{'op':'group.add','id':'$group','uuid':'$target'}"));
         ASKED.put("group.member.role", List.of("{'op':'group.member.role','id':'$own','uuid':'$target','roleId':'member'}"));
-        ASKED.put("group.kick", List.of("{'op':'group.kick','id':'$own','uuid':'$target'}", "{'op':'group.kick','id':'$group','uuid':'$target'}"));
+        ASKED.put("group.kick", List.of("{'op':'group.kick','id':'$own','uuid':'$target'}",
+                "{'op':'group.kick','id':'$group','uuid':'$target'}"));
         ASKED.put("friend.remove", List.of("{'op':'friend.remove','uuid':'$target'}"));
         ASKED.put("block", List.of("{'op':'block','uuid':'$target'}"));
         ASKED.put("unblock", List.of("{'op':'unblock','uuid':'$target'}"));
 
-        for (String op : List.of("presence", "presence.afk", "status.set", "status.text.set", "cosmetics.set", "settings.set", "privacy.set",
+        for (String op : List.of("presence", "presence.afk", "status.set", "status.text.set", "cosmetics.set", "settings.set",
+                "privacy.set",
                 "privacy.reset", "friend.folder.save", "friend.folder.delete")) {
             NOT_ASKED.put(op, "only about the one who sends it");
         }
@@ -243,7 +246,8 @@ class InvisibleTest {
 
         // the comparison would see it: a player who stays visible looks different to everybody who may see something
         Map<String, List<String>> visible = new Story(shared, Then.STAYS).play();
-        for (Viewer v : shared ? List.of(Viewer.STRANGER, Viewer.FRIEND, Viewer.FRIEND_OF_FRIEND, Viewer.GROUP_MEMBER) : List.of(Viewer.FRIEND)) {
+        for (Viewer v : shared ? List.of(Viewer.STRANGER, Viewer.FRIEND, Viewer.FRIEND_OF_FRIEND, Viewer.GROUP_MEMBER)
+                : List.of(Viewer.FRIEND)) {
             // only friends are told something right after the login
             for (String phase : v == Viewer.FRIEND ? List.of("leaves", "lives", "again", "asked") : List.of("leaves", "lives", "asked")) {
                 String where = v + " " + phase;
@@ -435,7 +439,8 @@ class InvisibleTest {
             String folder = "0";
             for (List<String> requests : QUIET.values()) {
                 for (String r : requests) {
-                    for (Viewer v : r.contains("$dm") ? List.of(Viewer.FRIEND, Viewer.GROUP_MEMBER, Viewer.BLOCKED) : List.of(Viewer.FRIEND)) {
+                    for (Viewer v : r.contains("$dm") ? List.of(Viewer.FRIEND, Viewer.GROUP_MEMBER, Viewer.BLOCKED)
+                            : List.of(Viewer.FRIEND)) {
                         JsonObject done = t.call(TestPlayer.json(r.replace("$everybody", everybody).replace("$mode", mode())
                                 .replace("$dm", dm(v)).replace("$group", "g:" + group).replace("$friend", v.profile.uuid)
                                 .replace("$folder", folder)));
@@ -502,7 +507,8 @@ class InvisibleTest {
                 if (m.has(unordered)) {
                     List<JsonElement> l = new ArrayList<>();
                     m.getAsJsonArray(unordered).forEach(l::add);
-                    l.sort(Comparator.comparing(e -> e.toString().replaceAll("g:[a-z0-9]{12}", "").replaceAll(ID, "").replaceAll(TIME, "")));
+                    l.sort(Comparator.comparing(e -> e.toString().replaceAll("g:[a-z0-9]{12}", "").replaceAll(ID, "")
+                            .replaceAll(TIME, "")));
                     JsonArray sorted = new JsonArray();
                     l.forEach(sorted::add);
                     m.add(unordered, sorted);

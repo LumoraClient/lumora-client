@@ -68,7 +68,8 @@ class PrivacyMatrixTest {
 
     private enum Ban { NONE, WHO, PLAYER }
 
-    private record Case(Relation relation, String level, Boolean exception, Block block, boolean invisible, boolean viewerInvisible, Ban ban) {
+    private record Case(Relation relation, String level, Boolean exception, Block block, boolean invisible, boolean viewerInvisible,
+            Ban ban) {
         /** What the player set, without blocks and the like. */
         boolean set(Rule r) {
             return (!r.friendsOnly || relation == Relation.FRIEND) && (exception != null ? exception : relation.within(level));
@@ -186,7 +187,8 @@ class PrivacyMatrixTest {
     void anExceptionCountsForOnePlayerOnly() {
         for (Key key : Key.values()) {
             for (boolean allow : BOTH) {
-                Case c = new Case(Relation.STRANGER, allow ? "nobody" : RULES.get(key.id).levels.contains("everyone") ? "everyone" : "friends",
+                Case c = new Case(Relation.STRANGER, allow ? "nobody" : RULES.get(key.id).levels.contains("everyone") ? "everyone"
+                        : "friends",
                         allow, Block.NONE, false, false, Ban.NONE);
                 State s = state(c, key);
                 s.befriend(PLAYER, BRIDGE, 1);

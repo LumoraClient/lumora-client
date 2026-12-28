@@ -222,6 +222,28 @@ class PrivacyEffectTest {
         });
     }
 
+    /** How far the player reads a direct conversation shows that the player is there. */
+    @Test
+    void readMarks() throws Exception {
+        String conv = Conv.dm(TARGET.uuid, Viewer.FRIEND.profile.uuid);
+        int[] n = new int[1];
+        each(Privacy.Key.ONLINE, List.of(Viewer.FRIEND), (v, by, allowed, what) -> {
+            String text = "Message " + ++n[0];
+            by.ok("{'op':'msg.send','conv':'" + conv + "','text':'" + text + "','nonce':'r" + n[0] + "'}");
+            JsonObject sent = by.await("msg", o -> text.equals(Js.str(Js.obj(o, "message"), "text", "")));
+            long message = Js.num(Js.obj(sent, "message"), "id", 0);
+            by.wire.sync();
+            int told = by.all("conv").size();
+            target.ok("{'op':'msg.read','conv':'" + conv + "','id':" + message + "}");
+            by.wire.sync();
+            assertEquals(allowed ? 1 : 0, by.all("conv").size() - told, what);
+            by.ok("{'op':'conv.mute','conv':'" + conv + "','muted':false}"); // answers with what the friend may know
+            by.wire.sync();
+            List<JsonObject> all = by.all("conv");
+            assertEquals(allowed, Js.num(Js.obj(all.get(all.size() - 1), "info"), "othersRead", 0) == message, what);
+        });
+    }
+
     @Test
     void whenThePlayerWasLastSeen() throws Exception {
         for (Privacy.Key k : List.of(Privacy.Key.LAST_SEEN, Privacy.Key.ONLINE)) { // both have to allow it
@@ -320,7 +342,8 @@ class PrivacyEffectTest {
         }
         int[] n = new int[1];
         each(Privacy.Key.MESSAGES, ALL, (v, by, allowed, what) -> {
-            String code = by.code("{'op':'msg.send','conv':'" + Conv.dm(TARGET.uuid, v.profile.uuid) + "','text':'Hallo','nonce':'m" + ++n[0] + "'}");
+            String code = by.code("{'op':'msg.send','conv':'" + Conv.dm(TARGET.uuid, v.profile.uuid) + "','text':'Hallo','nonce':'m"
+                    + ++n[0] + "'}");
             assertEquals(allowed && v == Viewer.FRIEND, code.equals("ok"), what + ": " + code);
         });
         each(Privacy.Key.GROUPS, ALL, (v, by, allowed, what) -> {
@@ -387,7 +410,8 @@ class PrivacyEffectTest {
             assertFalse(card.toString().contains(BRIDGE.uuid), card.toString());
             assertEquals("party.unavailable", by.code("{'op':'party.invite','uuid':'" + other.uuid + "'}"));
             assertFalse(by.ok("{'op':'lumora.who','uuids':['" + other.uuid + "']}").toString().contains(other.uuid));
-            assertFalse("ok".equals(by.code("{'op':'msg.send','conv':'" + Conv.dm(friend.profile.uuid, TARGET.uuid) + "','text':'x','nonce':'b'}")));
+            assertFalse("ok".equals(by.code("{'op':'msg.send','conv':'" + Conv.dm(friend.profile.uuid, TARGET.uuid)
+                    + "','text':'x','nonce':'b'}")));
         }
         assertEquals("friend.not_accepting", friend.code("{'op':'friend.request','name':'" + TARGET.name + "'}"));
     }
@@ -397,6 +421,19 @@ class PrivacyEffectTest {
     private static JsonObject levels(TestPlayer p) {
         List<JsonObject> all = p.all("privacy");
         return Js.obj(all.get(all.size() - 1), "levels");
+    }
+
+    @Test
+    void onlySoManyExceptions() throws Exception {
+        server.hub().changeSetting("0".repeat(32), "privacy.exceptions.max", 2);
+        exception(Viewer.FRIEND, Privacy.Key.ONLINE, true);
+        exception(Viewer.FRIEND, Privacy.Key.SERVER, false);
+        String third = "{'op':'privacy.exception','uuid':'" + Viewer.STRANGER.profile.uuid + "','key':'online','allow':true}";
+        assertEquals("privacy.too_many_exceptions", target.code(third));
+        exception(Viewer.FRIEND, Privacy.Key.SERVER, true); // the same one, only different
+        exception(Viewer.STRANGER, Privacy.Key.SERVER, null); // there is none, which is fine
+        exception(Viewer.FRIEND, Privacy.Key.ONLINE, null);
+        target.ok(third);
     }
 
     @Test
@@ -413,7 +450,8 @@ class PrivacyEffectTest {
         one.ok("{'op':'privacy.exception','uuid':'" + BRIDGE.uuid + "','key':'online','allow':null}");
         JsonObject set = two.await("privacy", o -> o.getAsJsonArray("exceptions").size() == 2);
         assertEquals("nobody", Js.str(Js.obj(set, "levels"), "online", ""));
-        for (String bad : List.of("{'op':'privacy.set','key':'online','level':'some'}", "{'op':'privacy.set','key':'color','level':'nobody'}",
+        for (String bad : List.of("{'op':'privacy.set','key':'online','level':'some'}",
+                "{'op':'privacy.set','key':'color','level':'nobody'}",
                 "{'op':'privacy.set','key':'messages','level':'everyone'}", "{'op':'privacy.set','key':'search','level':'friends'}",
                 "{'op':'privacy.exception','uuid':'" + fresh.uuid + "','key':'online','allow':true}",
                 "{'op':'privacy.exception','uuid':'" + "9".repeat(32) + "','key':'online','allow':true}",

@@ -18,6 +18,7 @@ import org.junit.jupiter.api.io.TempDir;
 import java.io.IOException;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
@@ -109,7 +110,8 @@ class FriendRulesTest {
         int one = max.ok("{'op':'friend.folder.save','position':2,'color':" + VIOLET + ",'icon':'star'}").get("id").getAsInt();
         int two = max.ok("{'op':'friend.folder.save','position':1,'color':0,'icon':'flag'}").get("id").getAsInt();
         assertNotEquals(one, two);
-        max.ok("{'op':'friend.meta','uuid':'" + TOBY.uuid + "','favorite':true,'color':" + VIOLET + ",'folders':[" + one + "," + two + ",99]}");
+        max.ok("{'op':'friend.meta','uuid':'" + TOBY.uuid + "','favorite':true,'color':" + VIOLET + ",'folders':[" + one + "," + two
+                + ",99]}");
         max.ok("{'op':'friend.meta','uuid':'" + TOBY.uuid + "','pinned':true}"); // the rest stays
         max.ok("{'op':'friend.order','uuids':['" + SARAH.uuid + "','" + TOBY.uuid + "']}");
         FriendMetas m = metas(second);
@@ -145,7 +147,8 @@ class FriendRulesTest {
     /** Names in a fixed order. */
     private static String sorted(JsonElement e) {
         java.util.TreeMap<String, String> all = new java.util.TreeMap<>();
-        e.getAsJsonObject().entrySet().forEach(x -> all.put(x.getKey(), x.getValue().isJsonObject() ? sorted(x.getValue()) : x.getValue().toString()));
+        e.getAsJsonObject().entrySet().forEach(x -> all.put(x.getKey(), x.getValue().isJsonObject() ? sorted(x.getValue())
+                : x.getValue().toString()));
         return all.toString();
     }
 
@@ -223,6 +226,56 @@ class FriendRulesTest {
         assertEquals(1, Js.list(sarah.await("friends", o -> true), "friends", f -> f).size());
     }
 
+    // ------------------------------------------------------------------ what was there before
+
+    @Test
+    void theCardNamesAHundredCommonFriendsAtMost() throws Exception {
+        stop();
+        State s = new State();
+        List<Profile> common = new ArrayList<>();
+        for (int i = 0; i < Rules.MUTUAL_MAX + 5; i++) {
+            common.add(new Profile(String.format("%032x", 0xe0000 + i), String.format("Common%03d", i)));
+        }
+        for (Profile p : List.of(MAX, TOBY)) {
+            s.users.put(p.uuid, new State.User(p.uuid, p.name));
+        }
+        for (Profile p : common) {
+            s.users.put(p.uuid, new State.User(p.uuid, p.name));
+            s.befriend(MAX.uuid, p.uuid, 1);
+            s.befriend(TOBY.uuid, p.uuid, 1);
+        }
+        try (FileStore files = new FileStore(data)) {
+            files.save(s);
+        }
+        start();
+        for (Profile p : List.of(MAX, TOBY)) {
+            login(p).ok("{'op':'privacy.set','key':'friend_list','level':'everyone'}");
+        }
+        assertEquals(common.subList(0, 100).stream().map(p -> p.name).toList(),
+                Js.list(login(MAX).card(TOBY), "mutual", p -> Js.str(p, "name", "")));
+    }
+
+    /** The files of a server of phase 1 are understood as version 7 of the database understands its rows. */
+    @Test
+    void filesOfAnOlderServerAreUnderstoodLikeItsDatabase() throws Exception {
+        stop();
+        String users = List.of(MAX, TOBY, SARAH).stream().map(p -> "{'uuid':'" + p.uuid + "','name':'" + p.name
+                + "','firstSeen':1700000000000,'lastSeen':1700000001000}").collect(java.util.stream.Collectors.joining(","));
+        Files.writeString(data.resolve("state.json"), ("{'nextMessageId':1,'users':[" + users + "],'friends':{'" + MAX.uuid + "':{'"
+                + TOBY.uuid
+                + "':5,'" + SARAH.uuid + "':6},'" + TOBY.uuid + "':{'" + MAX.uuid + "':5},'" + SARAH.uuid + "':{'" + MAX.uuid
+                + "':6}},'settings':{'" + SARAH.uuid + "':{'requestPolicy':'nobody','presenceMode':'invisible','showBadge':true}}}")
+                .replace('\'', '"'));
+        start();
+        TestPlayer max = login(MAX);
+        assertEquals(1_700_000_001_000L, Js.num(TestPlayer.friend(max.welcome, TOBY), "lastSeen", -1));
+        assertEquals(0, Js.num(TestPlayer.friend(max.welcome, SARAH), "lastSeen", 0), "was invisible, which nobody may notice now");
+        JsonObject levels = Js.obj(login(SARAH).await("privacy", o -> true), "levels");
+        assertEquals("nobody", Js.str(levels, "requests", ""));
+        assertEquals("everyone", Js.str(levels, "party", ""), "what everybody could do until now");
+        assertEquals("friends", Js.str(levels, "online", ""));
+    }
+
     // ------------------------------------------------------------------ status text
 
     @Test
@@ -277,7 +330,8 @@ class FriendRulesTest {
         long now = System.currentTimeMillis();
         game.ok("{'op':'presence.afk','afk':true}");
         Presence p = last(toby);
-        assertTrue(p.afk >= now && p.afk <= System.currentTimeMillis() && p.mode.equals("away") && p.state == Presence.State.SINGLEPLAYER, p.json().toString());
+        assertTrue(p.afk >= now && p.afk <= System.currentTimeMillis() && p.mode.equals("away") && p.state == Presence.State.SINGLEPLAYER,
+                p.json().toString());
         TestPlayer other = login(MAX);
         assertEquals(0, last(toby).afk, "the player started another game");
         other.ok("{'op':'presence.afk','afk':true}");
