@@ -35,6 +35,8 @@ Die Datei gehört in kein Diagnosepaket und ihr Inhalt in kein Log.
    über die Datei umbenennen.
 5. Die Sperrdatei löschen, wenn noch der eigene Wert darin steht.
 
+Würde die Datei größer als 1 MB, wird die Änderung abgelehnt und der Spieler erfährt es. Sie wartet nicht.
+
 Klappt die Sperre nicht, bleibt die Änderung im Speicher und wird später erneut versucht. Ohne Sperre schreibt niemand. Fremde Änderungen erkennt man an
 Änderungszeit und Größe. Sperren des Betriebssystems benutzen wir nicht, weil Java und Rust sie nicht überall gegenseitig sehen.
 

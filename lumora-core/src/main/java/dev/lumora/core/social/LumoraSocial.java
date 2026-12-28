@@ -65,8 +65,6 @@ public final class LumoraSocial {
     private volatile String openConversation;
     /** The open view, null while closed. */
     private SocialView view;
-    /** Where the view that opens next goes. */
-    private Consumer<SocialView> first;
     private final Set<String> knownInvites = new HashSet<>();
     private final SharedStatuses statuses = new SharedStatuses();
     private final ServerPlayers serverPlayers = new ServerPlayers();
@@ -76,7 +74,9 @@ public final class LumoraSocial {
     /** The player was told that notes cannot be saved. */
     private volatile boolean notesHinted;
     private volatile int notesFailed;
-    private boolean notesDeleted;
+    /** The account was deleted: its notes go, and nothing writes them again. */
+    private boolean forgetting;
+    private volatile boolean notesDeleted;
     private volatile EmojiRegistry emojis;
     private boolean emojisAsked;
 
@@ -166,7 +166,7 @@ public final class LumoraSocial {
 
     /** Writes what changed and reads what the launcher wrote, in the background; does nothing while that is running. */
     void saveNotes() {
-        if (notes == null || !notesRunning.compareAndSet(false, true)) {
+        if (notes == null || forgetting || !notesRunning.compareAndSet(false, true)) {
             return;
         }
         try {
@@ -177,8 +177,11 @@ public final class LumoraSocial {
                 } finally {
                     notesRunning.set(false);
                 }
-                notesFailed = r == LocalNotes.Result.OK ? 0 : notesFailed + 1;
-                if (r == LocalNotes.Result.OK) {
+                boolean full = r == LocalNotes.Result.FULL;
+                notesFailed = r == LocalNotes.Result.OK || full ? 0 : notesFailed + 1;
+                if (full) { // every time: what the player wrote is not there
+                    core.taskService().onClientThread(() -> show("Lumora Social", texts.text("notes.full"), NotificationType.WARNING));
+                } else if (r == LocalNotes.Result.OK) {
                     notesHinted = false;
                 } else if (!notesHinted && (r == LocalNotes.Result.READ_ONLY || notesFailed >= NOTES_HINT)) {
                     notesHinted = true;
@@ -271,7 +274,12 @@ public final class LumoraSocial {
 
     /** A new view for a screen; views of the core are guarded like those of addons. */
     public AddonView newView() {
-        SocialView v = new SocialView(this, platform.views());
+        return newView(null);
+    }
+
+    /** @param first where the view goes when it is drawn for the first time, or null */
+    private AddonView newView(Consumer<SocialView> first) {
+        SocialView v = new SocialView(this, platform.views(), first);
         AddonView guarded = core.views().guarded("Lumora Social", v);
         v.shownAs(guarded);
         return guarded;
@@ -287,14 +295,7 @@ public final class LumoraSocial {
     /** The view is drawn for the first time. */
     void showing(SocialView v) {
         view = v;
-        Consumer<SocialView> place = first;
-        first = null;
-        if (place != null && client != null) {
-            place.accept(v);
-        }
-        if (!notesDeleted) {
-            saveNotes(); // what the launcher wrote since the last time
-        }
+        saveNotes(); // what the launcher wrote since the last time
     }
 
     void closed(SocialView v) {
@@ -337,8 +338,7 @@ public final class LumoraSocial {
         if (view != null) {
             place.accept(view);
         } else {
-            first = place;
-            open();
+            platform.views().show(newView(place));
         }
     }
 
@@ -381,7 +381,9 @@ public final class LumoraSocial {
             client.setPresence(presenceNow());
             serverPlayers.refresh(platform.world());
             // what the launcher writes meanwhile shows in the open view
-            if (notes != null && !notesDeleted && (notes.unsaved() || view != null && ticks % 40 == 0)) {
+            if (forgetting) {
+                forgetNotes(); // again if the launcher had the file
+            } else if (notes != null && (notes.unsaved() || view != null && ticks % 40 == 0)) {
                 saveNotes();
             }
         }
@@ -495,9 +497,23 @@ public final class LumoraSocial {
 
     /** The account is gone for good: so are the notes about its friends on this computer. */
     private void forgetNotes() {
-        if (notes != null && !notesDeleted) {
-            notesDeleted = true;
-            core.taskService().io().execute(notes::delete);
+        if (notes == null || notesDeleted) {
+            return;
+        }
+        forgetting = true;
+        if (!notesRunning.compareAndSet(false, true)) {
+            return; // the next second
+        }
+        try {
+            core.taskService().io().execute(() -> {
+                try {
+                    notesDeleted = notes.delete();
+                } finally {
+                    notesRunning.set(false);
+                }
+            });
+        } catch (RejectedExecutionException ended) {
+            notesRunning.set(false); // the game closes
         }
     }
 
@@ -516,7 +532,7 @@ public final class LumoraSocial {
 
     public void stop() {
         if (client != null) {
-            if (notes != null && notes.unsaved() && !notesDeleted) {
+            if (notes != null && notes.unsaved()) {
                 saveNotes(); // the queue for files is finished before the game ends
             }
             client.close();

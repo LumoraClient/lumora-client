@@ -24,6 +24,10 @@ import java.util.Set;
 final class FriendsPane {
     static final int ROW = 22;
     private static final int NO_FOLDER = -1;
+    /** No part of the list: the friend was chosen elsewhere. */
+    private static final int ANYWHERE = Integer.MIN_VALUE;
+    /** How fast the list moves while a friend is held at its edge, in pixels per second. */
+    private static final int EDGE_SPEED = 140;
     private static final int DRAG_FROM = 4;
     private static final long DOUBLE_CLICK_MS = 400;
     private static final long NOTES_MS = 1000;
@@ -39,17 +43,17 @@ final class FriendsPane {
     /** Folder being named: 0 for a new one. */
     private int naming = NO_FOLDER;
     private List<FriendRows.Row> rows = List.of();
-    // what the rows were made of
-    private long rowsRevision = -1;
-    private long rowsMinute;
+    // what the rows were made of; 0: make them again
+    private int rowsMade;
     private String rowsSearch = "";
-    private LocalNotes.View rowsNotes;
-    private Set<String> rowsHere;
-    private boolean stale = true;
     private double scroll;
     private int listX, listY, listW, listH;
     /** The chosen friend, null for none. */
     private String selected;
+    /** Where in the list he was chosen: a friend can be in several parts. */
+    private int selectedPart = ANYWHERE;
+    /** His row, -1 for none. */
+    private int selectedRow = -1;
     private String lastClicked;
     private long lastClickAt;
     private long notesAt;
@@ -57,6 +61,7 @@ final class FriendsPane {
     private FriendRows.Row pressed;
     private double pressX, pressY;
     private boolean dragging;
+    private long draggedAt;
     private final Runnable clickList = this::clickList;
 
     FriendsPane(SocialUi ui, SocialView view, FriendActions actions, FriendDetails details) {
@@ -72,14 +77,32 @@ final class FriendsPane {
 
     /** Shows a player, also one who is no friend. */
     void select(String uuid, String name) {
+        select(uuid, name, ANYWHERE);
+    }
+
+    private void select(String uuid, String name, int part) {
         ui.focus(null); // saves a note being written about the one before
         selected = uuid;
+        selectedPart = part;
+        selectedRow = row(false);
         details.show(uuid, name);
     }
 
-    /** Another language, other folders: the rows have to be made again. */
-    void refresh() {
-        stale = true;
+    /** The row of the chosen player: where he was chosen, else the first one; -1 for none. */
+    private int row(boolean ownOrder) {
+        int first = -1;
+        for (int i = 0; i < rows.size(); i++) {
+            FriendRows.Row r = rows.get(i);
+            // "on this server" repeats friends of the other parts and has no order of its own
+            if (r.heading() || !r.uuid().equals(selected) || ownOrder && r.part == FriendRows.HERE) {
+                continue;
+            }
+            if (r.part == selectedPart) {
+                return i;
+            }
+            first = first < 0 ? i : first;
+        }
+        return first;
     }
 
     void render(HudGraphics g, SocialClient c, int x, int y, int w, int h) {
@@ -89,41 +112,27 @@ final class FriendsPane {
         int dw = w - sideW - 6;
         g.card(dx, y, dw, h, 4, SocialUi.SURFACE, SocialUi.BORDER);
         if (selected == null) {
-            String s = SocialUi.fit(g, c.status() == SocialClient.Status.ONLINE ? ui.t("friends.choose") : ui.t("chat.offline"), dw - 12,
-                    false);
-            g.text(s, dx + (dw - g.textWidth(s)) / 2, y + h / 2 - 4, SocialUi.MUTED, false);
+            ui.centered(g, c.status() == SocialClient.Status.ONLINE ? ui.t("friends.choose") : ui.t("chat.offline"), dx + 6,
+                    y + h / 2 - 4, dw - 12, SocialUi.MUTED);
         } else {
             details.render(g, c, dx + 1, y + 1, dw - 2, h - 2, true);
         }
     }
 
     private void rebuild(SocialClient c) {
-        LocalNotes notes = ui.social.notes();
-        LocalNotes.View v = notes == null ? LocalNotes.View.EMPTY : notes.view();
-        Set<String> here = ui.social.serverPlayers().uuids();
-        long revision = c.revision();
-        long minute = System.currentTimeMillis() / 60_000;
-        if (!stale && revision == rowsRevision && minute == rowsMinute && v == rowsNotes && here == rowsHere
-                && search.text.compareTo(rowsText) == 0) {
+        if (rowsMade == ui.state() && rowsSearch.equals(search.value())) {
             return;
         }
-        stale = false;
-        rowsRevision = revision;
-        rowsMinute = minute;
-        rowsNotes = v;
-        rowsHere = here;
+        rowsMade = ui.state();
         rowsSearch = search.value();
-        rowsText.setLength(0);
-        rowsText.append(rowsSearch);
+        Set<String> here = ui.social.serverPlayers().uuids();
         String me = c.self().uuid;
         FriendMetas metas = c.metas();
-        rows = FriendRows.build(new FriendRows.Source(c.requests(), c.friends(), metas, v, rowsSearch, closed, here::contains,
+        rows = FriendRows.build(new FriendRows.Source(c.requests(), c.friends(), metas, ui.notes, rowsSearch, closed, here::contains,
                 u -> c.unread(dev.lumora.social.Conv.dm(me, u)), ui::friendLine, this::title));
+        selectedRow = row(false);
         notesAt = 0;
     }
-
-    /** The search the rows were made for, to compare without making a string in every frame. */
-    private final StringBuilder rowsText = new StringBuilder();
 
     private String title(int part) {
         return switch (part) {
@@ -163,12 +172,15 @@ final class FriendsPane {
         listW = w - 2;
         listH = y + h - 1 - top;
         if (rows.isEmpty()) {
-            boolean none = search.text.length() == 0;
+            boolean none = search.isEmpty();
             ui.paragraph(g, none ? c.friends().isEmpty() ? ui.t("friends.none") : "" : ui.t("friends.not_found"), x + 6, top + 4, w - 12,
                     SocialUi.MUTED);
             return;
         }
         int maxScroll = Math.max(0, rows.size() * ROW - listH);
+        if (dragging) {
+            scrollAtEdge();
+        }
         scroll = Math.max(0, Math.min(maxScroll, scroll));
         ui.clip(g, listX, listY, listX + listW, listY + listH);
         ui.hit(listX, listY, listX + listW, listY + listH, clickList);
@@ -180,9 +192,9 @@ final class FriendsPane {
             if (r.heading()) {
                 heading(g, r, yy);
             } else if (r.request != null) {
-                request(g, c, r, yy);
+                request(g, c, r, i, yy);
             } else {
-                friend(g, r, yy);
+                friend(g, r, i, yy);
             }
         }
         if (dragging) {
@@ -225,20 +237,20 @@ final class FriendsPane {
             g.roundedRect(tx, y + 11, 4, 4, 2, 0xFF000000 | r.color);
             tx += 7;
         }
-        r.cut(g, listX + listW - tx - 26, true);
+        r.cut(g, ui, listX + listW - tx - 26, true);
         SocialUi.small(g, r.shownTitle, tx, y + 10, SocialUi.MUTED);
-        SocialUi.small(g, r.line, listX + listW - 5 - SocialUi.smallWidth(g, r.line), y + 10, SocialUi.DIM);
+        SocialUi.small(g, r.line, listX + listW - 5 - r.lineWidth, y + 10, SocialUi.DIM);
     }
 
-    private void request(HudGraphics g, SocialClient c, FriendRows.Row r, int y) {
+    private void request(HudGraphics g, SocialClient c, FriendRows.Row r, int index, int y) {
         boolean incoming = r.request.incoming;
         String uuid = r.request.profile.uuid;
-        background(g, uuid, y);
+        background(g, index, y);
         Faces.draw(g, uuid, r.title, listX + 4, y + 3, 16);
         int textW = listW - 26 - (incoming ? 32 : 18);
-        g.text(SocialUi.fit(g, r.title, textW, false), listX + 24, y + 3, SocialUi.TEXT, false);
-        SocialUi.small(g, SocialUi.fit(g, incoming ? ui.t("request.incoming") : ui.t("request.outgoing"), textW, true),
-                listX + 24, y + 13, incoming ? LumoraTheme.accentHover() : SocialUi.MUTED);
+        ui.text(g, r.title, listX + 24, y + 3, textW, SocialUi.TEXT);
+        ui.small(g, incoming ? ui.t("request.incoming") : ui.t("request.outgoing"), listX + 24, y + 13, textW,
+                incoming ? LumoraTheme.accentHover() : SocialUi.MUTED);
         int bx = listX + listW - 17;
         ui.button(g, bx, y + 5, 12, 12, "✖", 0x55F2555A, SocialUi.FAIL, () -> ui.run(c.declineFriend(uuid), null));
         if (incoming) {
@@ -246,25 +258,25 @@ final class FriendsPane {
         }
     }
 
-    private void background(HudGraphics g, String uuid, int y) {
-        boolean chosen = uuid.equals(selected);
+    private void background(HudGraphics g, int index, int y) {
+        boolean chosen = index == selectedRow;
         if (chosen || ui.over(listX, y, listW, ROW)) {
             g.roundedRect(listX + 1, y + 1, listW - 3, ROW - 2, 3, chosen ? SocialUi.SELECTED : 0x6616213A);
         }
     }
 
-    private void friend(HudGraphics g, FriendRows.Row r, int y) {
+    private void friend(HudGraphics g, FriendRows.Row r, int index, int y) {
         Friend f = r.friend;
         boolean online = f.presence.online();
-        background(g, f.profile.uuid, y);
+        background(g, index, y);
         if (r.color != 0) {
             g.fill(listX + 1, y + 4, listX + 3, y + ROW - 4, 0xFF000000 | r.color);
         }
         Faces.draw(g, f.profile.uuid, f.profile.name, listX + 5, y + 3, 16);
-        SocialUi.dot(g, f.presence, listX + 18, y + 16, f.profile.uuid.equals(selected) ? SocialUi.SELECTED : SocialUi.SURFACE);
+        SocialUi.dot(g, f.presence, listX + 18, y + 16, index == selectedRow ? SocialUi.SELECTED : SocialUi.SURFACE);
         int right = listX + listW - 5;
         if (r.unread > 0) {
-            SocialUi.badge(g, r.unread, right, y + 6);
+            ui.badge(g, r.unread, right, y + 6);
             right -= 16;
         }
         StatusText s = f.statusText;
@@ -272,7 +284,7 @@ final class FriendsPane {
             right -= 13;
         }
         int textX = listX + 25;
-        r.cut(g, right - textX, false);
+        r.cut(g, ui, right - textX, false);
         g.text(r.shownTitle, textX, y + 3, online ? SocialUi.TEXT : SocialUi.MUTED, false);
         if (f.profile.rank.shown()) {
             g.text(Ranks.symbol(f.profile.rank), textX + r.titleWidth + 3, y + 3, 0xFF000000 | f.profile.rank.color, false);
@@ -282,12 +294,17 @@ final class FriendsPane {
 
     // ------------------------------------------------------------------ input
 
-    private FriendRows.Row at(double x, double y) {
+    private int index(double x, double y) {
         if (x < listX || x >= listX + listW || y < listY || y >= listY + listH) {
-            return null;
+            return -1;
         }
         int i = (int) (y - listY + (int) scroll) / ROW;
-        return i >= 0 && i < rows.size() ? rows.get(i) : null;
+        return i < rows.size() ? i : -1;
+    }
+
+    private FriendRows.Row at(double x, double y) {
+        int i = index(x, y);
+        return i < 0 ? null : rows.get(i);
     }
 
     private void clickList() {
@@ -301,12 +318,12 @@ final class FriendsPane {
             }
             return;
         }
-        String uuid = r.friend != null ? r.friend.profile.uuid : r.request.profile.uuid;
+        String uuid = r.uuid();
         long now = System.currentTimeMillis();
         boolean twice = uuid.equals(lastClicked) && now - lastClickAt < DOUBLE_CLICK_MS;
         lastClicked = twice ? null : uuid;
         lastClickAt = now;
-        select(uuid, r.title);
+        select(uuid, r.title, r.part);
         if (r.friend != null) {
             if (twice) {
                 view.chat(uuid);
@@ -322,7 +339,7 @@ final class FriendsPane {
         if (!closed.remove(part)) {
             closed.add(part);
         }
-        stale = true;
+        rowsMade = 0;
     }
 
     /** The right mouse button. */
@@ -332,7 +349,7 @@ final class FriendsPane {
             return;
         }
         if (r.friend != null) {
-            select(r.friend.profile.uuid, r.title);
+            select(r.friend.profile.uuid, r.title, r.part);
             actions.menu(r.friend);
         } else if (r.heading() && r.part > 0) {
             folderMenu(r.part);
@@ -366,7 +383,7 @@ final class FriendsPane {
                         ui.social.nameFolder(id, "");
                     }
                 }))));
-        ui.menu = m;
+        ui.open(m);
     }
 
     /** Changes the places of two folders; folders from before with the same place get new ones. */
@@ -402,7 +419,6 @@ final class FriendsPane {
         }
         if (id > 0) {
             ui.social.nameFolder(id, name);
-            stale = true;
             return;
         }
         SocialClient c = ui.social.client();
@@ -435,14 +451,32 @@ final class FriendsPane {
         }
         if (!dragging && Math.abs(x - pressX) + Math.abs(y - pressY) >= DRAG_FROM) {
             dragging = true;
+            draggedAt = System.nanoTime();
         }
-        if (dragging) {
-            if (y < listY + 10) {
-                scroll -= 6;
-            } else if (y > listY + listH - 10) {
-                scroll += 6;
-            }
+    }
+
+    /** Moves the list while a friend is held at its upper or lower edge, also when the mouse rests there. */
+    private void scrollAtEdge() {
+        long now = System.nanoTime();
+        double seconds = Math.min(0.1, (now - draggedAt) / 1e9);
+        draggedAt = now;
+        if (ui.my < listY + 10) {
+            scroll -= EDGE_SPEED * seconds;
+        } else if (ui.my > listY + listH - 10) {
+            scroll += EDGE_SPEED * seconds;
         }
+    }
+
+    /** Another part of the view opens: the friend stays where he is. */
+    void stopDragging() {
+        lastClicked = null;
+        pressed = null;
+        dragging = false;
+    }
+
+    /** Whether the dragged friend can go to the part of this row. */
+    private static boolean droppable(FriendRows.Row to) {
+        return to != null && to.part != FriendRows.HERE && to.part != FriendRows.REQUESTS;
     }
 
     void released(double x, double y) {
@@ -454,7 +488,7 @@ final class FriendsPane {
             return;
         }
         FriendRows.Row to = at(x, y);
-        if (to == null || to.request != null || to.part == FriendRows.HERE || to.part == FriendRows.REQUESTS) {
+        if (!droppable(to)) {
             return;
         }
         String uuid = from.friend.profile.uuid;
@@ -477,15 +511,16 @@ final class FriendsPane {
     }
 
     private void dropMark(HudGraphics g) {
-        FriendRows.Row to = at(ui.mx, ui.my);
+        int i = index(ui.mx, ui.my);
+        FriendRows.Row to = i < 0 ? null : rows.get(i);
         if (pressed != null) {
-            g.roundedRect(ui.mx + 6, ui.my - 6, g.textWidth(pressed.title) + 8, 12, 3, 0xE01F3048);
-            g.text(pressed.title, ui.mx + 10, ui.my - 4, SocialUi.TEXT, false);
+            SocialUi.Cut name = ui.cut(g, pressed.title, listW, false);
+            g.roundedRect(ui.mx + 6, ui.my - 6, name.width + 8, 12, 3, 0xE01F3048);
+            g.text(name.text, ui.mx + 10, ui.my - 4, SocialUi.TEXT, false);
         }
-        if (to == null || pressed == null || to.request != null || to.part == FriendRows.HERE) {
+        if (pressed == null || !droppable(to)) {
             return;
         }
-        int i = rows.indexOf(to);
         int y = listY - (int) scroll + i * ROW;
         if (to.part != pressed.part) {
             while (i > 0 && !rows.get(i).heading()) {
@@ -511,16 +546,16 @@ final class FriendsPane {
         if (ui.editing() && !ui.focused(search)) {
             return false;
         }
-        if (key == Keys.ENTER && ui.focused(search)) {
+        if (SocialUi.enter(key) && ui.focused(search)) {
             for (FriendRows.Row r : rows) {
                 if (r.friend != null) {
-                    select(r.friend.profile.uuid, r.title);
+                    select(r.friend.profile.uuid, r.title, r.part);
                     break;
                 }
             }
             return true;
         }
-        if (key == Keys.ENTER && selected != null && ui.social.client().friend(selected) != null) {
+        if (SocialUi.enter(key) && selected != null && ui.social.client().friend(selected) != null) {
             view.chat(selected);
             return true;
         }
@@ -528,13 +563,7 @@ final class FriendsPane {
             return false;
         }
         int step = key == Keys.UP ? -1 : 1;
-        int at = -1;
-        for (int i = 0; i < rows.size() && at < 0; i++) {
-            Friend f = rows.get(i).friend;
-            if (f != null && f.profile.uuid.equals(selected)) {
-                at = i;
-            }
-        }
+        int at = row(ctrl);
         int to = at < 0 ? step > 0 ? 0 : rows.size() - 1 : at + step;
         while (to >= 0 && to < rows.size() && rows.get(to).friend == null) {
             to += step;
@@ -544,12 +573,12 @@ final class FriendsPane {
         }
         FriendRows.Row row = rows.get(to);
         if (ctrl && at >= 0) {
-            if (row.part == rows.get(at).part && row.part != FriendRows.HERE && ui.social.client().can("friend.meta")) {
+            if (row.part == rows.get(at).part && row.part != FriendRows.FOUND && ui.social.client().can("friend.meta")) {
                 actions.order(selected, step < 0 ? row.friend.profile.uuid : after(row));
             }
             return true;
         }
-        select(row.friend.profile.uuid, row.title);
+        select(row.friend.profile.uuid, row.title, row.part);
         if (to * ROW < scroll) {
             scroll = to * ROW;
         } else if ((to + 1) * ROW > scroll + listH) {
@@ -565,7 +594,7 @@ final class FriendsPane {
 
     /** Escape: true if there was something to end here. */
     boolean back() {
-        if (search.text.length() > 0) {
+        if (!search.isEmpty()) {
             search.clear();
             return true;
         }
@@ -574,6 +603,16 @@ final class FriendsPane {
 
     List<FriendRows.Row> rows() {
         return rows;
+    }
+
+    /** The row the keyboard is on, -1 for none. */
+    int selectedRow() {
+        return selectedRow;
+    }
+
+    /** A friend is being moved. */
+    boolean dragging() {
+        return dragging;
     }
 
     String selected() {

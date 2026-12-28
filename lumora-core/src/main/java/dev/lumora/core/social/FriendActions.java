@@ -71,6 +71,14 @@ final class FriendActions {
             }
             return;
         }
+        if (to == FriendRows.OTHERS && from == FriendRows.PINNED) {
+            pin(uuid); // out of the part he was dragged from
+            return;
+        }
+        if (to == FriendRows.OTHERS && from == FriendRows.FAVORITES) {
+            favorite(uuid);
+            return;
+        }
         if (to < 0) {
             return;
         }
@@ -112,7 +120,7 @@ final class FriendActions {
 
     private PopupMenu open() {
         PopupMenu m = new PopupMenu((int) ui.clickX, (int) ui.clickY);
-        ui.menu = m;
+        ui.open(m);
         return m;
     }
 

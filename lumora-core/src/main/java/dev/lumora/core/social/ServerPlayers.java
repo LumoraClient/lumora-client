@@ -27,12 +27,15 @@ public final class ServerPlayers {
 
     /** Client thread; reads the game again if the last time is a second ago. */
     public void refresh(WorldAccess world) {
-        long now = System.nanoTime();
-        if (read && now - readAt < READ_NS) {
-            return;
+        if (!read || System.nanoTime() - readAt >= READ_NS) {
+            read(world);
         }
+    }
+
+    /** Reads the game now. */
+    void read(WorldAccess world) {
         read = true;
-        readAt = now;
+        readAt = System.nanoTime();
         Set<UUID> all = new LinkedHashSet<>();
         Set<String> tab = new HashSet<>();
         if (world != null) {
@@ -53,12 +56,6 @@ public final class ServerPlayers {
             uuids = tab;
         }
         players = new ArrayList<>(all);
-    }
-
-    void clear() {
-        read = false;
-        uuids = Set.of();
-        players = List.of();
     }
 
     /** The players in the tab list (UUIDs without dashes); the same set until somebody comes or goes. */

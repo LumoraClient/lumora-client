@@ -25,21 +25,59 @@ import java.util.List;
  */
 final class FriendDetails {
     private static final int LINE = 16;
+    /** After a failed question to the server; doubled each time. */
+    private static final long RETRY_MS = 5_000;
+    private static final long RETRY_MAX_MS = 5 * 60_000;
+
+    /** What is drawn, made again only after a change. */
+    private static final class Shown {
+        Friend friend;
+        Profile profile;
+        Presence presence;
+        int color;
+        /** Where he is, null for nothing to say. */
+        String line;
+        /** When he was online last, or null. */
+        String seen;
+        StatusText status;
+        boolean here;
+        FriendMeta meta;
+        LocalNotes.Entry note;
+        String conv;
+        boolean muted;
+        String since;
+        List<Group> common;
+        List<Named> folders;
+        boolean blocked;
+        PlayerCard.Request request;
+        // what the second click of a button is asked about
+        String removing;
+        String blocking;
+    }
+
+    private record Named(String name, int color) {
+    }
 
     private final SocialUi ui;
     private final SocialView view;
     private final FriendActions actions;
-    private final TextInput note = new TextInput(Rules.NOTE_MAX);
+    private final TextInput note = new TextInput(Rules.NOTE_MAX, true);
     private final TextInput tag = new TextInput(Rules.TAG_MAX);
     private String uuid;
     private String name = "";
     /** What the server told about the player, null until it answered. */
     private volatile PlayerCard card;
+    // when to ask for it: again after a new login and after a failure
+    private int askedLogin;
+    private volatile boolean asking;
+    private volatile boolean failed;
+    private long askedAt;
+    private long wait;
     private double scroll;
     private int x1, y1, x2, y2;
-    // groups with this player, looked up again only after a change
-    private long groupsRevision = -1;
-    private List<Group> common = List.of();
+    private Shown shown;
+    private int shownMade;
+    private PlayerCard shownCard;
 
     FriendDetails(SocialUi ui, SocialView view, FriendActions actions) {
         this.ui = ui;
@@ -62,23 +100,50 @@ final class FriendDetails {
         name = playerName;
         scroll = 0;
         card = null;
-        groupsRevision = -1;
-        SocialClient c = ui.social.client();
-        if (c.status() == SocialClient.Status.ONLINE) {
-            c.playerCard(player).thenAccept(got -> {
-                if (player.equals(uuid)) {
-                    card = got;
-                }
-            }).exceptionally(e -> null); // the friend data is enough
-        }
+        shown = null;
+        askedLogin = 0;
+        asking = false;
+        failed = false;
+        wait = RETRY_MS;
     }
 
+    /** Asks the server about the player, once per login and once more after a while if that failed. */
+    private void ask(SocialClient c) {
+        long now = System.currentTimeMillis();
+        if (asking || askedLogin == c.logins() && !(failed && now - askedAt >= wait) || c.status() != SocialClient.Status.ONLINE) {
+            return;
+        }
+        if (askedLogin != c.logins()) {
+            wait = RETRY_MS;
+        } else {
+            wait = Math.min(RETRY_MAX_MS, wait * 2);
+        }
+        askedLogin = c.logins();
+        askedAt = now;
+        asking = true;
+        failed = false;
+        String player = uuid;
+        c.playerCard(player).whenComplete((got, e) -> {
+            if (!player.equals(uuid)) {
+                return;
+            }
+            if (e == null) {
+                card = got;
+            } else {
+                failed = true; // the friend data is enough until then
+            }
+            asking = false;
+        });
+    }
+
+    /** Only what was typed: opening a note to read it changes nothing. */
     private void saveNote() {
         LocalNotes n = ui.social.notes();
-        if (n != null && uuid != null && !note.value().equals(n.view().friend(uuid).note())) {
+        if (n != null && uuid != null && note.edited) {
             n.setNote(uuid, note.value());
             ui.social.saveNotes();
         }
+        note.clear();
     }
 
     private void addTag() {
@@ -101,70 +166,111 @@ final class FriendDetails {
         ui.social.saveNotes();
     }
 
+    private Shown make(SocialClient c, PlayerCard k) {
+        Shown s = new Shown();
+        long now = System.currentTimeMillis();
+        String player = uuid;
+        Friend f = c.friend(player);
+        s.friend = f;
+        s.profile = f != null ? f.profile : k != null && k.name != null && !k.name.isEmpty() ? new Profile(player, k.name, k.rank)
+                : new Profile(player, name);
+        s.presence = f != null ? f.presence : k != null && k.presence != null ? k.presence : Presence.OFFLINE;
+        s.color = SocialUi.presenceColor(s.presence);
+        s.line = f != null || s.presence.online() ? ui.presenceText(s.presence) : null;
+        long seen = f != null ? f.lastSeen : k != null ? k.lastSeen : 0;
+        s.seen = !s.presence.online() && seen > 0 ? ui.t("presence.seen", ui.ago(seen, now)) : null;
+        StatusText t = f != null ? f.statusText : k != null ? k.statusText : null;
+        s.status = t != null && t.visible(now) ? t : null;
+        s.here = ui.social.serverPlayers().contains(player);
+        s.blocked = c.isBlocked(player);
+        s.request = request(c);
+        s.removing = "unfriend:" + player;
+        s.blocking = "block:" + player;
+        if (f == null) {
+            return s;
+        }
+        s.meta = c.metas().of(player);
+        s.note = ui.notes.friend(player);
+        s.conv = Conv.dm(c.self().uuid, player);
+        ConversationInfo ci = c.conversation(s.conv);
+        s.muted = ci != null && ci.muted;
+        s.since = ui.date(f.since);
+        s.common = c.groups().stream().filter(gr -> gr.member(player) != null).toList();
+        s.folders = new ArrayList<>();
+        for (int id : s.meta.folders) {
+            Folder folder = c.metas().folder(id);
+            if (folder != null) {
+                s.folders.add(new Named(actions.folderName(id), folder.color == 0 ? SocialUi.MUTED : 0xFF000000 | folder.color));
+            }
+        }
+        return s;
+    }
+
     void render(HudGraphics g, SocialClient c, int x, int y, int w, int h, boolean chatButton) {
+        ask(c);
         x1 = x;
         y1 = y;
         x2 = x + w;
         y2 = y + h;
-        Friend f = c.friend(uuid);
         PlayerCard k = card;
-        Profile p = f != null ? f.profile : k != null && k.name != null && !k.name.isEmpty() ? new Profile(uuid, k.name, k.rank)
-                : new Profile(uuid, name);
-        Presence presence = f != null ? f.presence : k != null && k.presence != null ? k.presence : Presence.OFFLINE;
+        if (shown == null || shownMade != ui.state() || shownCard != k) {
+            shownMade = ui.state();
+            shownCard = k;
+            shown = make(c, k);
+        }
+        Shown d = shown;
+        Friend f = d.friend;
+        Profile p = d.profile;
         ui.clip(g, x, y, x + w, y + h);
         int yy = y - (int) scroll;
         int start = yy;
         g.fill(x, yy, x + w, yy + 18, (0xAA << 24) | Rules.nameColor(uuid));
         g.roundedRect(x + 6, yy + 6, 26, 26, 3, SocialUi.SURFACE);
         Faces.draw(g, uuid, p.name, x + 7, yy + 7, 24);
-        SocialUi.name(g, p, "", x + 36, yy + 21, w - 40, SocialUi.TEXT);
+        ui.name(g, p, x + 36, yy + 21, w - 40, SocialUi.TEXT);
         yy += 35;
-        int pc = SocialUi.presenceColor(presence);
-        long now = System.currentTimeMillis();
-        if (f != null || presence.online()) {
-            g.fill(x + 6, yy + 2, x + 9, yy + 5, pc);
-            SocialUi.small(g, SocialUi.fit(g, ui.presenceText(presence), w - 18, true), x + 12, yy + 1, pc);
+        if (d.line != null) {
+            g.fill(x + 6, yy + 2, x + 9, yy + 5, d.color);
+            ui.small(g, d.line, x + 12, yy + 1, w - 18, d.color);
             yy += 10;
         }
-        long seen = f != null ? f.lastSeen : k != null ? k.lastSeen : 0;
-        if (!presence.online() && seen > 0) {
-            SocialUi.small(g, SocialUi.fit(g, ui.t("presence.seen", ui.ago(seen, now)), w - 12, true), x + 6, yy + 1, SocialUi.MUTED);
+        if (d.seen != null) {
+            ui.small(g, d.seen, x + 6, yy + 1, w - 12, SocialUi.MUTED);
             yy += 10;
         }
-        StatusText s = f != null ? f.statusText : k != null ? k.statusText : null;
-        if (s != null && s.visible(now)) {
+        StatusText s = d.status;
+        if (s != null) {
             int tx = x + 6;
             if (ui.emoji(g, s.emoji, tx, yy, 10)) {
                 tx += 13;
             }
             yy = Math.max(s.emoji.isEmpty() ? yy : yy + 10, ui.paragraph(g, s.text, tx, yy + 2, x + w - 6 - tx, SocialUi.TEXT)) + 2;
         }
-        if (ui.social.serverPlayers().contains(uuid)) {
-            SocialUi.small(g, SocialUi.fit(g, ui.t("friend.here"), w - 12, true), x + 6, yy + 1, SocialUi.MUTED);
+        if (d.here) {
+            ui.small(g, ui.t("friend.here"), x + 6, yy + 1, w - 12, SocialUi.MUTED);
             yy += 10;
         }
         yy += 2;
-        yy = f != null ? friend(g, c, f, x, yy, w, chatButton) : stranger(g, c, k, p, x, yy, w);
+        yy = f != null ? friend(g, c, d, x, yy, w, chatButton) : stranger(g, c, k, d, x, yy, w);
         if (k != null && !k.mutual.isEmpty()) {
             yy = SocialUi.section(g, ui.t("friend.mutual"), x, yy);
             for (Profile m : k.mutual) {
-                if (yy > y2) {
-                    yy += LINE * (k.mutual.size() - k.mutual.indexOf(m));
-                    break;
+                if (yy <= y2 && yy + LINE >= y1) {
+                    Faces.draw(g, m.uuid, m.name, x + 6, yy + 1, 12);
+                    ui.name(g, m, x + 22, yy + 3, w - 28, SocialUi.TEXT);
                 }
-                Faces.draw(g, m.uuid, m.name, x + 6, yy + 1, 12);
-                SocialUi.name(g, m, "", x + 22, yy + 3, w - 28, SocialUi.TEXT);
                 yy += LINE;
             }
         }
-        yy = foot(g, c, f, p, x, yy + 4, w);
+        yy = foot(g, c, d, x, yy + 4, w);
         int content = yy - start + 4;
         ui.unclip(g);
         scroll = Math.max(0, Math.min(Math.max(0, content - h), scroll));
     }
 
-    private int friend(HudGraphics g, SocialClient c, Friend f, int x, int yy, int w, boolean chatButton) {
+    private int friend(HudGraphics g, SocialClient c, Shown d, int x, int yy, int w, boolean chatButton) {
         String player = uuid;
+        Friend f = d.friend;
         int half = (w - 16) / 2;
         boolean party = f.presence.online();
         if (chatButton) {
@@ -180,32 +286,26 @@ final class FriendDetails {
             yy += 18;
         }
         if (c.can("friend.meta")) {
-            yy = sorting(g, c, x, yy, w);
+            yy = sorting(g, c, d, x, yy, w);
         }
-        LocalNotes n = ui.social.notes();
-        if (n != null) {
-            yy = notes(g, n.view().friend(player), x, yy, w);
+        if (ui.social.notes() != null) {
+            yy = notes(g, d.note, x, yy, w);
         }
-        String conv = Conv.dm(c.self().uuid, player);
-        ConversationInfo ci = c.conversation(conv);
-        boolean muted = ci != null && ci.muted;
+        String conv = d.conv;
+        boolean muted = d.muted;
         yy = SocialUi.section(g, ui.t("info.notifications"), x, yy);
         ui.button(g, x + 6, yy, w - 12, 13, muted ? ui.t("info.notifications.off") : ui.t("info.notifications.on"),
                 muted ? SocialUi.SURFACE_2 : SocialUi.SELECTED, muted ? SocialUi.WARN : SocialUi.TEXT,
                         () -> ui.run(c.setMuted(conv, !muted), null));
         yy += 17;
         yy = SocialUi.section(g, ui.t("info.friend.since"), x, yy);
-        SocialUi.small(g, ui.date(f.since), x + 6, yy, SocialUi.TEXT);
+        SocialUi.small(g, d.since, x + 6, yy, SocialUi.TEXT);
         yy += 11;
-        if (c.revision() != groupsRevision) {
-            groupsRevision = c.revision();
-            common = c.groups().stream().filter(gr -> gr.member(player) != null).toList();
-        }
-        if (!common.isEmpty()) {
+        if (!d.common.isEmpty()) {
             yy = SocialUi.section(g, ui.t("info.friend.groups"), x, yy);
-            for (Group gr : common) {
+            for (Group gr : d.common) {
                 SocialUi.groupTile(g, gr, x + 6, yy, 14);
-                g.text(SocialUi.fit(g, gr.name, w - 30, false), x + 24, yy + 3, SocialUi.TEXT, false);
+                ui.text(g, gr.name, x + 24, yy + 3, w - 30, SocialUi.TEXT);
                 ui.hit(x + 2, yy, x + w - 2, yy + 16, () -> view.select(gr.conv()));
                 yy += 17;
             }
@@ -214,9 +314,9 @@ final class FriendDetails {
     }
 
     /** Favorite, pinned, color and folders. */
-    private int sorting(HudGraphics g, SocialClient c, int x, int yy, int w) {
+    private int sorting(HudGraphics g, SocialClient c, Shown d, int x, int yy, int w) {
         String player = uuid;
-        FriendMeta m = c.metas().of(player);
+        FriendMeta m = d.meta;
         int half = (w - 16) / 2;
         ui.button(g, x + 6, yy, half, 13, m.favorite ? ui.t("friend.favorite.remove") : ui.t("friend.favorite.add"),
                 m.favorite ? SocialUi.SELECTED : SocialUi.SURFACE_2, SocialUi.TEXT, () -> actions.favorite(player));
@@ -237,13 +337,10 @@ final class FriendDetails {
             return yy;
         }
         yy = SocialUi.section(g, ui.t("info.folders"), x, yy);
-        for (int id : m.folders) {
-            Folder f = c.metas().folder(id);
-            if (f != null) {
-                g.roundedRect(x + 6, yy + 2, 4, 4, 2, f.color == 0 ? SocialUi.MUTED : 0xFF000000 | f.color);
-                SocialUi.small(g, SocialUi.fit(g, actions.folderName(id), w - 20, true), x + 13, yy + 1, SocialUi.TEXT);
-                yy += 9;
-            }
+        for (Named f : d.folders) {
+            g.roundedRect(x + 6, yy + 2, 4, 4, 2, f.color);
+            ui.small(g, f.name, x + 13, yy + 1, w - 20, SocialUi.TEXT);
+            yy += 9;
         }
         ui.button(g, x + 6, yy + 1, w - 12, 13, ui.t("friend.folders.choose"), SocialUi.SURFACE_2, SocialUi.TEXT,
                 () -> actions.folderMenu(player, name));
@@ -268,15 +365,15 @@ final class FriendDetails {
         yy = SocialUi.section(g, ui.t("friend.tags"), x, yy);
         int cx = x + 6;
         for (String t : e.tags()) {
-            String shown = SocialUi.fit(g, t, w - 24, true);
-            int tw = SocialUi.smallWidth(g, shown) + 13;
+            SocialUi.Cut cut = ui.cut(g, t, w - 24, true);
+            int tw = cut.smallWidth() + 13;
             if (cx > x + 6 && cx + tw > x + w - 6) {
                 cx = x + 6;
                 yy += 12;
             }
             boolean over = ui.over(cx, yy, tw, 10);
             g.roundedRect(cx, yy, tw, 10, 3, over ? SocialUi.SELECTED : SocialUi.SURFACE_2);
-            SocialUi.small(g, shown, cx + 4, yy + 2, SocialUi.TEXT);
+            SocialUi.small(g, cut.text, cx + 4, yy + 2, SocialUi.TEXT);
             SocialUi.small(g, "✖", cx + tw - 8, yy + 2, over ? SocialUi.FAIL : SocialUi.DIM);
             ui.hit(cx, yy, cx + tw, yy + 10, () -> removeTag(t));
             cx += tw + 3;
@@ -291,15 +388,16 @@ final class FriendDetails {
         return ui.paragraph(g, ui.t("friend.note.local"), x + 6, yy, w - 12, SocialUi.DIM) + 2;
     }
 
-    private int stranger(HudGraphics g, SocialClient c, PlayerCard k, Profile p, int x, int yy, int w) {
+    private int stranger(HudGraphics g, SocialClient c, PlayerCard k, Shown d, int x, int yy, int w) {
         String player = uuid;
-        if (c.isBlocked(player)) {
+        Profile p = d.profile;
+        if (d.blocked) {
             yy = ui.paragraph(g, ui.t("friend.is_blocked"), x + 6, yy, w - 12, SocialUi.MUTED) + 3;
             ui.button(g, x + 6, yy, w - 12, 13, ui.t("friend.unblock"), SocialUi.SURFACE_2, SocialUi.TEXT,
                     () -> ui.run(c.unblock(player), null));
             return yy + 17;
         }
-        PlayerCard.Request request = request(c);
+        PlayerCard.Request request = d.request;
         yy = ui.paragraph(g, k != null && !k.lumora && request == PlayerCard.Request.NONE ? ui.t("menu.reason.no_lumora")
                 : ui.t("info.friend.none"),
                 x + 6, yy, w - 12, SocialUi.MUTED) + 3;
@@ -329,8 +427,9 @@ final class FriendDetails {
     }
 
     /** What ends or limits the contact. */
-    private int foot(HudGraphics g, SocialClient c, Friend f, Profile p, int x, int yy, int w) {
+    private int foot(HudGraphics g, SocialClient c, Shown d, int x, int yy, int w) {
         String player = uuid;
+        Profile p = d.profile;
         if (c.privacy() != null) {
             ui.button(g, x + 6, yy, w - 12, 13, ui.t("privacy.for_player"), SocialUi.SURFACE_2, SocialUi.TEXT,
                     () -> actions.privacyMenu(player, p.name));
@@ -340,13 +439,13 @@ final class FriendDetails {
             ui.button(g, x + 6, yy, w - 12, 13, ui.t("report"), SocialUi.SURFACE_2, SocialUi.TEXT, () -> view.report(player, p.name));
             yy += 16;
         }
-        if (f != null) {
-            ui.danger(g, x + 6, yy, w - 12, 13, "unfriend:" + player, ui.t("friend.remove"), ui.t("info.friend.remove.confirm"),
+        if (d.friend != null) {
+            ui.danger(g, x + 6, yy, w - 12, 13, d.removing, ui.t("friend.remove"), ui.t("info.friend.remove.confirm"),
                     () -> ui.run(c.removeFriend(player), ui.t("removed", p.name)));
             yy += 16;
         }
-        if (!c.isBlocked(player)) {
-            ui.danger(g, x + 6, yy, w - 12, 13, "block:" + player, ui.t("friend.block"), ui.t("friend.block.sure"),
+        if (!d.blocked) {
+            ui.danger(g, x + 6, yy, w - 12, 13, d.blocking, ui.t("friend.block"), ui.t("friend.block.sure"),
                     () -> actions.block(player, p.name));
             yy += 16;
         }

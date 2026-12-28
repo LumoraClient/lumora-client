@@ -53,6 +53,8 @@ final class FriendRows {
         /** What fits into {@link #width} (cut once, not in every frame). */
         String shownTitle, shownLine;
         int titleWidth;
+        /** Width of {@link #line} in small. */
+        int lineWidth;
         private int width = -1;
 
         Row(int part, FriendRequest request, Friend friend, FriendMeta meta, String title, String line, int color, int unread,
@@ -76,16 +78,23 @@ final class FriendRows {
         }
 
         /** Cuts the texts to {@code max} pixels, if that has not been done yet. */
-        void cut(HudGraphics g, int max, boolean smallTitle) {
+        void cut(HudGraphics g, SocialUi ui, int max, boolean smallTitle) {
             if (width == max) {
                 return;
             }
             width = max;
             boolean ranked = friend != null && friend.profile.rank.shown();
             int symbol = ranked ? g.textWidth(Ranks.symbol(friend.profile.rank)) + 3 : 0;
-            shownTitle = SocialUi.fit(g, title, max - symbol, smallTitle);
-            titleWidth = g.textWidth(shownTitle);
-            shownLine = SocialUi.fit(g, note == null ? line : note, max, true);
+            SocialUi.Cut name = ui.cut(g, title, max - symbol, smallTitle);
+            shownTitle = name.text;
+            titleWidth = name.width;
+            shownLine = ui.cut(g, note == null ? line : note, max, true).text;
+            lineWidth = SocialUi.smallWidth(g, line);
+        }
+
+        /** The player of a request or a friend. */
+        String uuid() {
+            return friend != null ? friend.profile.uuid : request.profile.uuid;
         }
 
         boolean heading() {

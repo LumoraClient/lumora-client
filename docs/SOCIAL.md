@@ -37,11 +37,14 @@ Die Ansicht (Taste **U**) hat vier Bereiche: Freunde, Nachrichten, Party und Sta
 
 - **Freunde:** eine Liste mit den Teilen Anfragen, „Auf diesem Server“, Angepinnt, Favoriten, deinen Ordnern und allen anderen.
   Ein Klick auf eine Überschrift klappt den Teil zu. In jedem Teil stehen Freunde, die online sind, oben, dann gilt deine Reihenfolge.
-  Zum Sortieren einen Freund ziehen oder mit Strg+↑/↓ verschieben, zum Einordnen auf einen Ordner ziehen. Die Suche findet auch Notizen und Tags.
+  Zum Sortieren einen Freund ziehen oder mit Strg+↑/↓ verschieben, zum Einordnen auf einen Ordner ziehen,
+  auf die anderen Freunde ziehen nimmt ihn aus seinem Teil heraus. Die Suche findet auch Notizen und Tags.
   Ein Rechtsklick öffnet das Menü: Nachricht, Party, Favorit, Anpinnen, Farbe, Ordner, Privatsphäre für diesen Spieler, Melden, Entfernen, Blockieren.
 - **Notizen, Tags und Ordnernamen** liegen nur auf diesem PC in einer Datei, die Launcher und Spiel gemeinsam nutzen
   ([social-notes](social-notes/README.md)). Ohne den Namen heißt ein Ordner „Ordner“ mit seiner Nummer.
-- **Status:** Online, Abwesend, Beschäftigt oder Unsichtbar, dazu ein Statustext mit Emoji und Ablaufzeit. Unter „Privatsphäre“ stehen die
+  In einer Notiz beginnt Umschalt+Enter eine neue Zeile, Enter speichert. Ist die Datei voll (1 MB), wird die Änderung mit einem Hinweis abgelehnt.
+- **Status:** Online, Abwesend, Beschäftigt oder Unsichtbar, dazu ein Statustext mit Emoji und Ablaufzeit; wer ihn ändert, behält das
+  bisherige Ende, solange er kein anderes wählt. Unter „Privatsphäre“ stehen die
   Stufen, die Ausnahmen und die blockierten Spieler.
 - **„Auf diesem Server“** vergleicht nur die Tab-Liste mit deinen Freunden. Ob ein Freund dort gerade Lumora nutzt, steht nirgends.
 - **Modul „Friend Marks“** (an): ein Herz vor dem Namen von Freunden, über dem Kopf und in der Tab-Liste, in der Farbe des Freundes.
@@ -240,8 +243,10 @@ kein anderer Server gestartet ist. `--set-role`, `--ban` und `--release-token` g
   Bis alles gespeichert ist, wird eine Anmeldung mit `account.deleting` abgelehnt.
 - Die Spielansicht ist versionsunabhängig (`lumora-core`, `dev.lumora.core.social.SocialView`), eine Ansicht wie die der Addons
   (`AddonView`). `SocialView` verteilt auf `FriendsPane`, `ChatPane`, `PartyPane` und `SettingsPane`; `SocialUi` hat das Gemeinsame.
-  Die Freundesliste ist ein Zeilenmodell (`FriendRows`), das nur nach einer Änderung neu entsteht (`SocialClient.revision`). Gezeichnet
-  werden nur sichtbare Zeilen, Texte werden einmal zugeschnitten.
+  Die Freundesliste ist ein Zeilenmodell (`FriendRows`), das nur nach einer Änderung neu entsteht. Gezeichnet
+  werden nur sichtbare Zeilen, Texte werden einmal zugeschnitten. Woran ein Bereich eine Änderung erkennt, sagt `SocialUi.state`.
+  Was über der Ansicht liegt (Meldung, Emojis, Menüs), ist ein `SocialUi.Window` oder `PopupMenu`: Solange es offen ist, bekommt
+  nichts darunter Maus oder Tastatur.
 - Friends HUD (`HudFriends`, `extras/FriendsHudModule`): baut seine Zeilen höchstens zweimal pro Sekunde und nur nach einer Änderung,
   misst sie einmal und zeichnet dann nur noch.
 - Symbole vor Namen (`LeadingMarks`): ein Besitzer für Stern, Rang und Herz mit einer fertigen Tabelle je Spieler. `ServerPlayers` liest die

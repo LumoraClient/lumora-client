@@ -12,8 +12,10 @@ import dev.lumora.social.Endpoint;
 import dev.lumora.social.SocialClient;
 import dev.lumora.social.SocialText;
 import dev.lumora.social.model.Privacy;
+import dev.lumora.social.model.Profile;
 
 import java.util.List;
+import java.util.function.Consumer;
 
 /**
  * Lumora Social in the game, the same for every Minecraft version: friends ({@link FriendsPane}), messages
@@ -25,8 +27,6 @@ public final class SocialView implements AddonView {
 
     /** Below this width the bar has symbols only. */
     private static final int WIDE = 420;
-    /** The mouse is nowhere while something lies over the view. */
-    private static final int AWAY = -10_000;
 
     private final LumoraSocial social;
     private final ViewManager.Platform screens;
@@ -38,12 +38,23 @@ public final class SocialView implements AddonView {
     /** What the screen knows this view as (guarded). */
     private AddonView shownAs = this;
     private boolean drawn;
+    /** Where to go when the view is drawn for the first time, or null. */
+    private final Consumer<SocialView> first;
     private Section section = Section.FRIENDS;
     private ReportDialog report;
     /** First half of a character typed as two UTF-16 units (0: none). */
     private char highSurrogate;
+    // what title and navigation show, made again only after a change
+    private int made;
+    private String status = "";
+    private int statusColor;
+    private boolean rejected;
+    private int requests;
+    private int unread;
+    private int invites;
 
-    SocialView(LumoraSocial social, ViewManager.Platform screens) {
+    SocialView(LumoraSocial social, ViewManager.Platform screens, Consumer<SocialView> first) {
+        this.first = first;
         this.social = social;
         this.screens = screens;
         this.ui = new SocialUi(social);
@@ -70,6 +81,7 @@ public final class SocialView implements AddonView {
 
     /** Opens the messages on a conversation; null leaves the choice to the list. */
     public void select(String conv) {
+        leave();
         section = Section.MESSAGES;
         chat.select(conv);
     }
@@ -90,7 +102,9 @@ public final class SocialView implements AddonView {
     }
 
     void report(String uuid, String name) {
-        report = new ReportDialog(ui, uuid, name, () -> report = null);
+        ReportDialog next = new ReportDialog(ui, uuid, name);
+        ui.open(new SocialUi.Window(next.field(), () -> report = null)); // closes one that is open
+        report = next;
     }
 
     String privacyName(Privacy.Key key) {
@@ -101,10 +115,18 @@ public final class SocialView implements AddonView {
         if (section == s) {
             return;
         }
-        ui.focus(null);
+        leave();
         section = s;
         // a conversation counts as read only while it is on the screen
         social.viewing(s == Section.MESSAGES ? chat.selected() : null);
+    }
+
+    /** Ends what belongs to the part that is open. */
+    private void leave() {
+        ui.menu = null;
+        ui.closeWindow();
+        ui.focus(null);
+        friends.stopDragging();
     }
 
     Section section() {
@@ -122,12 +144,11 @@ public final class SocialView implements AddonView {
         if (!drawn) {
             drawn = true;
             social.showing(this);
+            if (first != null && social.client() != null) {
+                first.accept(this);
+            }
         }
-        boolean covered = report != null || ui.menu != null;
-        if (ui.frame(covered ? AWAY : mx, covered ? AWAY : my)) {
-            friends.refresh();
-            chat.refresh();
-        }
+        ui.frame(mx, my);
         ui.standard = null;
         int pw = Math.min(width - 12, 780);
         int ph = Math.min(height - 12, 460);
@@ -140,6 +161,10 @@ public final class SocialView implements AddonView {
         }
         g.card(px, py, pw, ph, 6, SocialUi.BG, SocialUi.BORDER);
         SocialClient c = social.client();
+        if (made != ui.state()) {
+            made = ui.state();
+            make(c);
+        }
         title(g, c, px, py, pw);
         int top = py + 26;
         int bottom = py + ph - 6;
@@ -147,13 +172,13 @@ public final class SocialView implements AddonView {
             List<String> lines = ui.wrap(g, social.disabledReason(ui.texts), Math.min(300, pw - 40));
             int y = top + (bottom - top - lines.size() * 11) / 2;
             for (String l : lines) {
-                g.text(l, px + (pw - g.textWidth(l)) / 2, y, SocialUi.MUTED, false);
+                ui.centered(g, l, px, y, pw, SocialUi.MUTED);
                 y += 11;
             }
             return;
         }
         int nav = pw >= WIDE ? 78 : 20;
-        navigation(g, c, px + 6, top, nav, bottom - top);
+        navigation(g, px + 6, top, nav, bottom - top);
         int x = px + 6 + nav + 6;
         int w = px + pw - 6 - x;
         int h = bottom - top;
@@ -165,16 +190,44 @@ public final class SocialView implements AddonView {
         }
         if (report != null) {
             g.fill(px + 1, py + 22, px + pw - 1, py + ph - 1, 0xA0070B14);
-            ui.cover();
-            if (ui.menu == null) {
-                ui.mx = mx;
-                ui.my = my;
-            }
+            ui.front();
             report.render(g, c, px, py + 20, pw, ph - 20);
         }
         ui.drawToast(g, px, py, pw, ph);
         if (ui.menu != null) {
             ui.menu.render(g, width, height, mx, my);
+        }
+    }
+
+    /** The texts of title and navigation. */
+    private void make(SocialClient c) {
+        if (c == null) {
+            return;
+        }
+        requests = c.incomingRequests();
+        unread = c.unreadTotal();
+        invites = c.partyInvites().size();
+        rejected = false;
+        switch (c.status()) {
+            case ONLINE -> {
+                Profile me = c.self();
+                status = me.name + " · " + (me.rank.shown() ? social.rankName(me.rank) + " · " : "") + Endpoint.display(c.uri());
+                statusColor = SocialUi.OK;
+            }
+            case CONNECTING -> {
+                status = ui.t("connecting", Endpoint.display(c.uri()));
+                statusColor = SocialUi.WARN;
+            }
+            case REJECTED -> {
+                status = ui.texts.get(c.statusText());
+                statusColor = SocialUi.FAIL;
+                rejected = true;
+            }
+            default -> {
+                SocialText why = c.statusText();
+                status = why.isEmpty() ? ui.t("retrying") : ui.t("retrying") + " (" + ui.texts.get(why) + ")";
+                statusColor = SocialUi.WARN;
+            }
         }
     }
 
@@ -186,42 +239,20 @@ public final class SocialView implements AddonView {
         if (c == null) {
             return;
         }
-        String st;
-        int sc;
-        switch (c.status()) {
-            case ONLINE -> {
-                st = c.self().name + " · " + (c.self().rank.shown() ? social.rankName(c.self().rank) + " · " : "")
-                        + Endpoint.display(c.uri());
-                sc = SocialUi.OK;
-            }
-            case CONNECTING -> {
-                st = ui.t("connecting", Endpoint.display(c.uri()));
-                sc = SocialUi.WARN;
-            }
-            case REJECTED -> {
-                st = ui.texts.get(c.statusText());
-                sc = SocialUi.FAIL;
-            }
-            default -> {
-                SocialText why = c.statusText();
-                st = why.isEmpty() ? ui.t("retrying") : ui.t("retrying") + " (" + ui.texts.get(why) + ")";
-                sc = SocialUi.WARN;
-            }
-        }
-        st = SocialUi.fit(g, st, pw - 160, true);
-        int sw = SocialUi.smallWidth(g, st);
-        SocialUi.small(g, st, px + pw - 26 - sw, py + 9, sc);
-        g.fill(px + pw - 32 - sw, py + 10, px + pw - 29 - sw, py + 13, sc);
-        if (c.status() == SocialClient.Status.REJECTED) {
+        SocialUi.Cut st = ui.cut(g, status, pw - 160, true);
+        int sw = st.smallWidth();
+        SocialUi.small(g, st.text, px + pw - 26 - sw, py + 9, statusColor);
+        g.fill(px + pw - 32 - sw, py + 10, px + pw - 29 - sw, py + 13, statusColor);
+        if (rejected) {
             ui.button(g, px + pw - 90 - sw, py + 4, 54, 14, ui.t("retry"), SocialUi.SURFACE_2, SocialUi.TEXT, c::reconnect);
         }
     }
 
-    private void navigation(HudGraphics g, SocialClient c, int x, int y, int w, int h) {
+    private void navigation(HudGraphics g, int x, int y, int w, int h) {
         g.card(x, y, w, h, 4, SocialUi.SURFACE, SocialUi.BORDER);
-        item(g, Section.FRIENDS, "☻", ui.t("nav.friends"), c.incomingRequests(), x, y + 3, w);
-        item(g, Section.MESSAGES, "✉", ui.t("nav.messages"), c.unreadTotal(), x, y + 23, w);
-        item(g, Section.PARTY, "⚑", ui.t("nav.party"), c.partyInvites().size(), x, y + 43, w);
+        item(g, Section.FRIENDS, "☻", ui.t("nav.friends"), requests, x, y + 3, w);
+        item(g, Section.MESSAGES, "✉", ui.t("nav.messages"), unread, x, y + 23, w);
+        item(g, Section.PARTY, "⚑", ui.t("nav.party"), invites, x, y + 43, w);
         item(g, Section.SETTINGS, "⚙", ui.t("nav.settings"), 0, x, y + 63, w);
     }
 
@@ -232,15 +263,14 @@ public final class SocialView implements AddonView {
         }
         int color = chosen ? LumoraTheme.accent() : SocialUi.MUTED;
         if (w < 40) {
-            g.text(symbol, x + (w - g.textWidth(symbol)) / 2 + 1, y + 5, color, false);
+            ui.centered(g, symbol, x + 1, y + 5, w, color);
             if (count > 0) {
                 g.fill(x + w - 6, y + 2, x + w - 3, y + 5, SocialUi.BADGE);
             }
         } else {
             g.text(symbol, x + 7, y + 5, color, false);
-            g.text(SocialUi.fit(g, label, w - 24 - (count > 0 ? 14 : 0), false), x + 19, y + 5, chosen ? SocialUi.TEXT : SocialUi.MUTED,
-                    false);
-            SocialUi.badge(g, count, x + w - 5, y + 4);
+            ui.text(g, label, x + 19, y + 5, w - 24 - (count > 0 ? 14 : 0), chosen ? SocialUi.TEXT : SocialUi.MUTED);
+            ui.badge(g, count, x + w - 5, y + 4);
         }
         ui.hit(x + 2, y, x + w - 2, y + 18, () -> show(s));
     }
@@ -264,7 +294,7 @@ public final class SocialView implements AddonView {
         }
         if (button == 0) {
             ui.click(x, y);
-        } else if (button == 1 && report == null && social.client() != null) {
+        } else if (button == 1 && !ui.covered() && social.client() != null) {
             ui.clickX = x;
             ui.clickY = y;
             if (section == Section.FRIENDS) {
@@ -278,7 +308,7 @@ public final class SocialView implements AddonView {
 
     @Override
     public boolean mouseDragged(double x, double y, int button) {
-        if (button == 0 && section == Section.FRIENDS && report == null && social.client() != null) {
+        if (button == 0 && section == Section.FRIENDS && !ui.covered() && social.client() != null) {
             friends.dragged(x, y);
         }
         return true;
@@ -294,7 +324,12 @@ public final class SocialView implements AddonView {
 
     @Override
     public boolean mouseScrolled(double x, double y, double delta) {
-        ui.menu = null;
+        if (ui.menu != null) {
+            if (!ui.menu.scrolled(x, y, delta)) {
+                ui.menu = null;
+            }
+            return true;
+        }
         if (report != null || social.client() == null) {
             return true;
         }
@@ -317,12 +352,11 @@ public final class SocialView implements AddonView {
     public boolean closeRequested() {
         if (ui.menu != null) {
             ui.menu = null;
-        } else if (report != null) {
-            report.end();
+        } else if (ui.windowOpen()) {
+            ui.closeWindow();
         } else if (ui.editing()) {
             ui.focus(null);
-        } else if (!(section == Section.FRIENDS && friends.back() || section == Section.MESSAGES && chat.back()
-                || section == Section.SETTINGS && settings.back())) {
+        } else if (!(section == Section.FRIENDS && friends.back() || section == Section.MESSAGES && chat.back())) {
             return true;
         }
         return false;
@@ -334,8 +368,7 @@ public final class SocialView implements AddonView {
         if (social.client() == null) {
             return false;
         }
-        ui.menu = null;
-        if (report == null) {
+        if (!ui.covered()) {
             if (section == Section.FRIENDS && friends.key(key, ctrl) || section == Section.MESSAGES && chat.key(key)) {
                 return true;
             }
@@ -352,17 +385,22 @@ public final class SocialView implements AddonView {
         }
         TextInput f = ui.focused();
         if (f == null) {
-            return false;
+            return ui.covered(); // nothing below a window or a menu may use the key
         }
-        if (key == Keys.ENTER || key == 335) { // the keypad has its own
-            f.enter.run();
+        if (SocialUi.enter(key)) {
+            if (f.lines && shift) {
+                f.insert("\n");
+            } else {
+                f.enter.run();
+            }
             return true;
         }
         if (key == Keys.V && ctrl) {
-            f.insert(screens.clipboard().replace('\n', ' '));
+            String s = screens.clipboard();
+            f.insert(f.lines ? s : s.replace('\n', ' '));
             return true;
         }
-        return f.key(key, ctrl);
+        return f.key(key, ctrl) || ui.covered();
     }
 
     /** A typed UTF-16 unit; a character of two units (emoji) arrives as two calls. */
@@ -382,7 +420,10 @@ public final class SocialView implements AddonView {
             c = Character.toCodePoint(high, ch);
         }
         TextInput f = ui.focused();
-        if (f == null || c < 32 || c == 127) {
+        if (f == null) {
+            return ui.covered();
+        }
+        if (c < 32 || c == 127) {
             return false;
         }
         f.insert(Character.toString(c));
@@ -391,7 +432,7 @@ public final class SocialView implements AddonView {
 
     @Override
     public void removed() {
-        ui.focus(null); // saves a note being written
+        leave(); // saves a note being written
         social.closed(this);
         social.viewing(null);
     }

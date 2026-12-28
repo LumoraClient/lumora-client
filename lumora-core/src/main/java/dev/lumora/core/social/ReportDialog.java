@@ -14,27 +14,36 @@ final class ReportDialog {
     private final SocialUi ui;
     private final String uuid;
     private final String name;
-    private final Runnable close;
     private final TextInput text = new TextInput(Rules.REPORT_TEXT_MAX);
     private String reason;
+    /** The server has not answered yet. */
+    private volatile boolean sending;
+    private volatile boolean sent;
 
-    ReportDialog(SocialUi ui, String uuid, String name, Runnable close) {
+    ReportDialog(SocialUi ui, String uuid, String name) {
         this.ui = ui;
         this.uuid = uuid;
         this.name = name;
-        this.close = close;
-        text.enter = () -> { }; // sending is a decision of its own
-        ui.focus(text);
+        // text.enter does nothing: sending is a decision of its own
+    }
+
+    /** Gets everything typed while the report is open. */
+    TextInput field() {
+        return text;
     }
 
     void render(HudGraphics g, SocialClient c, int px, int py, int pw, int ph) {
+        if (sent) {
+            ui.closeWindow();
+            return;
+        }
         int w = Math.min(260, pw - 12);
         int h = Math.min(H, ph - 8);
         int x = px + (pw - w) / 2;
         int y = py + (ph - h) / 2;
         g.card(x, y, w, h, 5, SocialUi.SURFACE, LumoraTheme.accent());
         ui.hit(x, y, x + w, y + h, () -> { });
-        g.text(SocialUi.fit(g, ui.t("report.title", name), w - 16, false), x + 8, y + 7, SocialUi.TEXT, false);
+        ui.text(g, ui.t("report.title", name), x + 8, y + 7, w - 16, SocialUi.TEXT);
         int yy = ui.paragraph(g, ui.t("report.hint"), x + 8, y + 20, w - 16, SocialUi.MUTED) + 3;
         int bw = (w - 20) / 2;
         List<String> reasons = Rules.REPORT_REASONS;
@@ -42,10 +51,7 @@ final class ReportDialog {
             String r = reasons.get(i);
             ui.button(g, x + 8 + (i % 2) * (bw + 4), yy + i / 2 * 16, bw, 14, label(r), r.equals(reason) ? SocialUi.SELECTED
                     : SocialUi.SURFACE_2,
-                    r.equals(reason) ? LumoraTheme.accentHover() : SocialUi.TEXT, () -> {
-                        reason = r;
-                        ui.focus(text);
-                    });
+                    r.equals(reason) ? LumoraTheme.accentHover() : SocialUi.TEXT, () -> reason = r);
         }
         yy += (reasons.size() + 1) / 2 * 16 + 3;
         ui.field(g, text, x + 8, yy, w - 16, 16, ui.t("report.text"));
@@ -57,9 +63,10 @@ final class ReportDialog {
             SocialUi.small(g, lines.get(i), x + 8, yy, SocialUi.MUTED);
         }
         int by = y + h - 19;
-        ui.button(g, x + 8, by, bw, 14, ui.t("cancel"), SocialUi.SURFACE_2, SocialUi.TEXT, this::end);
-        ui.button(g, x + 12 + bw, by, bw, 14, ui.t("report.send"), reason == null ? SocialUi.SURFACE_2 : LumoraTheme.accent(),
-                reason == null ? SocialUi.DIM : 0xFF070B14, () -> send(c));
+        ui.button(g, x + 8, by, bw, 14, ui.t("cancel"), SocialUi.SURFACE_2, SocialUi.TEXT, ui::closeWindow);
+        boolean ready = reason != null && !sending;
+        ui.button(g, x + 12 + bw, by, bw, 14, ui.t("report.send"), ready ? LumoraTheme.accent() : SocialUi.SURFACE_2,
+                ready ? 0xFF070B14 : SocialUi.DIM, () -> send(c));
     }
 
     private String label(String r) {
@@ -73,23 +80,24 @@ final class ReportDialog {
         };
     }
 
+    /** The window stays open until the server has the report, so that no text is lost. */
     private void send(SocialClient c) {
+        if (sending || sent) {
+            return;
+        }
         if (reason == null) {
             ui.toast(ui.t("report.choose"));
             return;
         }
+        sending = true;
         c.report(uuid, reason, text.value()).whenComplete((id, e) -> {
             if (e != null) {
                 ui.toastFailure(e);
             } else {
                 ui.toast(ui.t("report.sent", Long.toString(id)));
+                sent = true;
             }
+            sending = false;
         });
-        end();
-    }
-
-    void end() {
-        ui.focus(null);
-        close.run();
     }
 }

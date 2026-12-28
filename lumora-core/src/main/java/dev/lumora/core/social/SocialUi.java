@@ -1,16 +1,19 @@
 package dev.lumora.core.social;
 
+import dev.lumora.api.input.Keys;
 import dev.lumora.api.render.HudGraphics;
 import dev.lumora.core.chat.emoji.EmojiRegistry;
 import dev.lumora.core.extras.ButtonStyleModule;
 import dev.lumora.core.theme.LumoraTheme;
 import dev.lumora.core.ui.PopupMenu;
+import dev.lumora.social.LocalNotes;
 import dev.lumora.social.SocialClient;
 import dev.lumora.social.SocialText;
 import dev.lumora.social.model.Friend;
 import dev.lumora.social.model.Group;
 import dev.lumora.social.model.Presence;
 import dev.lumora.social.model.Profile;
+import dev.lumora.social.model.Rank;
 import dev.lumora.social.model.StatusText;
 
 import java.time.Instant;
@@ -20,6 +23,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 
 /**
@@ -46,11 +50,56 @@ final class SocialUi {
     /** Areas are cut to the visible part of the list they are drawn in; without one everything is visible. */
     private static final int OPEN = 1 << 20;
     private static final long CONFIRM_MS = 3000;
+    /** The mouse is nowhere for what lies under something else. */
+    private static final int AWAY = -10_000;
+    /** Cut and wrapped texts kept before all are made again. */
+    private static final int KEPT = 4000;
+    private static final String[] COUNTS = new String[100];
+
+    static {
+        for (int i = 0; i < COUNTS.length; i++) {
+            COUNTS[i] = Integer.toString(i);
+        }
+    }
 
     /** A clickable area; the objects are used again in the next frame. */
     private static final class Hit {
         int x1, y1, x2, y2;
         Runnable action;
+    }
+
+    /** A text cut to a width, and how wide it is then (in the size of normal text). */
+    static final class Cut {
+        final String text;
+        final int width;
+        private final int max;
+        private final boolean small;
+        /** The same text for another width. */
+        private final Cut next;
+
+        private Cut(HudGraphics g, String s, int max, boolean small, Cut next) {
+            this.text = fit(g, s, max, small);
+            this.width = g.textWidth(text);
+            this.max = max;
+            this.small = small;
+            this.next = next;
+        }
+
+        int smallWidth() {
+            return (int) Math.ceil(width * 0.75);
+        }
+    }
+
+    private record Lines(int max, List<String> lines, Lines next) {
+    }
+
+    /**
+     * Something over the view that has to be ended before the view can be used again (the report, the emojis).
+     *
+     * @param field gets everything typed while the window is open, null: nothing does
+     * @param close takes the window away; called once
+     */
+    record Window(TextInput field, Runnable close) {
     }
 
     final LumoraSocial social;
@@ -60,8 +109,10 @@ final class SocialUi {
     /** Position of the click whose action runs. */
     double clickX, clickY;
     int mx, my;
+    private int mouseX, mouseY;
     /** The menu of a right click, drawn over everything. */
     PopupMenu menu;
+    private Window window;
     /** The field that gets typed text when no other has the keyboard, or null. */
     TextInput standard;
     private TextInput focus;
@@ -70,8 +121,19 @@ final class SocialUi {
     private int hitCount;
     /** The visible part of the list being drawn ({@link #clip}). */
     private int clipX1 = -OPEN, clipY1 = -OPEN, clipX2 = OPEN, clipY2 = OPEN;
-    /** Lines of texts by width. */
-    private final Map<Integer, Map<String, List<String>>> wrapped = new HashMap<>();
+    private final Map<String, Cut> cuts = new HashMap<>();
+    private int cutCount;
+    private final Map<String, Lines> wrapped = new HashMap<>();
+    private int wrappedCount;
+    /** Notes about friends as they are in this frame. */
+    LocalNotes.View notes = LocalNotes.View.EMPTY;
+    // what the parts make their contents of
+    private int state;
+    private long revision = -1;
+    private long minute;
+    private Set<String> here;
+    private long mutedFor;
+    private String mutedText;
     private volatile String toast;
     private volatile long toastUntil;
     private String confirm;
@@ -86,18 +148,45 @@ final class SocialUi {
     private void language() {
         dates = DateTimeFormatter.ofPattern("d. MMMM yyyy", texts.dates());
         wrapped.clear();
+        wrappedCount = 0;
+        cuts.clear();
+        cutCount = 0;
+        mutedText = null;
     }
 
-    /** At the start of a frame; true if the player chose another language. */
-    boolean frame(int mouseX, int mouseY) {
+    /** At the start of a frame. */
+    void frame(int mouseX, int mouseY) {
         hitCount = 0;
-        mx = mouseX;
-        my = mouseY;
+        this.mouseX = mouseX;
+        this.mouseY = mouseY;
+        mx = covered() ? AWAY : mouseX;
+        my = covered() ? AWAY : mouseY;
+        boolean changed = state == 0;
         if (texts.frame()) {
             language();
-            return true;
+            changed = true;
         }
-        return false;
+        SocialClient c = social.client();
+        LocalNotes n = social.notes();
+        long nowRevision = c == null ? 0 : c.revision();
+        long nowMinute = System.currentTimeMillis() / 60_000;
+        LocalNotes.View nowNotes = n == null ? LocalNotes.View.EMPTY : n.view();
+        Set<String> nowHere = social.serverPlayers().uuids();
+        if (changed || nowRevision != revision || nowMinute != minute || nowNotes != notes || nowHere != here) {
+            state++;
+            revision = nowRevision;
+            minute = nowMinute;
+            notes = nowNotes;
+            here = nowHere;
+        }
+    }
+
+    /**
+     * Counts up when something a part may show is different: friends, groups, messages, the language, notes, who is on this
+     * server, and every minute ("5 min ago"). A part makes its contents again only then, not in every frame. Never 0.
+     */
+    int state() {
+        return state;
     }
 
     String t(String key) {
@@ -112,11 +201,56 @@ final class SocialUi {
         return dates.format(Instant.ofEpochMilli(millis).atZone(ZoneId.systemDefault()));
     }
 
+    // ------------------------------------------------------------------ windows
+
+    /** Opens a window over the view; the field below loses the keyboard. */
+    void open(Window w) {
+        closeWindow();
+        focus(null);
+        window = w;
+        hitCount = 0; // nothing below can be clicked, also before the window is drawn
+    }
+
+    void open(PopupMenu m) {
+        focus(null);
+        menu = m;
+    }
+
+    void closeWindow() {
+        Window w = window;
+        window = null;
+        if (w != null) {
+            hitCount = 0; // its areas are gone
+            w.close.run();
+        }
+    }
+
+    boolean windowOpen() {
+        return window != null;
+    }
+
+    /** Something lies over the view: what is below gets neither the mouse nor the keyboard. */
+    boolean covered() {
+        return window != null || menu != null;
+    }
+
+    /** What is drawn from here on belongs to the open window. */
+    void front() {
+        hitCount = 0;
+        if (menu == null) {
+            mx = mouseX;
+            my = mouseY;
+        }
+    }
+
     // ------------------------------------------------------------------ keyboard
 
-    /** Gives the keyboard to {@code f}; null: to the standard field. */
+    /** Gives the keyboard to {@code f}; null: to the standard field. A window keeps it until it is closed. */
     void focus(TextInput f) {
         focusTouched = true;
+        if (f != null && window != null) {
+            return;
+        }
         TextInput before = focus;
         if (f == before) {
             return;
@@ -133,7 +267,14 @@ final class SocialUi {
 
     /** The field that gets the typed text, or null. */
     TextInput focused() {
-        return focus == null ? standard : focus;
+        if (menu != null) {
+            return null;
+        }
+        return window != null ? window.field : focus == null ? standard : focus;
+    }
+
+    static boolean enter(int key) {
+        return key == Keys.ENTER || key == 335; // the keypad has its own
     }
 
     /** Whether a field other than the standard one has the keyboard. */
@@ -184,11 +325,12 @@ final class SocialUi {
         if (tt == null || System.currentTimeMillis() >= toastUntil) {
             return;
         }
-        int tw = Math.min(pw - 40, g.textWidth(tt) + 12);
+        Cut shown = cut(g, tt, pw - 52, false);
+        int tw = shown.width + 12;
         int tx = px + (pw - tw) / 2;
         int ty = py + ph - 44;
         g.card(tx, ty, tw, 16, 4, 0xF01F3048, LumoraTheme.accent());
-        g.text(fit(g, tt, tw - 12, false), tx + 6, ty + 4, TEXT, false);
+        g.text(shown.text, tx + 6, ty + 4, TEXT, false);
     }
 
     // ------------------------------------------------------------------ clickable areas
@@ -228,9 +370,9 @@ final class SocialUi {
         h.action = action;
     }
 
-    /** Everything drawn so far lies under an overlay and cannot be clicked. */
-    void cover() {
-        hitCount = 0;
+    /** Whatever is clicked beside the window drawn next. */
+    void hitAround(Runnable action) {
+        hit(-OPEN, -OPEN, OPEN, OPEN, action);
     }
 
     /** A left click; a click elsewhere takes the keyboard from a field. */
@@ -252,7 +394,7 @@ final class SocialUi {
 
     /** Whether the mouse is on the visible part of this area. */
     boolean over(int x, int y, int w, int h) {
-        return mx >= x && mx < x + w && my >= y && my < y + h && mx >= clipX1 && mx < clipX2 && my >= clipY1 && my < clipY2 && menu == null;
+        return mx >= x && mx < x + w && my >= y && my < y + h && mx >= clipX1 && mx < clipX2 && my >= clipY1 && my < clipY2;
     }
 
     // ------------------------------------------------------------------ drawing
@@ -269,15 +411,58 @@ final class SocialUi {
         return (int) Math.ceil(g.textWidth(s) * 0.75);
     }
 
-    /** A name with the symbol of the Lumora rank behind it; the symbol stays when the name has to be cut. */
-    static void name(HudGraphics g, Profile p, String after, int x, int y, int max, int color) {
-        String symbol = p.rank.shown() ? Ranks.symbol(p.rank) : "";
-        int room = symbol.isEmpty() ? 0 : g.textWidth(symbol) + 3;
-        String s = fit(g, after.isEmpty() ? p.name : p.name + after, max - room, false);
-        g.text(s, x, y, color, false);
-        if (room > 0) {
-            g.text(symbol, x + g.textWidth(s) + 3, y, 0xFF000000 | p.rank.color, false);
+    /** {@link #fit}, done once for each text and width. */
+    Cut cut(HudGraphics g, String s, int max, boolean smallText) {
+        Cut first = cuts.get(s);
+        for (Cut c = first; c != null; c = c.next) {
+            if (c.max == max && c.small == smallText) {
+                return c;
+            }
         }
+        if (cutCount >= KEPT) {
+            cuts.clear();
+            cutCount = 0;
+            first = null;
+        }
+        Cut c = new Cut(g, s, max, smallText, first);
+        cuts.put(s, c);
+        cutCount++;
+        return c;
+    }
+
+    /** Draws as much of {@code s} as fits in {@code max}; returns how wide that is. */
+    int text(HudGraphics g, String s, int x, int y, int max, int color) {
+        Cut c = cut(g, s, max, false);
+        g.text(c.text, x, y, color, false);
+        return c.width;
+    }
+
+    /** {@link #text} in small. */
+    int small(HudGraphics g, String s, int x, int y, int max, int color) {
+        Cut c = cut(g, s, max, true);
+        small(g, c.text, x, y, color);
+        return c.smallWidth();
+    }
+
+    /** {@link #text} in the middle of {@code w}. */
+    void centered(HudGraphics g, String s, int x, int y, int w, int color) {
+        Cut c = cut(g, s, w, false);
+        g.text(c.text, x + (w - c.width) / 2, y, color, false);
+    }
+
+    void name(HudGraphics g, Profile p, int x, int y, int max, int color) {
+        name(g, p.name, p.rank, x, y, max, color);
+    }
+
+    /** A name with the symbol of the Lumora rank behind it; the symbol stays when the name has to be cut. */
+    void name(HudGraphics g, String name, Rank rank, int x, int y, int max, int color) {
+        if (!rank.shown()) {
+            text(g, name, x, y, max, color);
+            return;
+        }
+        Cut symbol = cut(g, Ranks.symbol(rank), OPEN, false);
+        int w = text(g, name, x, y, max - symbol.width - 3, color);
+        g.text(symbol.text, x + w + 3, y, 0xFF000000 | rank.color, false);
     }
 
     /** {@code s}, or as much of its start as fits in {@code max} with "…"; never cuts a formatting code in half. */
@@ -385,14 +570,14 @@ final class SocialUi {
         g.text(s, x + (size - g.textWidth(s)) / 2 + 1, y + (size - 8) / 2, 0xFF000000 | gr.color, false);
     }
 
-    static void badge(HudGraphics g, int n, int right, int y) {
+    void badge(HudGraphics g, int n, int right, int y) {
         if (n <= 0) {
             return;
         }
-        String s = n > 99 ? "99+" : Integer.toString(n);
-        int w = Math.max(11, g.textWidth(s) + 5);
+        Cut s = cut(g, n > 99 ? "99+" : COUNTS[n], OPEN, false);
+        int w = Math.max(11, s.width + 5);
         g.roundedRect(right - w, y, w, 10, 3, BADGE);
-        g.text(s, right - w + (w - g.textWidth(s)) / 2 + 1, y + 1, 0xFFFFFFFF, false);
+        g.text(s.text, right - w + (w - s.width) / 2 + 1, y + 1, 0xFFFFFFFF, false);
     }
 
     /** The picture of an emoji by its gemoji name; false (nothing drawn) for a name this version does not know. */
@@ -411,8 +596,8 @@ final class SocialUi {
         if (!ButtonStyleModule.drawViewButton(g, this, label, x, y, w, h, hover)) {
             g.roundedRect(x, y, w, h, 3, hover ? brighten(fill) : fill);
         }
-        String s = fit(g, label, w - 2, false);
-        g.text(s, x + (w - g.textWidth(s)) / 2 + 1, y + (h - 8) / 2, fg, false);
+        Cut s = cut(g, label, w - 2, false);
+        g.text(s.text, x + (w - s.width) / 2 + 1, y + (h - 8) / 2, fg, false);
         hit(x, y, x + w, y + h, action);
         return hover;
     }
@@ -442,13 +627,13 @@ final class SocialUi {
         int ty = y + (h - 8) / 2;
         int room = w - 10;
         boolean caret = focused && (System.currentTimeMillis() / 500) % 2 == 0;
-        if (f.text.length() == 0) {
-            g.text(fit(g, placeholder, room, false), tx, ty, DIM, false);
+        if (f.isEmpty()) {
+            text(g, placeholder, tx, ty, room, DIM);
             if (caret) {
                 g.fill(tx, ty - 1, tx + 1, ty + 9, TEXT);
             }
         } else {
-            int cw = g.textWidth(f.text.substring(0, f.cursor));
+            int cw = g.textWidth(f.before());
             int shift = Math.max(0, cw - room + 4);
             int left = Math.max(x + 2, clipX1);
             int top = Math.max(y + 1, clipY1);
@@ -460,7 +645,7 @@ final class SocialUi {
                     g.disableScissor(); // old versions cannot nest them
                 }
                 g.enableScissor(left, top, right, bottom);
-                g.text(f.value(), tx - shift, ty, TEXT, false);
+                g.text(f.shown(), tx - shift, ty, TEXT, false);
                 if (caret) {
                     g.fill(tx - shift + cw, ty - 1, tx - shift + cw + 1, ty + 9, TEXT);
                 }
@@ -491,10 +676,11 @@ final class SocialUi {
 
     /** The lines of a text in a width, kept for the next frames. */
     List<String> wrap(HudGraphics g, String text, int max) {
-        Map<String, List<String>> known = wrapped.computeIfAbsent(max, w -> new HashMap<>());
-        List<String> cached = known.get(text);
-        if (cached != null) {
-            return cached;
+        Lines first = wrapped.get(text);
+        for (Lines l = first; l != null; l = l.next) {
+            if (l.max == max) {
+                return l.lines;
+            }
         }
         List<String> out = new ArrayList<>();
         for (String para : text.split("\n", -1)) {
@@ -526,10 +712,13 @@ final class SocialUi {
             }
             out.add(line.toString());
         }
-        if (known.size() > 2000) {
-            known.clear();
+        if (wrappedCount >= KEPT) {
+            wrapped.clear();
+            wrappedCount = 0;
+            first = null;
         }
-        known.put(text, out);
+        wrapped.put(text, new Lines(max, out, first));
+        wrappedCount++;
         return out;
     }
 
@@ -547,7 +736,11 @@ final class SocialUi {
     /** Why the player cannot write. */
     String mutedText(SocialClient c) {
         long until = c.mutedUntil();
-        return texts.get(until < 0 ? new SocialText("account.muted", List.of(), "")
-                : new SocialText("account.muted_until", List.of(Long.toString(until)), ""));
+        if (mutedText == null || until != mutedFor) {
+            mutedFor = until;
+            mutedText = texts.get(until < 0 ? new SocialText("account.muted", List.of(), "")
+                    : new SocialText("account.muted_until", List.of(Long.toString(until)), ""));
+        }
+        return mutedText;
     }
 }
