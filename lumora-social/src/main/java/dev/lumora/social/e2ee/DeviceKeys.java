@@ -323,16 +323,19 @@ public final class DeviceKeys implements AutoCloseable {
             }
             try {
                 if (number.isEmpty() || !number.equals(s.safetyNumber(uuid))) {
-                    contacts.remove(uuid);
-                    show(uuid, c.trust);
-                    done.completeExceptionally(client("keys_changed"));
-                    return;
+                    throw new E2eeException("not_trusted");
                 }
                 d.apply(s);
                 // the list was fine apart from the question that is answered now
                 show(uuid, c.trust == Trust.CHANGED ? Trust.KNOWN : c.trust);
                 done.complete(null);
-            } catch (E2eeException | RuntimeException | LinkageError e) {
+            } catch (E2eeException e) {
+                boolean other = e.code.equals("not_trusted");
+                if (other) {
+                    show(uuid, c.trust); // the player has to look at the new number himself
+                }
+                done.completeExceptionally(client(other ? "keys_changed" : "keys_failed"));
+            } catch (RuntimeException | LinkageError e) {
                 done.completeExceptionally(client("keys_failed"));
             }
         });
