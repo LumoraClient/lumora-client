@@ -47,12 +47,17 @@ fun sha(file: File, algorithm: String): String {
     return digest.digest().joinToString("") { "%02x".format(it) }
 }
 
-/** build/bundled: the Lumora jars + bundled-mods.json (file name -> SHA-512). */
+/** build/native: the encryption library for every system, built on GitHub (docs/BUILD.md). */
+val nativeDir = layout.buildDirectory.dir("native")
+val nativeNames = listOf("lumora-e2ee-windows-x64.dll", "lumora-e2ee-macos.dylib")
+
+/** build/bundled: the Lumora jars, the encryption library + bundled-mods.json (file name -> SHA-512). */
 val stageBundled = tasks.register("stageBundled") {
     group = "build"
     description = "Collects the Lumora jars of every Minecraft version in launcher-tauri/build/bundled"
     val out = layout.buildDirectory.dir("bundled")
     inputs.files(bundledMod)
+    inputs.files(fileTree(nativeDir))
     outputs.dir(out)
     doLast {
         val dir = out.get().asFile
@@ -63,6 +68,20 @@ val stageBundled = tasks.register("stageBundled") {
             val target = dir.resolve(jar.name)
             jar.copyTo(target, overwrite = true)
             entries += "  \"${jar.name}\": \"${sha(target, "SHA-512")}\""
+        }
+        val sums = nativeDir.get().file("SHA256SUMS.txt").asFile
+        if (sums.isFile) {
+            val hashes = sums.readLines().filter { it.isNotBlank() }.associate { line ->
+                val (hash, name) = line.trim().split(Regex("\\s+\\*?"))
+                name to hash
+            }
+            for (name in nativeNames) {
+                val target = nativeDir.get().file(name).asFile.copyTo(dir.resolve(name), overwrite = true)
+                check(sha(target, "SHA-256") == hashes[name]) { "$name does not match SHA256SUMS.txt" }
+                entries += "  \"$name\": \"${sha(target, "SHA-512")}\""
+            }
+        } else {
+            logger.warn("No encryption library in ${nativeDir.get()}: enough for development, not for a setup or a build (docs/BUILD.md)")
         }
         val expected = versions("lumoraClientVersions").map { "lumora-client-mc$it.jar" } +
             versions("lumoraFabricVersions").map { "lumora-client-mc$it-fabric.jar" } +

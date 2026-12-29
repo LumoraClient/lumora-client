@@ -8,6 +8,9 @@
 //   node scripts/builds.mjs recommend <channel>/<id>                          an older one: central rollback
 //   node scripts/builds.mjs texts <channel>/<id> [--description text] [--notes file.md] [--bug text]...
 //   node scripts/builds.mjs list [--channel ...]
+//   node scripts/builds.mjs natives                                           the encryption library of this commit
+//        from GitHub to build/native, for `gradlew :launcher:stageBundled`; no computer can build it for all systems.
+//        Needs the GitHub CLI (gh), signed in, and a finished run of the workflow `build`.
 //
 // The launcher itself, from build/release (`gradlew :launcher:releaseDist`, signed with the release key):
 //   node scripts/builds.mjs launcher [--notes file.md] [--prerelease]         uploads it as a draft
@@ -19,7 +22,7 @@
 //   key    LUMORA_BUILD_KEY (base64) or --key <file>; production defaults to ~/.lumora-signing/release-ed25519.key
 import { execFileSync } from "node:child_process";
 import { createHash, createPrivateKey, createPublicKey, randomInt, sign, verify } from "node:crypto";
-import { existsSync, readFileSync, statSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -97,6 +100,18 @@ function trusted(channel) {
   return lines.filter((l) => l.trim() && !l.startsWith("#")).map((l) => createPublicKey({ key: b64(l), format: "der", type: "spki" }));
 }
 
+/** The encryption library (crates/lumora-e2ee-jni) for each system, as the launcher asks for it (lumora-builds, PLATFORM). */
+const NATIVES = { "lumora-e2ee-windows-x64.dll": "windows-x64", "lumora-e2ee-macos.dylib": "macos" };
+
+/** A build without the library would leave its players without encryption, unnoticed. */
+function withNatives(list) {
+  for (const [name, platform] of Object.entries(NATIVES)) {
+    const there = list.some((f) => f.path === name && f.platform === platform);
+    if (!there) fail(`${name} is missing: every build needs the encryption library (builds.mjs natives)`);
+  }
+  return list;
+}
+
 /** The staged jars with what needs them: Minecraft versions (one jar may serve several) and mod loader variant. */
 function files() {
   const dir = join(app, "build", "bundled");
@@ -115,6 +130,8 @@ function files() {
     const data = readFileSync(file);
     if (createHash("sha512").update(data).digest("hex") !== sha512) fail(`${name} does not match bundled-mods.json`);
     const entry = { path: name, sha256: createHash("sha256").update(data).digest("hex"), size: statSync(file).size, type: "client" };
+    if (NATIVES[name]) return { file, entry: { ...entry, type: "native", platform: NATIVES[name] } };
+    if (!name.endsWith(".jar")) fail(`Unknown file ${name} in ${dir}`);
     const variant = /^lumora-client-mc(.+)-(fabric|forge)\.jar$/.exec(name);
     if (variant) return { file, entry: { ...entry, minecraft: [variant[1]], loader: variant[2] } };
     if (name.startsWith("lumora-client-")) return { file, entry: { ...entry, minecraft: usedBy[name] ?? fail(`No profile uses ${name}`) } };
@@ -159,6 +176,7 @@ async function publish() {
   if (git("status", "--porcelain", "--untracked-files=no") && !options["allow-dirty"]) fail("There are uncommitted changes: a build has to match its commit");
   if (git("rev-parse", "--is-shallow-repository") === "true") fail("The whole history is needed for the build number");
   const list = files();
+  withNatives(list.map((f) => f.entry));
   const number = Number(git("rev-list", "--count", "HEAD"));
   const m = manifest(channel, channel === "production" ? property("lumora.version") : await snapshotId(), number, list.map((f) => f.entry));
   signed(m); // a missing key ends this before anything is uploaded
@@ -207,7 +225,35 @@ async function promote(id) {
   const bytes = Buffer.from(s.manifest, "base64");
   if (!local && !trusted("snapshot").some((k) => verify(null, bytes, k, Buffer.from(s.signature, "base64")))) fail("The signature of the snapshot is not valid");
   const m = JSON.parse(bytes.toString());
+  withNatives(m.files);
   await register({ ...m, channel: "production", buildId: m.version, created: new Date().toISOString() });
+}
+
+/** The library as GitHub built and tested it from exactly this commit. */
+function natives() {
+  const gh = (...args) => execFileSync("gh", args, { cwd: root, encoding: "utf8", maxBuffer: 1 << 24 });
+  const commit = git("rev-parse", "HEAD");
+  const query = `repos/{owner}/{repo}/actions/runs?head_sha=${commit}&status=success&per_page=100`;
+  const runs = JSON.parse(gh("api", query)).workflow_runs;
+  // a pull request may come from elsewhere
+  const run = runs.find((r) => r.name === "build" && r.head_sha === commit && ["push", "workflow_dispatch"].includes(r.event));
+  if (!run) fail(`No successful run of the workflow "build" for ${commit}`);
+  const dir = join(app, "build", "native");
+  const fresh = `${dir}.new`;
+  rmSync(fresh, { recursive: true, force: true });
+  mkdirSync(fresh, { recursive: true });
+  gh("run", "download", String(run.id), "--name", "lumora-e2ee", "--dir", fresh);
+  const lines = readFileSync(join(fresh, "SHA256SUMS.txt"), "utf8").trim().split(/\r?\n/);
+  const sums = new Map(lines.map((l) => l.trim().split(/\s+\*?/).reverse()));
+  for (const name of Object.keys(NATIVES)) {
+    const hash = createHash("sha256").update(readFileSync(join(fresh, name))).digest("hex");
+    if (sums.get(name) !== hash) fail(`${name} does not match SHA256SUMS.txt`);
+  }
+  const other = readdirSync(fresh).filter((f) => !NATIVES[f] && f !== "SHA256SUMS.txt");
+  if (other.length) fail(`Unexpected files: ${other.join(", ")}`);
+  rmSync(dir, { recursive: true, force: true });
+  renameSync(fresh, dir);
+  console.log(`${Object.keys(NATIVES).join(", ")} from run ${run.id} in ${dir}`);
 }
 
 const target = () => (/^(production|snapshot)\/[A-Za-z0-9._-]+$/.test(words[0] ?? "") ? words[0] : fail("Expected <channel>/<build id>"));
@@ -232,6 +278,9 @@ switch (command) {
   case "list":
     (await call("GET", `builds?channel=${option("channel") === "snapshot" ? "snapshot" : "production"}`)).builds.forEach(show);
     break;
+  case "natives":
+    natives();
+    break;
   case "launcher":
     await launcher();
     break;
@@ -244,5 +293,5 @@ switch (command) {
     await launcherList();
     break;
   default:
-    fail("publish | promote | status | recommend | texts | list | launcher | launcher-status | launcher-list (see the top of this file)");
+    fail("publish | promote | status | recommend | texts | list | natives | launcher | launcher-status | launcher-list (see above in this file)");
 }

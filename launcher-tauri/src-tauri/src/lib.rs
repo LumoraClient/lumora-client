@@ -12,6 +12,7 @@ mod content_commands;
 mod crash;
 mod diagnostics;
 mod discord;
+mod e2ee;
 mod fsutil;
 mod game;
 mod history;

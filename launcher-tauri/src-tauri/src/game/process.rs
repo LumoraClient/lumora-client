@@ -93,24 +93,38 @@ pub struct Started {
     pub pumps: Vec<tokio::task::JoinHandle<()>>,
 }
 
-/// Starts the game in `game_dir`; its output goes to the slot's output log (masked) and to `on_line`.
+/// Starts the game in `game_dir`; its output goes to the slot's output log (masked) and to `on_line`. `input`: what it
+/// reads from its standard input, for secrets that must not be in the command line or the environment.
+#[allow(clippy::too_many_arguments)]
 pub fn start(
     command: &[String],
     game_dir: &Path,
     slot: &Slot,
     env: &std::collections::HashMap<String, String>,
+    input: Option<&[u8]>,
     redactor: Arc<Redactor>,
     on_line: Arc<dyn Fn(String) + Send + Sync>,
 ) -> GResult<Started> {
     std::fs::create_dir_all(game_dir.join("logs"))?;
     let output_log = game_dir.join("logs").join(format!("lumora-game-output{}.log", slot.suffix()));
     let mut cmd = tokio::process::Command::new(&command[0]);
-    cmd.args(&command[1..]).current_dir(game_dir).envs(env).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
+    cmd.args(&command[1..]).current_dir(game_dir).envs(env).stdin(if input.is_some() { Stdio::piped() } else { Stdio::null() }).stdout(Stdio::piped()).stderr(Stdio::piped());
     // a process group of its own, so stop() reaches everything the game started and nothing else
     #[cfg(unix)]
     cmd.process_group(0);
     let started_at = SystemTime::now();
     let mut child = cmd.spawn().map_err(|e| GameError::new("play.error.java_start", &[&e]))?;
+    if let (Some(pipe), Some(input)) = (child.stdin.take(), input) {
+        // the plain handle: tokio's own type would leave a copy of the secret in a buffer
+        #[cfg(windows)]
+        let handle = pipe.into_owned_handle();
+        #[cfg(unix)]
+        let handle = pipe.into_owned_fd();
+        // fits into the empty pipe, so nothing waits; then the end. A game that is gone already needs no keys
+        if let Err(e) = handle.and_then(|h| File::from(h).write_all(input)) {
+            log::warn!("The game did not take its input: {}", e.kind());
+        }
+    }
     let log = Arc::new(Mutex::new(File::create(&output_log)?));
     let mut pumps = Vec::new();
     if let Some(out) = child.stdout.take() {
@@ -264,7 +278,7 @@ mod tests {
             let slot = lock(d.path(), true).unwrap();
             let (tx, rx) = std::sync::mpsc::channel();
             let command = ["/bin/sh", "-c", script].map(String::from);
-            let started = start(&command, d.path(), &slot, &Default::default(), Arc::new(Redactor::new(vec![])), Arc::new(move |l| drop(tx.send(l)))).unwrap();
+            let started = start(&command, d.path(), &slot, &Default::default(), None, Arc::new(Redactor::new(vec![])), Arc::new(move |l| drop(tx.send(l)))).unwrap();
             (started, slot, rx)
         };
         let line = |rx: std::sync::mpsc::Receiver<String>| tokio::task::spawn_blocking(move || rx.recv_timeout(std::time::Duration::from_secs(10)).unwrap());
@@ -291,6 +305,21 @@ mod tests {
         assert!(other.try_wait().unwrap().is_none(), "a process that is not part of the game was ended");
         other.kill().unwrap();
         other.wait().unwrap();
+    }
+
+    /// What the game reads arrives complete, with an end, and nowhere else.
+    #[tokio::test]
+    async fn input_reaches_only_the_game() {
+        let d = tempfile::tempdir().unwrap();
+        let slot = lock(d.path(), true).unwrap();
+        let script: &[&str] = if cfg!(windows) { &["cmd", "/d", "/c", "findstr /n ."] } else { &["/bin/sh", "-c", "cat -n"] };
+        let command: Vec<String> = script.iter().map(|s| s.to_string()).collect();
+        let (tx, rx) = std::sync::mpsc::channel();
+        let on_line = Arc::new(move |l: String| drop(tx.send(l)));
+        let started = start(&command, d.path(), &slot, &Default::default(), Some(b"geheim\n"), Arc::new(Redactor::new(vec![])), on_line).unwrap();
+        assert!(!command.join(" ").contains("geheim"));
+        assert_eq!(wait(started, slot, d.path().into()).await.code, 0, "it saw the end of its input");
+        assert!(rx.try_iter().any(|l| l.ends_with("geheim")));
     }
 
     #[test]
