@@ -2,15 +2,8 @@ name: e2ee
 
 # The native library of the encrypted chat (docs/social-e2ee/README.md): built and tested for every system, then loaded
 # by Java like in the game. The artifact `lumora-e2ee` has the files for the builds and their SHA256SUMS.txt.
+# Part of build.yml (every push) and macos.yml, so it has no push of its own.
 on:
-  push:
-    paths:
-      - 'launcher-tauri/src-tauri/crates/lumora-e2ee/**'
-      - 'launcher-tauri/src-tauri/crates/lumora-e2ee-jni/**'
-      - 'launcher-tauri/src-tauri/Cargo.toml'
-      - 'launcher-tauri/src-tauri/Cargo.lock'
-      - 'lumora-social/src/main/java/dev/lumora/social/e2ee/**'
-      - '.github/workflows/e2ee.yml'
   workflow_call:
   workflow_dispatch:
 
