@@ -28,6 +28,7 @@ public final class Library {
         LAUNCHER,
         /** The file is not where it may be. */
         PATH,
+        /** There is no file, or the launcher named none. */
         MISSING,
         /** Not the file the launcher checked. */
         HASH,
@@ -115,8 +116,11 @@ public final class Library {
         String hash = property.apply("lumora.e2ee.sha256");
         String home = property.apply("lumora.dir");
         String dir = property.apply("lumora.e2ee.dir");
-        if (blank(name) || blank(hash) || blank(home) || blank(dir) || !"stdin".equals(property.apply("lumora.e2ee.keys"))) {
+        if (blank(dir) || !"stdin".equals(property.apply("lumora.e2ee.keys"))) {
             throw new Unavailable(Reason.LAUNCHER);
+        }
+        if (blank(name) || blank(hash) || blank(home)) { // set up, but the launcher could not prepare the file
+            throw new Unavailable(Reason.MISSING);
         }
         try {
             Path given = Path.of(name);

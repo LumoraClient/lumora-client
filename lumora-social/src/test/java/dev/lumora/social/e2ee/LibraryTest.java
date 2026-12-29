@@ -53,9 +53,13 @@ class LibraryTest {
         assertNotNull(Library.file(p::get));
         refused(Library.Reason.SYSTEM, p, "os.name", "Linux");
         refused(Library.Reason.SYSTEM, p, "os.name", null);
-        for (String key : List.of("lumora.dir", "lumora.e2ee.library", "lumora.e2ee.sha256", "lumora.e2ee.dir", "lumora.e2ee.keys")) {
+        for (String key : List.of("lumora.e2ee.dir", "lumora.e2ee.keys")) {
             refused(Library.Reason.LAUNCHER, p, key, null);
             refused(Library.Reason.LAUNCHER, p, key, " ");
+        }
+        for (String key : List.of("lumora.dir", "lumora.e2ee.library", "lumora.e2ee.sha256")) {
+            refused(Library.Reason.MISSING, p, key, null);
+            refused(Library.Reason.MISSING, p, key, " ");
         }
         refused(Library.Reason.LAUNCHER, p, "lumora.e2ee.keys", "0123");
         refused(Library.Reason.HASH, p, "lumora.e2ee.sha256", "00" + ABC.substring(2));
