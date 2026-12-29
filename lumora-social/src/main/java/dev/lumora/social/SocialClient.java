@@ -331,7 +331,8 @@ public final class SocialClient implements AutoCloseable {
                 }
                 lastSeen = System.currentTimeMillis();
                 sendRaw(Js.op("hello").put("v", Rules.PROTOCOL).put("profile", identity.profile().json())
-                        .put("client", clientKind).put("version", clientVersion).put("caps", Js.array(keysOffered ? CAPS_KEYS : CAPS, Js::prim)).toString());
+                        .put("client", clientKind).put("version", clientVersion)
+                        .put("caps", Js.array(keysOffered ? CAPS_KEYS : CAPS, Js::prim)).toString());
                 reason = null;
                 while (reason == null && !closed) {
                     try {

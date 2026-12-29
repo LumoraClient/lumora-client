@@ -14,7 +14,8 @@ import java.util.HexFormat;
 public record IdentityData(byte[] list, byte[] sig, byte[] blocked) {
     /** The longest list there can be has eight devices (654 bytes). */
     private static final int LIST_MAX = 1024;
-    private static final int DEVICES_MAX = 8;
+    /** As many as the library takes: a few removed ones may still be named. */
+    private static final int BLOCKED_MAX = 64;
 
     /** Null for anything that has not exactly this form. */
     static IdentityData read(JsonElement e) {
@@ -26,7 +27,7 @@ public record IdentityData(byte[] list, byte[] sig, byte[] blocked) {
         byte[] sig = base64(o.get("sig"), 64);
         JsonElement b = o.get("blocked");
         if (list == null || list.length == 0 || sig == null || sig.length != 64 || b == null || !b.isJsonArray()
-                || b.getAsJsonArray().size() > DEVICES_MAX) {
+                || b.getAsJsonArray().size() > BLOCKED_MAX) {
             return null;
         }
         StringBuilder ids = new StringBuilder();

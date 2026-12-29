@@ -9,7 +9,9 @@ import dev.lumora.social.model.ChatMessage;
  * {@link Kind#KEYS} the keys of this device or what is known about the identity of a friend.
  */
 public final class SocialEvent {
-    public enum Kind { STATUS, FRIENDS, REQUESTS, GROUPS, PARTY, CONVERSATION, MESSAGE, HISTORY, NOTICE, ERROR, SETTINGS, PRIVACY, META, KEYS }
+    public enum Kind {
+        STATUS, FRIENDS, REQUESTS, GROUPS, PARTY, CONVERSATION, MESSAGE, HISTORY, NOTICE, ERROR, SETTINGS, PRIVACY, META, KEYS
+    }
 
     public final Kind kind;
     public final String conv;

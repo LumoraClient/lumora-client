@@ -1795,7 +1795,7 @@
   "lumora.social.keys.off.failed": "The keys could not be opened. Everything else keeps working.",
   "lumora.social.friend.keys": "SAFETY NUMBER",
   "lumora.social.friend.keys.none": "This friend has not set up keys or does not show them to you.",
-  "lumora.social.friend.keys.own_missing": "The number is there as soon as you have set up keys yourself.",
+  "lumora.social.friend.keys.own_missing": "The number is there as soon as your own keys are set up and in order.",
   "lumora.social.friend.keys.hint": "Compare the number, for example on the phone. If it is the same for both of you, the keys are really yours.",
   "lumora.social.friend.keys.compare": "Mark as compared",
   "lumora.social.friend.keys.compare.sure": "All 60 digits the same?",
