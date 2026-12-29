@@ -254,7 +254,7 @@ class HubTest {
         String source = all.toString().replaceAll("(?:SILENT = Set|CAPS = List)\\.of\\([^)]*\\)|CAP = \"[^\"]*\"", "")
                 .replaceAll("(?:\\.on\\w*|\\bop|\\b[A-Z_]+)\\(\"[a-z_.]+\"", "(");
         Set<String> used = new java.util.TreeSet<>();
-        Matcher m = Pattern.compile("\"((?:account|block|conv|duration|emote|friend|group|limits|login|msg|party|player|privacy|rate|report|request|sanction"
+        Matcher m = Pattern.compile("\"((?:account|block|conv|device|duration|emote|friend|group|identity|keys|limits|login|msg|party|player|privacy|rate|report|request|sanction"
                 + "|server|settings|status)\\.[a-z_.]+)\"").matcher(source);
         while (m.find()) {
             used.add(m.group(1));

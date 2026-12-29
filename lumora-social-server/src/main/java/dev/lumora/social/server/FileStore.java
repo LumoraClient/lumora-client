@@ -17,6 +17,8 @@ import java.nio.file.StandardCopyOption;
 import java.nio.file.StandardOpenOption;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collection;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -34,6 +36,7 @@ import java.util.function.Predicate;
  *   <li>{@code messages/<conversation>.jsonl}: one message per line, appended; on start the newest
  *       {@link Rules#HISTORY_KEPT} are loaded and longer files are shortened.</li>
  *   <li>{@code accounts.json}: changed limits, punishments, reports, deletions asked for and the names players had,</li>
+ *   <li>{@code keyrings.json} and {@code packages.json}: identities and devices of the accounts, and their key packages,</li>
  *   <li>{@code audit.jsonl}: the protocol of security-relevant actions,</li>
  *   <li>{@code ranks.json} and {@code banned.json}, optional and only read: Lumora ranks for tests,
  *       {@code {"<uuid>": "founder"}}, and accounts that are locked out.</li>
@@ -54,12 +57,160 @@ final class FileStore implements Persistence {
     private boolean unwritten;
     /** Accounts to delete with the next write. */
     private final Set<String> deleted = new HashSet<>();
+    /** What keyrings.json and packages.json hold; only replaced once it is written. */
+    private Map<String, Keyring> keyrings = Map.of();
+    private List<KeyPackage> packages = List.of();
+
+    /** @param data null once it was given to somebody; then only the hash is left */
+    private record KeyPackage(String device, String hash, String data, boolean lastResort, long created) {
+        boolean free(String device, long since) {
+            return !lastResort && data != null && created > since && this.device.equals(device);
+        }
+    }
 
     FileStore(Path dir) throws IOException {
         this.dir = dir;
         this.messagesDir = dir.resolve("messages");
         Files.createDirectories(messagesDir);
         readAccounts();
+        readKeys();
+    }
+
+    // ------------------------------------------------------------------ keyrings.json, packages.json
+
+    private void readKeys() throws IOException {
+        Path f = dir.resolve("keyrings.json");
+        if (Files.isRegularFile(f)) {
+            JsonObject o = Js.object(Files.readString(f, StandardCharsets.UTF_8));
+            Map<String, Keyring> m = new HashMap<>();
+            o.keySet().forEach(uuid -> m.put(uuid, Keyring.read(Js.obj(o, uuid))));
+            keyrings = m;
+        }
+        f = dir.resolve("packages.json");
+        if (Files.isRegularFile(f)) {
+            JsonObject o = Js.object(Files.readString(f, StandardCharsets.UTF_8));
+            packages = Js.list(o, "packages", p -> new KeyPackage(Js.str(p, "device", ""), Js.str(p, "hash", ""),
+                     Js.str(p, "data", null), Js.bool(p, "lastResort", false), Js.num(p, "created", 0)));
+        }
+    }
+
+    private void writeKeyrings(Map<String, Keyring> m) throws IOException {
+        Js.Obj o = Js.obj();
+        m.forEach((uuid, k) -> o.put(uuid, k.json()));
+        writeAtomically(dir.resolve("keyrings.json"), o.toString());
+        keyrings = m;
+    }
+
+    private void writePackages(List<KeyPackage> l) throws IOException {
+        writeAtomically(dir.resolve("packages.json"), Js.obj().put("packages", Js.array(l, p -> Js.obj().put("device", p.device)
+                .put("hash", p.hash).put("data", p.data).put("lastResort", p.lastResort).put("created", p.created).json())).toString());
+        packages = l;
+    }
+
+    /** Without the packages of these devices. */
+    private void dropPackages(Set<String> devices) throws IOException {
+        List<KeyPackage> left = packages.stream().filter(p -> !devices.contains(p.device)).toList();
+        if (left.size() < packages.size()) {
+            writePackages(left);
+        }
+    }
+
+    @Override
+    public synchronized Map<String, Keyring> keyrings() {
+        return Map.copyOf(keyrings);
+    }
+
+    @Override
+    public synchronized Keyring keyring(String uuid) {
+        return keyrings.getOrDefault(uuid, Keyring.NONE);
+    }
+
+    @Override
+    public synchronized void saveKeyring(String uuid, Keyring before, Keyring after) throws IOException {
+        Keyring stored = keyring(uuid);
+        if (!names.containsKey(uuid) || (stored.identity() == null) != (before.identity() == null) || stored.identity() != null
+                && !Arrays.equals(stored.identity().signed(), before.identity().signed())) {
+            throw new IOException("The stored account or identity is another one");
+        }
+        Set<String> gone = new HashSet<>();
+        after.devices().values().stream().filter(d -> !d.active()).forEach(d -> gone.add(d.id()));
+        dropPackages(gone); // first: a crash in between only costs packages, which the device then makes again
+        Map<String, Keyring> m = new HashMap<>(keyrings);
+        m.put(uuid, after);
+        writeKeyrings(m);
+    }
+
+    @Override
+    public synchronized int publish(String device, List<byte[]> fresh, byte[] lastResort, long now, long since) throws IOException {
+        List<KeyPackage> l = new ArrayList<>(packages);
+        Set<String> hashes = new HashSet<>();
+        l.forEach(p -> hashes.add(p.hash));
+        for (byte[] p : fresh) {
+            add(l, hashes, device, p, false, now);
+        }
+        if (lastResort != null) {
+            String hash = KeyFormat.text(KeyFormat.sha256(lastResort));
+            if (l.stream().noneMatch(p -> p.lastResort && p.device.equals(device) && p.hash.equals(hash))) {
+                l.removeIf(p -> p.lastResort && p.device.equals(device));
+                add(l, hashes, device, lastResort, true, now);
+            }
+        }
+        dropOldest(l, p -> p.free(device, 0), PACKAGES);
+        dropOldest(l, p -> p.data == null && p.device.equals(device), ISSUED);
+        writePackages(l);
+        return count(device, since);
+    }
+
+    private static void add(List<KeyPackage> l, Set<String> hashes, String device, byte[] p, boolean lastResort, long now) {
+        String hash = KeyFormat.text(KeyFormat.sha256(p));
+        if (!hashes.add(hash)) {
+            throw new Hub.Refusal("keys.invalid");
+        }
+        l.add(new KeyPackage(device, hash, KeyFormat.text(p), lastResort, now));
+    }
+
+    private static void dropOldest(List<KeyPackage> l, Predicate<KeyPackage> which, int keep) {
+        long[] over = {l.stream().filter(which).count() - keep};
+        l.removeIf(p -> over[0] > 0 && which.test(p) && over[0]-- > 0);
+    }
+
+    private int count(String device, long since) {
+        return (int) packages.stream().filter(p -> p.free(device, since)).count();
+    }
+
+    @Override
+    public synchronized List<Issued> claim(Collection<String> devices, long now, long since) throws IOException {
+        List<KeyPackage> l = new ArrayList<>(packages);
+        Map<String, KeyPackage> taken = new LinkedHashMap<>();
+        for (String device : devices) {
+            KeyPackage p = l.stream().filter(x -> x.free(device, since)).findFirst().orElse(null);
+            if (p != null) {
+                l.set(l.indexOf(p), new KeyPackage(device, p.hash, null, false, p.created));
+            } else {
+                p = l.stream().filter(x -> x.lastResort && x.device.equals(device) && x.created > since).findFirst().orElse(null);
+            }
+            taken.put(device, p);
+        }
+        writePackages(l); // before anybody gets one
+        List<Issued> out = new ArrayList<>();
+        taken.forEach((device, p) -> out.add(new Issued(device, p == null ? null : KeyFormat.bytes(p.data, 1, DeviceList.MAX_BYTES),
+                p == null || p.lastResort, count(device, since))));
+        return out;
+    }
+
+    @Override
+    public synchronized Map<String, Integer> packages(Collection<String> devices, long since) {
+        Map<String, Integer> n = new HashMap<>();
+        devices.forEach(d -> n.put(d, count(d, since)));
+        return n;
+    }
+
+    @Override
+    public synchronized void forgetPackages(long time) throws IOException {
+        List<KeyPackage> left = packages.stream().filter(p -> p.created > time).toList();
+        if (left.size() < packages.size()) {
+            writePackages(left);
+        }
     }
 
     // ------------------------------------------------------------------ accounts.json
@@ -247,6 +398,13 @@ final class FileStore implements Persistence {
         reports.removeIf(r -> uuids.contains(r.target()) || uuids.contains(r.reporter()) && !r.open());
         reports.replaceAll(r -> new Report(r.id(), uuids.contains(r.reporter()) ? null : r.reporter(), r.target(), r.reason(), r.text(),
                 r.created(), r.closed(), uuids.contains(r.closedBy()) ? null : r.closedBy(), r.note()));
+        Map<String, Keyring> rings = new HashMap<>(keyrings);
+        Set<String> devices = new HashSet<>();
+        uuids.forEach(u -> devices.addAll(keyring(u).devices().keySet()));
+        dropPackages(devices);
+        if (rings.keySet().removeAll(uuids)) {
+            writeKeyrings(rings);
+        }
         names.keySet().removeAll(uuids);
         deletions.keySet().removeAll(uuids);
         writeAccounts();
@@ -419,7 +577,7 @@ final class FileStore implements Persistence {
     }
 
     @Override
-    public synchronized void update(ChatMessage m, java.util.Collection<ChatMessage> conversation) throws IOException {
+    public synchronized void update(ChatMessage m, Collection<ChatMessage> conversation) throws IOException {
         rewrite(m.conv, new ArrayDeque<>(conversation));
     }
 

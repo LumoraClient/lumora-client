@@ -73,6 +73,7 @@ final class SocialAdmin implements SocialApi {
         hub.flush(); // what was just written is part of it
         Persistence.Stored stored = hub.store.stored(uuid);
         List<Persistence.Sanction> sanctions = hub.store.sanctions(uuid);
+        Map<String, Integer> packages = hub.devices.packages(uuid);
         Js.Obj o = Js.obj().put("format", 1).put("created", System.currentTimeMillis());
         synchronized (hub) {
             if (!state.users.containsKey(uuid)) {
@@ -82,6 +83,7 @@ final class SocialAdmin implements SocialApi {
             exportRelations(o, uuid);
             exportGroups(o, uuid);
             exportConversations(o, uuid, stored);
+            o.put("keys", hub.devices.export(uuid, packages));
         }
         // off the lock: this can be a lot
         return o.put("messages", Js.array(stored.messages(), m -> Js.obj().put("id", m.id).put("conversation", m.conv)
@@ -163,6 +165,39 @@ final class SocialAdmin implements SocialApi {
             // a group may have a new name since the account left it, which is not its business
             return (g != null && g.members.containsKey(uuid) ? c.put("group", g.name) : c).json();
         }));
+    }
+
+    @Override
+    public JsonObject devices(String uuid) {
+        synchronized (hub) {
+            return Js.obj().put("pcs", hub.devices.pcs(uuid)).json();
+        }
+    }
+
+    @Override
+    public void revokeDevice(String uuid, String pc) throws IOException {
+        hub.devices.revoke(uuid, pc);
+    }
+
+    @Override
+    public JsonObject sessions(String uuid) {
+        synchronized (hub) {
+            return Js.obj().put("sessions", Js.array(hub.sessions(uuid), c -> Js.obj().put("id", c.id).put("kind", c.kind)
+                    .put("since", c.since).put("device", orNull(c.device)).json())).json();
+        }
+    }
+
+    @Override
+    public boolean endSession(String uuid, String id) {
+        synchronized (hub) {
+            for (Hub.Client c : hub.sessions(uuid)) {
+                if (c.id.equals(id)) {
+                    hub.end(c, false, "account.session_ended");
+                    return true;
+                }
+            }
+            return false;
+        }
     }
 
     @Override

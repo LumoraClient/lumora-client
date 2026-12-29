@@ -59,7 +59,7 @@ import java.util.concurrent.TimeUnit;
 final class PgStore implements Persistence {
     /** Migrations in order; each runs once, inside a transaction. */
     private static final String[] MIGRATIONS = {"V1__init.sql", "V2__releases.sql", "V3__launcher.sql", "V4__addons.sql",
-            "V5__message_ids.sql", "V6__foundation.sql", "V7__friends_status_privacy.sql"};
+            "V5__message_ids.sql", "V6__foundation.sql", "V7__friends_status_privacy.sql", "V8__keys.sql"};
     /** Parts of a full comparison; the hub asks for one every ten seconds. */
     private static final int CHECKS = 60;
     /** Exports read a lot, each on a connection of its own. */
@@ -1381,6 +1381,8 @@ final class PgStore implements Persistence {
             ps.setInt(i, n);
         } else if (v instanceof Boolean b) {
             ps.setBoolean(i, b);
+        } else if (v instanceof byte[] b) {
+            ps.setBytes(i, b);
         } else if (v == null) {
             ps.setNull(i, Types.VARCHAR);
         } else {
@@ -1531,6 +1533,181 @@ final class PgStore implements Persistence {
                 rows.put(new Row(table, a + "|" + b), List.of(at));
             }
         });
+    }
+
+    // ---------------------------------------------------------------- keys and devices, written at once
+
+    @Override
+    public Map<String, Keyring> keyrings() throws IOException {
+        return transaction(c -> keyrings(c, null));
+    }
+
+    @Override
+    public Keyring keyring(String uuid) throws IOException {
+        return transaction(c -> keyrings(c, uuid)).getOrDefault(uuid, Keyring.NONE);
+    }
+
+    /** @param uuid null for all accounts */
+    private static Map<String, Keyring> keyrings(Connection c, String uuid) throws SQLException {
+        String where = uuid == null ? "" : " WHERE uuid = ?";
+        Object[] args = uuid == null ? new Object[0] : new Object[]{uuid};
+        Map<String, Map<String, Keyring.Device>> devices = new HashMap<>();
+        query(c, "SELECT uuid, id, pc, name, kind, public_key, since, last_active, COALESCE(revoked, 0) FROM user_devices" + where,
+                rs -> devices.computeIfAbsent(rs.getString(1).strip(), k -> new HashMap<>()).put(rs.getString(2).strip(),
+                        new Keyring.Device(rs.getString(2).strip(), rs.getString(3).strip(), rs.getString(4),
+                                rs.getString(5).equals("game"), rs.getBytes(6), rs.getLong(7), rs.getLong(8), rs.getLong(9))), args);
+        Map<String, Keyring.Identity> identities = new HashMap<>();
+        query(c, "SELECT uuid, list, list_signature, since FROM user_identities" + where, rs -> identities.put(rs.getString(1).strip(),
+                new Keyring.Identity(DeviceList.parse(rs.getBytes(2)), rs.getBytes(2), rs.getBytes(3), rs.getLong(4))), args);
+        Map<String, Keyring.Waiting> waiting = new HashMap<>();
+        query(c, "SELECT uuid, pc, name, launcher_key, game_key, nonce, expires FROM device_requests" + where,
+                rs -> waiting.put(rs.getString(1).strip(), new Keyring.Waiting(rs.getString(2).strip(), rs.getString(3), rs.getBytes(4),
+                        rs.getBytes(5), rs.getBytes(6), rs.getLong(7))), args);
+        Map<String, Keyring.Reset> resets = new HashMap<>();
+        query(c, "SELECT uuid, list, list_signature, name, requested, due FROM identity_resets" + where,
+                rs -> resets.put(rs.getString(1).strip(), new Keyring.Reset(DeviceList.parse(rs.getBytes(2)), rs.getBytes(2),
+                        rs.getBytes(3), rs.getString(4), rs.getLong(5), rs.getLong(6))), args);
+        Map<String, byte[]> recovery = new HashMap<>();
+        query(c, "SELECT uuid, data FROM recovery_blobs" + where, rs -> recovery.put(rs.getString(1).strip(), rs.getBytes(2)), args);
+        Set<String> all = new HashSet<>(devices.keySet());
+        all.addAll(identities.keySet());
+        Map<String, Keyring> rings = new HashMap<>();
+        all.forEach(u -> rings.put(u, new Keyring(identities.get(u), Map.copyOf(devices.getOrDefault(u, Map.of())), waiting.get(u),
+                resets.get(u), recovery.get(u))));
+        return rings;
+    }
+
+    @Override
+    public void saveKeyring(String uuid, Keyring before, Keyring after) throws IOException {
+        transaction(c -> {
+            Keyring.Identity old = before.identity();
+            Keyring.Identity now = after.identity();
+            if (now != old) {
+                DeviceList l = now.list();
+                int rows = old == null
+                        ? update(c, "INSERT INTO user_identities (public_key, generation, since, list_number, list, list_signature, uuid) "
+                                + "VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT (uuid) DO NOTHING", l.identity(), l.generation(), now.since(),
+                        l.number(), now.signed(), now.signature(), uuid)
+                        : update(c, "UPDATE user_identities SET public_key = ?, generation = ?, since = ?, list_number = ?, list = ?, "
+                                + "list_signature = ? WHERE uuid = ? AND generation = ? AND list_number = ?", l.identity(), l.generation(),
+                        now.since(), l.number(), now.signed(), now.signature(), uuid, old.list().generation(), old.list().number());
+                if (rows != 1) {
+                    throw new SQLException("The stored identity is another one");
+                }
+            }
+            for (Keyring.Device d : after.devices().values()) {
+                Keyring.Device was = before.devices().get(d.id());
+                if (d == was) {
+                    continue;
+                }
+                int rows = update(c, "INSERT INTO user_devices (id, uuid, pc, kind, name, public_key, state, since, last_active, revoked) "
+                                + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NULLIF(?, 0)) ON CONFLICT (id) DO UPDATE SET name = EXCLUDED.name, "
+                                + "state = EXCLUDED.state, last_active = EXCLUDED.last_active, revoked = EXCLUDED.revoked "
+                                + "WHERE user_devices.uuid = EXCLUDED.uuid", d.id(), uuid,
+                        d.pc(), d.kind(), d.name(), d.key(), d.active() ? "active" : "revoked", d.since(), d.lastActive(), d.revoked());
+                if (rows != 1) {
+                    throw new SQLException("The device belongs to another account");
+                }
+                if (!d.active() && (was == null || was.active())) {
+                    update(c, "DELETE FROM key_packages WHERE device = ?", d.id());
+                }
+            }
+            Keyring.Waiting w = after.waiting();
+            if (w != before.waiting()) {
+                update(c, "DELETE FROM device_requests WHERE uuid = ?", uuid);
+                if (w != null) {
+                    update(c, "INSERT INTO device_requests (uuid, pc, name, launcher_key, game_key, nonce, expires) VALUES "
+                            + "(?, ?, ?, ?, ?, ?, ?)", uuid, w.pc(), w.name(), w.launcher(), w.game(), w.nonce(), w.expires());
+                }
+            }
+            Keyring.Reset r = after.reset();
+            if (r != before.reset()) {
+                update(c, "DELETE FROM identity_resets WHERE uuid = ?", uuid);
+                if (r != null) {
+                    update(c, "INSERT INTO identity_resets (uuid, list, list_signature, name, requested, due) VALUES (?, ?, ?, ?, ?, ?)",
+                            uuid, r.signed(), r.signature(), r.name(), r.requested(), r.due());
+                }
+            }
+            if (after.recovery() != before.recovery()) {
+                update(c, "DELETE FROM recovery_blobs WHERE uuid = ?", uuid);
+                if (after.recovery() != null) {
+                    update(c, "INSERT INTO recovery_blobs (uuid, data, changed) VALUES (?, ?, ?)", uuid, after.recovery(),
+                            System.currentTimeMillis());
+                }
+            }
+            return null;
+        });
+    }
+
+    private static final String ADD_PACKAGE = "INSERT INTO key_packages (device, hash, data, last_resort, created) VALUES (?, ?, ?, ?, ?) "
+            + "ON CONFLICT (hash) DO NOTHING";
+    private static final String FREE = " FROM key_packages WHERE device = ? AND issued IS NULL AND NOT last_resort ";
+
+    @Override
+    public int publish(String device, List<byte[]> packages, byte[] lastResort, long now, long since) throws IOException {
+        return transaction(c -> {
+            for (byte[] p : packages) {
+                if (update(c, ADD_PACKAGE, device, KeyFormat.sha256(p), p, false, now) != 1) {
+                    throw new Hub.Refusal("keys.invalid");
+                }
+            }
+            if (lastResort != null) {
+                byte[] hash = KeyFormat.sha256(lastResort);
+                // clients send the one they have again and again; it does not get younger by that
+                if (query(c, "SELECT 1 FROM key_packages WHERE device = ? AND last_resort AND hash = ?", rs -> 1, device, hash).isEmpty()) {
+                    update(c, "DELETE FROM key_packages WHERE device = ? AND last_resort", device);
+                    if (update(c, ADD_PACKAGE, device, hash, lastResort, true, now) != 1) {
+                        throw new Hub.Refusal("keys.invalid");
+                    }
+                }
+            }
+            update(c, "DELETE FROM key_packages WHERE id IN (SELECT id" + FREE + "ORDER BY id DESC OFFSET ?)", device, PACKAGES);
+            update(c, "DELETE FROM key_packages WHERE id IN (SELECT id FROM key_packages WHERE device = ? AND issued IS NOT NULL "
+                    + "ORDER BY id DESC OFFSET ?)", device, ISSUED);
+            return count(c, device, since);
+        });
+    }
+
+    private static int count(Connection c, String device, long since) throws SQLException {
+        return query(c, "SELECT COUNT(*)" + FREE + "AND created > ?", rs -> rs.getInt(1), device, since).get(0);
+    }
+
+    @Override
+    public List<Issued> claim(Collection<String> devices, long now, long since) throws IOException {
+        return transaction(c -> {
+            List<Issued> out = new ArrayList<>();
+            for (String device : devices) {
+                byte[][] data = new byte[1][];
+                List<Long> id = query(c, "SELECT id, data" + FREE + "AND created > ? ORDER BY id LIMIT 1 FOR UPDATE SKIP LOCKED", rs -> {
+                    data[0] = rs.getBytes(2);
+                    return rs.getLong(1);
+                }, device, since);
+                if (!id.isEmpty()) {
+                    update(c, "UPDATE key_packages SET issued = ?, data = NULL WHERE id = ?", now, id.get(0));
+                } else {
+                    query(c, "SELECT data FROM key_packages WHERE device = ? AND last_resort AND created > ?",
+                            rs -> data[0] = rs.getBytes(1), device, since);
+                }
+                out.add(new Issued(device, data[0], id.isEmpty(), count(c, device, since)));
+            }
+            return out; // only after the commit
+        });
+    }
+
+    @Override
+    public Map<String, Integer> packages(Collection<String> devices, long since) throws IOException {
+        return transaction(c -> {
+            Map<String, Integer> n = new HashMap<>();
+            for (String d : devices) {
+                n.put(d, count(c, d, since));
+            }
+            return n;
+        });
+    }
+
+    @Override
+    public void forgetPackages(long time) throws IOException {
+        transaction(c -> update(c, "DELETE FROM key_packages WHERE created <= ?", time));
     }
 
     /** Queued and written with the next {@link #prepare} (no database round trip inside the server lock). */
