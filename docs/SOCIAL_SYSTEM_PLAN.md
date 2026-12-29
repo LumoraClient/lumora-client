@@ -386,8 +386,8 @@ Spiel- oder Zeichen-Thread. Ziele, jeweils gemessen: 500 Freunde und 10.000 Nach
 | **9 Anhänge und Nachweis** | Dateien, Bilder, GIFs, Emotes, Link-Vorschau, Message Franking | Kontingente halten, gefälschte Meldung wird erkannt |
 | **10 Härtung** | externe Prüfung, Lasttests, Penetrationstest, Bewertung des Schlüsselverzeichnisses | offene Befunde behoben |
 
-**Stand 26.12.2026:** Phase 0 und Phase 1 sind fertig, Tests grün (Linux und Windows, mit Last-, Absturz- und Fuzz-Test), Phase 1 unabhängig geprüft und die Befunde
-behoben. Phase 2 läuft.
+**Stand 29.12.2026:** Phase 0, 1 und 2 sind fertig, Tests grün (Linux und Windows, mit Last-, Absturz- und Fuzz-Test), Phase 1 unabhängig geprüft und die Befunde
+behoben. Für Phase 2 gilt dasselbe, dazu grün auf macOS (Intel und Apple Silicon). Noch nicht geprüft: die neue Ansicht im laufenden Spiel und die Zeit des Freunde-HUDs je Bild. Phase 3 beginnt erst nach Freigabe.
 
 Jede Phase wird einzeln auf GitHub getestet und dokumentiert, bevor die nächste beginnt. Der Server bekommt **ein** Update nach Phase 10, mit Backup
 (Entscheidung des Betreibers vom 26.12.2026). Bis dahin bleibt alles auf dem Branch `social-system`; Snapshot und Production folgen danach, jeweils nach Freigabe. **Öffentlich mit
@@ -422,7 +422,7 @@ Gebaut und getestet wird auf GitHub unter Linux, Windows und macOS. Ohne bestand
 ## 12. Deployment und Migration
 
 1. **Reihenfolge:** immer erst der Server, dann die Clients. Der Server unterstützt mindestens die letzten zwei Launcher-Versionen.
-2. **Server-Update:** Dump und alte Server-Datei sichern, tauschen, Zustand prüfen, bei Fehler automatisch zurück. Jedes Update nur nach Freigabe. Bis Phase 10 gibt es keines, siehe Abschnitt 10.
+2. **Server-Update:** Dump und alte Server-Datei sichern, tauschen, Zustand prüfen, bei Fehler automatisch zurück. Jedes Update nur nach Freigabe. Bis Phase 10 gibt es keines, siehe Abschnitt 10. Vorher laufen die Servertests auch mit der Java-Version des Live-Servers (`install.sh` richtet Java 21 ein, GitHub testet mit 25).
 3. **Migrationen** fügen nur hinzu. Alte Spalten entfernt erst eine spätere Version, damit ein Zurück möglich bleibt.
 4. **Schalter:** Jeder neue Bereich lässt sich auf dem Server abschalten, ohne neues Release.
 5. **Verschlüsselter Chat** startet im Snapshot, dann für alle. Danach lehnt der Server Klartext ab (`update_required`).
