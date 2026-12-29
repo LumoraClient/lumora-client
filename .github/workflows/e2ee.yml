@@ -1,0 +1,241 @@
+name: e2ee
+
+# The native library of the encrypted chat (docs/social-e2ee/README.md): built and tested for every system, then loaded
+# by Java like in the game. The artifact `lumora-e2ee` has the files for the builds and their SHA256SUMS.txt.
+# Part of build.yml (every push) and macos.yml, so it has no push of its own.
+on:
+  workflow_call:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# Called by another workflow, `github.workflow` is the name of that one: they do not cancel each other. Runs on main are
+# never cancelled, a snapshot may wait for them.
+concurrency:
+  group: e2ee-${{ github.workflow }}-${{ github.ref == 'refs/heads/main' && github.run_id || github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  CARGO_INCREMENTAL: 0
+  CARGO_PROFILE_DEV_DEBUG: 0
+  # like the launcher (tauri.macos.conf.json)
+  MACOSX_DEPLOYMENT_TARGET: '13.1'
+  CRATES: launcher-tauri/src-tauri/crates
+
+jobs:
+  # Players get no library for Linux: there is no safe place for the keys yet
+  linux:
+    name: Linux (tests only)
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: Rust
+        run: rustup toolchain install stable --profile minimal && rustup default stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: launcher-tauri/src-tauri
+          cache-bin: false
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - name: Headers of OpenSSL
+        run: dpkg -s libssl-dev > /dev/null 2>&1 || { sudo apt-get update && sudo apt-get install -y --no-install-recommends libssl-dev; }
+      - name: Tests
+        working-directory: launcher-tauri/src-tauri
+        run: |
+          cargo test --locked -p lumora-e2ee
+          # the unit tests of a library without `cipher`: it refuses to work instead of writing plain text
+          cargo test --locked -p lumora-e2ee --no-default-features --features identity
+      - name: Library and data for the load tests
+        working-directory: launcher-tauri/src-tauri
+        run: |
+          cargo build --locked -p lumora-e2ee-jni --profile release-jni
+          cargo run --locked -p lumora-e2ee --example probe -- "$RUNNER_TEMP/probe"
+          mkdir out && cp target/release-jni/liblumora_e2ee_jni.so out/lumora-e2ee-test-linux.so
+      - uses: actions/upload-artifact@v4
+        with:
+          name: lumora-e2ee-test-linux
+          path: launcher-tauri/src-tauri/out
+          if-no-files-found: error
+          retention-days: 3
+      # test keys only, made in this run
+      - uses: actions/upload-artifact@v4
+        with:
+          name: lumora-e2ee-probe
+          path: ${{ runner.temp }}/probe
+          if-no-files-found: error
+          retention-days: 1
+
+  windows:
+    name: Windows x64
+    runs-on: windows-latest
+    timeout-minutes: 60
+    env:
+      # OpenSSL cannot be configured with the Perl of Git, which comes first in this shell
+      OPENSSL_SRC_PERL: C:/Strawberry/perl/bin/perl.exe
+      TARGET: x86_64-pc-windows-msvc
+      # the C runtime is inside: no computer needs an extra package from Microsoft
+      CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS: -C target-feature=+crt-static
+    steps:
+      - uses: actions/checkout@v4
+      - name: Rust
+        run: rustup toolchain install stable --profile minimal && rustup default stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: launcher-tauri/src-tauri
+          cache-bin: false
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - name: Tests
+        working-directory: launcher-tauri/src-tauri
+        run: cargo test --locked -p lumora-e2ee --target "$TARGET"
+      - name: Build
+        working-directory: launcher-tauri/src-tauri
+        run: |
+          cargo build --locked -p lumora-e2ee-jni --profile release-jni --target "$TARGET"
+          mkdir out && cp "target/$TARGET/release-jni/lumora_e2ee_jni.dll" out/lumora-e2ee-windows-x64.dll
+      - name: Needs nothing but Windows
+        shell: pwsh
+        run: |
+          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          $dumpbin = & $vswhere -latest -products * -find 'VC\Tools\MSVC\**\bin\Hostx64\x64\dumpbin.exe' | Select-Object -Last 1
+          $needs = & $dumpbin /nologo /dependents launcher-tauri\src-tauri\out\lumora-e2ee-windows-x64.dll
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          $needs
+          if ($needs -match 'vcruntime|msvcp|ucrtbase|api-ms-win-crt|libcrypto|libssl') { Write-Error 'needs a library that may be missing'; exit 1 }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: lumora-e2ee-windows
+          path: launcher-tauri/src-tauri/out
+          if-no-files-found: error
+          retention-days: 3
+
+  macos:
+    name: macOS (Apple Silicon and Intel)
+    runs-on: macos-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: Rust
+        run: |
+          rustup toolchain install stable --profile minimal && rustup default stable
+          rustup target add aarch64-apple-darwin x86_64-apple-darwin
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: launcher-tauri/src-tauri
+          cache-bin: false
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - name: Tests
+        working-directory: launcher-tauri/src-tauri
+        run: cargo test --locked -p lumora-e2ee
+      - name: Build
+        working-directory: launcher-tauri/src-tauri
+        run: |
+          # set, SQLCipher would take the OpenSSL of this machine instead of the crypto of macOS
+          unset OPENSSL_DIR OPENSSL_LIB_DIR OPENSSL_INCLUDE_DIR
+          for target in aarch64-apple-darwin x86_64-apple-darwin; do
+            cargo build --locked -p lumora-e2ee-jni --profile release-jni --target "$target"
+          done
+          mkdir out
+          file=out/lumora-e2ee-macos.dylib
+          lipo -create target/{aarch64,x86_64}-apple-darwin/release-jni/liblumora_e2ee_jni.dylib -output "$file"
+          # the path of this machine would stay in it otherwise; the signature comes last
+          install_name_tool -id @rpath/lumora-e2ee-macos.dylib "$file"
+          codesign --force --sign - "$file"
+      - name: Signature, both kinds, needs nothing but macOS
+        working-directory: launcher-tauri/src-tauri/out
+        run: |
+          codesign --verify --strict --verbose=2 lumora-e2ee-macos.dylib
+          lipo lumora-e2ee-macos.dylib -verify_arch arm64 x86_64
+          otool -L lumora-e2ee-macos.dylib | tee needs.txt
+          if grep -E '^\s' needs.txt | grep -vE '^\s+(@rpath/lumora-e2ee-macos\.dylib|/usr/lib/|/System/Library/)'; then echo "needs a library that may be missing"; exit 1; fi
+          rm needs.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: lumora-e2ee-macos
+          path: launcher-tauri/src-tauri/out
+          if-no-files-found: error
+          retention-days: 3
+
+  files:
+    name: Files for the builds
+    needs: [windows, macos]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: lumora-e2ee-windows
+          path: out
+      - uses: actions/download-artifact@v4
+        with:
+          name: lumora-e2ee-macos
+          path: out
+      - name: Hashes
+        working-directory: out
+        run: |
+          sha256sum lumora-e2ee-windows-x64.dll lumora-e2ee-macos.dylib > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+          ls -l
+      - uses: actions/upload-artifact@v4
+        with:
+          name: lumora-e2ee
+          path: out
+          if-no-files-found: error
+          retention-days: 7
+
+  load:
+    name: Load in Java (${{ matrix.os }})
+    needs: [linux, files]
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-latest, artifact: lumora-e2ee-test-linux, file: lumora-e2ee-test-linux.so }
+          - { os: windows-latest, artifact: lumora-e2ee, file: lumora-e2ee-windows-x64.dll }
+          - { os: macos-latest, artifact: lumora-e2ee, file: lumora-e2ee-macos.dylib }
+          - { os: macos-15-intel, artifact: lumora-e2ee, file: lumora-e2ee-macos.dylib }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        id: java25
+        with:
+          distribution: temurin
+          java-version: '25'
+      - uses: actions/setup-java@v4
+        id: java21
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: actions/download-artifact@v4
+        with:
+          name: ${{ matrix.artifact }}
+          path: native
+      - uses: actions/download-artifact@v4
+        with:
+          name: lumora-e2ee-probe
+          path: probe
+      - name: Use every function
+        env:
+          JAVA_21: ${{ steps.java21.outputs.path }}
+          JAVA_25: ${{ steps.java25.outputs.path }}
+          FILE: ${{ matrix.file }}
+        run: |
+          # the class of the game; until it is on this branch, a copy
+          classes=lumora-social/src/main/java
+          [ -f "$classes/dev/lumora/social/e2ee/Native.java" ] || classes="$CRATES/lumora-e2ee-jni/java-copy"
+          "$JAVA_21/bin/javac" --release 21 -d classes "$classes"/dev/lumora/social/e2ee/{Native,E2eeException}.java \
+            "$CRATES"/lumora-e2ee-jni/java/dev/lumora/social/e2ee/Probe.java
+          for java in "$JAVA_21" "$JAVA_25"; do
+            rm -rf run && cp -R probe run
+            options=(-cp classes -Xcheck:jni --enable-native-access=ALL-UNNAMED)
+            # what Java will do by itself one day
+            [ "$java" = "$JAVA_25" ] && options+=(--illegal-native-access=deny)
+            "$java/bin/java" "${options[@]}" dev.lumora.social.e2ee.Probe "native/$FILE" run no-keys < /dev/null
+            "$java/bin/java" "${options[@]}" dev.lumora.social.e2ee.Probe "native/$FILE" run < probe/stdin.bin
+          done

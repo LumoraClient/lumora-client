@@ -17,6 +17,14 @@ pub const INDEX: &str = "bundled-mods.json";
 pub const LOADER_JAR: &str = "lumora-loader.jar";
 /// The voice chat of builds from before it became an addon of the store; newer builds do not have it.
 pub const VOICE: &str = "lumora-voice.jar";
+/// The encryption library for the game; none for systems without one, where nothing takes its place.
+pub const E2EE: Option<&str> = if cfg!(windows) {
+    Some("lumora-e2ee-windows-x64.dll")
+} else if cfg!(target_os = "macos") {
+    Some("lumora-e2ee-macos.dylib")
+} else {
+    None
+};
 pub const MANAGED_LIST: &str = ".lumora-managed.json";
 
 /// Where the Lumora files come from.
@@ -63,6 +71,16 @@ impl Bundled {
             return Err(GameError::new("play.error.bundled_corrupt", &[&name]));
         }
         Ok(file)
+    }
+
+    /// The content of the file, after its hash matched.
+    fn read(&self, name: &str) -> GResult<Vec<u8>> {
+        let Some(expected) = self.hashes.get(name) else { bail!("Lumora component {name} is not part of this build") };
+        let data = std::fs::read(fsutil::resolve_inside(&self.dir, name)?)?;
+        if hashing::bytes(&data, expected.algo) != expected.hex {
+            return Err(GameError::new("play.error.bundled_corrupt", &[&name]));
+        }
+        Ok(data)
     }
 }
 
@@ -132,6 +150,45 @@ pub fn builtin_addons_prop(bundled: &Bundled, lumora_dir: &Path) -> Option<Strin
             None
         }
     }
+}
+
+/// Puts the encryption library into `<lumora>/native/` for the game and returns the system properties that name it, none
+/// when the build has no library or it cannot be prepared: the game says so and starts without it. The copy is named
+/// after its hash, since a running game keeps its file locked. `tidy`: no game runs that could still want an older one.
+pub fn native_props(bundled: &Bundled, lumora_dir: &Path, tidy: bool) -> Vec<String> {
+    let Some(name) = E2EE.filter(|n| bundled.contains(n)) else { return Vec::new() };
+    match stage_native(bundled, name, &lumora_dir.join("native"), tidy) {
+        Ok((file, hash)) => {
+            let file = std::path::absolute(&file).unwrap_or(file);
+            vec![format!("-Dlumora.e2ee.library={}", file.display()), format!("-Dlumora.e2ee.sha256={hash}")]
+        }
+        Err(e) => {
+            log::warn!("The encryption library could not be prepared: {e}");
+            Vec::new()
+        }
+    }
+}
+
+const NATIVE: &str = "lumora-e2ee-";
+
+fn stage_native(bundled: &Bundled, name: &str, dir: &Path, tidy: bool) -> GResult<(PathBuf, String)> {
+    // read once: what was checked is what gets written
+    let data = bundled.read(name)?;
+    let hash = hashing::bytes(&data, Algo::Sha256);
+    let extension = Path::new(name).extension().and_then(|e| e.to_str()).unwrap_or("bin");
+    let target = dir.join(format!("{NATIVE}{}.{extension}", &hash[..16]));
+    if !hashing::matches(&target, &Expected { algo: Algo::Sha256, hex: hash.clone() }) {
+        std::fs::create_dir_all(dir)?;
+        fsutil::write_atomically(&target, &data)?;
+    }
+    if tidy {
+        for e in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+            if e.file_name().to_string_lossy().starts_with(NATIVE) && e.path() != target {
+                let _ = std::fs::remove_file(e.path()); // Windows refuses while a game has it loaded
+            }
+        }
+    }
+    Ok((target, hash))
 }
 
 fn stage(src: &Path, dir: &Path) -> GResult<PathBuf> {
@@ -211,6 +268,35 @@ mod tests {
         assert!(prop.starts_with("-Dlumora.builtinAddons="));
         let files: Vec<_> = std::fs::read_dir(lumora.path().join("builtin")).unwrap().flatten().collect();
         assert_eq!(files.len(), 1);
+    }
+
+    #[test]
+    fn the_encryption_library_is_checked_and_older_ones_go_only_when_no_game_runs() {
+        let Some(name) = E2EE else { return };
+        let (src, lumora) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        let native = || files(&lumora.path().join("native"));
+        let b = bundle(src.path(), &[(name, b"one")]);
+        let first = native_props(&b, lumora.path(), true);
+        let hash = hashing::bytes(b"one", Algo::Sha256);
+        assert_eq!(first[1], format!("-Dlumora.e2ee.sha256={hash}"));
+        let file = PathBuf::from(first[0].strip_prefix("-Dlumora.e2ee.library=").unwrap());
+        assert!(file.is_absolute() && file.starts_with(lumora.path()) && std::fs::read(&file).unwrap() == b"one");
+        std::fs::write(&file, b"two").unwrap();
+        assert_eq!(native_props(&b, lumora.path(), true), first);
+        assert_eq!(std::fs::read(&file).unwrap(), b"one", "a changed copy is replaced");
+        std::fs::write(lumora.path().join("native/mine.txt"), b"x").unwrap();
+        let newer = bundle(src.path(), &[(name, b"three")]);
+        native_props(&newer, lumora.path(), false);
+        assert_eq!(native().len(), 3, "a running game may load the older one any moment");
+        native_props(&newer, lumora.path(), true);
+        assert_eq!(native().len(), 2);
+        std::fs::write(src.path().join(name), b"bad").unwrap();
+        assert!(native_props(&newer, lumora.path(), true).is_empty());
+        assert!(native_props(&bundle(src.path(), &[("a.jar", b"x")]), lumora.path(), true).is_empty(), "an older build");
+    }
+
+    fn files(dir: &Path) -> Vec<PathBuf> {
+        std::fs::read_dir(dir).unwrap().map(|e| e.unwrap().path()).collect()
     }
 
     #[test]
