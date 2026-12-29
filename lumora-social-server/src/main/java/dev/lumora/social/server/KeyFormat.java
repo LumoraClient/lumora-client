@@ -17,7 +17,7 @@ import java.util.Set;
 import java.util.regex.Pattern;
 
 /**
- * What clients sign and how it is hashed, see "Schlüssel und Geräte" in docs/SOCIAL.md: the form of {@code SignContent} in
+ * What clients sign and how it is hashed, see docs/social-e2ee/README.md: the form of {@code SignContent} in
  * RFC 9420 with labels of its own, so that a signature for one purpose never counts for another one. The server only checks;
  * it holds no private key. Everything here is the same in the library of the clients.
  */
