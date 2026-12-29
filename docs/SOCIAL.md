@@ -333,7 +333,8 @@ Vorbereitung für verschlüsselten Chat; heute wird noch keine Nachricht verschl
 - `Native` hat nur die Funktionen der Bibliothek, `DeviceStore` ist die Schnittstelle davor (Tests haben eine eigene). `DeviceKeys` ruft
   sie nur in einem eigenen Thread auf und hält für die Ansichten fertige Werte bereit.
 - Ablauf: Die Verbindung wartet höchstens 10 s auf die Bibliothek und nennt `e2ee.keys` nur, wenn sie da ist und zum Konto passt. Nach
-  `welcome` prüft `DeviceKeys` die eigene Geräteliste, antwortet mit `device.hello`, schickt das Notfall-Paket und füllt nach jedem
+  `welcome` prüft `DeviceKeys` die eigene Geräteliste, antwortet mit `device.hello` (nicht, wenn dieses
+  Gerät fehlt oder gesperrt ist), schickt das Notfall-Paket und füllt nach jedem
   `keys.low` auf 50 Pakete auf (höchstens einmal je Minute, höchstens 1000 auf der Platte).
 - Eine geänderte eigene Identität meldet das Spiel nur. Annehmen kann sie allein der Launcher.
 - `identity.get` fragt das Spiel, wenn man einen Freund öffnet, und nach der Anmeldung für Freunde mit verglichener Nummer. Eine veraltete

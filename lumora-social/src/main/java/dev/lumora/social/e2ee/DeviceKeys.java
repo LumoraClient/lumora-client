@@ -453,7 +453,9 @@ public final class DeviceKeys implements AutoCloseable {
             set(State.FAILED);
             return;
         }
-        if (status.state != State.READY) {
+        if (!d.admits(store.device())) {
+            set(State.NOT_APPROVED); // removed or not approved yet; the server would refuse it
+        } else if (status.state != State.READY) {
             hello(s);
         }
     }

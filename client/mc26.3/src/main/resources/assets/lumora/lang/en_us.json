@@ -1945,6 +1945,7 @@
   "lumora.social.server.identity.exists": "This account already has an identity.",
   "lumora.social.server.identity.missing": "This account has no identity yet.",
   "lumora.social.server.keys.invalid": "The server refused the keys.",
+  "lumora.social.server.account.session_ended": "You ended this connection.",
   "lumora.module.lumora-badge": "Lumora Badge",
   "lumora.module.lumora-badge.description": "A Lumora star in front of the names of players who play with Lumora: above their heads and in the tab list",
   "lumora.module.lumora-friend-marks": "Friend Marks",

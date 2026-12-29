@@ -107,8 +107,13 @@ class KeysViewTest {
         }
     }
 
+    /** One device, the one of {@link Store}. */
     private static JsonObject identity(int which) {
-        return Js.obj().put("list", Base64.getEncoder().encodeToString(new byte[]{(byte) which}))
+        byte[] list = new byte[70 + 73];
+        list[0] = (byte) which;
+        list[69] = 1;
+        java.util.Arrays.fill(list, 70, 86, (byte) 0xdd);
+        return Js.obj().put("list", Base64.getEncoder().encodeToString(list))
                 .put("sig", Base64.getEncoder().encodeToString(new byte[64])).put("blocked", new JsonArray()).json();
     }
 

@@ -8,7 +8,6 @@ import dev.lumora.social.SocialText;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 
-import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
 import java.util.Base64;
 import java.util.List;
@@ -28,6 +27,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class DeviceKeysTest {
     private static final String ME = "9".repeat(32);
     private static final String ALEX = "1".repeat(32);
+    private static final String DEVICE = "d".repeat(32);
     private static final String TOBY = "2".repeat(32);
 
     private record Call(JsonObject body, CompletableFuture<JsonObject> answer) {
@@ -93,10 +93,14 @@ class DeviceKeysTest {
     }
 
     private static JsonObject identity(String list, int signed) {
+        return identity(FakeStore.list(list, "a".repeat(32), DEVICE), signed);
+    }
+
+    private static JsonObject identity(byte[] list, int signed, String... blocked) {
         byte[] sig = new byte[64];
         Arrays.fill(sig, (byte) signed);
-        return Js.obj().put("list", Base64.getEncoder().encodeToString(list.getBytes(StandardCharsets.US_ASCII)))
-                .put("sig", Base64.getEncoder().encodeToString(sig)).put("blocked", new com.google.gson.JsonArray()).json();
+        return Js.obj().put("list", Base64.getEncoder().encodeToString(list)).put("sig", Base64.getEncoder().encodeToString(sig))
+                .put("blocked", Js.array(List.of(blocked), Js::prim)).json();
     }
 
     private static JsonObject welcome(JsonObject identity) {
@@ -179,12 +183,15 @@ class DeviceKeysTest {
         call("device.hello", 1).answer.complete(new JsonObject());
         state(DeviceKeys.State.READY);
 
-        // the server ends the connection of a removed device, the next login is refused
-        keys.disconnected();
-        state(DeviceKeys.State.OFFLINE);
-        keys.connected(welcome(identity("me 3", 1)), ME, List.of());
-        call("device.hello", 2).answer.completeExceptionally(error("device.unknown"));
-        state(DeviceKeys.State.NOT_APPROVED);
+        // the server ends the connection of a removed device; it comes back as none
+        for (JsonObject without : List.of(identity(FakeStore.list("me 2", "a".repeat(32), DEVICE), 1, DEVICE),
+                identity(FakeStore.list("me 3", "a".repeat(32)), 1))) {
+            keys.disconnected();
+            state(DeviceKeys.State.OFFLINE);
+            keys.connected(welcome(without), ME, List.of());
+            state(DeviceKeys.State.NOT_APPROVED);
+        }
+        assertEquals(2, link.calls.stream().filter(c -> c.op().equals("device.hello")).count());
     }
 
     @Test

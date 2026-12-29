@@ -1,11 +1,15 @@
 package dev.lumora.social.e2ee;
 
+import java.nio.ByteBuffer;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashMap;
+import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
 
-/** The library without the library. A list is the name of an identity and a number ("alice 3"), signed with 64 ones. */
+/** The library without the library. A list has the real form with the name of an identity as its key, signed with 64 ones. */
 final class FakeStore implements DeviceStore {
     private static final class Entry {
         String identity;
@@ -25,6 +29,18 @@ final class FakeStore implements DeviceStore {
 
     FakeStore(String account) {
         this.account = account;
+    }
+
+    /** The bytes of a list for "name number" with these devices. */
+    static byte[] list(String text, String... devices) {
+        String[] parts = text.split(" ");
+        ByteBuffer b = ByteBuffer.allocate(70 + 73 * devices.length).put((byte) 1).position(21);
+        b.put(Arrays.copyOf(parts[0].getBytes(StandardCharsets.US_ASCII), 32)).putLong(Integer.parseInt(parts[1])).putLong(0);
+        b.put((byte) devices.length);
+        for (String device : devices) {
+            b.put(HexFormat.of().parseHex(device)).put(new byte[57]);
+        }
+        return b.array();
     }
 
     private void enter() throws E2eeException {
@@ -85,18 +101,21 @@ final class FakeStore implements DeviceStore {
         if (d.sig()[0] != 1) {
             throw new E2eeException("invalid");
         }
-        String[] list = new String(d.list(), java.nio.charset.StandardCharsets.US_ASCII).split(" ");
-        int number = Integer.parseInt(list[1]);
+        ByteBuffer list = ByteBuffer.wrap(d.list());
+        byte[] key = new byte[32];
+        list.position(21).get(key);
+        String identity = new String(key, StandardCharsets.US_ASCII).trim();
+        int number = (int) list.getLong();
         Entry e = entries.get(uuid);
         if (e == null) {
             e = new Entry();
-            e.identity = list[0];
+            e.identity = identity;
             e.number = number;
             entries.put(uuid, e);
             return Check.FIRST;
         }
-        if (!e.identity.equals(list[0])) {
-            e.identity = list[0];
+        if (!e.identity.equals(identity)) {
+            e.identity = identity;
             e.number = number;
             e.wasVerified = e.verified;
             e.verified = false;

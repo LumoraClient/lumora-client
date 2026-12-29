@@ -9,16 +9,20 @@ import org.junit.jupiter.api.io.TempDir;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Arrays;
 import java.util.Base64;
 import java.util.HashMap;
+import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /** Which file may be loaded, and what counts as an answer of the library or an identity of the server. */
 class LibraryTest {
@@ -97,6 +101,20 @@ class LibraryTest {
         assertEquals(new DeviceStore.Known(false, true, true), NativeStore.known(new byte[]{1, 6}));
         for (byte[] bad : new byte[][]{null, {1}, {2, 1}, {1, 8}, {1, 1, 0}}) {
             assertThrows(E2eeException.class, () -> NativeStore.known(bad));
+        }
+    }
+
+    @Test
+    void onlyAListedDeviceThatIsNotBlockedMaySignIn() {
+        String mine = "0123456789abcdef".repeat(2);
+        String other = "ab".repeat(16);
+        byte[] list = FakeStore.list("me 1", other, mine);
+        assertTrue(new IdentityData(list, new byte[64], new byte[0]).admits(mine));
+        assertTrue(new IdentityData(list, new byte[64], HexFormat.of().parseHex(other)).admits(mine));
+        assertFalse(new IdentityData(list, new byte[64], HexFormat.of().parseHex(other + mine)).admits(mine));
+        assertFalse(new IdentityData(FakeStore.list("me 1", other), new byte[64], new byte[0]).admits(mine));
+        for (int length : new int[]{0, 69, 70, list.length - 1, list.length + 1}) {
+            assertFalse(new IdentityData(Arrays.copyOf(list, length), new byte[64], new byte[0]).admits(mine), "length " + length);
         }
     }
 

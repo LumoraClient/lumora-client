@@ -3,6 +3,7 @@ package dev.lumora.social.e2ee;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 
+import java.util.Arrays;
 import java.util.Base64;
 import java.util.HexFormat;
 
@@ -38,6 +39,28 @@ public record IdentityData(byte[] list, byte[] sig, byte[] blocked) {
             ids.append(id.getAsString());
         }
         return new IdentityData(list, sig, HexFormat.of().parseHex(ids));
+    }
+
+    /** Whether this device (32 hex digits) is in the list and not blocked. Only worth something after the library checked it. */
+    boolean admits(String device) {
+        byte[] id = HexFormat.of().parseHex(device);
+        for (int i = 0; i + id.length <= blocked.length; i += id.length) {
+            if (Arrays.equals(blocked, i, i + id.length, id, 0, id.length)) {
+                return false;
+            }
+        }
+        // version, account, generation, identity, number, time, count; then for each device its ID, PC, kind, key, since
+        int head = 1 + 16 + 4 + 32 + 8 + 8 + 1;
+        int entry = 16 + 16 + 1 + 32 + 8;
+        if (list.length < head || list.length != head + entry * list[head - 1]) {
+            return false;
+        }
+        for (int i = head; i < list.length; i += entry) {
+            if (Arrays.equals(list, i, i + id.length, id, 0, id.length)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /** At most {@code max} bytes of the standard alphabet with padding, written the one right way; else null. */

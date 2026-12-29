@@ -1945,6 +1945,7 @@
   "lumora.social.server.identity.exists": "Dieses Konto hat schon eine Identität.",
   "lumora.social.server.identity.missing": "Dieses Konto hat noch keine Identität.",
   "lumora.social.server.keys.invalid": "Der Server hat die Schlüssel abgelehnt.",
+  "lumora.social.server.account.session_ended": "Du hast diese Verbindung beendet.",
   "lumora.module.lumora-badge": "Lumora Badge",
   "lumora.module.lumora-badge.description": "Ein Lumora-Stern vor den Namen von Spielern, die mit Lumora spielen: über dem Kopf und in der Tab-Liste",
   "lumora.module.lumora-friend-marks": "Friend Marks",
