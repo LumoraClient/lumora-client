@@ -2,11 +2,15 @@
 //! tokens stay in Rust. URLs are only opened by Rust (sign-in pages it created or received from Microsoft),
 //! never from an address the web view passes in.
 
+#[cfg(all(not(feature = "cipher"), not(debug_assertions)))]
+compile_error!("A release needs the feature `cipher`: without it nobody could use the encryption (docs/BUILD.md)");
+
 mod account_commands;
 mod accounts;
 mod auth;
 mod builds;
 mod cli;
+mod clipboard;
 mod content;
 mod content_commands;
 mod crash;
@@ -793,12 +797,35 @@ pub fn run() {
             social::account::social_account_export,
             social::account::social_account_delete,
             social::account::social_account_keep,
+            social::device_commands::social_devices,
+            social::device_commands::social_devices_set_up,
+            social::device_commands::social_devices_join,
+            social::device_commands::social_devices_join_cancel,
+            social::device_commands::social_devices_restore,
+            social::device_commands::social_devices_approve,
+            social::device_commands::social_devices_reject,
+            social::device_commands::social_devices_rename,
+            social::device_commands::social_devices_remove,
+            social::device_commands::social_identity_new,
+            social::device_commands::social_identity_refuse,
+            social::device_commands::social_recovery_new,
+            social::device_commands::social_recovery_copy,
+            social::device_commands::social_recovery_print,
+            social::device_commands::social_recovery_drop,
+            social::device_commands::social_recovery_confirm,
+            social::device_commands::social_safety,
+            social::device_commands::social_safety_decide,
+            social::device_commands::social_sessions,
+            social::device_commands::social_session_end,
             app_quit
         ])
         .build(tauri::generate_context!())
         .expect("error while starting the Lumora launcher")
         .run(|_app, event| match event {
-            tauri::RunEvent::Exit => instance_lock::release(),
+            tauri::RunEvent::Exit => {
+                clipboard::clear_secret();
+                instance_lock::release();
+            }
             // a click on the Dock icon, or the app was started again
             #[cfg(target_os = "macos")]
             tauri::RunEvent::Reopen { .. } => shell::show(_app),

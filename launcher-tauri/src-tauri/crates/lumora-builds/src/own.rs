@@ -1,6 +1,7 @@
 //! The REST API about the own social account (`/api/v1/me`). It lives here because it uses the session of the release
 //! server; the answers belong to the caller.
 
+use std::borrow::Cow;
 use std::time::Duration;
 
 use reqwest::Method;
@@ -13,7 +14,7 @@ use crate::error::{Error, Result};
 const MAX_ERROR: usize = 64 << 10;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Own {
+pub enum Own<'a> {
     /// Name, rank, punishments, a deletion that was asked for.
     Overview,
     /// Everything the server stores about the account.
@@ -22,16 +23,23 @@ pub enum Own {
     Delete,
     /// Keeps the account after all.
     Keep,
+    /// The open connections of the account.
+    Sessions,
+    /// Ends one of them.
+    EndSession(&'a str),
 }
 
-impl Own {
-    fn route(self) -> (Method, &'static str) {
-        match self {
-            Own::Overview => (Method::GET, "me"),
-            Own::Export => (Method::GET, "me/export"),
-            Own::Delete => (Method::DELETE, "me"),
-            Own::Keep => (Method::POST, "me/restore"),
-        }
+impl Own<'_> {
+    fn route(self) -> Result<(Method, Cow<'static, str>)> {
+        Ok(match self {
+            Own::Overview => (Method::GET, "me".into()),
+            Own::Export => (Method::GET, "me/export".into()),
+            Own::Delete => (Method::DELETE, "me".into()),
+            Own::Keep => (Method::POST, "me/restore".into()),
+            Own::Sessions => (Method::GET, "me/sessions".into()),
+            Own::EndSession(id) if valid_id(id) => (Method::DELETE, format!("me/sessions/{id}").into()),
+            Own::EndSession(_) => return Err(Error::NotFound),
+        })
     }
 
     /// Size of the answer at most, and the time for all of it.
@@ -64,10 +72,11 @@ impl ReleaseApi {
     /// Asks about the account `uuid`, only with a session of exactly this account: another one may be active by now.
     /// [`Error::NotSignedIn`] means that [`ReleaseApi::sign_in`] is needed first. The data is None when the server did
     /// what was asked but its answer says nothing readable.
-    pub async fn own(&self, uuid: &str, what: Own) -> Result<Option<Box<RawValue>>> {
+    pub async fn own(&self, uuid: &str, what: Own<'_>) -> Result<Option<Box<RawValue>>> {
         let (max, time) = what.limits();
-        let (method, path) = what.route();
-        let answer = self.ask(uuid, method, path, None, matches!(what, Own::Delete | Own::Keep), max);
+        let (method, path) = what.route()?;
+        let changes = matches!(what, Own::Delete | Own::Keep | Own::EndSession(_));
+        let answer = self.ask(uuid, method, &path, None, changes, max);
         tokio::time::timeout(time, answer).await.map_err(|_| Error::Network("no answer".into()))?
     }
 
@@ -116,6 +125,11 @@ async fn refusal(res: reqwest::Response) -> Error {
         }
         _ => by_status,
     }
+}
+
+/// An id of the server that may be part of an address.
+fn valid_id(id: &str) -> bool {
+    (1..=64).contains(&id.len()) && id.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'))
 }
 
 fn valid_code(code: &str) -> bool {

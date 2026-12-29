@@ -30,7 +30,7 @@ type Log = Arc<Mutex<Vec<Event>>>;
 fn client(url: &str, name: &str, uuid: &str, join: Join) -> (Arc<Client>, Log) {
     let log = Log::default();
     let l = log.clone();
-    let c = Client::new(url, Profile::new(uuid.into(), name.into()), join, Box::new(move |_, e| l.lock().unwrap().push(e.clone())));
+    let c = Client::new(url, Profile::new(uuid.into(), name.into()), join, Box::new(move |_, e| l.lock().unwrap().push(e.clone())), None);
     tokio::spawn(c.clone().run());
     (c, log)
 }
@@ -615,7 +615,7 @@ async fn commands_are_only_for_the_account_they_were_meant_for() {
     let social = Social::default();
     let switch = |to: Option<(&str, &str)>| {
         let new = |(name, uuid): (&str, &str)| {
-            Client::new("ws://127.0.0.1:1/", Profile::new(uuid.into(), name.into()), proven(), Box::new(|_, _| {}))
+            Client::new("ws://127.0.0.1:1/", Profile::new(uuid.into(), name.into()), proven(), Box::new(|_, _| {}), None)
         };
         *social.client.lock().unwrap() = to.map(new);
     };

@@ -6,8 +6,8 @@ use std::io;
 use std::sync::OnceLock;
 
 use lumora_e2ee::{
-    approval_code, self_test, Challenge, Contact, Device, DeviceId, DeviceKind, DeviceList, Error, Identity, IdentityData, PcId, PublicKey,
-    RecoveryKey, Result, Store, Trust, Verdict,
+    self_test, ApprovalRequest, Challenge, Contact, Device, DeviceId, DeviceKind, DeviceList, Error, Identity, IdentityData, PcId, PendingPc,
+    PublicKey, RecoveryKey, Result, Store, Trust, Verdict,
 };
 use zeroize::Zeroizing;
 
@@ -91,6 +91,11 @@ fn identity(folder: &Folder) -> Result<Option<Identity>> {
 fn stores(folder: &Folder, keys: &Keys) -> Result<[(Store, DeviceKind); 2]> {
     let open = |name, key| Store::open(&folder.file(name), key, &folder.account());
     Ok([(open(LAUNCHER_DB, &keys.launcher)?, DeviceKind::Launcher), (open(GAME_DB, &keys.game)?, DeviceKind::Game)])
+}
+
+/// What was prepared before can be sent once more.
+fn usable(next: &Folder) -> bool {
+    keys(next).and_then(|k| stores(next, &k)).is_ok()
 }
 
 /// The list has exactly the two devices that are prepared in `next/`, and the server lets them in.
@@ -246,13 +251,7 @@ fn make_next(folder: &Folder, goal: Goal, name: &str, known: Option<&PublicKey>)
             new.public()
         }
     };
-    save_plan(folder, goal, name, &public)
-}
-
-/// With new randomness for the code: it is only made now, when the identity is certain.
-fn save_plan(folder: &Folder, goal: Goal, name: &str, identity: &PublicKey) -> Result<()> {
-    let nonce = hex::encode(lumora_e2ee::random::<32>()?);
-    folder.save_plan(&Plan { goal, identity: hex::encode(identity), name: name.into(), nonce }).map_err(failed)
+    folder.save_plan(&Plan { goal, identity: hex::encode(public), name: name.into() }).map_err(failed)
 }
 
 fn proofs(folder: &Folder, challenge: &Challenge) -> Result<(PcId, Vec<Proof>)> {
@@ -273,7 +272,7 @@ pub fn prepare_identity(folder: &Folder, old: Option<&DeviceList>, name: &str, c
     folder.recover().map_err(failed)?;
     let goal = if old.is_some() { Goal::Reset } else { Goal::Create };
     let again = goal == Goal::Create && folder.plan().map_err(failed)?.is_some_and(|p| p.goal == goal && p.name == name);
-    if !again || stores(&folder.next(), &keys(&folder.next())?).is_err() {
+    if !again || !usable(&folder.next()) {
         make_next(folder, goal, name, None)?;
     }
     let identity = identity(&folder.next())?.ok_or(Error::Corrupt)?;
@@ -285,14 +284,11 @@ pub fn prepare_identity(folder: &Folder, old: Option<&DeviceList>, name: &str, c
     Ok((sign(&identity, &list)?, proofs))
 }
 
-/// What a new PC tells the server, and the code it shows. All of the code comes from here: the server could otherwise
-/// choose the values so that the codes of two sets of keys are the same.
+/// What a new PC tells the server; `request` has the code it shows.
 pub struct Joining {
     pub pc: PcId,
-    pub identity: PublicKey,
-    pub nonce: [u8; 32],
     pub proofs: Vec<Proof>,
-    pub code: String,
+    pub request: ApprovalRequest,
 }
 
 /// `data`: the identity to join, as the server shows it now.
@@ -303,33 +299,23 @@ pub fn prepare_join(folder: &Folder, data: &IdentityData, name: &str, challenge:
     let list = parse(folder, data)?;
     let same = |p: &Plan| p.goal == Goal::Join && p.identity == hex::encode(list.identity);
     let again = folder.plan().map_err(failed)?.is_some_and(|p| same(&p));
-    if again && stores(&folder.next(), &keys(&folder.next())?).is_ok() {
-        save_plan(folder, Goal::Join, name, &list.identity)?;
-    } else {
+    if !again || !usable(&folder.next()) {
         make_next(folder, Goal::Join, name, Some(&list.identity))?;
     }
-    joining(folder, challenge)?.ok_or(Error::Corrupt)
-}
-
-/// The join that waits for its approval, e.g. after a new start of the launcher.
-fn joining(folder: &Folder, challenge: &Challenge) -> Result<Option<Joining>> {
-    let Some(plan) = folder.plan().map_err(failed)?.filter(|p| p.goal == Goal::Join) else { return Ok(None) };
-    let (identity, nonce) = (bytes(&plan.identity)?, bytes(&plan.nonce)?);
     let (pc, proofs) = proofs(folder, challenge)?;
     let key = |kind| proofs.iter().find(|p| p.kind == kind).map(|p| p.key).ok_or(Error::Corrupt);
-    let code = approval_code(&folder.account(), &identity, &pc, &key(DeviceKind::Launcher)?, &key(DeviceKind::Game)?, &nonce);
-    Ok(Some(Joining { pc, identity, nonce, proofs, code }))
+    // the random part of the code is made in here, now that the identity is certain
+    let request = ApprovalRequest::new(&folder.account(), &list.identity, &pc, &key(DeviceKind::Launcher)?, &key(DeviceKind::Game)?)?;
+    Ok(Joining { pc, proofs, request })
 }
 
-pub fn waiting_join(folder: &Folder, challenge: &Challenge) -> Result<Option<Joining>> {
+/// The id of the PC that waits here for its approval.
+pub fn waiting(folder: &Folder) -> Result<Option<PcId>> {
     let _lock = files::lock();
-    joining(folder, challenge)
-}
-
-fn bytes(hex: &str) -> Result<[u8; 32]> {
-    let mut out = [0; 32];
-    hex::decode_to_slice(hex, &mut out).map_err(|_| Error::Corrupt)?;
-    Ok(out)
+    if folder.plan().map_err(failed)?.is_none_or(|p| p.goal != Goal::Join) {
+        return Ok(None);
+    }
+    Ok(folder.next().keys().ok().flatten().map(|k| k.pc))
 }
 
 /// The player does not want it any more, or the server refused it.
@@ -354,43 +340,30 @@ pub fn packages(folder: &Folder, n: usize) -> Result<(Vec<Vec<u8>>, Vec<u8>)> {
     Ok((new, store.last_resort()?))
 }
 
-/// A new PC that asks to be let in, as the server passes it on.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Pending {
-    pub pc: PcId,
-    pub name: String,
-    pub identity: PublicKey,
-    pub launcher: PublicKey,
-    pub game: PublicKey,
-    pub nonce: [u8; 32],
-    pub expires: i64,
-}
-
-/// The code the new PC has to show if it wants to join exactly the identity of this PC with exactly these keys.
-pub fn expected_code(folder: &Folder, p: &Pending) -> Result<String> {
-    let _lock = files::lock();
-    let own = identity(folder)?.ok_or(Error::NotTrusted)?.public();
-    if own != p.identity {
-        return Err(Error::NotTrusted);
-    }
-    Ok(approval_code(&folder.account(), &own, &p.pc, &p.launcher, &p.game, &p.nonce))
-}
-
-/// The next list: with the devices of `add`, without the PCs `gone` and without the devices the server has `blocked`.
-pub fn next_list(folder: &Folder, add: Option<&Pending>, gone: &[PcId], blocked: &[DeviceId]) -> Result<Signed> {
-    let _lock = files::lock();
+/// The identity and the present list, on a PC that manages the devices.
+fn managed(folder: &Folder) -> Result<(Identity, DeviceList)> {
     let identity = identity(folder)?.ok_or(Error::NotTrusted)?;
     let list = trust(folder, &keys(folder)?)?.list(&folder.account())?;
-    if list.identity != identity.public() {
-        return Err(Error::NotTrusted);
+    if list.identity == identity.public() { Ok((identity, list)) } else { Err(Error::NotTrusted) }
+}
+
+/// Signs the next list with the PC that waits, if `typed` is the code it shows. None: it is not, or too many were wrong.
+pub fn approve(folder: &Folder, waiting: &mut PendingPc, typed: &str, blocked: &[DeviceId]) -> Result<Option<Signed>> {
+    let _lock = files::lock();
+    let (identity, list) = managed(folder)?;
+    match waiting.approve(typed, &identity, &list, blocked, now().max(list.time)) {
+        Ok((list, sig)) => Ok(Some(Signed { list: list.bytes(), sig })),
+        Err(Error::NotTrusted) => Ok(None),
+        Err(e) => Err(e),
     }
-    let time = now().max(list.time);
-    let mut devices: Vec<Device> = list.devices.iter().filter(|d| !gone.contains(&d.pc) && !blocked.contains(&d.id)).cloned().collect();
-    if let Some(p) = add {
-        devices.push(Device::new(p.pc, DeviceKind::Launcher, p.launcher, time));
-        devices.push(Device::new(p.pc, DeviceKind::Game, p.game, time));
-    }
-    sign(&identity, &list.next(time, devices)?)
+}
+
+/// The next list, without the PC `gone` and without the devices the server has `blocked`.
+pub fn shorter_list(folder: &Folder, gone: Option<&PcId>, blocked: &[DeviceId]) -> Result<Signed> {
+    let _lock = files::lock();
+    let (identity, list) = managed(folder)?;
+    let devices = list.devices.iter().filter(|d| Some(&d.pc) != gone && !blocked.contains(&d.id)).cloned().collect();
+    sign(&identity, &list.next(now().max(list.time), devices)?)
 }
 
 /// Opens the backup of the identity and keeps it: in `next/` for a PC that is not a device yet, else for this PC.
@@ -425,11 +398,7 @@ pub fn admit_itself(folder: &Folder, data: &IdentityData) -> Result<Option<Signe
 /// The identity, encrypted with the recovery key, and the proof for the server.
 pub fn seal(folder: &Folder, key: &RecoveryKey, challenge: &Challenge) -> Result<(Vec<u8>, Vec<u8>)> {
     let _lock = files::lock();
-    let identity = identity(folder)?.ok_or(Error::NotTrusted)?;
-    let list = trust(folder, &keys(folder)?)?.list(&folder.account())?;
-    if list.identity != identity.public() {
-        return Err(Error::NotTrusted);
-    }
+    let (identity, list) = managed(folder)?;
     let backup = key.seal(&folder.account(), list.generation, &identity)?;
     let sig = identity.sign_recovery(&folder.account(), list.generation, &backup, challenge);
     Ok((backup, sig))
@@ -461,7 +430,8 @@ pub fn player(folder: &Folder, uuid: &[u8; 16], data: Option<&IdentityData>) -> 
 }
 
 /// What the player decided about the number on the screen.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub enum Decision {
     Compared,
     NotCompared,

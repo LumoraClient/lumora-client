@@ -24,6 +24,7 @@ use super::model::{
     flag, list, num, text, Account, ChatMessage, Conversation, Deletion, Failure, Folder, Friend, FriendMeta, FriendRequest, Group, Limits,
     Privacy, Profile, StatusText,
 };
+use super::devices::{self, Devices};
 use super::sort::{self, MetaPatch, Place, Placing};
 use super::{rules, Said};
 use crate::UiError;
@@ -138,6 +139,7 @@ pub struct Snapshot {
     request_policy: &'static str,
     presence_mode: &'static str,
     blocked: Vec<Profile>,
+    devices: devices::View,
 }
 
 #[derive(Serialize)]
@@ -214,6 +216,7 @@ pub struct Client {
     profile: Profile,
     join: Join,
     listener: Listener,
+    pub(super) devices: Devices,
     state: Mutex<State>,
     out: Mutex<Option<mpsc::UnboundedSender<String>>>,
     calls: Mutex<HashMap<i64, Answer>>,
@@ -223,7 +226,8 @@ pub struct Client {
 }
 
 impl Client {
-    pub fn new(url: &str, profile: Profile, join: Join, listener: Listener) -> Arc<Self> {
+    /// `keys`: where the keys of this account are; None when this computer cannot keep any.
+    pub fn new(url: &str, profile: Profile, join: Join, listener: Listener, keys: Option<devices::Place>) -> Arc<Self> {
         let server = url::Url::parse(url).map_or_else(
             |_| String::new(),
             |u| {
@@ -236,6 +240,7 @@ impl Client {
             server,
             join,
             listener,
+            devices: Devices::new(keys),
             state: Mutex::new(State {
                 status: Status::Offline,
                 status_text: None,
@@ -278,7 +283,7 @@ impl Client {
         self.state.lock().unwrap_or_else(|e| e.into_inner())
     }
 
-    fn fire(&self, e: Event) {
+    pub(super) fn fire(&self, e: Event) {
         // a replaced client (other account) must not talk to the page any more
         if !self.closed.is_cancelled() {
             (self.listener)(self, &e);
@@ -323,6 +328,7 @@ impl Client {
             _ = self.keep_connected() => {}
         }
         *self.out.lock().unwrap_or_else(|e| e.into_inner()) = None;
+        self.devices.disconnected();
         self.fail_calls();
     }
 
@@ -335,6 +341,7 @@ impl Client {
                 e = self.connection() => Some(e),
             };
             *self.out.lock().unwrap_or_else(|e| e.into_inner()) = None;
+            self.devices.disconnected();
             self.fail_calls();
             match end {
                 None => continue,
@@ -381,7 +388,7 @@ impl Client {
         let (mut sink, mut stream) = ws.split();
         let (tx, mut rx) = mpsc::unbounded_channel::<String>();
         *self.out.lock().unwrap_or_else(|e| e.into_inner()) = Some(tx);
-        self.send(json!({"op": "hello", "v": rules::PROTOCOL, "profile": self.profile, "client": "launcher", "version": crate::VERSION, "caps": rules::CAPS}));
+        self.send(json!({"op": "hello", "v": rules::PROTOCOL, "profile": self.profile, "client": "launcher", "version": crate::VERSION, "caps": self.caps()}));
         let mut joins = FuturesUnordered::new();
         let mut seen = Instant::now();
         let mut tick = tokio::time::interval(Duration::from_secs(5));
@@ -426,6 +433,11 @@ impl Client {
                 }
             }
         }
+    }
+
+    /// What this client says it understands.
+    fn caps(&self) -> Vec<&'static str> {
+        rules::CAPS.iter().filter(|c| **c != rules::KEYS || self.devices.offered()).copied().collect()
     }
 
     /// False without a connection.
@@ -599,6 +611,15 @@ impl Client {
                     (None, None) => {}
                 }
             }
+            op @ ("device.changed" | "device.pending" | "identity.reset") => {
+                if self.devices.told(op, &o) {
+                    devices::start(self);
+                } else {
+                    self.fire(Event::State);
+                }
+            }
+            "keys.low" => devices::refill(self, num(&o, "count")),
+            "identity.changed" => devices::friend_changed(self, &o),
             // cosmetics, emotes and parties belong to the game; unknown messages come from a newer server
             _ => {}
         }
@@ -612,7 +633,7 @@ impl Client {
                 s.me = me;
             }
             let theirs = o.get("caps").and_then(Value::as_array);
-            s.caps = rules::CAPS.iter().filter(|c| theirs.is_some_and(|t| t.iter().any(|x| x == **c))).copied().collect();
+            s.caps = self.caps().into_iter().filter(|c| theirs.is_some_and(|t| t.iter().any(|x| x == *c))).collect();
             // these follow with their own messages, until then the last word counts; an older server says nothing about them
             if !s.can("account") {
                 s.account = Account::default();
@@ -646,6 +667,9 @@ impl Client {
         self.send(json!({"op": "presence", "presence": {"state": "LAUNCHER", "detail": "", "version": ""}}));
         for p in resend {
             self.send_pending(&p);
+        }
+        if self.devices.welcome(o.get("e2ee")) {
+            devices::start(self);
         }
         self.fire(Event::State);
         if let Some(conv) = focus {
@@ -963,6 +987,10 @@ impl Client {
         &self.profile.uuid
     }
 
+    pub fn friend_name(&self, uuid: &str) -> Option<String> {
+        self.state().friends.get(uuid).map(|f| f.profile.name.clone())
+    }
+
     /// The own name as the page shows it.
     pub fn name(&self) -> String {
         self.state().me.name.clone()
@@ -1017,6 +1045,7 @@ impl Client {
             request_policy: s.request_policy,
             presence_mode: s.presence_mode,
             blocked: s.blocked.clone(),
+            devices: self.devices.view(),
         }
     }
 
