@@ -27,7 +27,7 @@ pub use error::{Error, Result};
 pub use layout::Layout;
 pub use manager::{BuildManager, Installed};
 pub use player_data::Downgrade;
-pub use manifest::{Channel, FileEntry, Keys, Manifest, Selection};
+pub use manifest::{Channel, FileEntry, Keys, Manifest, Selection, PLATFORM};
 pub use own::Own;
 pub use state::Mode;
 pub use store::FileStore;

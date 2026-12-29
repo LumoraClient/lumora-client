@@ -1,0 +1,20 @@
+[package]
+name = "lumora-e2ee-jni"
+version = "0.1.0"
+description = "Lumora end-to-end encryption for the game (JNI)"
+edition = "2021"
+publish = false
+
+[lib]
+name = "lumora_e2ee_jni"
+crate-type = ["cdylib"]
+
+[features]
+default = ["cipher"]
+cipher = ["lumora-e2ee/cipher"]
+
+[dependencies]
+jni = "0.22.5"
+# without "identity": the game never holds the identity key
+lumora-e2ee = { path = "../lumora-e2ee", default-features = false }
+zeroize = "1.9.2"

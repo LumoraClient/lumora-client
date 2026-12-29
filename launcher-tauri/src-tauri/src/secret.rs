@@ -1,7 +1,8 @@
 //! Encrypted files: a 4-byte magic followed by a DPAPI blob (Windows: CryptProtectData, bound to the current user, the
 //! format of the Java launcher), by data encrypted with a key from the user's Keychain (macOS) or, on other systems, by
-//! the plain bytes in an owner-only file. On macOS nothing is ever written or read in plain text: without the Keychain
-//! saving and loading fail. Secrets are zeroed after use where possible and never logged.
+//! the plain bytes in an owner-only file, unless the envelope forbids that ([`Envelope::plain`]). On macOS nothing is ever
+//! written or read in plain text: without the Keychain saving and loading fail. Secrets are zeroed after use where
+//! possible and never logged.
 
 use std::fs;
 use std::io;
@@ -19,6 +20,8 @@ pub struct Envelope {
     pub magic_keychain: [u8; 4],
     pub entropy: &'static str,
     pub description: &'static str,
+    /// Whether a system without encryption may keep the bytes as they are. The keys of the end-to-end encryption never.
+    pub plain: bool,
 }
 
 /// Microsoft/Minecraft session files (`SessionStore` in the Java launcher).
@@ -28,6 +31,7 @@ pub const SESSION: Envelope = Envelope {
     magic_keychain: *b"LMK1",
     entropy: "dev.lumora.launcher.session",
     description: "Lumora session",
+    plain: true,
 };
 
 /// The player's own CurseForge API key (`SecretStore` "curseforge" in the Java launcher, `auth/curseforge.bin`).
@@ -37,7 +41,31 @@ pub const CURSEFORGE: Envelope = Envelope {
     magic_keychain: *b"LMT1",
     entropy: "dev.lumora.launcher.curseforge",
     description: "Lumora secret",
+    plain: true,
 };
+
+/// The identity key of the end-to-end encryption (`e2ee/<account>/identity.bin`).
+pub const E2EE_IDENTITY: Envelope = Envelope {
+    magic_dpapi: *b"LEI1",
+    magic_plain: *b"LEIx",
+    magic_keychain: *b"LEJ1",
+    entropy: "dev.lumora.e2ee.identity",
+    description: "Lumora encryption identity",
+    plain: false,
+};
+
+/// The keys of its databases (`e2ee/<account>/keys.bin`).
+pub const E2EE_KEYS: Envelope = Envelope {
+    magic_dpapi: *b"LEK1",
+    magic_plain: *b"LEKx",
+    magic_keychain: *b"LEL1",
+    entropy: "dev.lumora.e2ee.keys",
+    description: "Lumora encryption keys",
+    plain: false,
+};
+
+/// This system can keep the keys of the end-to-end encryption.
+pub const ENCRYPTS: bool = cfg!(any(windows, target_os = "macos"));
 
 /// Writes `plain` encrypted to `file` (atomically).
 pub fn save(file: &Path, env: &Envelope, plain: &[u8]) -> io::Result<()> {
@@ -120,7 +148,14 @@ mod platform {
 mod platform {
     use super::*;
 
+    fn refused() -> io::Error {
+        io::Error::new(io::ErrorKind::Unsupported, "no protected storage on this system")
+    }
+
     pub fn seal(env: &Envelope, plain: &[u8]) -> io::Result<Vec<u8>> {
+        if !env.plain {
+            return Err(refused());
+        }
         // the whole size at once: growing would leave copies of the secret behind
         let mut out = Vec::with_capacity(plain.len() + 4);
         out.extend_from_slice(&env.magic_plain);
@@ -129,6 +164,9 @@ mod platform {
     }
 
     pub fn open(env: &Envelope, magic: &[u8], payload: &[u8]) -> io::Result<Zeroizing<Vec<u8>>> {
+        if !env.plain {
+            return Err(refused());
+        }
         if magic != env.magic_plain {
             return Err(unknown_format());
         }
@@ -308,6 +346,26 @@ mod tests {
             }
         }
         assert!(load(&dir.path().join("s.bin"), &CURSEFORGE).is_err(), "a file of another kind");
+    }
+
+    /// Where there is no protected storage, the keys of the encryption are refused and nothing is written.
+    #[test]
+    fn encryption_keys_are_never_stored_in_plain_text() {
+        let dir = tempfile::tempdir().unwrap();
+        for (env, other) in [(&E2EE_IDENTITY, &E2EE_KEYS), (&E2EE_KEYS, &E2EE_IDENTITY)] {
+            let f = dir.path().join("k.bin");
+            if ENCRYPTS {
+                save(&f, env, PLAIN).unwrap();
+                assert!(!fs::read(&f).unwrap().windows(PLAIN.len()).any(|w| w == PLAIN));
+                assert_eq!(load(&f, env).unwrap().unwrap().as_slice(), PLAIN);
+                assert!(load(&f, other).is_err());
+            } else {
+                assert_eq!(save(&f, env, PLAIN).unwrap_err().kind(), io::ErrorKind::Unsupported);
+                assert!(!f.exists());
+            }
+            fs::write(&f, [&env.magic_plain[..], PLAIN].concat()).unwrap();
+            assert!(load(&f, env).is_err());
+        }
     }
 
     #[test]
