@@ -1,0 +1,45 @@
+[package]
+name = "lumora-e2ee"
+version = "0.1.0"
+description = "Lumora end-to-end encryption: identity, devices, key packages and their encrypted storage"
+edition = "2021"
+publish = false
+
+[features]
+default = ["cipher", "identity"]
+# SQLCipher. Without it everything compiles (no Perl needed on Windows), but no database is ever opened.
+cipher = ["dep:libsqlite3-sys"]
+# The private identity key: launcher only, never in the library of the game.
+identity = ["dep:bech32", "dep:chacha20poly1305", "dep:hkdf", "dep:subtle"]
+
+[dependencies]
+bech32 = { version = "0.12.0", optional = true }
+chacha20poly1305 = { version = "0.11.0", optional = true }
+ed25519-dalek = { version = "3.0.0", default-features = false, features = ["fast", "zeroize"] }
+getrandom = "0.4.4"
+hkdf = { version = "0.13.0", optional = true }
+openmls = "=0.10.0"
+openmls_basic_credential = "=0.7.0"
+openmls_rust_crypto = "=0.7.0"
+openmls_sqlite_storage = "=0.4.0"
+openmls_traits = "=0.7.0"
+rusqlite = { version = "0.41.1", features = ["bundled"] }
+serde = "1.0.230"
+serde_json = "1.0.157"
+sha2 = "0.11.3"
+subtle = { version = "2.6.1", optional = true }
+zeroize = "1.9.2"
+
+# the crypto of SQLCipher: our own OpenSSL on Windows, the one of the system elsewhere (Apple's CommonCrypto on macOS)
+[target.'cfg(windows)'.dependencies]
+libsqlite3-sys = { version = "0.39.1", optional = true, features = ["bundled-sqlcipher-vendored-openssl"] }
+
+[target.'cfg(not(windows))'.dependencies]
+libsqlite3-sys = { version = "0.39.1", optional = true, features = ["bundled-sqlcipher"] }
+
+[dev-dependencies]
+tempfile = "3.27.0"
+
+[[example]]
+name = "probe"
+required-features = ["identity"]
