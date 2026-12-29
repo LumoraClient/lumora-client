@@ -1,0 +1,436 @@
+package dev.lumora.social.server;
+
+import com.google.gson.JsonArray;
+import com.google.gson.JsonObject;
+import dev.lumora.social.Js;
+import dev.lumora.social.model.Profile;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
+
+import java.io.IOException;
+import java.security.GeneralSecurityException;
+import java.security.KeyPair;
+import java.security.KeyPairGenerator;
+import java.security.SecureRandom;
+import java.security.Signature;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Base64;
+import java.util.Comparator;
+import java.util.HexFormat;
+import java.util.List;
+import java.util.concurrent.CompletableFuture;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+/** Keys and devices when things happen at the same time or the store fails, and what the REST service does with them. */
+@Timeout(120)
+class DeviceServiceTest extends ServerFixture {
+    private static final List<String> CAPS = List.of("account", "privacy", "friend.meta", "status", "report", DeviceService.CAP);
+    private static final long RESET = DeviceService.resetMs;
+    private static final long ACTIVE = DeviceService.activeMs;
+    private static final long PENDING = DeviceService.pendingMs;
+    private static final SecureRandom RANDOM = new SecureRandom();
+    private final List<TestPlayer> players = new ArrayList<>();
+
+    /** A key pair, and what is signed with it. */
+    private static final class Key {
+        final KeyPair pair;
+        final byte[] pub;
+
+        Key() {
+            try {
+                pair = KeyPairGenerator.getInstance("Ed25519").generateKeyPair();
+            } catch (GeneralSecurityException e) {
+                throw new AssertionError(e);
+            }
+            byte[] x509 = pair.getPublic().getEncoded();
+            pub = Arrays.copyOfRange(x509, x509.length - 32, x509.length);
+        }
+
+        String sign(String label, byte[] content) {
+            try {
+                Signature s = Signature.getInstance("Ed25519");
+                s.initSign(pair.getPrivate());
+                s.update(KeyFormat.framed(label, content));
+                return KeyFormat.text(s.sign());
+            } catch (GeneralSecurityException e) {
+                throw new AssertionError(e);
+            }
+        }
+
+        String id() {
+            return KeyFormat.deviceId(pub);
+        }
+    }
+
+    private static byte[] random(int n) {
+        byte[] b = new byte[n];
+        RANDOM.nextBytes(b);
+        return b;
+    }
+
+    /** A PC with the keys of its launcher and its game. */
+    private static final class Pc {
+        final String id = HexFormat.of().formatHex(random(16));
+        final Key launcher = new Key();
+        final Key game = new Key();
+
+        List<DeviceList.Entry> entries() {
+            return List.of(new DeviceList.Entry(launcher.id(), id, false, launcher.pub, 1),
+                    new DeviceList.Entry(game.id(), id, true, game.pub, 1));
+        }
+
+        JsonArray proofs(TestPlayer on) {
+            return Js.array(List.of(false, true), g -> {
+                Key k = g ? game : launcher;
+                return Js.obj().put("key", KeyFormat.text(k.pub)).put("kind", g ? "game" : "launcher").put("sig", k.sign("DeviceRegister",
+                        new KeyFormat.Bytes().id(on.profile.uuid).id(id).u8(g ? 2 : 1).add(k.pub).add(challenge(on)).get())).json();
+            });
+        }
+
+        JsonObject register(TestPlayer on, Key identity) {
+            return Js.op("device.register").put("pc", id).put("name", "Second PC").put("identity", KeyFormat.text(identity.pub))
+                    .put("nonce", KeyFormat.text(random(32))).put("devices", proofs(on)).json();
+        }
+
+        JsonObject hello(TestPlayer on) {
+            return Js.op("device.hello").put("device", launcher.id()).put("sig", launcher.sign("DeviceHello",
+                    new KeyFormat.Bytes().id(on.profile.uuid).id(launcher.id()).add(challenge(on)).get())).json();
+        }
+    }
+
+    private static byte[] challenge(TestPlayer on) {
+        return Base64.getDecoder().decode(Js.str(Js.obj(on.welcome, "e2ee"), "challenge", ""));
+    }
+
+    /** A list of these PCs, signed. */
+    private static JsonObject list(String op, Profile p, Key identity, int generation, long number, Pc... pcs) {
+        List<DeviceList.Entry> entries = new ArrayList<>();
+        for (Pc pc : pcs) {
+            entries.addAll(pc.entries());
+        }
+        entries.sort(Comparator.comparing(DeviceList.Entry::id));
+        KeyFormat.Bytes b = new KeyFormat.Bytes().u8(1).id(p.uuid).u32(generation).add(identity.pub).u64(number).u64(1).u8(entries.size());
+        entries.forEach(e -> b.id(e.id()).id(e.pc()).u8(e.game() ? 2 : 1).add(e.key()).u64(e.since()));
+        return Js.op(op).put("list", KeyFormat.text(b.get())).put("sig", identity.sign("DeviceList", b.get())).json();
+    }
+
+    private static JsonObject first(String op, TestPlayer on, Key identity, int generation, Pc pc) {
+        JsonObject o = list(op, on.profile, identity, generation, 1, pc);
+        o.addProperty("name", "First PC");
+        o.add("devices", pc.proofs(on));
+        return o;
+    }
+
+    private static JsonObject next(Key identity, long number, Pc... pcs) {
+        return list("device.list", MAX, identity, 1, number, pcs);
+    }
+
+    @BeforeEach
+    void begin() throws Exception {
+        start();
+        TestLimits.raise(api);
+        TestLimits.set(api, "connections.max", 16);
+    }
+
+    @AfterEach
+    void standard() {
+        players.forEach(TestPlayer::close);
+        DeviceService.resetMs = RESET;
+        DeviceService.activeMs = ACTIVE;
+        DeviceService.pendingMs = PENDING;
+    }
+
+    private TestPlayer on(Profile p) throws IOException {
+        TestPlayer t = TestPlayer.login(server.port(), p, "launcher", CAPS);
+        players.add(t);
+        return t;
+    }
+
+    private static JsonObject ok(TestPlayer on, JsonObject request) throws IOException {
+        JsonObject r = on.call(request);
+        assertEquals("ok", Js.str(r, "op", ""), r.toString());
+        return r;
+    }
+
+    private static String code(TestPlayer on, JsonObject request) throws IOException {
+        JsonObject r = on.call(request);
+        return Js.str(r, "op", "").equals("ok") ? "ok" : Js.str(r, "code", "error without a code");
+    }
+
+    private static JsonObject packages(String last, String... packages) {
+        return Js.op("keys.publish").put("packages", Js.array(List.of(packages), Js::prim)).put("lastResort", last).json();
+    }
+
+    private static String somePackage() {
+        return KeyFormat.text(random(300));
+    }
+
+    private static DeviceList listOf(TestPlayer on, Profile p) throws IOException {
+        JsonObject identity = Js.obj(on.ok("{'op':'identity.get','uuid':'" + p.uuid + "'}"), "identity");
+        return identity == null ? null : DeviceList.parse(Base64.getDecoder().decode(Js.str(identity, "list", "")));
+    }
+
+    private static void gone(TestPlayer t, String code, boolean retry) {
+        JsonObject r = t.await("rejected", o -> true);
+        assertEquals(code, Js.str(r, "code", ""));
+        assertEquals(retry, Js.bool(r, "retry", !retry));
+    }
+
+    // ------------------------------------------------------------------ at the same time
+
+    @Test
+    void ofTwoListsWithTheSameNumberOneCounts() throws Exception {
+        Key identity = new Key();
+        Pc first = new Pc();
+        TestPlayer a = on(MAX);
+        TestPlayer b = on(MAX);
+        ok(a, first("identity.create", a, identity, 1, first));
+        long number = 1;
+        for (int i = 0; i < 10; i++) {
+            Pc more = new Pc();
+            ok(a, more.register(a, identity));
+            JsonObject with = next(identity, number + 1, first, more);
+            JsonObject without = next(identity, number + 1, first);
+            CompletableFuture<String> one = CompletableFuture.supplyAsync(() -> quietCode(a, with));
+            CompletableFuture<String> two = CompletableFuture.supplyAsync(() -> quietCode(b, without));
+            List<String> codes = List.of(one.get(), two.get());
+            assertEquals(List.of("device.list_outdated", "ok"), codes.stream().sorted().toList());
+            number++;
+            assertEquals(codes.get(0).equals("ok") ? 4 : 2, listOf(a, MAX).entries().size());
+            ok(a, next(identity, ++number, first));
+        }
+        restart();
+        assertEquals(number, listOf(on(MAX), MAX).number());
+    }
+
+    private static String quietCode(TestPlayer on, JsonObject request) {
+        try {
+            return code(on, request);
+        } catch (IOException e) {
+            throw new AssertionError(e);
+        }
+    }
+
+    @Test
+    void ofTwoNewIdentitiesAtOnceOneCounts() throws Exception {
+        TestPlayer a = on(MAX);
+        TestPlayer b = on(MAX);
+        JsonObject one = first("identity.create", a, new Key(), 1, new Pc());
+        JsonObject two = first("identity.create", b, new Key(), 1, new Pc());
+        CompletableFuture<String> x = CompletableFuture.supplyAsync(() -> quietCode(a, one));
+        CompletableFuture<String> y = CompletableFuture.supplyAsync(() -> quietCode(b, two));
+        assertEquals(List.of("identity.exists", "ok"), List.of(x.get(), y.get()).stream().sorted().toList());
+    }
+
+    @Test
+    void aNewIdentityEndsTheConnectionsOfTheOldDevices() throws Exception {
+        DeviceService.activeMs = 0;
+        Key identity = new Key();
+        Pc first = new Pc();
+        TestPlayer old = on(MAX);
+        ok(old, first("identity.create", old, identity, 1, first));
+        ok(old, first.hello(old));
+        ok(old, packages(somePackage(), somePackage()));
+        TestPlayer nobody = on(MAX); // is no device yet, so it stays
+        Pc second = new Pc();
+        JsonObject answer = ok(nobody, first("identity.reset", nobody, new Key(), 2, second));
+        assertFalse(answer.has("due"));
+        gone(old, "device.unknown", true);
+        ok(nobody, second.hello(nobody));
+        nobody.await("device.changed", o -> true);
+        assertEquals(2, listOf(nobody, MAX).generation());
+        TestPlayer again = on(MAX);
+        assertEquals("device.unknown", code(again, first.hello(again)));
+    }
+
+    /** Nobody could refuse it while the account is locked. */
+    @Test
+    void aBannedAccountGetsNoNewIdentity() throws Exception {
+        DeviceService.resetMs = 3000;
+        Key identity = new Key();
+        TestPlayer a = on(MAX);
+        ok(a, first("identity.create", a, identity, 1, new Pc()));
+        assertTrue(Js.num(ok(a, first("identity.reset", a, new Key(), 2, new Pc())), "due", 0) > 0);
+        on(MOD);
+        rank(MOD, "team");
+        long ban = Js.num(api.sanction(MOD.uuid, MAX.uuid, "ban", "test", 0), "id", 0);
+        Thread.sleep(5000);
+        assertTrue(api.lift(MOD.uuid, ban));
+        a = on(MAX);
+        assertEquals(1, listOf(a, MAX).generation());
+        assertTrue(Js.obj(a.welcome, "e2ee").get("reset").isJsonNull());
+    }
+
+    @Test
+    void aPcThatWasReplacedCannotBeLetInAnyMore() throws Exception {
+        Key identity = new Key();
+        Pc first = new Pc();
+        Pc second = new Pc();
+        Pc third = new Pc();
+        TestPlayer a = on(MAX);
+        ok(a, first("identity.create", a, identity, 1, first));
+        ok(a, second.register(a, identity));
+        ok(a, third.register(a, identity));
+        assertEquals("device.pending_expired", code(a, next(identity, 2, first, second)));
+        assertEquals("device.invalid", code(a, next(identity, 2, first, new Pc())));
+        ok(a, next(identity, 2, first, third));
+        assertTrue(Js.obj(on(MAX).welcome, "e2ee").get("pending").isJsonNull());
+    }
+
+    // ------------------------------------------------------------------ the store
+
+    @Test
+    void whatCannotBeStoredDoesNotCount() throws Exception {
+        Key identity = new Key();
+        Pc first = new Pc();
+        TestPlayer a = on(MAX);
+        TestPlayer b = on(TOBY);
+        TestPlayer.befriend(a, b);
+        ok(a, first("identity.create", a, identity, 1, first));
+        ok(a, first.hello(a));
+        ok(a, packages(somePackage(), somePackage()));
+        store.broken = true;
+        assertEquals("server.internal", code(a, next(identity, 2, first)));
+        assertEquals("server.internal", code(a, packages(null, somePackage())));
+        assertEquals("server.internal", code(b, claimOf(MAX)), "a package that may be given out again");
+        store.broken = false;
+        assertEquals(1, listOf(b, MAX).number());
+        List<JsonObject> got = Js.list(ok(b, claimOf(MAX)), "packages", x -> x);
+        assertEquals(1, got.size());
+        assertFalse(Js.bool(got.get(0), "lastResort", true), "the one package is still there");
+        ok(a, next(identity, 2, first));
+    }
+
+    private static JsonObject claimOf(Profile p) {
+        return Js.op("keys.claim").put("uuid", p.uuid).json();
+    }
+
+    /** The database has it, but the answer got lost: then it counts, and everybody hears of it. */
+    @Test
+    void whatIsStoredCountsWithoutAnAnswer() throws Exception {
+        TestPlayer a = on(MAX);
+        TestPlayer b = on(TOBY);
+        TestPlayer.befriend(a, b);
+        store.lostAnswer = true;
+        JsonObject create = first("identity.create", a, new Key(), 1, new Pc());
+        assertEquals("server.internal", code(a, create));
+        assertEquals("identity.exists", code(a, create));
+        assertEquals(1, listOf(b, MAX).number());
+        a.await("device.changed", o -> o.get("identity").isJsonObject());
+        b.await("identity.changed", o -> MAX.uuid.equals(Js.str(o, "uuid", "")));
+    }
+
+    @Test
+    void theSameLastResortChangesNothing() throws Exception {
+        Pc first = new Pc();
+        TestPlayer a = on(MAX);
+        ok(a, first("identity.create", a, new Key(), 1, first));
+        ok(a, first.hello(a));
+        assertEquals(0, Js.num(a.await("keys.low", o -> true), "count", -1));
+        String last = somePackage();
+        String one = somePackage();
+        assertEquals(1, Js.num(ok(a, packages(last, one)), "count", -1));
+        assertEquals(1, Js.num(ok(a, packages(last)), "count", -1));
+        assertEquals("keys.invalid", code(a, packages(null)));
+        assertEquals("keys.invalid", code(a, packages(null, somePackage(), one)), "one of them is known");
+        assertEquals("keys.invalid", code(a, packages(one)), "no last resort any more");
+        assertEquals("keys.invalid", code(a, Js.op("keys.publish").put("lastResort", last).json()), "no packages at all");
+        assertEquals(1, Js.num(ok(a, packages(last)), "count", -1), "all or none");
+    }
+
+    // ------------------------------------------------------------------ for the launcher over REST
+
+    @Test
+    void pcsAndConnectionsOfTheAccount() throws Exception {
+        Key identity = new Key();
+        Pc first = new Pc();
+        Pc second = new Pc();
+        TestPlayer a = on(MAX);
+        TestPlayer other = on(MAX);
+        TestPlayer b = on(TOBY);
+        ok(a, first("identity.create", a, identity, 1, first));
+        ok(other, second.register(other, identity));
+        assertEquals(List.of("active", "pending"), states());
+        ok(a, next(identity, 2, first, second));
+        ok(other, second.hello(other));
+
+        List<JsonObject> sessions = Js.list(api.sessions(MAX.uuid), "sessions", x -> x);
+        assertEquals(2, sessions.size());
+        String session = Js.str(Js.obj(other.welcome, "e2ee"), "session", "");
+        JsonObject s = sessions.stream().filter(x -> session.equals(Js.str(x, "id", ""))).findFirst().orElseThrow();
+        assertEquals("launcher", Js.str(s, "kind", ""));
+        assertEquals(second.launcher.id(), Js.str(s, "device", ""));
+        assertFalse(api.sessions(MAX.uuid).toString().contains("127.0.0.1"));
+        assertFalse(api.endSession(TOBY.uuid, session), "of somebody else");
+
+        refused("device.unknown", () -> api.revokeDevice(TOBY.uuid, second.id));
+        refused("device.unknown", () -> api.revokeDevice(MAX.uuid, "x"));
+        api.revokeDevice(MAX.uuid, second.id);
+        gone(other, "device.unknown", true);
+        assertEquals(List.of("active", "blocked"), states());
+        ok(a, next(identity, 3, first));
+        assertEquals(List.of("active"), states());
+
+        String own = Js.str(Js.obj(a.welcome, "e2ee"), "session", "");
+        assertTrue(api.endSession(MAX.uuid, own));
+        gone(a, "account.session_ended", false);
+        assertFalse(api.endSession(MAX.uuid, own));
+        assertTrue(Js.list(api.devices(TOBY.uuid), "pcs", x -> x).isEmpty());
+        b.ok("{'op':'device.all'}");
+    }
+
+    private List<String> states() {
+        return Js.list(api.devices(MAX.uuid), "pcs", x -> Js.str(x, "state", "")).stream().sorted().toList();
+    }
+
+    /** The device it removes may be its own; it still gets its answer. */
+    @Test
+    void aPcRemovesItself() throws Exception {
+        Pc first = new Pc();
+        TestPlayer a = on(MAX);
+        ok(a, first("identity.create", a, new Key(), 1, first));
+        ok(a, first.hello(a));
+        ok(a, Js.op("device.revoke").put("pc", first.id).json());
+        gone(a, "device.unknown", true);
+    }
+
+    // ------------------------------------------------------------------ limits
+
+    @Test
+    void wrongSignaturesHaveALimitOfTheirOwn() throws Exception {
+        Key identity = new Key();
+        Pc first = new Pc();
+        TestPlayer a = on(MAX);
+        ok(a, first("identity.create", a, identity, 1, first));
+        TestLimits.set(api, "rate.devices.signatures", 2);
+        JsonObject wrong = next(identity, 2, first);
+        wrong.addProperty("sig", new Key().sign("DeviceList", Base64.getDecoder().decode(Js.str(wrong, "list", ""))));
+        assertEquals("device.invalid", code(a, wrong));
+        assertEquals("device.invalid", code(a, wrong));
+        String limited = code(a, wrong);
+        assertTrue(limited.startsWith("rate."), limited);
+        assertEquals(limited, code(a, next(identity, 2, first)), "also the right one tells nothing now");
+        assertEquals(1, listOf(a, MAX).number());
+    }
+
+    @Test
+    void withoutAnIdentityThereIsNothing() throws Exception {
+        TestPlayer a = on(MAX);
+        JsonObject e2ee = Js.obj(a.welcome, "e2ee");
+        assertTrue(e2ee.get("identity").isJsonNull());
+        assertFalse(Js.bool(e2ee, "recovery", true));
+        assertNull(listOf(a, MAX));
+        assertTrue(a.ok("{'op':'recovery.get'}").get("data").isJsonNull());
+        assertEquals("identity.missing", code(a, new Pc().register(a, new Key())));
+        assertEquals("identity.missing", code(a, next(new Key(), 1, new Pc())));
+        assertEquals("device.not_signed_in", code(a, packages(null, somePackage())));
+        assertEquals("device.not_signed_in", a.code("{'op':'identity.reset.cancel'}"));
+    }
+}

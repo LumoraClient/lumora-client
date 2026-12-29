@@ -318,6 +318,23 @@ class RestApiTest {
     }
 
     @Test
+    void theOwnPcsAndConnections() throws Exception {
+        String one = account(1, "user");
+        assertEquals("none", data(send("GET me/devices", one)).get("pcs").getAsString());
+        assertEquals("none", data(send("GET me/sessions", one)).get("sessions").getAsString());
+        assertTrue(data(send("DELETE me/devices/" + uuid(7), one)).get("revoked").getAsBoolean());
+        refused(send("DELETE me/devices/" + uuid(50), one), 404, "not_found");
+        assertTrue(data(send("DELETE me/sessions/" + uuid(1), one)).get("ended").getAsBoolean());
+        refused(send("DELETE me/sessions/" + uuid(2), one), 404, "not_found");
+        assertEquals(List.of("devices " + uuid(1), "sessions " + uuid(1), "revoke " + uuid(1) + " " + uuid(7),
+                "revoke " + uuid(1) + " " + uuid(50), "end " + uuid(1) + " " + uuid(1), "end " + uuid(1) + " " + uuid(2)), social.calls);
+        for (String route : List.of("DELETE me/devices", "DELETE me/sessions", "GET me/devices/" + uuid(7), "POST me/devices",
+                "DELETE me/devices/" + uuid(7) + "/x", "DELETE me/other/" + uuid(7))) {
+            refused(send(route, one), 404, "not_found");
+        }
+    }
+
+    @Test
     void aBannedAccountKeepsItsRightsToItsDataAndLosesAllOthers() throws Exception {
         String founder = account(1, "founder");
         data(send("GET admin/social/settings", founder));

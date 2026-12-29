@@ -819,7 +819,8 @@ final class DeviceService {
             throw invalid();
         }
         Keyring.Waiting w = new Keyring.Waiting(pc, name, keys[0], keys[1], nonce, System.currentTimeMillis() + pendingMs);
-        change(r.me(), before, before.withWaiting(w), null, () -> answer(r, r.ok().put("expires", w.expires())));
+        Keyring rest = before.waiting() == null ? before : withoutWaiting(r.me(), before);
+        change(r.me(), before, rest.withWaiting(w), null, () -> answer(r, r.ok().put("expires", w.expires())));
     }
 
     /** The PC does not wait any more. */
