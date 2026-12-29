@@ -62,6 +62,32 @@ jobs:
           name: test-reports-${{ matrix.os }}
           path: '**/build/reports/tests/**'
 
+  # The real server runs on Java 21 (packaging/server/install.sh); the job above tests with the Java of the build.
+  server-java21:
+    name: Social server on Java 21
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          # the last one runs Gradle
+          java-version: |
+            21
+            25
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: true
+          gradle-home-cache-excludes: caches/build-cache-1
+      # on demand: without the client projects and their Minecraft
+      - name: Tests of the social server
+        run: ./gradlew :lumora-social-server:test -Dlumora.java=21 --configure-on-demand --no-daemon --stacktrace
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: test-reports-server-java21
+          path: lumora-social-server/build/reports/tests/**
+
   launcher-test:
     name: Launcher tests
     runs-on: windows-latest
