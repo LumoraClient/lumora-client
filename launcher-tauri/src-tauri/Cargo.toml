@@ -6,7 +6,7 @@ edition = "2021"
 publish = false
 
 [workspace]
-members = ["crates/lumora-builds"]
+members = ["crates/lumora-builds", "crates/lumora-e2ee", "crates/lumora-e2ee-jni"]
 
 [lib]
 name = "lumora_launcher_lib"
@@ -18,6 +18,11 @@ lto = true
 opt-level = "s"
 strip = true
 panic = "abort"
+
+# The library of the game: a panic must reach Java as an exception, "abort" would end the game.
+[profile.release-jni]
+inherits = "release"
+panic = "unwind"
 
 [dependencies]
 base64 = "0.23.1"

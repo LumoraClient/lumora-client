@@ -4,7 +4,7 @@ name: retry
 # This starts such jobs again until they got one. A run with a failed test or a run that someone cancelled stays as it is.
 on:
   workflow_run:
-    workflows: [build, macos]
+    workflows: [build, macos, e2ee]
     types: [completed]
 
 # starts jobs again and reads why they ended; no code of the repository is checked out or run here
