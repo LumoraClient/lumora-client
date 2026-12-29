@@ -70,7 +70,7 @@ class SocialTextsTest {
                 }
             }
         }
-        for (String file : List.of("SocialClient.java", "MojangSession.java")) {
+        for (String file : List.of("SocialClient.java", "MojangSession.java", "e2ee/DeviceKeys.java")) {
             find(used, "lumora.social.client.", CLIENT.resolve(file), "\\bclient\\(\"([a-z_]+)\"");
         }
         Map<String, String> server = LanguageFiles.read(SERVER);
