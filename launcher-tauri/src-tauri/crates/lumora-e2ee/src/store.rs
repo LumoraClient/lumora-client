@@ -1,0 +1,244 @@
+use std::path::Path;
+
+use openmls::prelude::{tls_codec::Serialize as _, *};
+use openmls_basic_credential::SignatureKeyPair;
+use openmls_rust_crypto::RustCrypto;
+use openmls_sqlite_storage::{Codec, SqliteStorageProvider};
+use openmls_traits::signatures::Signer;
+use openmls_traits::storage::StorageProvider;
+use rusqlite::{Connection, OptionalExtension};
+
+use crate::db::{self, Access};
+use crate::package::{credential, LIFETIME, MARGIN, MAX_KEY_PACKAGE, SUITE};
+use crate::wire::{labeled, now_ms};
+use crate::{device_id, Account, Challenge, DbKey, DeviceId, DeviceKind, Error, PcId, PublicKey, Result};
+
+/// KeyPackages that can be made at once, and the most the server keeps for a device.
+pub const MAX_PACKAGES: usize = 50;
+const WEEK_MS: i64 = 7 * 24 * 60 * 60 * 1000;
+
+const TABLES: &str = "
+CREATE TABLE lumora_device (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    account BLOB NOT NULL,
+    public_key BLOB NOT NULL
+);
+-- what OpenMLS does not know: when the private part of a package has to go; ref is its key in openmls_key_packages
+CREATE TABLE lumora_packages (
+    ref BLOB PRIMARY KEY,
+    created INTEGER NOT NULL,
+    expires INTEGER NOT NULL,
+    last_resort BLOB
+);";
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DeviceInfo {
+    pub id: DeviceId,
+    pub public: PublicKey,
+    pub account: Account,
+}
+
+/// The keys of one device (launcher or game) in its own database. Private keys never leave it.
+///
+/// Every operation is one transaction and reads what it needs again: after an error nothing half done remains, neither
+/// on the disk nor here.
+pub struct Store {
+    db: Connection,
+    crypto: RustCrypto,
+    device: DeviceInfo,
+}
+
+impl Store {
+    /// Makes the database with a new device key. Refuses if the file is already there.
+    pub fn create(path: &Path, key: &DbKey, account: &Account) -> Result<Self> {
+        db::create(path, key, |db| {
+            SqliteStorageProvider::<Json, _>::new(&mut *db).run_migrations().map_err(|_| Error::Io)?;
+            let tx = db::begin(db)?;
+            tx.execute_batch(TABLES)?;
+            let signer = SignatureKeyPair::new(SUITE.signature_algorithm()).map_err(|_| Error::Unavailable)?;
+            signer.store(&SqliteStorageProvider::<Json, _>::new(&*tx))?;
+            tx.execute("INSERT INTO lumora_device (id, account, public_key) VALUES (1, ?1, ?2)", (account.as_slice(), signer.public()))?;
+            Ok(tx.commit()?)
+        })?;
+        Self::open(path, key, account)
+    }
+
+    /// Opens it for this process alone, until it is dropped.
+    pub fn open(path: &Path, key: &DbKey, account: &Account) -> Result<Self> {
+        let db = db::open(path, key, Access::Exclusive)?;
+        let (owner, public): (Vec<u8>, Vec<u8>) =
+            db.query_row("SELECT account, public_key FROM lumora_device WHERE id = 1", [], |row| Ok((row.get(0)?, row.get(1)?)))?;
+        if owner != account {
+            return Err(Error::Invalid);
+        }
+        let public: PublicKey = public.try_into().map_err(|_| Error::Corrupt)?;
+        let device = DeviceInfo { id: device_id(&public), public, account: *account };
+        let store = Self { db, crypto: RustCrypto::default(), device };
+        signer(&store.db, &store.device)?;
+        Ok(store)
+    }
+
+    pub fn device(&self) -> &DeviceInfo {
+        &self.device
+    }
+
+    /// Proof for `device.hello`.
+    pub fn sign_hello(&self, challenge: &Challenge) -> Result<Vec<u8>> {
+        self.sign("DeviceHello", &[self.device.account.as_slice(), &self.device.id, challenge].concat())
+    }
+
+    /// Proof that this device has its key, for `identity.create`, `identity.reset` and `device.register`.
+    pub fn sign_register(&self, pc: &PcId, kind: DeviceKind, challenge: &Challenge) -> Result<Vec<u8>> {
+        self.sign("DeviceRegister", &[self.device.account.as_slice(), pc, &[kind as u8], &self.device.public, challenge].concat())
+    }
+
+    fn sign(&self, label: &str, content: &[u8]) -> Result<Vec<u8>> {
+        signer(&self.db, &self.device)?.sign(&labeled(label, content)).map_err(|_| Error::Unavailable)
+    }
+
+    /// Makes `n` new KeyPackages (1 to 50). Their private parts are on the disk before this returns.
+    pub fn key_packages(&mut self, n: usize) -> Result<Vec<Vec<u8>>> {
+        if !(1..=MAX_PACKAGES).contains(&n) {
+            return Err(Error::Invalid);
+        }
+        let now = now_ms();
+        let tx = db::begin(&mut self.db)?;
+        let packages = (0..n).map(|_| package(&tx, &self.crypto, &self.device, now, false)).collect::<Result<_>>()?;
+        tx.commit()?;
+        Ok(packages)
+    }
+
+    /// The emergency package, handed out when there is no other. After a week it is a new one; the private part of the
+    /// old one stays until it expires, because someone may have used it.
+    pub fn last_resort(&mut self) -> Result<Vec<u8>> {
+        let now = now_ms();
+        let tx = db::begin(&mut self.db)?;
+        let last: Option<(i64, Vec<u8>)> = tx
+            .query_row(
+                "SELECT created, last_resort FROM lumora_packages WHERE last_resort IS NOT NULL ORDER BY rowid DESC LIMIT 1",
+                [],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .optional()?;
+        // a time in the future: the clock was changed
+        if let Some((created, bytes)) = last {
+            if (created..created.saturating_add(WEEK_MS)).contains(&(now as i64)) {
+                return Ok(bytes);
+            }
+        }
+        let bytes = package(&tx, &self.crypto, &self.device, now, true)?;
+        tx.commit()?;
+        Ok(bytes)
+    }
+
+    /// KeyPackages whose private part is still here, without emergency packages.
+    pub fn package_count(&self) -> Result<usize> {
+        let count: i64 = self.db.query_row(
+            "SELECT count(*) FROM lumora_packages WHERE last_resort IS NULL AND expires > ?1
+             AND ref IN (SELECT key_package_ref FROM openmls_key_packages)",
+            [now_ms() as i64],
+            |row| row.get(0),
+        )?;
+        Ok(count as usize)
+    }
+
+    /// Deletes the private parts of everything that expired before `now` (milliseconds) and says how many there were.
+    pub fn drop_expired(&mut self, now: u64) -> Result<usize> {
+        let now = i64::try_from(now).map_err(|_| Error::Invalid)?;
+        let tx = db::begin(&mut self.db)?;
+        let refs: Vec<Vec<u8>> = tx
+            .prepare("SELECT ref FROM lumora_packages WHERE expires <= ?1")?
+            .query_map([now], |row| row.get(0))?
+            .collect::<rusqlite::Result<_>>()?;
+        let storage = SqliteStorageProvider::<Json, _>::new(&*tx);
+        for bytes in &refs {
+            let package: KeyPackageRef = Json::from_slice(bytes).map_err(|_| Error::Corrupt)?;
+            storage.delete_key_package(&package)?;
+        }
+        tx.execute("DELETE FROM lumora_packages WHERE expires <= ?1", [now])?;
+        tx.commit()?;
+        Ok(refs.len())
+    }
+}
+
+fn signer(db: &Connection, device: &DeviceInfo) -> Result<SignatureKeyPair> {
+    SignatureKeyPair::read(&SqliteStorageProvider::<Json, _>::new(db), &device.public, SUITE.signature_algorithm())
+        .filter(|signer| signer.public() == device.public)
+        .ok_or(Error::Corrupt)
+}
+
+fn package(db: &Connection, crypto: &RustCrypto, device: &DeviceInfo, now: u64, last_resort: bool) -> Result<Vec<u8>> {
+    let signer = signer(db, device)?;
+    let seconds = now / 1000;
+    let expires = seconds + LIFETIME;
+    // only what we use: anything else in a group is refused
+    let capabilities = Capabilities::new(
+        Some(&[ProtocolVersion::Mls10]),
+        Some(&[SUITE]),
+        Some(&[ExtensionType::LastResort]),
+        None,
+        Some(&[CredentialType::Basic]),
+    );
+    let mut builder = KeyPackage::builder()
+        .key_package_lifetime(Lifetime::init(seconds.saturating_sub(MARGIN), expires))
+        .leaf_node_capabilities(capabilities);
+    if last_resort {
+        builder = builder.mark_as_last_resort();
+    }
+    let owner = CredentialWithKey {
+        credential: BasicCredential::new(credential(&device.account, &device.id)).into(),
+        signature_key: signer.public().into(),
+    };
+    let provider = Provider { crypto, storage: SqliteStorageProvider::new(db) };
+    let bundle = builder.build(SUITE, &provider, &signer, owner).map_err(|_| Error::Io)?;
+    let bytes = bundle.key_package().tls_serialize_detached().map_err(|_| Error::Invalid)?;
+    if bytes.len() > MAX_KEY_PACKAGE {
+        return Err(Error::Invalid);
+    }
+    let package = bundle.key_package().hash_ref(crypto).map_err(|_| Error::Unavailable)?;
+    db.execute(
+        "INSERT INTO lumora_packages (ref, created, expires, last_resort) VALUES (?1, ?2, ?3, ?4)",
+        (Json::to_vec(&package).map_err(|_| Error::Io)?, now as i64, (expires * 1000) as i64, last_resort.then_some(&bytes)),
+    )?;
+    Ok(bytes)
+}
+
+/// The storage of OpenMLS inside our transaction.
+struct Provider<'a> {
+    crypto: &'a RustCrypto,
+    storage: SqliteStorageProvider<Json, &'a Connection>,
+}
+
+impl<'a> OpenMlsProvider for Provider<'a> {
+    type CryptoProvider = RustCrypto;
+    type RandProvider = RustCrypto;
+    type StorageProvider = SqliteStorageProvider<Json, &'a Connection>;
+
+    fn storage(&self) -> &Self::StorageProvider {
+        &self.storage
+    }
+
+    fn crypto(&self) -> &Self::CryptoProvider {
+        self.crypto
+    }
+
+    fn rand(&self) -> &Self::RandProvider {
+        self.crypto
+    }
+}
+
+/// OpenMLS needs a format that describes itself.
+#[derive(Default)]
+struct Json;
+
+impl Codec for Json {
+    type Error = serde_json::Error;
+
+    fn to_vec<T: serde::Serialize>(value: &T) -> std::result::Result<Vec<u8>, Self::Error> {
+        serde_json::to_vec(value)
+    }
+
+    fn from_slice<T: serde::de::DeserializeOwned>(slice: &[u8]) -> std::result::Result<T, Self::Error> {
+        serde_json::from_slice(slice)
+    }
+}
