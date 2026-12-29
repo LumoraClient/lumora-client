@@ -5,10 +5,11 @@ import dev.lumora.social.model.ChatMessage;
 /**
  * A change of the client state, delivered on the client's worker thread (UIs hand it to their own thread).
  * {@link Kind#MESSAGE} is a new message from someone else (for notifications); {@code conv} is set for
- * CONVERSATION/MESSAGE/HISTORY, {@code info} for NOTICE/ERROR. {@link Kind#META} is how the player sorted his friends.
+ * CONVERSATION/MESSAGE/HISTORY, {@code info} for NOTICE/ERROR. {@link Kind#META} is how the player sorted his friends,
+ * {@link Kind#KEYS} the keys of this device or what is known about the identity of a friend.
  */
 public final class SocialEvent {
-    public enum Kind { STATUS, FRIENDS, REQUESTS, GROUPS, PARTY, CONVERSATION, MESSAGE, HISTORY, NOTICE, ERROR, SETTINGS, PRIVACY, META }
+    public enum Kind { STATUS, FRIENDS, REQUESTS, GROUPS, PARTY, CONVERSATION, MESSAGE, HISTORY, NOTICE, ERROR, SETTINGS, PRIVACY, META, KEYS }
 
     public final Kind kind;
     public final String conv;
