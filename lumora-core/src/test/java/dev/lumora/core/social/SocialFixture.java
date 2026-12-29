@@ -8,6 +8,7 @@ import dev.lumora.core.LanguageFiles;
 import dev.lumora.core.LumoraCore;
 import dev.lumora.social.Js;
 import dev.lumora.social.SocialClient;
+import dev.lumora.social.e2ee.DeviceKeys;
 import dev.lumora.social.model.Folder;
 import dev.lumora.social.model.Friend;
 import dev.lumora.social.model.FriendMeta;
@@ -42,6 +43,11 @@ public final class SocialFixture implements AutoCloseable {
     public final LumoraSocial social;
 
     public SocialFixture(Path dir) {
+        this(dir, null);
+    }
+
+    /** @param keys the keys of this device; the client offers them once they are loaded ({@link #offerKeys}) */
+    public SocialFixture(Path dir, DeviceKeys keys) {
         platform = new FakePlatform(dir);
         platform.translations = LanguageFiles.translations("en_us");
         core = new LumoraCore(platform);
@@ -55,7 +61,7 @@ public final class SocialFixture implements AutoCloseable {
             public void join(String serverId) {
                 throw new AssertionError("no login in this test");
             }
-        }, "game", "26.3", MENU); // never started
+        }, "game", "26.3", MENU, keys); // never started
         social = new LumoraSocial(core, platform, client, null, null, true);
     }
 
@@ -91,6 +97,15 @@ public final class SocialFixture implements AutoCloseable {
         } catch (ReflectiveOperationException e) {
             throw new AssertionError(e);
         }
+    }
+
+    /** As after a connection for which the library was ready. */
+    void offerKeys() throws InterruptedException {
+        client.keys().start();
+        if (!client.keys().ready(ME.uuid, 10_000)) {
+            throw new AssertionError("no keys");
+        }
+        set("keysOffered", true);
     }
 
     /** The last message with this op the client sent, or null. */

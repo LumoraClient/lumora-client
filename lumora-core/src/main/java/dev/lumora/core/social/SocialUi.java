@@ -605,7 +605,17 @@ final class SocialUi {
     /** A button for something that cannot be undone: the first click asks, the second one within three seconds does it. */
     void danger(HudGraphics g, int x, int y, int w, int h, String key, String label, String question, Runnable action) {
         boolean asks = confirming(key);
-        button(g, x, y, w, h, asks ? question : label, asks ? DANGER_NOW : DANGER, asks ? TEXT : FAIL, () -> {
+        asking(g, x, y, w, h, key, asks ? question : label, asks ? DANGER_NOW : DANGER, asks ? TEXT : FAIL, action);
+    }
+
+    /** {@link #danger} for something the player only should not click by accident. */
+    void sure(HudGraphics g, int x, int y, int w, int h, String key, String label, String question, Runnable action) {
+        boolean asks = confirming(key);
+        asking(g, x, y, w, h, key, asks ? question : label, asks ? SELECTED : SURFACE_2, TEXT, action);
+    }
+
+    private void asking(HudGraphics g, int x, int y, int w, int h, String key, String label, int fill, int fg, Runnable action) {
+        button(g, x, y, w, h, label, fill, fg, () -> {
             if (confirmed(key)) {
                 action.run();
             }

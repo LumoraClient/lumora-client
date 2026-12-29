@@ -30,7 +30,7 @@ public final class SocialTexts {
     /** Finished texts with an argument (player names, numbers) kept per key. */
     private static final int KEPT = 256;
     /** Codes whose first argument is a time in epoch milliseconds. */
-    private static final Set<String> TIMES = Set.of("account.muted_until");
+    private static final Set<String> TIMES = Set.of("account.muted_until", "client.identity_reset");
     /** Codes whose first argument is a time span in milliseconds. */
     private static final Set<String> DURATIONS = Set.of("friend.cooldown");
 
