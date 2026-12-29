@@ -257,7 +257,8 @@ public final class Main {
             Log.info("Import skipped: the database already holds players");
             return;
         }
-        State s = new FileStore(dir).load();
+        FileStore files = new FileStore(dir);
+        State s = files.load();
         for (var conv : s.messages.values()) {
             for (var m : conv) {
                 pg.append(m, null);
@@ -265,6 +266,9 @@ public final class Main {
         }
         s.reports.values().stream().filter(Persistence.Report::open).forEach(pg::addReport);
         pg.save(s);
+        for (var ring : files.keyrings().entrySet()) { // the devices make new packages by themselves
+            pg.saveKeyring(ring.getKey(), Keyring.NONE, ring.getValue());
+        }
         Log.info("Imported " + s.users.size() + " players, " + s.groups.size() + " groups and " + pg.messageCount()
                 + " messages from " + dir.toAbsolutePath());
     }

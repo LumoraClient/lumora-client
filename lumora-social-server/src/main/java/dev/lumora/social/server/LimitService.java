@@ -20,6 +20,8 @@ import java.util.Map;
  */
 final class LimitService {
     private static final long MINUTE = 60_000;
+    private static final long HOUR = 60 * MINUTE;
+    private static final long DAY = 24 * HOUR;
 
     enum Limit {
         // never above the constants: clients cut there, and the columns of the database are no longer
@@ -68,7 +70,23 @@ final class LimitService {
         RATE_COSMETICS("rate.cosmetics.changes", 30, 1, 600, MINUTE, "rate.changes"),
         RATE_COSMETICS_QUERIES("rate.cosmetics.queries", 60, 10, 600, MINUTE, "rate.queries"),
         RATE_BADGE_QUERIES("rate.badge.queries", 20, 10, 600, MINUTE, "rate.queries"),
-        RATE_EMOTES("rate.emotes", 40, 1, 600, MINUTE, "rate.emotes");
+        RATE_EMOTES("rate.emotes", 40, 1, 600, MINUTE, "rate.emotes"),
+
+        /** New PCs and identities. Their keys are remembered for good, so there must not be many. */
+        RATE_DEVICES_NEW("rate.devices.new", 20, 1, 1000, DAY, "rate.changes"),
+        /** PCs that ask to be let in. Each time somebody can try to guess the code. */
+        RATE_DEVICES_REGISTER("rate.devices.register", 5, 1, 1000, HOUR, "rate.changes"),
+        RATE_DEVICES("rate.devices.changes", 60, 5, 1000, HOUR, "rate.changes"),
+        RATE_DEVICES_QUERIES("rate.devices.queries", 60, 10, 1200, MINUTE, "rate.queries"),
+        /** Lists and backups with a signature that is not of the identity. */
+        RATE_SIGNATURES("rate.devices.signatures", 10, 1, 1000, HOUR, "rate.changes"),
+        RATE_RECOVERY("rate.devices.recovery", 10, 1, 1000, DAY, "rate.queries"),
+        /** One for each friend when a client starts. */
+        RATE_IDENTITIES("rate.identities", 1200, 60, 4800, MINUTE, "rate.queries"),
+        RATE_KEYS("rate.keys.publish", 30, 5, 1000, HOUR, "rate.changes"),
+        RATE_CLAIMS("rate.keys.claims", 60, 1, 1200, MINUTE, "rate.queries"),
+        /** Of one account from another one: nobody may use up somebody's packages. */
+        RATE_CLAIMS_PLAYER("rate.keys.claims.player", 20, 1, 1000, HOUR, "rate.queries");
 
         final String key;
         private final long standard;
@@ -97,7 +115,7 @@ final class LimitService {
         }
     }
 
-    /** uuid to the times of what the account did last; counts over all its connections. */
+    /** uuid (or that and another one) to the times of what the account did last; counts over all its connections. */
     private final Map<String, Map<Limit, ArrayDeque<Long>>> used = new HashMap<>();
     /** Only what differs from the standard. */
     private Map<Limit, Long> changed = new EnumMap<>(Limit.class);
@@ -175,6 +193,20 @@ final class LimitService {
 
     /** Counts one use of a rate; refused if the account did it too often. */
     void take(String uuid, Limit l) {
+        used(uuid, l).addLast(System.currentTimeMillis());
+    }
+
+    /** The same for something that is limited for each of the others. */
+    void take(String uuid, String other, Limit l) {
+        take(uuid + other, l);
+    }
+
+    /** Only refused if it was done too often, but not counted. */
+    void check(String uuid, Limit l) {
+        used(uuid, l);
+    }
+
+    private ArrayDeque<Long> used(String uuid, Limit l) {
         long now = System.currentTimeMillis();
         long max = get(l);
         ArrayDeque<Long> q = used.computeIfAbsent(uuid, k -> new EnumMap<>(Limit.class)).computeIfAbsent(l, k -> new ArrayDeque<>());
@@ -190,12 +222,12 @@ final class LimitService {
             throw new Hub.Refusal(l.code, l == Limit.RATE_MESSAGES ? new String[]{text(l)} : new String[0])
                     .retryAfter(it.next() + l.windowMs + 1 - now);
         }
-        q.addLast(now);
+        return q;
     }
 
     /** The account is gone. */
     void forget(String uuid) {
-        used.remove(uuid);
+        used.keySet().removeIf(k -> k.contains(uuid));
     }
 
     /** Drops what is older than its window. */

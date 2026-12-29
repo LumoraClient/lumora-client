@@ -210,6 +210,65 @@ interface Persistence extends AutoCloseable {
     default void audit(String actor, String action, String target, String detail) {
     }
 
+    // ------------------------------------------------------------------ keys and devices
+
+    /** All accounts that have any; read once when the server starts. */
+    default Map<String, Keyring> keyrings() throws IOException {
+        return Map.of();
+    }
+
+    /** What is stored of one account, {@link Keyring#NONE} if there is nothing. */
+    default Keyring keyring(String uuid) throws IOException {
+        return Keyring.NONE;
+    }
+
+    /**
+     * Stores what differs between the two, all of it or nothing. Fails if the stored identity is not the one of {@code before}.
+     * The packages of devices that are revoked now go in the same step.
+     */
+    default void saveKeyring(String uuid, Keyring before, Keyring after) throws IOException {
+        throw new UnsupportedOperationException();
+    }
+
+    /** How many packages of a device can be given out once each. */
+    int PACKAGES = 50;
+    /** How many hashes of packages that were given out are remembered for a device. */
+    int ISSUED = 2000;
+
+    /**
+     * New packages of a device, all of them or none: refused if one was there before. Beyond {@link #PACKAGES} the oldest go.
+     *
+     * @param lastResort replaces the one there is; null to keep it
+     * @param since      older ones have ended
+     * @return how many there are now, without the last resort
+     */
+    default int publish(String device, List<byte[]> packages, byte[] lastResort, long now, long since) throws IOException {
+        throw new UnsupportedOperationException();
+    }
+
+    /**
+     * A package that is given to somebody.
+     *
+     * @param data null if the device has none at all
+     * @param left how many others there are
+     */
+    record Issued(String device, byte[] data, boolean lastResort, int left) {
+    }
+
+    /** Takes one package of each device, each only once ever; the last resort stays. Stored when this returns, or not taken. */
+    default List<Issued> claim(Collection<String> devices, long now, long since) throws IOException {
+        throw new UnsupportedOperationException();
+    }
+
+    /** How many packages these devices have, without the last resorts. */
+    default Map<String, Integer> packages(Collection<String> devices, long since) throws IOException {
+        throw new UnsupportedOperationException();
+    }
+
+    /** Removes packages from before {@code time}, also what is left of those that were given out. */
+    default void forgetPackages(long time) throws IOException {
+    }
+
     @Override
     default void close() {
     }

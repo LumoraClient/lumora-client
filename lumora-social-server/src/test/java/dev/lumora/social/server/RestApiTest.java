@@ -75,6 +75,32 @@ class RestApiTest {
         }
 
         @Override
+        public JsonObject devices(String uuid) {
+            calls.add("devices " + uuid);
+            return obj("pcs", "none");
+        }
+
+        @Override
+        public void revokeDevice(String uuid, String pc) throws IOException {
+            asked("revoke " + uuid + " " + pc);
+            if (pc.equals(uuid(50))) {
+                throw new Hub.Refusal("device.unknown");
+            }
+        }
+
+        @Override
+        public JsonObject sessions(String uuid) {
+            calls.add("sessions " + uuid);
+            return obj("sessions", "none");
+        }
+
+        @Override
+        public boolean endSession(String uuid, String id) {
+            calls.add("end " + uuid + " " + id);
+            return id.equals(uuid(1));
+        }
+
+        @Override
         public long requestDeletion(String uuid) throws IOException {
             asked("delete " + uuid);
             pending = true;
