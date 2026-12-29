@@ -809,9 +809,16 @@ impl Game {
         props.extend(extra_props);
         props.push(format!("-Dlumora.social.shareServer={}", config.social_share_server()));
         if lumora {
-            if let Some(p) = used.source.open().ok().and_then(|b| bundled::builtin_addons_prop(&b, &layout.lumora_dir)) {
-                props.push(p);
+            if let Ok(b) = used.source.open() {
+                props.extend(bundled::builtin_addons_prop(&b, &layout.lumora_dir));
+                props.extend(bundled::native_props(&b, &layout.lumora_dir, self.running().is_empty()));
             }
+        }
+        // the keys of the account that starts, whichever is active by now
+        let keys = lumora.then(|| crate::e2ee::files::for_game(paths.root(), &identity.uuid)).flatten();
+        if let Some(k) = &keys {
+            props.push(format!("-Dlumora.e2ee.dir={}", abs(&k.dir)));
+            props.push("-Dlumora.e2ee.keys=stdin".into());
         }
         let mut jvm = config.extra_jvm_args();
         jvm.extend(instance.jvm_args.iter().cloned());
@@ -862,7 +869,8 @@ impl Game {
             }
             crate::livelog::output(log, &line);
         });
-        let started = process::start(&cmd, &layout.game_dir, &slot, &config.environment(), redactor, on_line)?;
+        let input = keys.as_ref().map(|k| k.input.as_slice());
+        let started = process::start(&cmd, &layout.game_dir, &slot, &config.environment(), input, redactor, on_line)?;
         drop(cmd);
         let pid = started.pid;
         log::info!("Minecraft started (PID {pid})");
@@ -875,6 +883,7 @@ impl Game {
             label: instance.kind().label(),
             build: used.build.clone(),
         });
+        drop(keys);
         emit(PlayEvent {
             instance_id: id.to_string(),
             state: "running",

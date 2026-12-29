@@ -9,6 +9,14 @@ use serde::{Deserialize, Serialize};
 use crate::error::{Error, Result};
 
 pub const MANIFEST_VERSION: u32 = 1;
+/// The system this launcher runs on, as in [`FileEntry::platform`]. macOS: one file for Apple Silicon and Intel.
+pub const PLATFORM: &str = if cfg!(windows) {
+    "windows-x64"
+} else if cfg!(target_os = "macos") {
+    "macos"
+} else {
+    "linux-x64"
+};
 const MAX_FILES: usize = 4096;
 const MAX_FILE: u64 = 512 << 20;
 const MAX_TOTAL: u64 = 4 << 30;
@@ -64,6 +72,9 @@ pub struct FileEntry {
     /// Mod loader that needs the file; none: Lumora's own loader (or all, if `minecraft` is empty too).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub loader: Option<String>,
+    /// The only system that needs the file ([`PLATFORM`]); none: all. Launchers before this field load it on every system.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub platform: Option<String>,
 }
 
 /// Which files of a build are wanted.
@@ -80,6 +91,9 @@ impl Selection {
     }
 
     pub fn wants(&self, f: &FileEntry) -> bool {
+        if f.platform.as_deref().is_some_and(|p| p != PLATFORM) {
+            return false;
+        }
         match self {
             Selection::All => true,
             Selection::Only(list) => {
@@ -257,7 +271,12 @@ mod tests {
             kind: String::new(),
             minecraft: mc.iter().map(|s| s.to_string()).collect(),
             loader: loader.map(Into::into),
+            platform: None,
         };
+        let on = |platform: &str| FileEntry { platform: Some(platform.into()), ..f(&[], None) };
+        for s in [Selection::All, Selection::version("26.3", None), Selection::version("1.8.9", Some("forge"))] {
+            assert!(s.wants(&on(PLATFORM)) && !s.wants(&on("plan9")), "only the files of this system");
+        }
         let own = Selection::version("26.3", None);
         assert!(own.wants(&f(&[], None)) && own.wants(&f(&["26.3"], None)));
         assert!(!own.wants(&f(&["26.3"], Some("fabric"))) && !own.wants(&f(&["1.8.9"], None)));
