@@ -742,4 +742,14 @@ final class McExtras implements GameExtras {
         net.minecraft.core.Registry.SOUND_EVENT.getOptional(key).ifPresent(event -> mc.level.playLocalSound(p.getX(), p.getY(), p.getZ(), event,
                 net.minecraft.sounds.SoundSource.PLAYERS, volume, pitchF, false));
     }
+
+    @Override
+    public void spawnParticle(String particle, double x, double y, double z) {
+        net.minecraft.client.multiplayer.ClientLevel level = net.minecraft.client.Minecraft.getInstance().level;
+        net.minecraft.resources.ResourceLocation key = particle == null ? null : net.minecraft.resources.ResourceLocation.tryParse(particle);
+        if (level != null && key != null && net.minecraft.core.Registry.PARTICLE_TYPE.getOptional(key).orElse(null)
+                instanceof net.minecraft.core.particles.SimpleParticleType type) {
+            level.addParticle(type, x, y, z, 0, 0, 0);
+        }
+    }
 }

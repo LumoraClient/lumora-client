@@ -35,6 +35,9 @@ public final class CosmeticsModule implements LumoraAddon {
     static final List<String> DEFAULT_WHEEL = List.of("wave", "groove", "clap", "point", "sit", "celebrate", "facepalm", "spin",
             "laugh", "shrug");
 
+    /** Particles for one keyframe of an emote. */
+    private static final int PARTICLES = 6;
+
     private final Platform platform;
     private final java.util.function.Supplier<dev.lumora.core.social.LumoraSocial> social;
     private final java.util.function.Supplier<dev.lumora.core.render.NameTagRegistry> nameTags;
@@ -130,9 +133,17 @@ public final class CosmeticsModule implements LumoraAddon {
         }, () -> platform == null ? null : platform.world());
         cosmetics.remote(sync);
         cosmetics.emoteListener(sync::ownEmote);
-        cosmetics.events(e -> {
-            if ("sound".equals(e.kind()) && platform != null) {
+        cosmetics.effects((e, x, y, z) -> {
+            if (platform == null) {
+                return;
+            }
+            if ("sound".equals(e.kind())) {
                 extras().playSoundEvent(e.value(), 0.6f);
+            } else {
+                java.util.concurrent.ThreadLocalRandom r = java.util.concurrent.ThreadLocalRandom.current();
+                for (int i = 0; i < PARTICLES; i++) { // around head and chest
+                    extras().spawnParticle(e.value(), x + r.nextDouble(-0.6, 0.6), y + r.nextDouble(0.9, 2.2), z + r.nextDouble(-0.6, 0.6));
+                }
             }
         });
         applyOptions();
@@ -144,6 +155,7 @@ public final class CosmeticsModule implements LumoraAddon {
         Cosmetics.set(cosmetics);
         context.keybinds().register("menu", K + "key.menu", Keys.J, this::openMenu);
         wheelKey = context.keybinds().register("wheel", K + "key.wheel", Keys.R, this::openWheel);
+        context.keybinds().register("beat", K + "key.beat", Keys.UNBOUND, this::tapBeat);
         context.events().subscribe(ClientTickEvent.class, e -> tick());
         context.events().subscribe(WorldLeaveEvent.class, e -> {
             cosmetics.reset();
@@ -189,6 +201,7 @@ public final class CosmeticsModule implements LumoraAddon {
             return;
         }
         sync.tick();
+        cosmetics.tick(platform.world());
         updateNames();
         GameExtras x = extras();
         boolean emoting = cosmetics.currentEmote() != null;
@@ -197,6 +210,17 @@ public final class CosmeticsModule implements LumoraAddon {
             x.setPerspective(1);
         } else if (!emoting && previousPerspective >= 0) {
             restoreCamera();
+        }
+    }
+
+    /** The key is pressed on every beat of the music. */
+    private void tapBeat() {
+        BeatClock beat = cosmetics.beat();
+        double now = Cosmetics.now();
+        beat.tap(now);
+        if (platform != null) {
+            platform.world().actionBar(beat.counting(now) > 0 ? translations.translate(K + "beat.counting", beat.counting(now), BeatClock.MIN_TAPS)
+                    : translations.translate(K + "beat.bpm", beat.bpm()));
         }
     }
 

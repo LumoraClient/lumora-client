@@ -190,7 +190,7 @@ Ordner `config/lumora/cosmetics/<name>/` (Minecraft-Ordner der Instanz):
 |---|---|
 | `*.geo.json` | Modell aus Blockbench (Format „Bedrock Entity“ oder „GeckoLib Animated Model“, 1.12.0 oder alt 1.8.0) |
 | `*.png` | Textur, höchstens 512 × 512 |
-| `*.animation.json` | optional: Animationen |
+| `*.animation.json` | optional: Animationen (leer `{}` = bewegt sich nicht) |
 | `cosmetic.json` | optional: Angaben (alle Felder optional) |
 
 ```json
@@ -225,6 +225,8 @@ Ordner `config/lumora/cosmetics/<name>/` (Minecraft-Ordner der Instanz):
   Farben: `white`, `gold`, `yellow`, `red`, `green`, `cyan`, `blue`, `purple`, `pink`. Nur du siehst sie.
 - **Eigener animierter Name:** ebenso, z. B. `{"name": "Meine Welle", "effect": "wave"}`, auch zusammen mit `symbol` oder
   `title`. Er nutzt die Palette `lumora`, eine im Menü gewählte Farbe oder die festen Farben des Effekts.
+- **Modelle mit anderem Ursprung:** `"offset": [x, y, z]` verschiebt das Modell in Pixeln. Manche Hüte zählen ab dem
+  Hals statt ab den Füßen (Unterkante bei y = 8 statt 32) und sitzen mit `"offset": [0, 24, 0]` richtig.
 - **Eigene Einstellungen:** `"options"` in der `cosmetic.json` nimmt Einstellungen weg, fügt sie hinzu oder begrenzt sie, z. B.
   `"options": {"turn": true, "color": false, "size": {"min": 80, "max": 120}}`. Namen: `height`, `side`, `depth`, `size`,
   `turn`, `lean`, `tilt`, `color`, `opacity`, `glow`, `speed` (`CosmeticOption`).
@@ -242,7 +244,52 @@ Jede Animation in `config/lumora/emotes/*.animation.json` wird ein Emote (Katego
 | `root` | den ganzen Spieler, Drehpunkt an den Füßen |
 
 Drehungen in Grad wie in Blockbench, Positionen in Pixeln. `loop`: `true`, `false` (spielt einmal) oder
-`"hold_on_last_frame"` (bleibt stehen, z. B. Sitzen). Emotes, die Beine oder `root` bewegen, enden beim Laufen.
+`"hold_on_last_frame"` (bleibt stehen, z. B. Sitzen).
+
+**Eigenschaften:** Jede steht für sich, alle lassen sich frei kombinieren. Für eigene Emotes stehen sie in
+`config/lumora/emotes/<name>.emotes.json` neben `<name>.animation.json`, unter dem Namen der Animation. Eingebaute
+haben dieselben Felder in der `index.json`. Alle Felder sind optional:
+
+```json
+{
+  "animation.tanz.kreis": {
+    "name": "Kreistanz", "description": "Alle zusammen", "category": "dance", "rarity": "rare",
+    "movement": "traversal", "body": "full_body", "playback": "looped",
+    "sync": "group", "beats": 4, "sound": true, "particles": false
+  },
+  "animation.abklatschen": {
+    "movement": "stationary", "playback": "one_take",
+    "sync": "partner", "partner": "animation.abklatschen_zwei", "waiting": "animation.abklatschen_warten"
+  }
+}
+```
+
+| Feld | Werte | Ohne Angabe |
+|---|---|---|
+| `movement` | `stationary` (endet beim Laufen und Springen), `traversal` (läuft dabei weiter) | `stationary`, wenn Beine oder `root` bewegt werden |
+| `body` | `full_body`, `upper_body` (Beine und `root` der Animation zählen nicht, die Beine laufen normal) | `full_body` |
+| `playback` | `looped` (Infinity: bis zum Beenden), `one_take` (genau einmal), `hold` (einmal, dann bleibt die letzte Pose) | `loop` der Animation |
+| `sync` | `none`, `group` (wer dasselbe Emote im Umkreis von 10 Blöcken startet, bewegt sich im Gleichtakt), `partner` (zwei Spieler, höchstens 3 Blöcke entfernt) | `none` |
+| `partner`, `waiting` | nur bei `sync: partner`: Animation dessen, der mitmacht, und Animation beim Warten | ohne `waiting` steht der Erste in der ersten Pose |
+| `beats` | so viele Schläge dauert ein Durchlauf, `0` = folgt keinem Beat | `0` |
+| `sound`, `particles` | `true`, `false`: Keyframes der Animation abspielen | `true` |
+
+Im Code ist das `EmoteDefinition.builder()` mit `MovementType`, `BodyType`, `AnimationType` und `SyncType`:
+
+```java
+EmoteDefinition.builder().id("lumora:dance_01").keyframes(animation)
+        .movement(MovementType.TRAVERSAL).body(BodyType.FULL_BODY).animation(AnimationType.LOOPED)
+        .sync(SyncType.GROUP).beats(4).sound(true).particles(false).build();
+```
+
+**Synced:** Übertragen wird weiter nur, wer welches Emote spielt. Wer zu wem gehört, rechnet jeder Client selbst aus
+Emote, Startzeit und Abstand aus (`EmoteGroups`), der Server braucht dafür nichts Neues. Mitmachen geht im
+Spieler-Menü („Emote mitmachen“) oder indem man dasselbe Emote in der Nähe startet. Andere Spieler sehen nur eingebaute Emotes.
+
+**Beat:** Lumora spielt selbst keine Musik ab und kennt daher das Tempo nicht. Man tippt es mit: Taste „Beat mittippen“
+(ab Werk nicht belegt) oder der Knopf im Emote-Menü, viermal im Takt, ab dann läuft die Uhr weiter (40 bis 240 BPM). Ein Rechtsklick auf
+den Knopf schaltet sie aus. Ohne Beat läuft ein Emote in seinem eigenen Tempo. Ein Musik-Player kann die Uhr mit `BeatClock.play(bpm, ersterSchlag)`
+direkt stellen. Jeder Client folgt seiner eigenen Uhr.
 
 ## Molang
 
@@ -254,8 +301,9 @@ Zahlen, `+ - * / %`, Vergleiche, `&& || !`, `?:`, `??`, Klammern, `math.*` (`sin
 Unbekannte Abfragen und Funktionen sind 0 (wie bei GeckoLib).
 
 Sound-Keyframes (`sound_effects`) spielen beim eigenen Emote einen Minecraft-Sound (`minecraft:…` oder `clap`,
-`pop`, `whoosh`), nur für dich und nicht auf 1.8.9 und 1.12.2. Partikel-Keyframes werden gelesen, aber noch nicht
-gezeichnet.
+`pop`, `whoosh`), nur für dich und nicht auf 1.8.9 und 1.12.2. Partikel-Keyframes (`particle_effects`) erscheinen bei Emotes am
+Spieler, auch bei anderen. Es gehen Minecraft-Partikel ohne weitere Angaben (`minecraft:heart`, `minecraft:note` …), auf 1.8.9 und
+1.12.2 nur `heart`, `note`, `crit`, `flame`, `firework`, `happy_villager`, `angry_villager`, `cloud` und `portal`.
 
 ## Synchronisierung
 

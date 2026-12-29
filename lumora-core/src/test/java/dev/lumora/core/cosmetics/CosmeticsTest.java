@@ -139,6 +139,20 @@ class CosmeticsTest {
         assertEquals(24 / 16f, r[3], EPS);
     }
 
+    /** Some models count from the neck instead of the feet: moved by 24 px they sit and tilt like the others. */
+    @Test
+    void aModelWithAnotherOriginCanBeMoved() {
+        String cube = "{\"format_version\": \"1.12.0\", \"minecraft:geometry\": [{\"description\": {}, \"bones\": [{\"name\": \"Hat\", "
+                + "\"pivot\": [1, %d, 0], \"rotation\": [0, 0, 20], \"cubes\": [{\"origin\": [-3, %d, -5], \"size\": [10, 2, 10], \"uv\": [0, 0]}]}]}]}";
+        float[] want = bounds(new MeshBuilder(GeoModel.parse(String.format(cube, 34, 32), AttachPoint.HEAD)).build(null), AttachPoint.HEAD);
+        GeoModel low = GeoModel.parse(String.format(cube, 10, 8), AttachPoint.HEAD);
+        float[] got = bounds(new MeshBuilder(low.moved(0, 24, 0)).build(null), AttachPoint.HEAD);
+        org.junit.jupiter.api.Assertions.assertArrayEquals(want, got, 1e-5f);
+        float[] side = bounds(new MeshBuilder(low.moved(3, 24, 2)).build(null), AttachPoint.HEAD);
+        assertEquals(want[0] + 3 / 16f, side[0], EPS);
+        assertEquals(want[4] + 2 / 16f, side[4], EPS);
+    }
+
     @Test
     void animatedBoneMovesItsChildren() {
         GeoModel m = GeoModel.parse(HAT, AttachPoint.ROOT);
@@ -245,7 +259,7 @@ class CosmeticsTest {
                 assertTrue(f.item(0).mesh().totalVertices() > 0 || id.equals("sparkle_trail"), id + " in " + state);
             }
         }
-        assertTrue(r.emote("wave").animation().length() > 1);
+        assertTrue(r.emote("wave").keyframes().length() > 1);
         assertFalse(r.emote("wave").stopOnMove(), "waving while walking");
         assertTrue(r.emote("sit").stopOnMove());
     }
@@ -316,6 +330,7 @@ class CosmeticsTest {
         java.awt.image.BufferedImage img = new java.awt.image.BufferedImage(64, 32, java.awt.image.BufferedImage.TYPE_INT_ARGB);
         javax.imageio.ImageIO.write(img, "png", hat.resolve("pom_hat.png").toFile());
         Files.writeString(hat.resolve("cosmetic.json"), "{\"name\": \"Bommelmütze\", \"category\": \"hats\", \"attach\": \"head\"}");
+        Files.writeString(hat.resolve("pom_hat.animation.json"), "{ }"); // does not move, but is no error either
         List<String> warnings = new ArrayList<>();
         CosmeticRegistry r = new CosmeticRegistry(warnings::add);
         r.loadCustom(dir);

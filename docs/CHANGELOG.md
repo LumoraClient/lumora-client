@@ -1,5 +1,18 @@
 # Änderungen
 
+## Unveröffentlicht
+
+### Client
+Alles gilt für 1.8.9 bis 26.3.
+
+**Cosmetics & Emotes**
+- **Emotes nach Art:** Stationary endet beim Laufen, Traversal läuft weiter. Infinity wiederholt sich, One Take spielt genau einmal. Synced und Beat kommen dazu, alles frei kombinierbar. Im Emote-Menü gibt es dafür Filter, und beim gewählten Emote steht die Art dabei.
+- **Synced Emotes:** Wer in der Nähe denselben Tanz startet, tanzt im Gleichtakt mit. Im Spieler-Menü gibt es dafür „Emote mitmachen“. Beide brauchen diese Version.
+- **Beat-Emotes:** Tänze folgen dem Takt deiner Musik. Tippe ihn viermal mit, im Emote-Menü oder mit einer Taste, die du selbst belegst.
+- **Drei neue Emotes:** „High Five“ zu zweit, „Moonwalk“ und „Fist Pump“, beide auch beim Laufen.
+- **Partikel bei Emotes:** Herzen bei „Herz“ und „Kusshand“, Funken beim High Five.
+- **Eigene Emotes einstellen:** Alle Eigenschaften gehen auch für eigene Emotes, in einer Datei neben der Animation. Eigene Cosmetics lassen sich mit `offset` verschieben. Beides steht in der COSMETICS.md.
+
 ## 0.4.6 (2026-12-26)
 
 ### Client

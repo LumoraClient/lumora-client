@@ -1,5 +1,6 @@
 package dev.lumora.core.cosmetics;
 
+import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import dev.lumora.core.cosmetics.anim.Animation;
@@ -29,7 +30,8 @@ import java.util.function.Consumer;
  * <ul>
  * <li>{@code config/lumora/cosmetics/<folder>/} with a {@code .geo.json} model, a {@code .png} texture, optionally an
  * {@code .animation.json} file and a {@code cosmetic.json} with name, category, slot, attach point, animations;</li>
- * <li>{@code config/lumora/emotes/*.animation.json}: every animation in it becomes an emote (category "special").</li>
+ * <li>{@code config/lumora/emotes/*.animation.json}: every animation in it becomes an emote (category "special"); an
+ * {@code .emotes.json} file with the same name says how they behave ({@code {"<animation>": {"movement": ...}}}).</li>
  * </ul>
  * A {@code cosmetic.json} with {@code "symbol"} or {@code "title"} needs no model: it decorates the player's name.
  * {@code "options"} changes what the player can set for it, see {@link CosmeticOption}. A built-in one with
@@ -158,15 +160,51 @@ public final class CosmeticRegistry {
                         warn.accept("emote without animation: " + id);
                         continue;
                     }
-                    register(new EmoteDefinition(id, "lumora.cosmetics.emote." + id, "lumora.cosmetics.emote." + id + ".description",
-                            true, EmoteCategory.of(str(o, "category", null)), Rarity.of(str(o, "rarity", null)),
-                            !o.has("unlocked") || o.get("unlocked").getAsBoolean(), canonical(a),
-                            o.has("stopOnMove") ? o.get("stopOnMove").getAsBoolean() : movesLegs(a), str(o, "icon", ""), false));
+                    register(emote(id, o, a, anim.apply(str(o, "file", "emotes")))
+                            .translated("lumora.cosmetics.emote." + id, "lumora.cosmetics.emote." + id + ".description")
+                            .category(EmoteCategory.of(str(o, "category", null))).icon(str(o, "icon", "")).build());
                 } catch (RuntimeException e) {
                     warn.accept("emote skipped: " + e.getMessage());
                 }
             }
         }
+    }
+
+    /** An emote with everything {@code o} says about how it behaves. */
+    private EmoteDefinition.Builder emote(String id, JsonObject o, Animation a, Map<String, Animation> available) {
+        EmoteDefinition.Builder b = EmoteDefinition.builder().id(id).keyframes(canonical(a)).rarity(Rarity.of(str(o, "rarity", null)))
+                .unlocked(flag(o, "unlocked")).sound(flag(o, "sound")).particles(flag(o, "particles"))
+                .movement(choice(o, "movement", MovementType.class, null, id))
+                .body(choice(o, "body", BodyType.class, BodyType.FULL_BODY, id))
+                .animation(choice(o, "playback", AnimationType.class, null, id))
+                .sync(choice(o, "sync", SyncType.class, SyncType.NONE, id))
+                .beats(o.has("beats") ? o.get("beats").getAsInt() : 0);
+        Animation joins = available.get(str(o, "partner", ""));
+        if (joins != null) {
+            Animation waits = available.get(str(o, "waiting", ""));
+            b.partner(canonical(joins), waits == null ? null : canonical(waits));
+        }
+        return b;
+    }
+
+    /** {@code true} unless switched off. */
+    private static boolean flag(JsonObject o, String key) {
+        return !o.has(key) || o.get(key).getAsBoolean();
+    }
+
+    /** The value of {@code type} named in {@code o} ({@code "upper_body"}); an unknown name is reported. */
+    private <E extends Enum<E>> E choice(JsonObject o, String key, Class<E> type, E fallback, String id) {
+        String name = str(o, key, null);
+        if (name == null) {
+            return fallback;
+        }
+        for (E e : type.getEnumConstants()) {
+            if (e.name().equalsIgnoreCase(name.trim())) {
+                return e;
+            }
+        }
+        warn.accept(id + ": " + key + " \"" + name + "\" unknown");
+        return fallback;
     }
 
     /** What can be set for it: what suits its kind, changed by its own {@code "options"} block. */
@@ -287,7 +325,9 @@ public final class CosmeticRegistry {
             try (DirectoryStream<Path> files = Files.newDirectoryStream(emotesDir, "*.animation.json")) {
                 for (Path f : files) {
                     try {
-                        loadCustomEmotes(f.getFileName().toString().replace(".animation.json", ""), read(f));
+                        String name = f.getFileName().toString().replace(".animation.json", "");
+                        Path how = f.resolveSibling(name + ".emotes.json");
+                        loadCustomEmotes(name, read(f), Files.isRegularFile(how) ? read(how) : "{}");
                     } catch (IOException | RuntimeException e) {
                         warn.accept("own emotes " + f.getFileName() + " skipped: " + e.getMessage());
                     }
@@ -298,14 +338,32 @@ public final class CosmeticRegistry {
         }
     }
 
-    void loadCustomEmotes(String fileName, String json) {
-        for (Map.Entry<String, Animation> e : AnimationParser.parse(json).entrySet()) {
+    void loadCustomEmotes(String fileName, String json, String how) {
+        Map<String, Animation> all = AnimationParser.parse(json);
+        JsonObject settings = Json.parse(how).getAsJsonObject();
+        java.util.Set<String> parts = new java.util.HashSet<>(); // of a partner emote: no emotes of their own
+        for (Map.Entry<String, JsonElement> e : settings.entrySet()) {
+            if (!all.containsKey(e.getKey()) || !e.getValue().isJsonObject()) {
+                warn.accept("own emotes " + fileName + ": no animation " + e.getKey());
+                continue;
+            }
+            parts.add(str(e.getValue().getAsJsonObject(), "partner", ""));
+            parts.add(str(e.getValue().getAsJsonObject(), "waiting", ""));
+        }
+        for (Map.Entry<String, Animation> e : all.entrySet()) {
             String anim = e.getKey();
+            if (parts.contains(anim)) {
+                continue;
+            }
             String shortName = anim.startsWith("animation.") ? anim.substring(anim.lastIndexOf('.') + 1) : anim;
             String id = "custom:" + safe(fileName) + "/" + safe(anim);
-            Animation a = canonical(e.getValue());
-            register(new EmoteDefinition(id, pretty(shortName), fileName, false, EmoteCategory.SPECIAL, Rarity.COMMON, true,
-                    a, movesLegs(a), "", true));
+            JsonObject o = settings.has(anim) && settings.get(anim).isJsonObject() ? settings.getAsJsonObject(anim) : new JsonObject();
+            try {
+                register(emote(id, o, e.getValue(), all).text(str(o, "name", pretty(shortName)), str(o, "description", fileName))
+                        .category(EmoteCategory.of(str(o, "category", null))).custom(true).build());
+            } catch (RuntimeException ex) {
+                warn.accept("own emote " + id + " skipped: " + ex.getMessage());
+            }
         }
     }
 
@@ -332,12 +390,17 @@ public final class CosmeticRegistry {
         }
         AttachPoint attach = attach(o);
         GeoModel geo = GeoModel.parse(read(model), attach);
+        if (o.has("offset") && o.get("offset").isJsonArray() && o.getAsJsonArray("offset").size() == 3) {
+            JsonArray by = o.getAsJsonArray("offset");
+            geo = geo.moved(by.get(0).getAsFloat(), by.get(1).getAsFloat(), by.get(2).getAsFloat());
+        }
         int[] size = new int[2];
         int[] pixels = pixels(texture, size);
         Map<String, Animation> available = Map.of();
         Path animFile = file(dir, str(o, "animationFile", null), ".animation.json");
-        if (animFile != null) {
-            available = AnimationParser.parse(read(animFile));
+        String animText = animFile == null ? "{}" : read(animFile);
+        if (!animText.trim().matches("\\{\\s*}")) { // an empty file: a model that does not move
+            available = AnimationParser.parse(animText);
         }
         Map<String, Animation> states = stateAnimations(o, available, id);
         if (states.isEmpty() && !available.isEmpty() && !o.has("animations")) {
@@ -405,11 +468,6 @@ public final class CosmeticRegistry {
             bones.put(canon, a.bone(i));
         }
         return changed ? new Animation(a.name(), a.length(), a.loop(), bones, a.events()) : a;
-    }
-
-    /** Emotes that move the legs or the whole player end when the player walks. */
-    static boolean movesLegs(Animation a) {
-        return a.boneIndex("right_leg") >= 0 || a.boneIndex("left_leg") >= 0 || a.boneIndex("root") >= 0;
     }
 
     private static String safe(String s) {

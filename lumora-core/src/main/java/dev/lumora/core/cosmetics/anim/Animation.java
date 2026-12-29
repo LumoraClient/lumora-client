@@ -47,6 +47,26 @@ public final class Animation {
         this.events = List.copyOf(events);
     }
 
+    /** The same animation with another end. */
+    public Animation with(Loop other) {
+        return other == loop ? this : new Animation(name, length, other, tracks(b -> true), events);
+    }
+
+    /** The same animation without the bones {@code keep} refuses. */
+    public Animation only(java.util.function.Predicate<String> keep) {
+        return new Animation(name, length, loop, tracks(keep), events);
+    }
+
+    private Map<String, BoneTrack> tracks(java.util.function.Predicate<String> keep) {
+        Map<String, BoneTrack> out = new java.util.LinkedHashMap<>();
+        for (int i = 0; i < boneNames.length; i++) {
+            if (keep.test(boneNames[i])) {
+                out.put(boneNames[i], bones[i]);
+            }
+        }
+        return out;
+    }
+
     public String name() {
         return name;
     }

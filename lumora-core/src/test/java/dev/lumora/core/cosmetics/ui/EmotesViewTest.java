@@ -109,6 +109,60 @@ class EmotesViewTest {
         assertTrue(shown.stream().allMatch(v -> v instanceof EmoteWheelView), shown.toString());
     }
 
+    /** Clicks below the filters, row by row, until something happened. */
+    private static boolean click(AddonView v, int button, java.util.function.BooleanSupplier done) {
+        for (int y = 80; y < H; y += 5) {
+            for (int x = 200; x < W - 20; x += 9) {
+                draw(v, x, y);
+                v.mouseClicked(x, y, button);
+                v.mouseReleased(x, y, button);
+                if (done.getAsBoolean()) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    @Test
+    void filtersForTheKindsOfEmotesAddUp() {
+        EmotesView v = new EmotesView(cosmetics, host);
+        int all = v.visible().size();
+        draw(v, 0, 0);
+        // the row of filters: under the search field, from left to right
+        int y = 12 + 28 + 19 + 7;
+        int left = 12 + 6 + 102 + 6;
+        v.mouseClicked(left + 10, y, 0);
+        List<EmoteDefinition> walking = v.visible();
+        assertTrue(walking.size() < all && walking.stream().noneMatch(EmoteDefinition::stopOnMove), walking.toString());
+        draw(v, 0, 0);
+        v.mouseClicked(left + 300, y, 0);
+        List<EmoteDefinition> both = v.visible();
+        assertEquals(List.of("moonwalk", "fist_pump"), both.stream().filter(e -> !e.custom()).map(EmoteDefinition::id).toList());
+        draw(v, 0, 0);
+        v.mouseClicked(left + 10, y, 0);
+        draw(v, 0, 0);
+        v.mouseClicked(left + 300, y, 0);
+        assertEquals(all, v.visible().size());
+    }
+
+    @Test
+    void theInfoPanelNamesTheTypeAndTapsTheBeat() {
+        assertEquals("emote_type.stationary · emote_type.one_take · emote_type.partner", EmotesView.type(host, registry.emote("high_five")));
+        assertEquals("emote_type.traversal · emote_type.infinity · emote_type.synced · emote_type.beat · emote_type.upper_body",
+                EmotesView.type(host, registry.emote("fist_pump")));
+        EmotesView v = new EmotesView(cosmetics, host);
+        assertFalse(draw(v, 0, 0).contains("beat.tap"));
+        v.mouseClicked(12 + 6 + 102 + 6 + 300, 12 + 28 + 19 + 7, 0); // only emotes with a beat
+        assertTrue(v.visible().stream().allMatch(e -> e.beats() > 0));
+        assertTrue(click(v, 0, () -> draw(v, 0, 0).contains("beat.tap")), "a dance is chosen");
+        assertTrue(click(v, 0, () -> cosmetics.beat().counting(Cosmetics.now()) == 1));
+        assertTrue(draw(v, 0, 0).contains("beat.taps"));
+        cosmetics.beat().play(120, 0);
+        assertTrue(draw(v, 0, 0).contains("beat.running"));
+        assertTrue(click(v, 1, () -> !cosmetics.beat().running()), "a right click ends it");
+    }
+
     @Test
     void theWheelTurnsAsManyPagesAsNeeded() {
         own(8);

@@ -8,8 +8,8 @@ import java.util.function.Consumer;
  * played once fades out by itself at its end. Several controllers can run at the same time on the same bones
  * (each writes with {@link #sample} in priority order, or {@link #sampleAdditive} on top).
  * <p>
- * Times are seconds on any steady clock (the caller passes "now"), so a start time from another player could be
- * used later for synchronised playback.
+ * Times are seconds on any steady clock (the caller passes "now"). For synchronised playback the current animation can
+ * take over another player's start ({@link #seek}) or be led by something else than the clock ({@link #lead}).
  */
 public final class AnimationController {
     private final Molang.Scope scope;
@@ -20,6 +20,8 @@ public final class AnimationController {
     private double transitionStart = Double.NEGATIVE_INFINITY;
     private double transitionLength;
     private int nextEvent;
+    /** How far the current animation is (seconds) if something else than the clock says so, NaN otherwise. */
+    private double led = Double.NaN;
     private final float[] tmp = new float[9];
     private final float[] tmpPrev = new float[9];
 
@@ -50,11 +52,12 @@ public final class AnimationController {
             stop(start, transition);
             return;
         }
-        if (animation == current && !restart && !current.finished(start - currentStart)) {
+        if (animation == current && !restart && !current.finished(elapsed(start))) {
             return;
         }
         previous = current;
-        previousStart = currentStart;
+        previousStart = start - elapsed(start);
+        led = Double.NaN;
         current = animation;
         currentStart = start;
         transitionStart = start;
@@ -68,14 +71,44 @@ public final class AnimationController {
             return;
         }
         previous = current;
-        previousStart = currentStart;
+        previousStart = now - elapsed(now);
+        led = Double.NaN;
         current = null;
         transitionStart = now;
         transitionLength = Math.max(0, transition);
     }
 
+    private double elapsed(double now) {
+        return Double.isNaN(led) ? now - currentStart : led;
+    }
+
+    /**
+     * Something else than the clock says how far the current animation is: {@code elapsed} seconds, to be given again
+     * every frame. {@code NaN} hands it back to the clock, from where it is.
+     */
+    public void lead(double elapsed, double now) {
+        if (Double.isNaN(elapsed) && !Double.isNaN(led)) {
+            currentStart = now - led;
+        }
+        led = elapsed;
+    }
+
+    /** Goes on with the current animation as if it had begun at {@code start}, without a transition and skipped events. */
+    public void seek(double start, double now) {
+        if (current == null) {
+            return;
+        }
+        currentStart = start;
+        double t = current.timeAt(now - start);
+        nextEvent = 0;
+        while (nextEvent < current.events().size() && current.events().get(nextEvent).time() < t) {
+            nextEvent++;
+        }
+    }
+
     /** Stops at once without a transition. */
     public void reset() {
+        led = Double.NaN;
         current = null;
         previous = null;
         transitionStart = Double.NEGATIVE_INFINITY;
@@ -86,7 +119,7 @@ public final class AnimationController {
         if (current == null) {
             return;
         }
-        double elapsed = now - currentStart;
+        double elapsed = elapsed(now);
         if (events != null && !current.events().isEmpty()) {
             if (current.loop() == Animation.Loop.LOOP && current.length() > 0) {
                 int lap = (int) Math.floor(elapsed / current.length());
@@ -139,7 +172,7 @@ public final class AnimationController {
             }
             for (int ch = 0; ch < 3; ch++) {
                 int channel = ch * 3;
-                boolean hasC = ci >= 0 && sampleChannel(current, ci, now - currentStart, channel, tmp);
+                boolean hasC = ci >= 0 && sampleChannel(current, ci, elapsed(now), channel, tmp);
                 boolean hasP = pi >= 0 && sampleChannel(previous, pi, now - previousStart, channel, tmpPrev);
                 float w;
                 if (hasC && hasP) {
@@ -170,7 +203,7 @@ public final class AnimationController {
         if (a == null) {
             return;
         }
-        double start = current != null ? currentStart : previousStart;
+        double elapsed = current != null ? elapsed(now) : now - previousStart;
         float w = (float) (current != null ? f : 1 - f) * weight;
         for (int b = 0; b < out.size(); b++) {
             int i = a.boneIndex(out.bone(b));
@@ -178,7 +211,7 @@ public final class AnimationController {
                 continue;
             }
             for (int ch = 0; ch < 3; ch++) {
-                if (sampleChannel(a, i, now - start, ch * 3, tmp)) {
+                if (sampleChannel(a, i, elapsed, ch * 3, tmp)) {
                     out.add(b, ch * 3, tmp[0], tmp[1], tmp[2], w);
                 }
             }
