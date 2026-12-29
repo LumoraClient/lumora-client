@@ -52,7 +52,7 @@ hinten (dritte Person, danach zurück). Gespeichert in `config/lumora/cosmetics.
 
 ## Plätze
 
-Jeder Platz trägt ein Cosmetic, alle 25 lassen sich gleichzeitig belegen. In der Seitenleiste des Menüs stehen sie unter
+Jeder Platz trägt ein Cosmetic, alle 26 lassen sich gleichzeitig belegen. In der Seitenleiste des Menüs stehen sie unter
 „Plätze“: Ein Klick zeigt, was dort passt, ein Punkt heißt belegt, ein Rechtsklick legt es ab.
 
 | Bereich | `slot` |
@@ -62,7 +62,7 @@ Jeder Platz trägt ein Cosmetic, alle 25 lassen sich gleichzeitig belegen. In de
 | Arme und Beine | `arms`, `hands`, `legs`, `feet` (Füße und Schuhe, auch `shoes`) |
 | Umgebung | `around` (um den Spieler und Aura, auch `aura`), `ground` (auch `underglow`), `particles` (früher `trail`) |
 | Begleiter | `pet` (läuft hinterher), `shoulder_pet` (früher `shoulder`), `companion` (fliegt hinterher) |
-| NameTag | `name_style` (auch `name_effect`: Farben und Bewegung des Namens selbst) |
+| NameTag-Effekt, NameTag-Style | `name_effect` (Farben und Licht des Namens), `name_style` (Bewegung und Partikel) |
 
 **Symbole und Titel** gibt es nur noch als eigene Dateien (siehe „Eigene Cosmetics“), im Menü unter der Kategorie
 „NameTags“. Sie laufen über das Namensschild-Register des Kerns, in allen Versionen ohne eigenen Code. Symbole
@@ -91,11 +91,15 @@ gleich hell. Der Kern richtet dafür ihre Normalen nach oben (`CosmeticMesh.glow
 ## NameTags (animierte Namen)
 
 Im Menü stehen sie in zwei Abschnitten: „Effekt“ (nur Farben und Licht, `NameFx.Effect.colorsOnly`) und „Style“ (alles andere).
-Der Platz `name_style` animiert den Spielernamen, Buchstabe für Buchstabe und mit frei gemischten Farben. Er lässt sich mit
-Symbol und Titel kombinieren. Ein solches Cosmetic hat kein Modell, sondern das Feld `effect`:
+Jeder Abschnitt hat einen eigenen Platz, `name_effect` und `name_style`: **Ein Effekt und ein Style gehen zusammen.** Dann kommen
+Farbe, Leuchten, Umriss und Schatten der Buchstaben vom Effekt, Bewegung, ausgetauschte Zeichen und Partikel vom Style
+(`NameFx.Style.under`). Die Farbe des Styles gilt dann nur noch für seine Partikel. Welcher Platz es ist, entscheidet `effect`,
+auch bei eigenen Dateien mit `"slot": "name_style"`. Beide animieren den Spielernamen, Buchstabe für Buchstabe und mit frei
+gemischten Farben, und lassen sich mit Symbol und Titel kombinieren. Ein solches Cosmetic hat kein Modell, sondern das Feld `effect`:
 
 | Art | `effect` |
 |---|---|
+| Neu nach 0.4.6 | Effekte: `aurora`, `heartbeat`, `stripes`, `lava`, `opal`, `disco`. Styles: `hearts`, `notes`, `bubbles`, `rain`, `confetti`, `orbit`, `pendulum`, `breathing`, `assemble`, `decode` |
 | Farben | `gradient` (Verlauf, steht still), `scrolling`, `rainbow`, `shimmer`, `metallic`, `golden_shine`, `glowing`, `neon`, `fade`, `blinking`, `outline`, `shadow` |
 | Bewegung | `wave`, `bounce`, `shaking`, `iterating`, `flipping` |
 | Technik | `typewriter`, `glitch`, `chromatic`, `hologram`, `radar`, `binary`, `matrix`, `electric` |
@@ -103,10 +107,10 @@ Symbol und Titel kombinieren. Ein solches Cosmetic hat kein Modell, sondern das 
 
 - **Farben:** Die Variante ist eine Palette: `lumora`, `mint`, `crimson`, `forest`, `sunrise`, `aqua`, `sunset`, `galaxy`,
   `candy`, `ocean`, `toxic`, `silver`, `gold`. Eigene feste Farben haben `rainbow`, `golden_shine`, `fire`, `ice`,
-  `dragon` und `sakura`.
+  `dragon`, `sakura`, `aurora`, `lava`, `opal`, `disco` und `hearts`.
 - **Tempo und Stärke:** 25–400 % und 10–100 %, Standard 100 % und 50 %. Sie stehen in den ersten beiden Zahlen des
   Versatzes (±8).
-- **Eigene Farbe:** Aus der gewählten Farbe entsteht eine Palette (nicht bei `rainbow` und `dragon`).
+- **Eigene Farbe:** Aus der gewählten Farbe entsteht eine Palette (nicht bei `rainbow`, `dragon`, `opal` und `disco`).
 - **Was animiert wird:** nur der Spielername. Rang und Clan-Tag vom Server behalten Aussehen und Platz. Steht der Name nicht im
   Namensschild (Nickname), wird die ganze Zeile animiert.
 - **Wo:** am Namensschild in der Welt, in der Tabliste und im Chat (beides einzeln abschaltbar), in allen Versionen gleich und in
@@ -283,8 +287,10 @@ EmoteDefinition.builder().id("lumora:dance_01").keyframes(animation)
 ```
 
 **Synced:** Übertragen wird weiter nur, wer welches Emote spielt. Wer zu wem gehört, rechnet jeder Client selbst aus
-Emote, Startzeit und Abstand aus (`EmoteGroups`), der Server braucht dafür nichts Neues. Mitmachen geht im
-Spieler-Menü („Emote mitmachen“) oder indem man dasselbe Emote in der Nähe startet. Andere Spieler sehen nur eingebaute Emotes.
+Emote, Startzeit und Abstand aus (`EmoteGroups`), der Server braucht dafür nichts Neues. Mitmachen geht mit
+der Taste „Emote mitmachen“ (ab Werk B, änderbar): Spielt jemand in Reichweite ein Synced-Emote, steht unter dem Fadenkreuz ein Hinweis
+wie „[B] High Five mitmachen · Anna“ (abschaltbar, ohne belegte Taste ausgeblendet). Bei mehreren zählt der nächste Spieler
+(`Cosmetics.invitation`). Daneben gehen das Spieler-Menü („Emote mitmachen“) und das Starten desselben Emotes in der Nähe. Andere Spieler sehen nur eingebaute Emotes.
 
 **Beat:** Lumora spielt selbst keine Musik ab und kennt daher das Tempo nicht. Man tippt es mit: Taste „Beat mittippen“
 (ab Werk nicht belegt) oder der Knopf im Emote-Menü, viermal im Takt, ab dann läuft die Uhr weiter (40 bis 240 BPM). Ein Rechtsklick auf

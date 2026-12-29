@@ -34,8 +34,10 @@ public enum CosmeticSlot {
     SHOULDER_PET(AttachPoint.BODY, "shoulder"),
     /** Flies after the player. */
     COMPANION(AttachPoint.ROOT),
-    /** How the player's name moves and which colours it has ("NameTag" in the menu). */
-    NAME_STYLE(AttachPoint.ROOT, "name_effect");
+    /** Colours and light of the player's name ({@link NameFx.Effect#colorsOnly}). */
+    NAME_EFFECT(AttachPoint.ROOT),
+    /** How the player's name moves and what flies around it. */
+    NAME_STYLE(AttachPoint.ROOT);
 
     /** Where a model of this place hangs by default. */
     public final AttachPoint attach;

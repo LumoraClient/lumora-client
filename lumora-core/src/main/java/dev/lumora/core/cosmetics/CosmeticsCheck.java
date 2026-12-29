@@ -25,7 +25,7 @@ public final class CosmeticsCheck {
     static final List<String> WEAR = List.of("top_hat", "ninja_mask", "sunglasses", "headphones", "forehead_gem", "halo",
             "sun_wreath", "scarf", "pauldrons", "amulet", "backpack", "angel_wings", "lumora_cape", "belt", "bracers",
             "gloves", "knee_pads", "sneakers", "rune_circle", "flame_aura", "enchanted_aura", "puppy",
-            "shoulder_fox", "spirit_orb", "fx_wave");
+            "shoulder_fox", "spirit_orb", "fx_rainbow", "fx_wave");
 
     /** What the check needs from the version. */
     public interface Game {

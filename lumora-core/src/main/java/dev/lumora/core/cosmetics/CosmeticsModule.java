@@ -6,6 +6,10 @@ import dev.lumora.api.config.BooleanSetting;
 import dev.lumora.api.config.SettingsGroup;
 import dev.lumora.api.event.client.ClientStoppingEvent;
 import dev.lumora.api.event.client.ClientTickEvent;
+import dev.lumora.core.cosmetics.ui.JoinHint;
+import dev.lumora.api.render.HudGraphics;
+import dev.lumora.api.hud.RenderContext;
+import dev.lumora.api.event.client.HudRenderEvent;
 import dev.lumora.api.event.client.WorldLeaveEvent;
 import dev.lumora.api.i18n.Translations;
 import dev.lumora.api.input.Keybind;
@@ -56,6 +60,8 @@ public final class CosmeticsModule implements LumoraAddon {
     BooleanSetting namesInTab;
     BooleanSetting namesInChat;
     BooleanSetting emoteCamera;
+    BooleanSetting joinHint;
+    private Keybind joinKey;
     private Translations translations;
     private Cosmetics cosmetics;
     private CosmeticRegistry registry;
@@ -97,6 +103,7 @@ public final class CosmeticsModule implements LumoraAddon {
         stopOnMove = s.toggle("stop_on_move", true).name(K + "setting.stop_on_move").description(K + "setting.stop_on_move.description")
                 .section(K + "section.emotes");
         emoteCamera = s.toggle("emote_camera", true).name(K + "setting.emote_camera").description(K + "setting.emote_camera.description");
+        joinHint = s.toggle("join_hint", true).name(K + "setting.join_hint").description(K + "setting.join_hint.description");
         showOthers = s.toggle("show_others", true).name(K + "setting.show_others").description(K + "setting.show_others.description")
                 .section(K + "section.multiplayer");
         visibility = s.selection("visibility", "all", "all", "friends", "none").name(K + "setting.visibility")
@@ -155,6 +162,8 @@ public final class CosmeticsModule implements LumoraAddon {
         Cosmetics.set(cosmetics);
         context.keybinds().register("menu", K + "key.menu", Keys.J, this::openMenu);
         wheelKey = context.keybinds().register("wheel", K + "key.wheel", Keys.R, this::openWheel);
+        joinKey = context.keybinds().register("join", K + "key.join", Keys.B, cosmetics::join);
+        context.events().subscribe(HudRenderEvent.class, e -> joinHint(e.graphics(), e.context()));
         context.keybinds().register("beat", K + "key.beat", Keys.UNBOUND, this::tapBeat);
         context.events().subscribe(ClientTickEvent.class, e -> tick());
         context.events().subscribe(WorldLeaveEvent.class, e -> {
@@ -211,6 +220,18 @@ public final class CosmeticsModule implements LumoraAddon {
         } else if (!emoting && previousPerspective >= 0) {
             restoreCamera();
         }
+    }
+
+    /** While somebody close by has an emote to join: which key does it. */
+    private void joinHint(HudGraphics g, RenderContext ctx) {
+        Cosmetics.Invitation i = cosmetics.invitation();
+        if (i == null || !joinHint.get() || joinKey == null || joinKey.key() == Keys.UNBOUND) {
+            return;
+        }
+        EmoteDefinition e = i.emote();
+        JoinHint.draw(g, context.keybinds().keyName(joinKey.key()),
+                translations.translate(K + "join.hint", e.translated() ? translations.translate(e.name()) : e.name()), i.name(),
+                ctx.screenWidth(), ctx.screenHeight());
     }
 
     /** The key is pressed on every beat of the music. */

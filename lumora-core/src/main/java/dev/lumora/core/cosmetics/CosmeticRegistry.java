@@ -267,7 +267,13 @@ public final class CosmeticRegistry {
     }
 
     private static String nameSlot(JsonObject o, NameStyle style) {
-        return CosmeticSlot.normalize(str(o, "slot", style.title() ? "title" : style.symbol() != null ? "name_tag" : CosmeticSlot.NAME_STYLE.id()));
+        String slot = CosmeticSlot.normalize(str(o, "slot", style.title() ? "title" : style.symbol() != null ? "name_tag" : CosmeticSlot.NAME_STYLE.id()));
+        CosmeticSlot s = CosmeticSlot.of(slot);
+        if (style.effect() != null && (s == CosmeticSlot.NAME_STYLE || s == CosmeticSlot.NAME_EFFECT)) {
+            // which of the two is up to the animation; older own files only know "name_style"
+            return (style.effect().colorsOnly() ? CosmeticSlot.NAME_EFFECT : CosmeticSlot.NAME_STYLE).id();
+        }
+        return slot;
     }
 
     private Map<String, Animation> stateAnimations(JsonObject o, Map<String, Animation> available, String id) {

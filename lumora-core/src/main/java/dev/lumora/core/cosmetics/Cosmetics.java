@@ -229,15 +229,22 @@ public final class Cosmetics {
         return c == null || player == null ? null : c.effect(c.names(player));
     }
 
-    /** The first name animation among these. */
+    /** The first effect and the first style of the name among these, together. */
     NameFx.Style effect(Iterable<WornDefinition> worn) {
+        NameFx.Style colors = null;
+        NameFx.Style moves = null;
         for (WornDefinition w : worn) {
             NameFx.Style s = NameFx.Style.of(w.definition(), w.options());
-            if (s != null) {
-                return s;
+            if (s == null) {
+                continue;
+            }
+            if (s.effect().colorsOnly()) {
+                colors = colors == null ? s : colors;
+            } else {
+                moves = moves == null ? s : moves;
             }
         }
-        return null;
+        return NameFx.Style.of(colors, moves);
     }
 
     /** The clock of the name animations; stands still while animations are switched off. */
@@ -368,8 +375,28 @@ public final class Cosmetics {
         return true;
     }
 
+    /** Somebody close by with an emote the own player can join. */
+    public record Invitation(UUID player, String name, EmoteDefinition emote) {
+    }
+
+    private Invitation invitation;
+
+    /** The nearest player whose emote can be joined right now, {@code null} if there is none. */
+    public Invitation invitation() {
+        return invitation;
+    }
+
+    /** Starts the emote of {@link #invitation()}; doing that close by is all it takes to join. */
+    public boolean join() {
+        Invitation i = invitation;
+        EmoteDefinition e = i == null ? null : joinable(i.player);
+        invitation = null;
+        return e != null && playEmote(e);
+    }
+
     /** Once per client tick: finds out who performs a synced emote with whom. */
     void tick(WorldAccess world) {
+        invitation = null;
         me = world == null ? null : world.viewPoint().orElse(null);
         EmoteDefinition own = currentEmote();
         boolean synced = own != null && own.sync() != SyncType.NONE;
@@ -378,18 +405,26 @@ public final class Cosmetics {
             return;
         }
         List<EmoteGroups.Performer> list = new ArrayList<>();
+        List<WorldAccess.PlayerInfo> near = showOthers ? world.players(CosmeticsSync.WATCH_LIMIT) : List.of();
         if (synced) {
             list.add(new EmoteGroups.Performer(me.id(), own, self.started, me.x(), me.y(), me.z()));
         }
-        if (showOthers) {
-            for (WorldAccess.PlayerInfo p : world.players(CosmeticsSync.WATCH_LIMIT)) {
-                EmoteDefinition e = remote.emote(p.id());
-                if (e != null && e.sync() != SyncType.NONE) {
-                    list.add(new EmoteGroups.Performer(p.id(), e, remote.emoteStart(p.id()), p.x(), p.y(), p.z()));
-                }
+        for (WorldAccess.PlayerInfo p : near) {
+            EmoteDefinition e = remote.emote(p.id());
+            if (e != null && e.sync() != SyncType.NONE) {
+                list.add(new EmoteGroups.Performer(p.id(), e, remote.emoteStart(p.id()), p.x(), p.y(), p.z()));
             }
         }
         groups.update(list, now());
+        double best = Double.MAX_VALUE;
+        for (WorldAccess.PlayerInfo p : near) {
+            EmoteDefinition e = joinable(p.id());
+            double d = (p.x() - me.x()) * (p.x() - me.x()) + (p.y() - me.y()) * (p.y() - me.y()) + (p.z() - me.z()) * (p.z() - me.z());
+            if (e != null && d < best) {
+                best = d;
+                invitation = new Invitation(p.id(), p.name(), e);
+            }
+        }
     }
 
     /** The emote {@code player} performs and the own player could join by starting it, {@code null} if there is none. */

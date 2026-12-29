@@ -6,6 +6,9 @@
 Alles gilt für 1.8.9 bis 26.3.
 
 **Cosmetics & Emotes**
+- **NameTag: Effekt und Style zusammen:** Du kannst jetzt je einen Effekt und einen Style tragen, z. B. Regenbogen und Welle. Farbe und Leuchten kommen vom Effekt, Bewegung und Partikel vom Style. Beide haben im Menü einen eigenen Platz und eigene Einstellungen.
+- **16 neue NameTags:** Als Effekt Polarlicht, Herzschlag, Streifen, Lava, Perlmutt und Disco. Als Style Herzen, Musiknoten, Blasen, Regen, Konfetti, Umlaufbahn, Pendeln, Atmen, Zusammensetzen und Entschlüsseln.
+- **Taste zum Mitmachen bei Emotes:** Spielt jemand neben dir ein Emote für mehrere, zeigt ein Hinweis die Taste, mit der du einsteigst (B, änderbar). Den Hinweis kannst du abschalten.
 - **Emotes nach Art:** Stationary endet beim Laufen, Traversal läuft weiter. Infinity wiederholt sich, One Take spielt genau einmal. Synced und Beat kommen dazu, alles frei kombinierbar. Im Emote-Menü gibt es dafür Filter, und beim gewählten Emote steht die Art dabei.
 - **Synced Emotes:** Wer in der Nähe denselben Tanz startet, tanzt im Gleichtakt mit. Im Spieler-Menü gibt es dafür „Emote mitmachen“. Beide brauchen diese Version.
 - **Beat-Emotes:** Tänze folgen dem Takt deiner Musik. Tippe ihn viermal mit, im Emote-Menü oder mit einer Taste, die du selbst belegst.

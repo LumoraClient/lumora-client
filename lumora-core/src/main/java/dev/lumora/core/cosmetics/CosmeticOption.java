@@ -60,9 +60,11 @@ public enum CosmeticOption {
     /** Name animations without anything the strength could change. */
     private static final Set<NameFx.Effect> ONE_STRENGTH = EnumSet.of(NameFx.Effect.GRADIENT, NameFx.Effect.SCROLLING,
             NameFx.Effect.RAINBOW, NameFx.Effect.TYPEWRITER, NameFx.Effect.BLINKING, NameFx.Effect.METALLIC,
-            NameFx.Effect.GOLDEN_SHINE, NameFx.Effect.OUTLINE, NameFx.Effect.RADAR);
+            NameFx.Effect.GOLDEN_SHINE, NameFx.Effect.OUTLINE, NameFx.Effect.RADAR, NameFx.Effect.STRIPES, NameFx.Effect.OPAL,
+            NameFx.Effect.DECODE);
     /** Name animations that are not made of a palette. */
-    private static final Set<NameFx.Effect> OWN_COLORS = EnumSet.of(NameFx.Effect.RAINBOW, NameFx.Effect.DRAGON);
+    private static final Set<NameFx.Effect> OWN_COLORS = EnumSet.of(NameFx.Effect.RAINBOW, NameFx.Effect.DRAGON, NameFx.Effect.OPAL,
+            NameFx.Effect.DISCO);
 
     public final Kind kind;
     public final float min;

@@ -21,6 +21,49 @@ class NameFxTest {
         return NameFx.Style.of(e, "mint", CosmeticsState.Options.DEFAULT);
     }
 
+    /** Every effect goes with every style: its colours and light on the letters the style moves, exchanges or hides. */
+    @Test
+    void effectAndStyleTogether() {
+        NameFx.Line line = line("[VIP] BetterLazy", "BetterLazy");
+        for (NameFx.Effect colors : NameFx.Effect.values()) {
+            for (NameFx.Effect moves : NameFx.Effect.values()) {
+                if (!colors.colorsOnly() || moves.colorsOnly()) {
+                    continue;
+                }
+                String what = colors + " + " + moves;
+                NameFx.Style both = NameFx.Style.of(style(colors), style(moves));
+                java.util.Set<List<Glyph>> looks = new java.util.HashSet<>();
+                for (double t = 0; t < 6; t += 0.37) {
+                    List<Glyph> all = draw(line, both, t);
+                    looks.add(all);
+                    List<Glyph> alone = draw(line, style(moves), t);
+                    // the same letters at the same places as the style alone
+                    assertEquals(alone.stream().filter(g -> g.layer == NameFx.MAIN).map(g -> g.glyph + g.index + "@" + g.x + "," + g.y).toList(),
+                            all.stream().filter(g -> g.layer == NameFx.MAIN).map(g -> g.glyph + g.index + "@" + g.x + "," + g.y).toList(), what);
+                    // the same sparks
+                    assertEquals(alone.stream().filter(g -> g.index < 0).toList(), all.stream().filter(g -> g.index < 0).toList(), what);
+                }
+                assertTrue(looks.size() > 1, what);
+            }
+        }
+        // a wave: colours exactly those of the rainbow, heights those of the wave
+        for (double t = 0; t < 3; t += 0.31) {
+            int[] want = NameFx.colors(line, style(NameFx.Effect.RAINBOW), t);
+            int[] got = NameFx.colors(line, NameFx.Style.of(style(NameFx.Effect.RAINBOW), style(NameFx.Effect.WAVE)), t);
+            org.junit.jupiter.api.Assertions.assertArrayEquals(want, got);
+        }
+        // the outline moves along with its letter
+        List<Glyph> all = draw(line, NameFx.Style.of(style(NameFx.Effect.OUTLINE), style(NameFx.Effect.BOUNCE)), 1.2);
+        Glyph letter = all.stream().filter(g -> g.index == 8 && g.layer == NameFx.MAIN).findFirst().orElseThrow();
+        List<Glyph> border = all.stream().filter(g -> g.index == 8 && g.layer == NameFx.BELOW).toList();
+        assertEquals(4, border.size());
+        assertEquals(letter.y, border.stream().mapToDouble(g -> g.y).average().orElseThrow(), 1e-5);
+        assertEquals(letter.x, border.stream().mapToDouble(g -> g.x).average().orElseThrow(), 1e-5);
+        // alone each stays what it was
+        assertEquals(style(NameFx.Effect.WAVE), NameFx.Style.of(null, style(NameFx.Effect.WAVE)));
+        assertEquals(style(NameFx.Effect.NEON), NameFx.Style.of(style(NameFx.Effect.NEON), null));
+    }
+
     private record Glyph(String glyph, int index, float x, float y, int argb, int layer) {
     }
 

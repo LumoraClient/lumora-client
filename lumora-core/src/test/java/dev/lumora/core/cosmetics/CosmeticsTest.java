@@ -506,7 +506,7 @@ class CosmeticsTest {
         PlayerInput in = new PlayerInput();
         in.self = true;
         in.id = UUID.randomUUID();
-        assertEquals(slots - 1, c.frame(in).count(), "all but the name are drawn at the model");
+        assertEquals(slots - 2, c.frame(in).count(), "all but effect and style of the name are drawn at the model");
         // the whole outfit survives the server's rules and shows on another client
         CosmeticsSync sync = new CosmeticsSync(c, () -> null, () -> null);
         com.google.gson.JsonArray sent = dev.lumora.social.Rules.cosmetics(sync.ownLoadout());
@@ -518,8 +518,8 @@ class CosmeticsTest {
         viewerSync.loadout("0f8fad5bd9cb469fa16570867728950e", sent);
         in.reset();
         in.id = other;
-        assertEquals(slots - 1, viewer.frame(in).count());
-        assertEquals(1, viewer.names(other).size());
+        assertEquals(slots - 2, viewer.frame(in).count());
+        assertEquals(2, viewer.names(other).size());
         assertTrue(viewerSync.anyNames());
         viewer.options(true, false, true, true);
         assertTrue(viewer.names(other).isEmpty(), "cosmetics of others are hidden, names too");
@@ -534,7 +534,7 @@ class CosmeticsTest {
             CosmeticDefinition d = r.cosmetic("fx_" + e.id());
             assertNotNull(d, "no cosmetic for " + e);
             assertEquals(e, d.nameStyle().effect());
-            assertEquals(CosmeticSlot.NAME_STYLE.id(), d.slot());
+            assertEquals((e.colorsOnly() ? CosmeticSlot.NAME_EFFECT : CosmeticSlot.NAME_STYLE).id(), d.slot());
             for (CosmeticDefinition.Variant v : d.variants()) {
                 assertEquals(v.id(), NameFx.Palette.of(v.id()).name().toLowerCase(java.util.Locale.ROOT), e + " has an unknown palette");
             }
@@ -550,6 +550,50 @@ class CosmeticsTest {
         sync.loadout("0f8fad5bd9cb469fa16570867728950e", sent);
         assertEquals(new NameFx.Style(NameFx.Effect.WAVE, NameFx.Palette.SUNRISE, 2, 1), viewer.effect(viewer.names(other)));
         assertNull(viewer.effect(viewer.names(UUID.randomUUID())));
+    }
+
+    /** One effect and one style of the name are worn together, by the own player and for everybody who sees them. */
+    @Test
+    void oneEffectAndOneStyleOfTheName() {
+        CosmeticRegistry r = new CosmeticRegistry(null);
+        r.loadBuiltIn();
+        Cosmetics c = new Cosmetics(r, new CosmeticsState(null));
+        c.equip(r.cosmetic("fx_wave"));
+        c.equip(r.cosmetic("fx_neon"));
+        c.equip(r.cosmetic("fx_rainbow")); // instead of neon
+        assertEquals(java.util.Set.of("fx_wave", "fx_rainbow"), c.state().equipped());
+        c.state().prune(r);
+        assertEquals(2, c.state().equipped().size());
+        com.google.gson.JsonArray sent = dev.lumora.social.Rules.cosmetics(new CosmeticsSync(c, () -> null, () -> null).ownLoadout());
+        Cosmetics viewer = new Cosmetics(r, new CosmeticsState(null));
+        CosmeticsSync sync = new CosmeticsSync(viewer, () -> null, () -> null);
+        viewer.remote(sync);
+        sync.loadout("0f8fad5bd9cb469fa16570867728950e", sent);
+        NameFx.Style s = viewer.effect(viewer.names(UUID.fromString("0f8fad5b-d9cb-469f-a165-70867728950e")));
+        assertEquals(NameFx.Effect.WAVE, s.effect());
+        assertEquals(NameFx.Effect.RAINBOW, s.under().effect());
+        c.equip(r.cosmetic("fx_bounce")); // instead of the wave, the rainbow stays
+        assertEquals(java.util.Set.of("fx_bounce", "fx_rainbow"), c.state().equipped());
+        // the same in the menu before "apply"
+        c.setPreview(java.util.Set.of());
+        for (String id : List.of("fx_glowing", "fx_fire", "fx_outline", "fx_ice")) {
+            c.togglePreview(r.cosmetic(id));
+        }
+        assertEquals(java.util.Set.of("fx_outline", "fx_ice"), c.previewSet());
+        assertEquals(NameFx.Effect.OUTLINE, c.effect(c.previewWorn()).under().effect());
+        c.unequip("fx_bounce");
+        assertEquals(NameFx.Effect.RAINBOW, c.effect(c.equippedDefinitions().stream()
+                .map(d -> new Cosmetics.WornDefinition(d, CosmeticsState.Options.DEFAULT)).toList()).effect());
+    }
+
+    /** Own files that only know the one place of before end up where their animation belongs. */
+    @Test
+    void ownNameAnimationsFindTheirPlace(@TempDir Path dir) throws Exception {
+        custom(dir, "colors", "{\"effect\": \"rainbow\", \"slot\": \"name_style\"}");
+        custom(dir, "moves", "{\"effect\": \"wave\"}");
+        CosmeticRegistry r = new CosmeticRegistry(null);
+        r.loadCustom(dir);
+        assertEquals(List.of("name_effect", "name_style"), r.cosmetics().stream().map(CosmeticDefinition::slot).sorted().toList());
     }
 
     /** Pets move on their own in the world, but stand still beside the player in the menu. */
@@ -606,10 +650,11 @@ class CosmeticsTest {
         r.loadBuiltIn();
         List<NameFx.Effect> listed = r.cosmetics().stream().filter(d -> d.nameStyle() != null).map(d -> d.nameStyle().effect()).toList();
         assertEquals(NameFx.Effect.values().length, listed.size(), "only animated names are built in");
-        assertEquals("[GRADIENT, SCROLLING, RAINBOW, GLOWING, SHIMMER, FADE, BLINKING, NEON, CHROMATIC, METALLIC, OUTLINE, SHADOW]",
+        assertEquals("[GRADIENT, SCROLLING, RAINBOW, GLOWING, SHIMMER, FADE, BLINKING, NEON, CHROMATIC, METALLIC, OUTLINE, SHADOW, AURORA, HEARTBEAT, STRIPES,"
+                + " LAVA, OPAL, DISCO]",
                 listed.stream().filter(NameFx.Effect::colorsOnly).toList().toString());
         assertEquals("[WAVE, BOUNCE, SHAKING, GLITCH, TYPEWRITER, RADAR, BINARY, ITERATING, FLIPPING, HOLOGRAM, GOLDEN_SHINE, FIRE, ICE,"
-                + " MATRIX, ELECTRIC, MAGIC, DRAGON, GALAXY, SAKURA, SNOWFALL]",
+                + " MATRIX, ELECTRIC, MAGIC, DRAGON, GALAXY, SAKURA, SNOWFALL, HEARTS, NOTES, BUBBLES, RAIN, CONFETTI, ORBIT, PENDULUM, BREATHING, ASSEMBLE, DECODE]",
                 listed.stream().filter(e -> !e.colorsOnly()).toList().toString());
     }
 

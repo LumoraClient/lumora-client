@@ -250,14 +250,15 @@ class CosmeticsViewTest {
     void nameTagsHaveHeadings() {
         draw(); // the search field takes letters once it is there
         "fx_".chars().forEach(ch -> view.charTyped((char) ch));
-        assertEquals(32, view.visible().size());
+        assertEquals(dev.lumora.core.cosmetics.NameFx.Effect.values().length, view.visible().size());
         List<String> texts = draw();
-        assertTrue(texts.indexOf("names.effect") >= 0 && texts.indexOf("names.effect") < texts.indexOf("names.style"), texts.toString());
+        assertTrue(texts.contains("names.effect") && !texts.contains("names.style"), "the effects come first");
         for (int i = 0; i < 40; i++) {
             view.mouseScrolled(250, 200, -1);
             texts.addAll(draw());
         }
-        assertTrue(texts.stream().anyMatch(t -> t.startsWith("item.fx_sno")), "the last card can be reached");
+        assertTrue(texts.contains("names.style"));
+        assertTrue(texts.stream().anyMatch(t -> t.startsWith("item.fx_dec")), "the last card can be reached");
         "\b\b\b".chars().forEach(ch -> view.keyPressed(dev.lumora.api.input.Keys.BACKSPACE, false, false));
         "puppy".chars().forEach(ch -> view.charTyped((char) ch));
         assertFalse(draw().stream().anyMatch(t -> t.startsWith("names.")));

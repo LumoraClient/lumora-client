@@ -335,6 +335,46 @@ class EmoteTypesTest {
         assertTrue(Math.abs(arm(c.frame(input(ME)), AttachPoint.RIGHT_ARM) - arm(c.frame(input(ANNA)), AttachPoint.RIGHT_ARM)) > 15);
     }
 
+    /** The key joins the nearest player; there is nothing to join too far away, alone or while already dancing along. */
+    @Test
+    void theKeyJoinsTheNearestPlayer() {
+        Cosmetics c = game();
+        assertFalse(c.join());
+        EmoteDefinition groove = c.registry().emote("groove");
+        EmoteDefinition five = c.registry().emote("high_five");
+        other(ANNA, groove, Cosmetics.now(), 6);
+        c.tick(world());
+        assertEquals(new Cosmetics.Invitation(ANNA, "p", groove), c.invitation());
+        other(BEN, five, Cosmetics.now(), 2);
+        c.tick(world());
+        assertEquals(five, c.invitation().emote(), "Ben is nearer");
+        assertTrue(c.join());
+        assertEquals(five, c.currentEmote());
+        assertNull(c.invitation());
+        c.tick(world());
+        assertEquals(groove, c.invitation().emote(), "changing over is possible, Ben has his partner");
+        c.stopEmote();
+        others.clear();
+        near.clear();
+        other(ANNA, groove, Cosmetics.now(), 11);
+        other(BEN, c.registry().emote("wave"), Cosmetics.now(), 2);
+        c.tick(world());
+        assertNull(c.invitation(), "too far away, and waving is for oneself");
+        c.tick(null);
+        assertNull(c.invitation());
+    }
+
+    @Test
+    void theHintFitsIntoEveryWindow() {
+        for (int w : new int[] {120, 320, 427, 960}) {
+            dev.lumora.core.FakeGraphics g = new dev.lumora.core.FakeGraphics();
+            dev.lumora.core.cosmetics.ui.JoinHint.draw(g, "Right Shift", "High Five mitmachen", "EinSehrLangerNam", w, 240);
+            assertEquals("Right Shift", g.texts.get(0));
+            assertTrue(g.texts.stream().mapToInt(g::textWidth).sum() <= w, g.texts.toString());
+            assertEquals(w > 320, g.texts.contains(" · EinSehrLangerNam"), w + ": " + g.texts);
+        }
+    }
+
     @Test
     void aHighFiveWaitsForThePartnerAndEndsForBoth() {
         Cosmetics c = game();
