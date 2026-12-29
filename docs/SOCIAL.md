@@ -56,6 +56,9 @@ Die Ansicht (Taste **U**) hat vier Bereiche: Freunde, Nachrichten, Party und Sta
   ob du da bist.
 - **Spielermenü** (mittlere Maustaste), Kategorie „Lumora“: Profil, Lumora-Party, Blockieren, Melden, Freund entfernen. Blockieren und Entfernen
   fragen nach. NPCs haben die Kategorie nicht.
+- **Sicherheitsnummer:** Wer im Launcher Schlüssel eingerichtet hat, sieht sie in den Einzelheiten eines Freundes und kann sie als verglichen merken.
+  Ändert sich die Identität eines Freundes, steht dort eine Warnung, und es kommt ein Hinweis. Unter „Status“ steht, wie es um die
+  Schlüssel auf diesem PC steht. Der Chat selbst ist noch nicht verschlüsselt.
 - **Tasten** (ab Werk ohne Belegung): Lumora-Chat öffnen, Spieler im Fadenkreuz in die Lumora-Party einladen.
 
 ## 3. Anmeldung, Sicherheit und Privatsphäre
@@ -317,9 +320,32 @@ Neue Codes: `friend.cooldown` (Dauer in ms), `friend.folder_not_found`, `friend.
 `msg.not_accepting`, `privacy.invalid`, `privacy.too_many_exceptions`, `report.already_open`, `report.invalid`, `report.self`,
 `report.too_many`, `status.text_invalid`. In den Servertexten steht `{0:time}` für einen Zeitpunkt und `{0:duration}` für eine Dauer.
 
+### Schlüssel im Spiel
+
+Vorbereitung für verschlüsselten Chat; heute wird noch keine Nachricht verschlüsselt. Alles liegt in `dev.lumora.social.e2ee`:
+
+- `Library` lädt die native Bibliothek, höchstens einmal je Prozess: nur unter Windows und macOS, nur eine Datei unter
+  `<lumora.dir>/native/` mit der angekündigten SHA-256, danach `abi()` und `selfTest()`. Der Launcher übergibt `lumora.e2ee.library`,
+  `lumora.e2ee.sha256`, `lumora.e2ee.dir` und `lumora.e2ee.keys=stdin`. Die Schlüssel der Datenbanken liest die Bibliothek selbst von der
+  Standardeingabe, sie kommen nie nach Java. Zwischen Prüfen und Laden könnte ein anderes Programm desselben Benutzers die Datei noch tauschen.
+- Fehlt etwas, gibt es einen Grund (`Library.Reason`), einen Text in den Einstellungen und keinen zweiten Versuch. Alles andere läuft
+  weiter, und nichts tritt an die Stelle der Verschlüsselung.
+- `Native` hat nur die Funktionen der Bibliothek, `DeviceStore` ist die Schnittstelle davor (Tests haben eine eigene). `DeviceKeys` ruft
+  sie nur in einem eigenen Thread auf und hält für die Ansichten fertige Werte bereit.
+- Ablauf: Die Verbindung wartet höchstens 10 s auf die Bibliothek und nennt `e2ee.keys` nur, wenn sie da ist und zum Konto passt. Nach
+  `welcome` prüft `DeviceKeys` die eigene Geräteliste, antwortet mit `device.hello`, schickt das Notfall-Paket und füllt nach jedem
+  `keys.low` auf 50 Pakete auf (höchstens einmal je Minute, höchstens 1000 auf der Platte).
+- Eine geänderte eigene Identität meldet das Spiel nur. Annehmen kann sie allein der Launcher.
+- `identity.get` fragt das Spiel, wenn man einen Freund öffnet, und nach der Anmeldung für Freunde mit verglichener Nummer. Eine veraltete
+  Liste wird nach 2 s noch einmal gefragt, bevor gewarnt wird: Ein anderes Gerät kann schneller gewesen sein.
+- „Verglichen“ und „Annehmen“ fragen nach und gelten nur für die Nummer, die gerade auf dem Bildschirm steht.
+- Mods und Addons laufen im selben Prozess und könnten die Schlüssel dieses Geräts lesen. Der Identitätsschlüssel ist deshalb nie im Spiel.
+
 ## 6. Tests
 
 - `lumora-social`: Textbereinigung, Adressen (TLS-Pflicht außerhalb des LAN), Konversations-IDs, JSON-Rundreise.
+- `DeviceKeysTest`, `LibraryTest`, `KeysViewTest`: Anmelden und Entfernen des Geräts, Nachfüllen, Warnungen, welche Datei geladen werden darf und die
+  Texte im Spiel. Sie laufen ohne die native Bibliothek.
 - `lumora-social-server`: echter Server und echte Clients über WebSocket, jeder Test zweimal: mit Dateispeicher und
   mit echtem PostgreSQL (`SocialServerPgTest`, eingebettetes PostgreSQL 17). Freunde, Status, Direktnachrichten mit
   Lesebestätigung, Gruppen, Rollen und Rechte, 60 Nachrichten mit Nachladen, Stummschalten, Owner-Übergabe,
