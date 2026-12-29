@@ -13,6 +13,9 @@ dependencies {
     // real PostgreSQL in the tests (binaries from Maven Central, started in a temporary folder)
     testImplementation("io.zonky.test:embedded-postgres:2.1.0")
     testImplementation(enforcedPlatform("io.zonky.test.postgres:embedded-postgres-binaries-bom:17.5.0"))
+    // a second opinion on the formats of the end-to-end encryption; the server itself needs neither
+    testImplementation("org.bouncycastle:bcprov-jdk18on:1.87")
+    testImplementation("org.bouncycastle:bcmls-jdk18on:1.87")
 
     testImplementation(platform(libs.junit.bom))
     testImplementation(libs.junit.jupiter)
