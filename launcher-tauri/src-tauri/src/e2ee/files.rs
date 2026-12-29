@@ -74,6 +74,8 @@ pub struct Plan {
     /// The public key, in hex.
     pub identity: String,
     pub name: String,
+    /// 32 random bytes of this PC for its approval code, in hex.
+    pub nonce: String,
 }
 
 #[derive(Clone)]
@@ -337,7 +339,7 @@ mod tests {
             for name in PARTS.iter().filter(|n| **n != TRUST_DB) {
                 put(&next, name, "new");
             }
-            f.save_plan(&Plan { goal: Goal::Reset, identity: "00".into(), name: "PC 1".into() }).unwrap();
+            f.save_plan(&Plan { goal: Goal::Reset, identity: "00".into(), name: "PC 1".into(), nonce: "00".into() }).unwrap();
             // as far as it got before the crash
             fs::rename(next.dir(), f.sub("apply").dir()).unwrap();
             for name in PARTS.iter().take(steps).filter(|n| **n != TRUST_DB) {
@@ -360,7 +362,7 @@ mod tests {
         let next = f.fresh_next().unwrap();
         put(&next, KEYS, "x");
         assert!(f.plan().unwrap().is_none() && !f.is_set_up());
-        let plan = Plan { goal: Goal::Join, identity: "ab".into(), name: "PC 2".into() };
+        let plan = Plan { goal: Goal::Join, identity: "ab".into(), name: "PC 2".into(), nonce: "cd".into() };
         f.save_plan(&plan).unwrap();
         assert_eq!(f.plan().unwrap(), Some(plan));
         assert!(!f.fresh_next().unwrap().file(KEYS).exists());
