@@ -82,6 +82,11 @@
     animation: appear 0.16s ease-out;
   }
 
+  /* reduced motion pauses animations; paused at its start this one would stay invisible */
+  :global(:root.calm) .overlay {
+    animation: none;
+  }
+
   @keyframes appear {
     from {
       opacity: 0;

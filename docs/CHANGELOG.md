@@ -20,6 +20,7 @@ Alles gilt für 1.8.9 bis 26.3.
 - **Freundesliste auf der Startseite:** Rechts siehst du deine Freunde mit Skin-Kopf, Statuspunkt, Namen in Rangfarbe und dem, was sie gerade machen, z. B. „spielt auf …“, „Im Launcher aktiv“ oder „abwesend“. Ein Klick öffnet den Chat, ein Rechtsklick lässt dich auf dem Server mitspielen. Eingeklappt bleiben nur Kopf und Statuspunkt, und der Launcher merkt sich das.
 - **Neue Startseite:** Im Banner steht jetzt dein eigener Skin in 3D vor einem Nachthimmel, drehbar mit der Maus. Darunter kommen alle Lumora-News, einfach nach unten scrollen. Minecraft-News und Changelog öffnest du am Ende der Liste. „Zuletzt gespielt“ und „Downloads“ gibt es dort nicht mehr. Die gewählte Version steht unten in der Startleiste.
 - **Einstellungen neu gestaltet:** Jede Einstellung ist jetzt eine eigene Karte mit Beschreibung, und Schalter, Regler und Felder stehen rechts daneben. Alles ist neu sortiert, Zusammengehöriges steht jetzt beieinander. Das gilt für alle Reiter, auch Performance, Speicher und Builds.
+- **Leere Seiten behoben:** Mit „Bewegung reduzieren“ blieben Seiten, Artikel und die Versionsauswahl leer.
 
 ## 0.4.6 (2026-12-26)
 

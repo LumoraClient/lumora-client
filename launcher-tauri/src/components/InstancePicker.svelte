@@ -162,6 +162,11 @@
     box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
     animation: pop 0.12s ease-out;
   }
+
+  /* reduced motion pauses animations; paused at its start this one would stay invisible */
+  :global(:root.calm) .popup {
+    animation: none;
+  }
   @keyframes pop {
     from {
       opacity: 0;

@@ -597,6 +597,11 @@
     animation: page-in 0.22s ease-out;
   }
 
+  /* reduced motion pauses animations; paused at its start this one would stay invisible */
+  :global(:root.calm) .fade {
+    animation: none;
+  }
+
   @keyframes page-in {
     from {
       opacity: 0;
