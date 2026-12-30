@@ -174,8 +174,9 @@ final class E2ee {
 
     static boolean verifyRaw(byte[] pub, byte[] x, byte[] signature) {
         try {
-            // BouncyCastle also refuses keys and points of a small order and any second way to write one, the JDK does not
-            if (pub.length != 32 || signature.length != 64 || !Ed25519.verify(signature, 0, pub, 0, x, 0, x.length)) {
+            // BouncyCastle also refuses keys of a small order, the JDK does not; for R it has to be asked
+            if (pub.length != 32 || signature.length != 64 || !Ed25519.validatePublicKeyPartial(signature, 0)
+                    || !Ed25519.verify(signature, 0, pub, 0, x, 0, x.length)) {
                 return false;
             }
             Signature s = Signature.getInstance("Ed25519");
