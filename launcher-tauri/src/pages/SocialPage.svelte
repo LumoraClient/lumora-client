@@ -80,6 +80,12 @@
     if (!d || !social.can("e2ee.keys")) return "";
     if (d.reset && !d.resetHere) return t(d.resetLost ? "devices.reset.lost" : "devices.reset.other", dateTime(d.reset));
     if (d.standing === "blocked") return t("devices.notice.blocked");
+    if (d.standing === "removed" && d.ownKey) return t("devices.notice.removed");
+    if (d.standing === "missing") return t("devices.notice.missing");
+    if (d.standing === "rollback") return t("devices.notice.rollback");
+    if (d.standing === "invalid") return t("devices.notice.invalid");
+    if (d.error || d.standing === "unreadable") return t("devices.notice.unreadable");
+    if (d.joined) return t("devices.notice.joined");
     if (d.standing === "changed") return t("devices.notice.changed");
     if (d.standing === "back") return t("devices.notice.back");
     if (d.pending && d.pending.expires > social.now) return t("devices.notice.pending");

@@ -812,14 +812,17 @@ impl Game {
         }
         props.extend(extra_props);
         props.push(format!("-Dlumora.social.shareServer={}", config.social_share_server()));
+        let mut library = false;
         if lumora {
             if let Ok(b) = used.source.open() {
                 props.extend(bundled::builtin_addons_prop(&b, &layout.lumora_dir));
-                props.extend(bundled::native_props(&b, &layout.lumora_dir, self.running().is_empty()));
+                let native = bundled::native_props(&b, &layout.lumora_dir, self.running().is_empty());
+                library = !native.is_empty();
+                props.extend(native);
             }
         }
         // the keys of the account that starts, whichever is active by now
-        let keys = lumora.then(|| crate::e2ee::files::for_game(paths.root(), &identity.uuid)).flatten();
+        let keys = lumora.then(|| crate::e2ee::files::for_game(paths.root(), &identity.uuid, library)).flatten();
         if let Some(k) = &keys {
             props.push(format!("-Dlumora.e2ee.dir={}", abs(&k.dir)));
             props.push("-Dlumora.e2ee.keys=stdin".into());
@@ -873,7 +876,7 @@ impl Game {
             }
             crate::livelog::output(log, &line);
         });
-        let input = keys.as_ref().map(|k| k.input.as_slice());
+        let input = keys.as_ref().and_then(|k| k.input.as_ref()).map(|k| k.as_slice());
         let started = process::start(&cmd, &layout.game_dir, &slot, &config.environment(), input, redactor, on_line)?;
         drop(cmd);
         let pid = started.pid;

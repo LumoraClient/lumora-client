@@ -8,10 +8,24 @@ export interface DevicesView {
   available: boolean;
   /**
    * How this PC stands to the account: confirmed but a game still runs ("waiting"), no identity yet, one without this PC,
-   * a device of it, blocked by the server, removed by the player, another identity than before, the known one again after
-   * that ("back"), an outdated one, one that is not signed.
+   * a device of it, blocked by the server, no longer in the signed list ("removed"), another identity than before, the known
+   * one again after that ("back"), an outdated one, one that is not signed, none although this PC knows one ("missing"),
+   * files on this PC that cannot be read.
    */
-  standing: "unknown" | "waiting" | "none" | "other" | "active" | "blocked" | "removed" | "changed" | "back" | "rollback" | "invalid";
+  standing:
+    | "unknown"
+    | "waiting"
+    | "none"
+    | "missing"
+    | "unreadable"
+    | "other"
+    | "active"
+    | "blocked"
+    | "removed"
+    | "changed"
+    | "back"
+    | "rollback"
+    | "invalid";
   error: UiError | null;
   /** This PC can approve and remove others. */
   manages: boolean;
@@ -29,6 +43,14 @@ export interface DevicesView {
   joining: boolean;
   pending: { name: string; expires: number } | null;
   waitsForGame: boolean;
+  /** This PC has the private key of the identity the server shows, also when it is blocked or removed. */
+  ownKey: boolean;
+  /** An identity from before that is kept here is the one the server shows. */
+  oldKey: boolean;
+  /** Identities from before are kept here. */
+  old: boolean;
+  /** Let in with a code: the player has not said yet that he typed it. */
+  joined: boolean;
   pcs: number;
   /** Counts up when something about the keys changed. */
   revision: number;
@@ -56,11 +78,13 @@ export interface Session {
 export interface RecoveryKey {
   groups: string[];
   asked: number[];
+  /** The clipboard of this system can keep it to itself. */
+  copy: boolean;
 }
 
 export interface Safety {
-  /** "back": after another identity the server shows the known one again. */
-  state: "none" | "same" | "changed" | "back" | "rollback" | "invalid";
+  /** "back": after another identity the server shows the known one again. "hidden": known, but the server shows none now. */
+  state: "none" | "same" | "changed" | "back" | "rollback" | "invalid" | "hidden";
   /** 60 digits; null while the own identity is not in order. */
   number: string | null;
   verified: boolean;
@@ -76,16 +100,19 @@ export const PC_NAME_MAX = 32;
 /** Commands of the account `me`; when another one is active by now, nothing happens. */
 export const devices = (me: string) => ({
   all: () => invoke<Pc[]>("social_devices", { me }),
-  setUp: (name: string) => invoke<void>("social_devices_set_up", { me, name }),
+  /** `replace`: the player was told that this PC already knows an identity. */
+  setUp: (name: string, replace = false) => invoke<void>("social_devices_set_up", { me, name, replace }),
   join: (name: string) => invoke<void>("social_devices_join", { me, name }),
   cancelJoin: () => invoke<void>("social_devices_join_cancel", { me }),
-  restore: (name: string, key: string) => invoke<void>("social_devices_restore", { me, name, key }),
-  /** A blocked PC with the identity comes back. */
-  reclaim: (name: string) => invoke<void>("social_devices_reclaim", { me, name }),
+  /** `dropped`: the blocked PCs the player was shown, here and below. */
+  restore: (name: string, key: string, dropped: string[]) => invoke<void>("social_devices_restore", { me, name, key, dropped }),
+  /** A blocked or removed PC with the identity comes back. */
+  reclaim: (name: string, dropped: string[]) => invoke<void>("social_devices_reclaim", { me, name, dropped }),
+  /** The player typed the code of this PC himself. */
+  confirmJoined: () => invoke<void>("social_devices_joined", { me }),
   giveUp: () => invoke<void>("social_devices_give_up", { me }),
-  /** The blocked PCs that approving a new one removes for good. */
-  dropped: () => invoke<Pc[]>("social_devices_dropped", { me }),
-  /** `dropped`: the ones the player was shown. */
+  /** The blocked PCs that approving a new one removes for good, or (`itself`) letting this one in. */
+  dropped: (itself: boolean) => invoke<Pc[]>("social_devices_dropped", { me, itself }),
   approve: (code: string, dropped: string[]) => invoke<void>("social_devices_approve", { me, code, dropped }),
   reject: () => invoke<void>("social_devices_reject", { me }),
   rename: (pc: string, name: string) => invoke<void>("social_devices_rename", { me, pc, name }),
@@ -95,6 +122,9 @@ export const devices = (me: string) => ({
   refuseIdentity: () => invoke<void>("social_identity_refuse", { me }),
   /** Stays with the known identity, which the server shows again. */
   keepIdentity: () => invoke<void>("social_identity_keep", { me }),
+  /** Back to an identity from before that is kept here. */
+  useOld: (name: string, dropped: string[]) => invoke<void>("social_identity_old_use", { me, name, dropped }),
+  forgetOld: () => invoke<void>("social_identity_old_forget", { me }),
   newRecovery: () => invoke<RecoveryKey>("social_recovery_new", { me }),
   copyRecovery: () => invoke<void>("social_recovery_copy", { me }),
   printRecovery: () => invoke<void>("social_recovery_print"),

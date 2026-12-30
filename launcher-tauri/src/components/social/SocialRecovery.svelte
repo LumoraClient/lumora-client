@@ -14,6 +14,7 @@
   let asked = $state.raw<number[]>([]);
   let typed = $state<string[]>([]);
   let checking = $state(false);
+  let copyable = $state(false);
   let copied = $state(false);
   let busy = $state(false);
   let error = $state("");
@@ -23,7 +24,7 @@
     run(async () => {
       const key = await api.newRecovery();
       if (closed) return;
-      ({ groups, asked } = key);
+      ({ groups, asked, copy: copyable } = key);
       typed = asked.map(() => "");
     });
     return () => {
@@ -95,9 +96,12 @@
     <p class="muted">{t("common.loading")}</p>
   {/if}
   <div class="buttons">
-    <button disabled={busy || !groups.length} onclick={() => run(copy)}><Icon kind="copy" size={16} /> {t("devices.recovery.copy")}</button>
+    {#if copyable}
+      <button disabled={busy} onclick={() => run(copy)}><Icon kind="copy" size={16} /> {t("devices.recovery.copy")}</button>
+    {/if}
     <button disabled={busy || !groups.length} onclick={() => run(api.printRecovery)}>{t("devices.recovery.print")}</button>
   </div>
+  <div class="muted">{t("devices.recovery.no_file")}</div>
   <div class="muted" role="status">{copied ? t("devices.recovery.copied") : ""}</div>
   <div class="error" role="alert">{error}</div>
   <div class="buttons">

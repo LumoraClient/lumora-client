@@ -1000,6 +1000,10 @@ impl Client {
         self.state().friends.get(uuid).map(|f| f.profile.name.clone())
     }
 
+    pub fn friends(&self) -> Vec<String> {
+        self.state().friends.keys().cloned().collect()
+    }
+
     /// The own name as the page shows it.
     pub fn name(&self) -> String {
         self.state().me.name.clone()

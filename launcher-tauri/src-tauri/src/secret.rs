@@ -254,7 +254,7 @@ mod keychain {
             }
         }
         // read again: only a key that is really stored may encrypt anything
-        read(chain, service, what)?.ok_or_else(|| io::Error::other(format!("{what}: no key in the Keychain")))
+        read(chain, service, what)?.ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, format!("{what}: no key in the Keychain")))
     }
 
     fn read(chain: &SecKeychain, service: &str, what: &str) -> io::Result<Option<Key>> {
@@ -316,8 +316,22 @@ mod dpapi {
         let mut out = CRYPT_INTEGER_BLOB::default();
         // SAFETY: all pointers are valid for the duration of the call.
         unsafe { CryptUnprotectData(&input, None, Some(&ent), None, None, CRYPTPROTECT_UI_FORBIDDEN, &mut out) }
-            .map_err(|e| io::Error::other(format!("DPAPI unprotect failed: {}", e.code())))?;
+            .map_err(|e| {
+                let kind = if lost(e.code().0 as u32) { io::ErrorKind::InvalidData } else { io::ErrorKind::Other };
+                io::Error::new(kind, format!("DPAPI unprotect failed: {}", e.code()))
+            })?;
         Ok(take(out))
+    }
+
+    /// Trying again does not help: damaged, or the key of the user is gone (password reset by an administrator, a copied
+    /// profile). Everything else may be over soon, like a service that is not running yet.
+    pub fn lost(code: u32) -> bool {
+        const NOT_FOUND: u32 = 0x8007_0002;
+        const INVALID_DATA: u32 = 0x8007_000D;
+        const DECRYPTION_FAILED: u32 = 0x8007_1771;
+        const BAD_DATA: u32 = 0x8009_0005;
+        const BAD_KEY_STATE: u32 = 0x8009_000B;
+        matches!(code, NOT_FOUND | INVALID_DATA | DECRYPTION_FAILED | BAD_DATA | BAD_KEY_STATE)
     }
 }
 
@@ -379,6 +393,19 @@ mod tests {
             fs::write(&f, [&SESSION.magic_plain[..], PLAIN].concat()).unwrap();
             assert!(load(&f, &SESSION).is_err(), "plain text is refused");
         }
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn only_a_lost_key_counts_as_damaged() {
+        let f = tempfile::tempdir().unwrap();
+        let f = f.path().join("k.bin");
+        save(&f, &E2EE_KEYS, PLAIN).unwrap();
+        let mut raw = fs::read(&f).unwrap();
+        *raw.last_mut().unwrap() ^= 1;
+        fs::write(&f, raw).unwrap();
+        assert_eq!(load(&f, &E2EE_KEYS).unwrap_err().kind(), io::ErrorKind::InvalidData);
+        assert!(dpapi::lost(0x8009_000B) && !dpapi::lost(0x8007_06BA), "the service that is not there yet comes back");
     }
 
     #[test]

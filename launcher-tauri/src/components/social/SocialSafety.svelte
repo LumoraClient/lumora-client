@@ -72,6 +72,8 @@
   <div class="note">{t("common.loading")}</div>
 {:else if safety.state === "none"}
   <div class="note">{t("devices.safety.none")}</div>
+{:else if safety.state === "hidden"}
+  <div class="warn">{t("devices.safety.hidden", name)}</div>
 {:else if safety.state === "rollback"}
   <div class="warn">{t("devices.safety.rollback", name)}</div>
 {:else if safety.state === "invalid"}
