@@ -182,7 +182,7 @@ final class SettingsPane {
         if (s != keys || keysMade != ui.state()) {
             keys = s;
             keysMade = ui.state();
-            keysText = text(s);
+            keysText = text(ui, s);
             resetText = s.resetDue() > 0 ? ui.t("keys.reset", ui.texts.time(Long.toString(s.resetDue()))) : "";
         }
         yy = SocialUi.section(g, ui.t("keys"), x, yy);
@@ -194,10 +194,10 @@ final class SettingsPane {
         return resetText.isEmpty() ? yy : ui.paragraph(g, resetText, x + 6, yy, w - 12, SocialUi.WARN) + 2;
     }
 
-    private String text(DeviceKeys.Status s) {
+    static String text(SocialUi ui, DeviceKeys.Status s) {
         return switch (s.state()) {
             case LOADING -> ui.t("keys.loading");
-            case OFF -> text(s.reason());
+            case OFF -> text(ui, s.reason());
             case OFFLINE -> ui.t("keys.offline");
             case OLD_SERVER -> ui.t("keys.old_server");
             case NO_IDENTITY -> ui.t("keys.off.launcher");
@@ -209,7 +209,7 @@ final class SettingsPane {
         };
     }
 
-    private String text(Library.Reason why) {
+    private static String text(SocialUi ui, Library.Reason why) {
         return switch (why) {
             case SYSTEM -> ui.t("keys.off.system");
             case LAUNCHER -> ui.t("keys.off.launcher");

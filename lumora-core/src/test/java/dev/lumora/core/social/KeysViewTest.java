@@ -179,7 +179,7 @@ class KeysViewTest {
             f.receive(Js.op("ok").put("rid", Js.num(SocialFixture.last(sent, "identity.get"), "rid", 0)).put("identity", identity(1)));
             until(f, () -> text(view).contains("SAFETY NUMBER"));
             assertTrue(draw(view).texts.contains(FIRST), draw(view).texts.toString());
-            assertTrue(text(view).contains("not encrypted yet"));
+            assertTrue(text(view).contains("Only comparing the number"));
 
             click(view, "Mark as compared");
             assertFalse(f.client.keys().contact(ALEX.uuid).verified(), "asks first");

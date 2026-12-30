@@ -338,7 +338,7 @@ public final class Chats {
                 w.run();
             } catch (E2eeException | RuntimeException | LinkageError e) {
                 boolean full = e instanceof E2eeException x && x.code.equals("invalid");
-                done.completeExceptionally(failure(full ? "chat_refused" : "chat_failed"));
+                done.completeExceptionally(full ? failure("chat_refused") : failure("chat_failed"));
             }
         });
         if (!queued) {

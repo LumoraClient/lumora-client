@@ -3,9 +3,11 @@ package dev.lumora.core.social;
 import dev.lumora.api.input.Keys;
 import dev.lumora.api.render.HudGraphics;
 import dev.lumora.core.theme.LumoraTheme;
+import dev.lumora.core.ui.PopupMenu;
 import dev.lumora.social.Conv;
 import dev.lumora.social.Rules;
 import dev.lumora.social.SocialClient;
+import dev.lumora.social.e2ee.Chats;
 import dev.lumora.social.model.ChatMessage;
 import dev.lumora.social.model.ConversationInfo;
 import dev.lumora.social.model.Friend;
@@ -24,10 +26,17 @@ import java.util.Locale;
 /** Messages: groups and direct conversations on the left, the chat, and a column about the group or friend. */
 final class ChatPane {
     private static final int ROW = 22;
-    private static final DateTimeFormatter TIME = DateTimeFormatter.ofPattern("HH:mm", Locale.GERMANY);
+    static final DateTimeFormatter TIME = DateTimeFormatter.ofPattern("HH:mm", Locale.GERMANY);
 
-    /** A line of the list: a heading ({@code conv} null), a group or a friend. */
-    private record Row(String conv, String title, String line, Group group, Friend friend, int unread) {
+    /**
+     * A line of the list: a heading ({@code conv} null), a group or a friend.
+     *
+     * @param open for the heading of the archive: whether it is open, else null
+     */
+    private record Row(String conv, String title, String line, Group group, Friend friend, int unread, Boolean open) {
+        Row(String conv, String title, String line, Group group, Friend friend, int unread) {
+            this(conv, title, line, group, friend, unread, null);
+        }
     }
 
     /**
@@ -45,6 +54,7 @@ final class ChatPane {
     private final FriendActions actions;
     private final GroupInfo groupInfo;
     private final FriendDetails details;
+    private final DirectChat direct;
     private final TextInput chatField = new TextInput(Rules.MESSAGE_MAX);
     private final TextInput groupField = new TextInput(Rules.GROUP_NAME_MAX);
     private List<Row> rows = List.of();
@@ -59,6 +69,9 @@ final class ChatPane {
     private double chatScroll;
     private int lastContentHeight;
     private long lastFirstId = -1;
+    /** Instead of the encrypted chat its old messages are shown, which everybody at the server could read. */
+    private boolean plain;
+    private boolean archiveOpen;
     private volatile String pendingSelect;
     private int listX, listY, listW, listH;
     private int chatX1, chatY1, chatX2, chatY2;
@@ -70,12 +83,13 @@ final class ChatPane {
         this.actions = actions;
         this.groupInfo = new GroupInfo(ui);
         this.details = new FriendDetails(ui, view, actions);
+        this.direct = new DirectChat(ui, view, actions);
         chatField.enter = this::send;
         groupField.enter = this::createGroup;
     }
 
     TextInput input() {
-        return chatField;
+        return selected != null && Conv.isDm(selected) ? direct.input() : chatField;
     }
 
     String selected() {
@@ -86,6 +100,7 @@ final class ChatPane {
     void select(String conv) {
         ui.focus(null);
         selected = conv;
+        plain = false;
         rowsMade = 0;
         headerMade = 0;
         chatScroll = 0;
@@ -97,7 +112,8 @@ final class ChatPane {
         if (Conv.isGroup(conv)) {
             return c.group(Conv.groupId(conv)) != null;
         }
-        return c.friend(Conv.other(conv, c.self().uuid)) != null || !c.messages(conv).isEmpty();
+        String other = Conv.other(conv, c.self().uuid);
+        return c.friend(other) != null || !c.messages(conv).isEmpty() || c.chats() != null && c.chats().chat(other) != null;
     }
 
     private void autoSelect(SocialClient c) {
@@ -137,36 +153,52 @@ final class ChatPane {
 
     // ------------------------------------------------------------------ list
 
-    /** Groups in the order of their last message, then friends you wrote with. */
+    private static long at(ConversationInfo info, Chats.Chat chat) {
+        long a = info == null || info.last == null ? 0 : info.last.at;
+        long b = chat == null || chat.last() == null ? 0 : chat.last().at();
+        return Math.max(a, b);
+    }
+
+    /** Groups in the order of their last message, then friends you wrote with; what was put away comes last. */
     private void rebuild(SocialClient c) {
         if (rowsMade == ui.state()) {
             return;
         }
         rowsMade = ui.state();
         List<Row> l = new ArrayList<>();
+        List<Row> away = new ArrayList<>();
         l.add(new Row(null, ui.t("groups"), "", null, null, 0));
         for (Group gr : c.groups()) {
             ConversationInfo ci = c.conversation(gr.conv());
             boolean muted = ci != null && ci.muted;
-            l.add(new Row(gr.conv(), gr.name, ui.members(gr.members.size()) + (muted ? " · " + ui.t("chat.muted") : ""), gr, null,
-                    muted ? 0 : c.unread(gr.conv())));
+            Row row = new Row(gr.conv(), gr.name, ui.members(gr.members.size()) + (muted ? " · " + ui.t("chat.muted") : ""), gr, null,
+                    muted ? 0 : c.unread(gr.conv()));
+            (c.archived(row.conv) && row.unread == 0 ? away : l).add(row);
         }
         l.add(new Row(null, ui.t("chat.direct"), "", null, null, 0));
-        record Direct(Friend friend, String conv, ConversationInfo info) {
+        record Direct(Friend friend, String conv, ConversationInfo info, long at) {
         }
         List<Direct> direct = new ArrayList<>();
+        Chats chats = c.chats();
         for (Friend f : c.friends()) {
             String conv = Conv.dm(c.self().uuid, f.profile.uuid);
             ConversationInfo ci = c.conversation(conv);
-            if (ci != null && ci.last != null || conv.equals(selected)) {
-                direct.add(new Direct(f, conv, ci));
+            long at = at(ci, chats == null ? null : chats.chat(f.profile.uuid));
+            if (at > 0 || conv.equals(selected)) {
+                direct.add(new Direct(f, conv, ci, at == 0 ? Long.MAX_VALUE : at)); // one just begun comes first
             }
         }
-        direct.sort((a, b) -> Long.compare(b.info == null || b.info.last == null ? Long.MAX_VALUE : b.info.last.at,
-                a.info == null || a.info.last == null ? Long.MAX_VALUE : a.info.last.at));
+        direct.sort((a, b) -> Long.compare(b.at, a.at));
         for (Direct x : direct) {
             boolean muted = x.info != null && x.info.muted;
-            l.add(new Row(x.conv, x.friend.profile.name, ui.friendLine(x.friend), null, x.friend, muted ? 0 : c.unread(x.conv)));
+            Row row = new Row(x.conv, x.friend.profile.name, ui.friendLine(x.friend), null, x.friend, muted ? 0 : c.unread(x.conv));
+            (c.archived(row.conv) && row.unread == 0 ? away : l).add(row);
+        }
+        if (!away.isEmpty()) {
+            l.add(new Row(null, (archiveOpen ? "▾ " : "▸ ") + ui.t("chat.archived", Integer.toString(away.size())), "", null, null, 0, archiveOpen));
+            if (archiveOpen) {
+                l.addAll(away);
+            }
         }
         rows = l;
     }
@@ -239,15 +271,48 @@ final class ChatPane {
         Row r = at(ui.clickX, ui.clickY);
         if (r != null && r.conv != null) {
             select(r.conv);
+        } else if (r != null && r.open != null) {
+            archiveOpen = !r.open;
+            rowsMade = 0;
         }
     }
 
     /** The right mouse button. */
     void menu(double x, double y) {
         Row r = at(x, y);
-        if (r != null && r.friend != null) {
-            select(r.conv);
+        if (r == null || r.conv == null) {
+            if (selected != null && Conv.isDm(selected) && !plain) {
+                direct.menu(x, y);
+            }
+            return;
+        }
+        select(r.conv);
+        SocialClient c = ui.social.client();
+        PopupMenu menu;
+        if (r.friend != null) {
             actions.menu(r.friend);
+            menu = ui.menu;
+        } else {
+            menu = actions.open().add(PopupMenu.Item.header(r.title));
+            ConversationInfo ci = c.conversation(r.conv);
+            boolean muted = ci != null && ci.muted;
+            menu.add(PopupMenu.Item.of(muted ? ui.t("chat.unmute") : ui.t("chat.mute"), () -> ui.run(c.setMuted(r.conv, !muted), null)));
+        }
+        if (menu != null && c.can(Chats.CAP)) {
+            boolean away = c.archived(r.conv);
+            menu.add(PopupMenu.Item.of(away ? ui.t("chat.unarchive") : ui.t("chat.archive"), () -> ui.run(c.archive(r.conv, !away), null)));
+        }
+    }
+
+    /** The old messages of the direct chat on the screen, or back to the encrypted ones. */
+    private void plain(boolean on) {
+        plain = on;
+        chatScroll = 0;
+        lastFirstId = -1;
+        if (on) {
+            ui.social.client().readPlain(selected);
+        } else {
+            ui.social.viewing(selected);
         }
     }
 
@@ -308,9 +373,17 @@ final class ChatPane {
         int bw = 34;
         int bxInfo = x + w - 6 - bw;
         int bxMute = bxInfo - 4 - bw;
-        int titleW = bxMute - (x + 27) - 4;
+        int titleW = bxMute - (x + 27) - 4 - (other == null ? 0 : 17);
         ui.text(g, head.title, x + 27, hy, titleW, SocialUi.TEXT);
-        ui.small(g, head.line, x + 27, hy + 10, titleW, head.color);
+        if (other != null && c.isTyping(other)) {
+            ui.small(g, ui.t("chat.typing"), x + 27, hy + 10, titleW, LumoraTheme.accentHover());
+        } else {
+            ui.small(g, head.line, x + 27, hy + 10, titleW, head.color);
+        }
+        if (other != null) {
+            direct.show(other, head.title);
+            ui.button(g, bxMute - 17, hy + 1, 13, 13, "⋯", SocialUi.SURFACE_2, SocialUi.TEXT, () -> direct.chatMenu(c, () -> plain(true)));
+        }
         ui.button(g, bxInfo, hy + 1, bw, 13, infoOpen ? ui.t("chat.info.open") : ui.t("chat.info.closed"),
                 infoOpen ? SocialUi.SELECTED : SocialUi.SURFACE_2, SocialUi.TEXT, () -> {
                     infoOpen = !infoOpen;
@@ -323,8 +396,15 @@ final class ChatPane {
         g.fill(x + 1, y + 23, x + w - 1, y + 24, SocialUi.BORDER);
         // input
         int iy = y + h - 21;
+        int end = iy - 3;
         chatField.max = c.limits().message();
-        if (SocialUi.muted(c)) {
+        if (other != null && !plain) {
+            end = direct.composer(g, c, head.canSend, x, y, w, h);
+        } else if (other != null) {
+            ui.standard = null;
+            ui.small(g, ui.t("chat.plain.hint"), x + 8, iy + 5, w - 70, SocialUi.WARN);
+            ui.button(g, x + w - 56, iy, 50, 16, ui.t("chat.back"), SocialUi.SURFACE_2, SocialUi.TEXT, () -> plain(false));
+        } else if (SocialUi.muted(c)) {
             ui.standard = null;
             g.card(x + 6, iy, w - 12, 16, 3, SocialUi.SURFACE_2, SocialUi.WARN);
             ui.small(g, ui.mutedText(c), x + 11, iy + 5, w - 22, SocialUi.WARN);
@@ -344,21 +424,31 @@ final class ChatPane {
         chatX1 = x + 1;
         chatY1 = y + 25;
         chatX2 = overlay ? x + w - 1 : x + w - 1 - infoW;
-        chatY2 = iy - 3;
-        renderMessages(g, c, gr, chatX1, chatY1, chatX2, chatY2);
+        chatY2 = end;
+        if (other != null && !plain) {
+            int unseen = c.plainUnread(selected);
+            if (unseen > 0) { // from a friend whose Lumora is too old
+                ui.button(g, chatX1 + 5, chatY1 + 2, chatX2 - chatX1 - 10, 13, ui.t("chat.plain.new", Integer.toString(unseen)),
+                        SocialUi.SURFACE_2, SocialUi.WARN, () -> plain(true));
+                chatY1 += 17;
+            }
+            direct.messages(g, chatX1, chatY1, chatX2, chatY2);
+        } else {
+            renderMessages(g, c, gr, chatX1, chatY1, chatX2, chatY2);
+        }
         if (infoW > 0) {
             int ix = x + w - infoW;
             if (overlay) {
-                g.fill(ix - 1, y + 24, x + w - 1, iy - 3, SocialUi.SURFACE);
+                g.fill(ix - 1, y + 24, x + w - 1, end, SocialUi.SURFACE);
                 // clicks on the overlay background must not reach the messages below
-                ui.hit(ix, y + 24, x + w - 1, iy - 3, () -> { });
+                ui.hit(ix, y + 24, x + w - 1, end, () -> { });
             }
-            g.fill(ix, y + 24, ix + 1, iy - 3, SocialUi.BORDER);
+            g.fill(ix, y + 24, ix + 1, end, SocialUi.BORDER);
             if (gr != null) {
-                groupInfo.render(g, c, gr, ix + 1, y + 24, infoW - 2, iy - 3 - (y + 24));
+                groupInfo.render(g, c, gr, ix + 1, y + 24, infoW - 2, end - (y + 24));
             } else {
                 details.show(other, head.title);
-                details.render(g, c, ix + 1, y + 24, infoW - 2, iy - 3 - (y + 24), false);
+                details.render(g, c, ix + 1, y + 24, infoW - 2, end - (y + 24), false);
             }
         }
     }
@@ -370,10 +460,6 @@ final class ChatPane {
         }
         if (SocialUi.muted(c)) {
             ui.toast(ui.mutedText(c));
-            return;
-        }
-        if (Conv.isDm(selected) && c.friend(Conv.other(selected, c.self().uuid)) == null) {
-            ui.toast(ui.t("chat.friends_only"));
             return;
         }
         c.send(selected, chatField.value());
@@ -402,7 +488,7 @@ final class ChatPane {
         for (ChatMessage m : msgs) {
             LocalDate d = Instant.ofEpochMilli(m.at).atZone(ZoneId.systemDefault()).toLocalDate();
             if (!d.equals(lastDay)) {
-                items.add(new Item(0, null, dayLabel(d), m.at, false, false, 0, null, List.of(), 14));
+                items.add(new Item(0, null, dayLabel(ui, d), m.at, false, false, 0, null, List.of(), 14));
                 total += 14;
                 lastDay = d;
                 lastSender = null;
@@ -427,8 +513,8 @@ final class ChatPane {
         total += 4;
         int view = y2 - y1;
         long firstId = msgs.isEmpty() ? -1 : msgs.get(0).id;
-        if (lastFirstId > 0 && firstId > 0 && firstId < lastFirstId && chatScroll > 0) {
-            chatScroll += total - lastContentHeight; // older page loaded: keep the visible messages in place
+        if (firstId == lastFirstId && chatScroll > 0) {
+            chatScroll += total - lastContentHeight; // a new one below: what is being read stays in its place
         }
         lastFirstId = firstId;
         lastContentHeight = total;
@@ -512,7 +598,7 @@ final class ChatPane {
         }
     }
 
-    private String dayLabel(LocalDate d) {
+    static String dayLabel(SocialUi ui, LocalDate d) {
         LocalDate today = LocalDate.now();
         if (d.equals(today)) {
             return ui.t("chat.today");
@@ -531,13 +617,17 @@ final class ChatPane {
         } else if (infoOpen && selected != null
                 && (Conv.isGroup(selected) ? groupInfo.scrolled(x, y, delta) : details.scrolled(x, y, delta))) {
             return;
+        } else if (selected != null && Conv.isDm(selected) && !plain) {
+            direct.scrolled(x, y, delta);
         } else if (x >= chatX1 && x < chatX2 && y >= chatY1 && y < chatY2) {
             chatScroll += delta * 20;
         }
     }
 
     boolean key(int key) {
-        if (key == Keys.PAGE_UP) {
+        if (selected != null && Conv.isDm(selected) && !plain && (key == Keys.PAGE_UP || key == Keys.PAGE_DOWN)) {
+            direct.scroll(key == Keys.PAGE_UP ? 80 : -80);
+        } else if (key == Keys.PAGE_UP) {
             chatScroll += 80;
         } else if (key == Keys.PAGE_DOWN) {
             chatScroll = Math.max(0, chatScroll - 80);
@@ -549,6 +639,13 @@ final class ChatPane {
 
     /** Escape: true if there was something to end here. */
     boolean back() {
+        if (selected != null && Conv.isDm(selected)) {
+            if (plain) {
+                plain(false);
+                return true;
+            }
+            return direct.back();
+        }
         return groupInfo.back();
     }
 }

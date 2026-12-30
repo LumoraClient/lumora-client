@@ -1,0 +1,174 @@
+package dev.lumora.core.social;
+
+import com.google.gson.JsonObject;
+import dev.lumora.api.input.Keys;
+import dev.lumora.core.FakeGraphics;
+import dev.lumora.social.Conv;
+import dev.lumora.social.Js;
+import dev.lumora.social.e2ee.DeviceKeys;
+import dev.lumora.social.model.Friend;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+import java.nio.file.Path;
+import java.util.List;
+import java.util.function.Predicate;
+
+import static dev.lumora.core.social.SocialFixture.ALEX;
+import static dev.lumora.core.social.SocialFixture.ME;
+import static dev.lumora.core.social.SocialFixture.MENU;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+/** The encrypted direct chat in the game. */
+class DirectChatTest {
+    private static final String DM = Conv.dm(ME.uuid, ALEX.uuid);
+
+    @TempDir
+    Path dir;
+    private final ChatStore store = new ChatStore(ALEX.uuid);
+    private SocialFixture f;
+    private List<String> sent;
+    private SocialView view;
+
+    private void open() throws Exception {
+        f = ChatStore.fixture(dir, store);
+        start();
+    }
+
+    private void start() throws Exception {
+        sent = f.connect();
+        f.receive(SocialFixture.welcome(List.of(new Friend(ALEX, MENU, 1))));
+        view = f.view();
+        view.select(DM);
+        if (f.client.chats() != null) {
+            ChatStore.settle(f);
+        }
+    }
+
+    @AfterEach
+    void close() {
+        f.close();
+    }
+
+    private void type(String s) {
+        for (char c : s.toCharArray()) {
+            view.charTyped(c);
+        }
+    }
+
+    private static boolean shows(FakeGraphics g, Predicate<String> text) {
+        return g.texts.stream().anyMatch(text);
+    }
+
+    @Test
+    void whatIsWrittenGoesThroughTheLibraryOnly() throws Exception {
+        open();
+        SocialFixture.draw(view);
+        type("Secret");
+        view.keyPressed(Keys.ENTER, false, false);
+        ChatStore.settle(f);
+        assertEquals(1, store.written.size());
+        assertEquals("Secret", Js.str(store.written.get(0), "text", ""));
+        assertEquals(ALEX.uuid, Js.str(store.written.get(0), "uuid", ""));
+        assertTrue(SocialFixture.draw(view).texts.contains("Secret"));
+        assertTrue(view.field().isEmpty());
+        assertTrue(sent.stream().noneMatch(s -> s.contains("Secret")), "never in a message to the server: " + sent);
+    }
+
+    /** Without keys nothing is written, instead of writing without encryption. */
+    @Test
+    void withoutKeysNothingCanBeWritten() throws Exception {
+        f = new SocialFixture(dir);
+        start();
+        FakeGraphics g = SocialFixture.draw(view);
+        assertNull(view.field());
+        assertTrue(shows(g, t -> t.startsWith("Not set up yet")), g.texts.toString());
+        view.keyPressed(Keys.ENTER, false, false);
+        assertNull(SocialFixture.last(sent, "msg.send"));
+    }
+
+    @Test
+    void saysWhyNothingGoesOut() throws Exception {
+        store.line(true, "Hello").problem = "changed";
+        f = new SocialFixture(dir, new DeviceKeys(() -> store));
+        f.client.keys().start(); // the keys are there, but this connection says nothing about them
+        assertTrue(f.client.keys().ready(ME.uuid, 10_000));
+        start();
+        f.receive(SocialFixture.welcome(List.of(new Friend(ALEX, MENU, 1))).put("caps", Js.array(List.of("e2ee.chat"), Js::prim)));
+        FakeGraphics g = SocialFixture.draw(view);
+        assertTrue(shows(g, t -> t.startsWith("The identity of Alex")), g.texts.toString());
+        assertNotNull(view.field(), "it waits until the player has decided");
+    }
+
+    @Test
+    void aLongHistoryDrawsOnlyWhatIsVisibleAndLoadsTheRest() throws Exception {
+        for (int i = 1; i <= 120; i++) {
+            store.line(i % 3 == 0, "Line " + i);
+        }
+        open();
+        FakeGraphics g = SocialFixture.draw(view);
+        assertTrue(g.texts.contains("Line 120"), g.texts.toString());
+        assertFalse(g.texts.contains("Line 71"));
+        assertEquals(50, f.client.chats().history(ALEX.uuid).lines().size());
+        SocialFixture.draw(view);
+        assertEquals(List.of(), SocialFixture.draw(view).measured.stream().filter(t -> t.length() > 2).toList(), "measured once");
+
+        int[] at = SocialFixture.at(g, "Line 120");
+        for (int i = 0; i < 100 && !SocialFixture.draw(view).texts.contains("Line 1"); i++) {
+            view.mouseScrolled(at[0], at[1], 10);
+            SocialFixture.draw(view);
+            ChatStore.settle(f);
+        }
+        assertTrue(SocialFixture.draw(view).texts.contains("Line 1"), "everything can be reached");
+        assertTrue(f.client.chats().history(ALEX.uuid).complete());
+    }
+
+    /** Exactly the chosen messages go to the team, and the player sees them before. */
+    @Test
+    void aReportCarriesOnlyWhatWasChosen() throws Exception {
+        store.line(false, "Insult one").line(true, "Stop it").line(false, "Private matter");
+        open();
+        SocialFixture.click(view, "⋯");
+        SocialFixture.click(view, "Report messages");
+        SocialFixture.click(view, "Insult one");
+        SocialFixture.click(view, "Private matter");
+        SocialFixture.click(view, "Private matter"); // not this one after all
+        SocialFixture.click(view, "Stop it");
+        SocialFixture.click(view, "Next");
+        FakeGraphics g = SocialFixture.draw(view);
+        assertTrue(g.texts.containsAll(List.of("Report Alex", "Alex: Insult one", "You: Stop it")), g.texts.toString());
+        assertFalse(shows(g, t -> t.contains(": Private matter")));
+        assertNull(SocialFixture.last(sent, "report"), "nothing before the player decides");
+        SocialFixture.click(view, "Insult");
+        SocialFixture.click(view, "Report");
+        JsonObject report = SocialFixture.last(sent, "report");
+        assertNotNull(report);
+        List<JsonObject> said = Js.list(report, "messages", x -> x);
+        assertEquals(List.of("Insult one", "Stop it"), said.stream().map(m -> Js.str(m, "text", "")).toList());
+        assertFalse(Js.bool(said.get(0), "mine", true));
+        assertTrue(Js.bool(said.get(1), "mine", false));
+    }
+
+    /** Old messages stay readable, but are marked and cannot be answered there. */
+    @Test
+    void oldMessagesAreMarkedAndReadOnly() throws Exception {
+        open();
+        f.receive(Js.op("conv").put("info", new dev.lumora.social.model.ConversationInfo(DM, 1, 0, 0,
+                new dev.lumora.social.model.ChatMessage(5, DM, ALEX.uuid, "Old one", 1), false).json()));
+        FakeGraphics g = SocialFixture.draw(view);
+        assertTrue(g.texts.contains("New without encryption: 1"), g.texts.toString());
+        assertNull(SocialFixture.last(sent, "msg.read"), "not seen yet");
+        SocialFixture.click(view, "New without encryption: 1");
+        assertTrue(SocialFixture.draw(view).texts.contains("Not encrypted, read only"));
+        assertNull(view.field());
+        assertNotNull(SocialFixture.last(sent, "msg.read"));
+        assertFalse(view.closeRequested(), "Escape goes back to the chat first");
+        SocialFixture.draw(view);
+        assertNotNull(view.field());
+    }
+}

@@ -118,7 +118,8 @@ final class FriendActions {
 
     // ------------------------------------------------------------------ menus
 
-    private PopupMenu open() {
+    /** A new menu at the mouse. */
+    PopupMenu open() {
         PopupMenu m = new PopupMenu((int) ui.clickX, (int) ui.clickY);
         ui.open(m);
         return m;

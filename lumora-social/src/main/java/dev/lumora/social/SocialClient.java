@@ -182,7 +182,7 @@ public final class SocialClient implements AutoCloseable {
     private String cosmeticsScope = "all";
     private volatile CosmeticsListener cosmeticsListener;
     private String focused;
-    /** Conversations the player put away; they come back with a new message. */
+    /** Conversations the player put away; views show them again as long as something in them is unread. */
     private final Set<String> archived = new HashSet<>();
     /** Who is typing to this player, with the time of the last sign. */
     private final Map<String, Long> typing = new ConcurrentHashMap<>();
@@ -1661,17 +1661,33 @@ public final class SocialClient implements AutoCloseable {
 
     /** The conversation on screen; its new messages are marked read right away. Null when none is shown. */
     public void setFocused(String conv) {
+        boolean own = conv != null && !(encryptedOnly && Conv.isDm(conv)); // else what the server has are only the old messages
         synchronized (this) {
-            focused = conv;
+            focused = own ? conv : null;
         }
         Chats chats = chats();
         if (chats != null) {
             chats.focus(conv != null && Conv.isDm(conv) ? Conv.other(conv, identity.profile().uuid) : null);
         }
-        if (conv != null) {
+        if (own) {
             ensureHistory(conv);
             markRead(conv);
         }
+    }
+
+    /** The old messages of a direct chat, which are not encrypted, are on the screen; until {@link #setFocused} is called again. */
+    public void readPlain(String conv) {
+        synchronized (this) {
+            focused = conv;
+        }
+        ensureHistory(conv);
+        markRead(conv);
+    }
+
+    /** Unread messages of a direct chat that came without encryption, from a friend with an older version. */
+    public synchronized int plainUnread(String conv) {
+        ConversationInfo c = convs.get(conv);
+        return c == null ? 0 : c.unread;
     }
 
     public void markRead(String conv) {

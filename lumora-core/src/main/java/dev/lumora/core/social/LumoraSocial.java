@@ -485,7 +485,7 @@ public final class LumoraSocial {
                 String sender = client.nameOf(e.message.sender);
                 Group g = Conv.isGroup(e.conv) ? client.group(Conv.groupId(e.conv)) : null;
                 String title = g == null ? sender : sender + " · " + g.name;
-                String text = e.message.text.length() > 90 ? e.message.text.substring(0, SocialUi.whole(e.message.text, 88)) + "…"
+                String text = e.message.text.isEmpty() ? texts.text("chat.new") : e.message.text.length() > 90 ? e.message.text.substring(0, SocialUi.whole(e.message.text, 88)) + "…"
                         : e.message.text;
                 show(title, text.replace('\n', ' '), NotificationType.INFO);
             }

@@ -40,13 +40,14 @@ class SocialInputTest {
 
     @TempDir
     Path dir;
+    private final ChatStore store = new ChatStore(ALEX.uuid);
     private SocialFixture f;
     private List<String> sent;
     private SocialView view;
 
     @BeforeEach
-    void setUp() {
-        f = new SocialFixture(dir);
+    void setUp() throws Exception {
+        f = ChatStore.fixture(dir, store);
         sent = f.connect();
         f.receive(SocialFixture.welcome(List.of(new Friend(ALEX, MENU, 1), new Friend(TOBY, MENU, 1))));
         view = f.view();
@@ -72,7 +73,7 @@ class SocialInputTest {
 
     /** What is written about a player must never go to that player. */
     @Test
-    void theReportNeverTypesIntoTheChat() {
+    void theReportNeverTypesIntoTheChat() throws Exception {
         f.platform.clipboard = "pasted";
         view.select(DM);
         SocialFixture.draw(view);
@@ -95,19 +96,20 @@ class SocialInputTest {
         assertNotSame(chat, view.field());
         assertEquals("abcpasted", view.field().value());
         assertEquals(SocialView.Section.MESSAGES, view.section());
-        assertTrue(f.client.pending(DM).isEmpty(), "nothing was sent");
-        assertNull(SocialFixture.last(sent, "msg.send"));
+        ChatStore.settle(f);
+        assertEquals(List.of(), store.written, "nothing was sent");
 
         assertFalse(view.closeRequested());
         assertSame(chat, view.field(), "the chat has the keyboard again");
         SocialFixture.draw(view);
         key(Keys.ENTER);
-        assertEquals("draft", Js.str(SocialFixture.last(sent, "msg.send"), "text", ""));
+        ChatStore.settle(f);
+        assertEquals("draft", Js.str(store.written.get(0), "text", ""));
     }
 
     /** Menus, also the ones that ask "Really?". */
     @Test
-    void nothingIsTypedBelowAMenu() {
+    void nothingIsTypedBelowAMenu() throws Exception {
         view.select(DM);
         FakeGraphics g = SocialFixture.draw(view);
         TextInput chat = view.field();
@@ -121,7 +123,8 @@ class SocialInputTest {
             assertTrue(view.keyPressed(Keys.ENTER, false, false));
             assertTrue(view.keyPressed(Keys.V, true, false));
             assertEquals("draft", chat.value());
-            assertNull(SocialFixture.last(sent, "msg.send"));
+            ChatStore.settle(f);
+            assertEquals(List.of(), store.written);
             if (i == 0) {
                 SocialFixture.click(view, "Remove friend");
                 assertTrue(SocialFixture.draw(view).texts.contains("Really remove Alex?"));

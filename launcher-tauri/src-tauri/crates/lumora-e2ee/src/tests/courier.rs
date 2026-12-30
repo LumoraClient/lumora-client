@@ -318,9 +318,9 @@ fn conversation(cut: Option<usize>) -> Net {
     net.write(0, words("a2"));
     net.run();
     let b1 = net.write(2, words("b1"));
-    net.write(2, Content::Edit { target: b1, text: "b1!".into() });
     net.write(0, words("a3"));
     net.run();
+    net.write(2, Content::Edit { target: b1, text: "b1!".into() }); // only what has arrived can be changed
     net.connect(1);
     net.write(1, words("c1"));
     net.write(1, words("c2"));

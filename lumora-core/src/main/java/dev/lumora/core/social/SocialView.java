@@ -11,6 +11,7 @@ import dev.lumora.social.Conv;
 import dev.lumora.social.Endpoint;
 import dev.lumora.social.SocialClient;
 import dev.lumora.social.SocialText;
+import dev.lumora.social.e2ee.Chats;
 import dev.lumora.social.model.Privacy;
 import dev.lumora.social.model.Profile;
 
@@ -102,7 +103,12 @@ public final class SocialView implements AddonView {
     }
 
     void report(String uuid, String name) {
-        ReportDialog next = new ReportDialog(ui, uuid, name);
+        report(uuid, name, List.of());
+    }
+
+    /** @param messages what the player chose to show the team */
+    void report(String uuid, String name, List<Chats.Line> messages) {
+        ReportDialog next = new ReportDialog(ui, uuid, name, messages);
         ui.open(new SocialUi.Window(next.field(), () -> report = null)); // closes one that is open
         report = next;
     }
@@ -330,7 +336,11 @@ public final class SocialView implements AddonView {
             }
             return true;
         }
-        if (report != null || social.client() == null) {
+        if (report != null) {
+            report.scrolled(delta);
+            return true;
+        }
+        if (social.client() == null) {
             return true;
         }
         switch (section) {
