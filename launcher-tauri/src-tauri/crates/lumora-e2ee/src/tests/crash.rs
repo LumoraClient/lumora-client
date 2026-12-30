@@ -24,7 +24,7 @@ const KILL_AT: &str = "LUMORA_E2EE_TEST_KILL_AT";
 const TORN: &str = "LUMORA_E2EE_TEST_TORN";
 
 const STORE: [&str; 4] = ["create", "packages", "last resort", "expire"];
-const TRUST: [&str; 5] = ["trust create", "trust first", "trust change", "trust accept", "trust verify"];
+const TRUST: [&str; 6] = ["trust create", "trust first", "trust change", "trust accept", "trust keep", "trust verify"];
 
 /// One operation of the launcher or the game, from opening the database to closing it.
 fn operation(name: &str, dir: &Path) -> Result<()> {
@@ -43,6 +43,7 @@ fn operation(name: &str, dir: &Path) -> Result<()> {
             // prepared: BOB has a new identity
             open_trust()?.accept(&BOB)?;
         }
+        "trust keep" => open_trust()?.keep(&BOB)?,
         "trust verify" => {
             let mut trust = open_trust()?;
             let number = trust.safety_number(&BOB)?;
@@ -63,7 +64,7 @@ fn prepare(name: &str, dir: &Path) {
     let mut trust = Trust::create(&dir.join("trust.db"), &db_key(), &ALICE).unwrap();
     trust.check(&ALICE, &data(ALICE, &identity(1), 1, 1, &[1])).unwrap();
     trust.check(&BOB, &data(BOB, &identity(2), 1, 1, &[2])).unwrap();
-    if matches!(name, "trust accept" | "trust verify") {
+    if matches!(name, "trust accept" | "trust keep" | "trust verify") {
         trust.check(&BOB, &data(BOB, &identity(4), 2, 1, &[4])).unwrap();
     }
 }

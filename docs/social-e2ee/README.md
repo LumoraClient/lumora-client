@@ -82,7 +82,8 @@ Der Client prüft Form und Signatur selbst. Ob es die richtige Identität ist, w
 
 ## Nachweise
 
-`Challenge` sind 32 Zufallsbytes, die der Server je Verbindung in `welcome` schickt. Sie gelten bis zum Ende dieser Verbindung.
+`Challenge` sind 32 Zufallsbytes, die der Server je Verbindung in `welcome` schickt, für `Login` schon mit
+`challenge`. Sie gelten bis zum Ende dieser Verbindung.
 
 | Label | Inhalt | Schlüssel | Wofür |
 |---|---|---|---|
@@ -90,6 +91,7 @@ Der Client prüft Form und Signatur selbst. Ob es die richtige Identität ist, w
 | `DeviceHello` | `Konto · Geräte-ID · Challenge` | Gerät | die Verbindung gehört diesem Gerät |
 | `Recovery` | `Konto · u32 Generation · SHA-256(Sicherung) · Challenge` | Identität | Sicherung hochladen |
 | `ResetCancel` | `Konto · aktuelle Identität · Challenge` | aktuelle Identität | eine beantragte neue Identität ablehnen |
+| `Login` | `Konto · aktuelle Identität · Challenge` | aktuelle Identität | beim Anmelden einen Platz bekommen, auch wenn alle Verbindungen belegt sind |
 
 `ResetCancel` braucht kein angemeldetes Gerät: Wer den Identitätsschlüssel hat, kann eine gestohlene Anmeldung auch von einem gesperrten PC aus abwehren.
 
@@ -109,7 +111,8 @@ eigenes Gerät freigegeben. So müsste er genau einen vorgegebenen Code treffen:
 1. Der neue PC holt die Identität vom Server, legt sie fest und erzeugt **danach** den Zufall (`ApprovalRequest`). Dann meldet er sich an.
 2. Er zeigt den Code, berechnet aus seinen eigenen Werten. Ein `nonce`, das der Server zurückschickt, benutzt er nie.
 3. Auf einem PC mit der Identität tippt der Spieler den Code ein. Dieser PC rechnet mit **seinem** Konto und **seiner** Identität nach (`PendingPc`) und
-   signiert nur bei richtigem Code die nächste Liste. Nach 5 falschen Codes ist die Anfrage tot.
+   signiert nur bei richtigem Code die nächste Liste. Nach 5 falschen Codes ist die Anfrage tot. Geräte, die der Server gesperrt nennt, fehlen in der neuen
+   Liste, das ist endgültig. Der Spieler sieht vorher, welche. Nennt der Server den eigenen PC gesperrt, wird nicht signiert (`invalid`).
 4. Der neue PC nimmt nur eine Liste an, die genau diese Identität signiert hat und die genau seine beiden Schlüssel enthält.
 
 Ändert sich die Identität, während der PC wartet, beginnt er mit neuem Zufall von vorn. Eine Anfrage gilt 10 Minuten.
@@ -172,14 +175,19 @@ Geräteliste der angenommenen Identität steht. Vom Server gesperrte Geräte (`b
 | `Same` | dieselbe Liste, oder eine neuere ohne neue Geräte |
 | `NewDevices` | neuere Liste derselben Identität mit neuen Geräten. Kommt einmal, dann `Same` |
 | `Changed` | eine andere Identität. Bleibt, bis der Spieler sie annimmt oder vergleicht |
-| `Rollback` | ältere Generation oder Nummer, eine zweite Liste mit derselben Nummer, oder eine Identität, die schon ersetzt wurde. Es ändert sich nichts |
+| `Back` | die angenommene Identität ist wieder da, nachdem eine andere kam, die niemand angenommen hat. Der Spieler entscheidet: bei der bekannten bleiben (empfohlen) oder die andere annehmen |
+| `Rollback` | ältere Generation oder Nummer, eine zweite Liste mit derselben Nummer, oder eine Identität, die schon ersetzt oder abgelehnt wurde. Es ändert sich nichts |
 
 - Eine **unbekannte** Identität ist immer `Changed`, auch mit kleinerer Generation. Wer eine Identität erzeugt, kann jede Generation hineinschreiben, und ein
   gelöschtes Konto beginnt wieder bei 1.
+- **Bei der bekannten bleiben** (`Trust::keep`, `trustKeep`): Die neue Identität ist damit für immer abgelehnt, „verglichen“ bleibt. So kann ein kurz gekaperter Server
+  die echte Identität eines Kontakts nicht unbrauchbar machen. Von selbst geschieht das nie, denn auch bei `Back` kann der Server gerade der gekaperte sein. Ausnahme ist
+  das eigene Konto im Launcher: Dort entscheidet, zu welcher Identität der eigene Schlüssel passt (`Trust::own_list`).
+- Neue Geräte, die während `Back` auftauchen, werden nach dem Entscheiden einmal als `NewDevices` gemeldet.
 - Solange eine Identität nicht angenommen ist, gibt `Trust::list` keine Geräte heraus.
 - „Verglichen“ setzt nur, wer die Nummer mitschickt, die der Spieler gesehen hat. Hat sich die Identität inzwischen geändert, wird abgelehnt.
 - Die Sicherheitsnummer gilt für die neueste bekannte Identität des anderen. Ist die **eigene** Identität geändert und nicht angenommen, gibt es keine.
-- Im Spiel lässt sich eine Änderung der eigenen Identität nicht annehmen. Das kann nur der Launcher.
+- Im Spiel lässt sich eine Änderung der eigenen Identität weder annehmen noch ablehnen. Das kann nur der Launcher.
 - Hinweise zu `Rollback` dürfen nie dazu drängen, eine neue Identität anzunehmen.
 
 ## Dateien auf dem PC

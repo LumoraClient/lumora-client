@@ -84,9 +84,17 @@ public final class Probe {
         check(trust(handle, dir, friend, "changed") == Native.CHANGED_VERIFIED, "changed");
         state(handle, friend, Native.UNACCEPTED | Native.WAS_VERIFIED);
         refused("not_trusted", () -> Native.trustVerified(handle, friend, true));
+        check(trust(handle, dir, friend, "friend") == Native.BACK, "back");
+        state(handle, friend, Native.UNACCEPTED | Native.WAS_VERIFIED);
+        refused("not_trusted", () -> Native.trustKeep(handle, own));
+        Native.trustKeep(handle, friend);
+        state(handle, friend, Native.VERIFIED);
+        refused("invalid", () -> Native.trustKeep(handle, friend));
+        check(trust(handle, dir, friend, "changed") == Native.ROLLBACK, "refused");
+        check(trust(handle, dir, friend, "friend") == Native.SAME, "kept");
+        refused("not_trusted", () -> Native.trustAccept(handle, own));
         Native.trustAccept(handle, friend);
-        state(handle, friend, 0);
-        check(trust(handle, dir, friend, "friend") == Native.ROLLBACK, "rollback");
+        state(handle, friend, Native.VERIFIED);
         refused("invalid", () -> trust(handle, dir, own, "friend"));
         refused("invalid", () -> Native.trustCheck(handle, friend, new byte[100_000], new byte[64], new byte[0]));
 

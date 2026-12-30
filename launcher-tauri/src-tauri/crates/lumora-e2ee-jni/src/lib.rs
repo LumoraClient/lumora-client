@@ -19,7 +19,7 @@ use lumora_e2ee::{Account, Error, IdentityData, Store, Trust, Verdict, MAX_LIST,
 compile_error!("A release needs the feature `cipher`: without it no database can be opened");
 
 /// Changes with every function or format of `Native`.
-const ABI: jint = 1;
+const ABI: jint = 2;
 /// More IDs than a list has devices make no sense, a few old ones may be there.
 const MAX_BLOCKED: usize = 64 * 16;
 const MAX_PATH: usize = 4096;
@@ -291,6 +291,7 @@ pub extern "system" fn Java_dev_lumora_social_e2ee_Native_trustCheck<'l>(
             Verdict::Changed { was_verified: false } => 3,
             Verdict::Changed { was_verified: true } => 4,
             Verdict::Rollback => 5,
+            Verdict::Back => 6,
         })
     })
     .resolve::<Throw>()
@@ -311,6 +312,26 @@ pub extern "system" fn Java_dev_lumora_social_e2ee_Native_trustAccept<'l>(
                 return Err(Error::NotTrusted.into());
             }
             Ok(session.trust.accept(&uuid)?)
+        })
+    })
+    .resolve::<Throw>()
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_dev_lumora_social_e2ee_Native_trustKeep<'l>(
+    mut env: EnvUnowned<'l>,
+    _class: JClass<'l>,
+    handle: jlong,
+    uuid: JByteArray<'l>,
+) {
+    env.with_env(|env| -> Result<()> {
+        let uuid = fixed(env, &uuid)?;
+        with(handle, |session| {
+            // like trustAccept
+            if uuid == session.account {
+                return Err(Error::NotTrusted.into());
+            }
+            Ok(session.trust.keep(&uuid)?)
         })
     })
     .resolve::<Throw>()
