@@ -35,7 +35,10 @@ final class Native {
 
     static native boolean selfTest();
 
-    /** Opens the databases of the account in {@code dir}; reads their keys from the standard input, so only once per process. */
+    /**
+     * Opens the databases of the account in {@code dir}; reads their keys from the standard input, so only once per process.
+     * Waits up to 10 seconds for a game before this one that has not ended yet.
+     */
     static native long open(String dir) throws E2eeException;
 
     static native void close(long handle);

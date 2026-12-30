@@ -117,6 +117,10 @@ eigenes Gerät freigegeben. So müsste er genau einen vorgegebenen Code treffen:
 
 Ändert sich die Identität, während der PC wartet, beginnt er mit neuem Zufall von vorn. Eine Anfrage gilt 10 Minuten.
 
+**Bis der Code auf dem alten PC angenommen ist, kann der neue PC nicht prüfen, ob die Identität echt ist, die ihm der Server zeigt.** Ein gekaperter Server könnte ihm eine
+fremde zeigen und dazu selbst eine Liste signieren. Der Code passt dann auf dem alten PC nicht. Der neue PC darf deshalb nur als fertig gelten, wenn der Code dort
+angenommen wurde, und seine Anzeige muss das sagen.
+
 Ein so freigegebener PC hat die Identität **nicht**. Er kann keine Geräte freigeben, bis dort der Wiederherstellungsschlüssel eingegeben wird.
 
 ## Wiederherstellung
@@ -157,10 +161,14 @@ Die Bytes sind `KeyPackage` aus RFC 9420, ohne `MLSMessage` außen herum, höchs
 
 - Suite `0x0001`, Signaturschlüssel = Geräteschlüssel
 - `BasicCredential` mit `u8 1 · 16 Konto · 16 Geräte-ID`
-- gültig ab 24 Stunden vor der Erzeugung (für falsch gehende Uhren) bis 30 Tage danach; mehr als 31 Tage Spanne wird abgelehnt
+- `not_before` = Beginn des Tages (UTC) der Erzeugung minus 24 Stunden (für falsch gehende Uhren), `not_after` = derselbe Beginn plus 30 Tage. Beide sind also auf ganze Tage
+  abgerundet, die Spanne ist 31 Tage; mehr wird abgelehnt. Ein spät am Abend erzeugtes Paket gilt nur gut 29 Tage, deshalb gibt der Server jedes höchstens 29 Tage lang
+  aus. Ganze Tage, weil jeder, der das Paket bekommt, die Zeiten lesen kann: Die Uhrzeit würde verraten, wann das Gerät da war, auch bei „Unsichtbar“
 - je Gerät 50, nachgefüllt unter 25. Dazu ein Notfall-Paket (Erweiterung `last_resort`), das wöchentlich neu gemacht wird
 - Der private Teil ist gespeichert, bevor das Paket die Crate verlässt. Er verschwindet bei Benutzung oder Ablauf. Der private Teil eines Notfall-Pakets
   bleibt bis zum Ablauf, weil es mehrmals benutzt werden darf.
+- Sind alle Pakete auf einmal abgelaufen, war das Gerät lange aus oder seine Uhr geht weit vor. Dann bleiben die privaten Teile noch 30 Tage, also länger,
+  als der Server Pakete ausgibt (29 Tage).
 
 `verify_key_package` prüft ein fremdes Paket: Größe vor dem Lesen, Form, beide Signaturen, Suite, Laufzeit, Credential, und dass der Schlüssel in der
 Geräteliste der angenommenen Identität steht. Vom Server gesperrte Geräte (`blocked`) gelten als nicht vorhanden.
@@ -183,6 +191,9 @@ Geräteliste der angenommenen Identität steht. Vom Server gesperrte Geräte (`b
 - **Bei der bekannten bleiben** (`Trust::keep`, `trustKeep`): Die neue Identität ist damit für immer abgelehnt, „verglichen“ bleibt. So kann ein kurz gekaperter Server
   die echte Identität eines Kontakts nicht unbrauchbar machen. Von selbst geschieht das nie, denn auch bei `Back` kann der Server gerade der gekaperte sein. Ausnahme ist
   das eigene Konto im Launcher: Dort entscheidet, zu welcher Identität der eigene Schlüssel passt (`Trust::own_list`).
+- **Zurück zu einer eigenen Identität** (`Trust::restore`, nur im Launcher und nur für das eigene Konto): Wer den privaten Schlüssel einer ersetzten oder abgelehnten Identität
+  noch hat, kann sie wieder zur angenommenen machen. Alle anderen gelten danach als abgelehnt. Eine ältere Liste als die zuletzt bekannte wird auch hier nicht angenommen
+  (`not_trusted`). Das geschieht nie von selbst: Sie kann ersetzt worden sein, weil jemand den Schlüssel gestohlen hat.
 - Neue Geräte, die während `Back` auftauchen, werden nach dem Entscheiden einmal als `NewDevices` gemeldet.
 - Solange eine Identität nicht angenommen ist, gibt `Trust::list` keine Geräte heraus.
 - „Verglichen“ setzt nur, wer die Nummer mitschickt, die der Spieler gesehen hat. Hat sich die Identität inzwischen geändert, wird abgelehnt.
@@ -202,6 +213,7 @@ Geräteliste der angenommenen Identität steht. Vom Server gesperrte Geräte (`b
 | `game.db` | dasselbe für das Spiel | wird vom Launcher angelegt, danach das Spiel, allein |
 | `trust.db` | gesehene Identitäten | beide gleichzeitig |
 
+- Ist `game.db` noch gesperrt, weil ein altes Spiel gerade endet, wartet die Spielbibliothek bis zu 10 Sekunden. Danach kommt `locked`.
 - Jede Datenbank ist mit SQLCipher verschlüsselt, mit fertigem 256-Bit-Schlüssel. Fehlt SQLCipher, wird **keine Datei angefasst**: Fehler `unavailable`.
 - `journal_mode=DELETE`, `synchronous=FULL`, `secure_delete=ON`, `foreign_keys=ON`. Jeder Vorgang ist eine Transaktion.
 - Beim Anlegen heißt die Datei `<name>.new`, bis sie vollständig ist. `open` legt nie eine an.
@@ -223,6 +235,11 @@ Eine Panic in der Bibliothek wird abgefangen (`unavailable`), die Sitzung ist da
 
 - Mods und Addons laufen im selben Prozess wie das Spiel, Schadsoftware als derselbe Benutzer. Beide können an die Schlüssel des Spiels kommen. Der Schlüssel der
   Identität ist deshalb nie im Spiel.
+- SQLCipher löscht und sperrt seinen Arbeitsspeicher (`cipher_memory_security`). OpenMLS liest und schreibt private Schlüssel aber über gewöhnliche Puffer, die niemand
+  löscht. Wer den Speicher des Prozesses oder ein Speicherabbild lesen kann, findet sie dort möglicherweise.
+- Der Wiederherstellungsschlüssel läuft beim Anzeigen und Eintippen als gewöhnlicher Text durch die Oberfläche des Launchers (WebView) und ihre Verbindung zu Rust. Dort lässt
+  er sich nicht sicher löschen.
+- Ein Freund kann erkennen, dass ein Gerät nach „nur noch das Notfall-Paket“ wieder normale Pakete hat, also gerade da war, auch bei „Unsichtbar“.
 - „Gelöscht“ gilt in der Datenbank. SSDs und Sicherungen des Systems können alte, verschlüsselte Blöcke behalten.
 - Der Server kann eine neue Liste zurückhalten. Der Kontakt merkt das nicht.
 - Unter Linux gibt es keinen sicheren Ort für die Schlüssel. Die Bibliothek wird dort nur getestet, nicht ausgeliefert.
@@ -231,6 +248,10 @@ Eine Panic in der Bibliothek wird abgefangen (`unavailable`), die Sitzung ist da
 
 - **Lange liegende Einladungen:** Ein Welcome darf laut Plan 30 Tage warten, der private Teil eines KeyPackages wird aber mit dessen Ablauf gelöscht. Wer länger offline
   war, kann es dann nicht mehr öffnen. Vorschlag: Die einladende Seite lädt neu ein. Schlüssel länger aufzuheben, würde alte Nachrichten schlechter schützen.
+- **Unsichtbar und KeyPackages:** Pakete, die während „Unsichtbar“ hochgeladen werden, bekommen Spieler ohne Recht auf den Online-Status erst nach dem Sichtbarwerden, bis dahin
+  das Notfall-Paket. Das muss vor dem verschlüsselten Chat fertig sein.
+- **Grenze für private Teile:** Spiel und Launcher heben je Gerät höchstens 1000 auf und füllen danach nicht mehr nach. Ein Freund, der ständig Pakete holt (20 je Stunde), erreicht
+  das nach gut zwei Tagen. Bis alte ablaufen, gibt es dann nur noch das Notfall-Paket. Das ist vor dem verschlüsselten Chat neu zu bedenken.
 - Berechtigungsnachweise müssen auch beim Beitritt und bei jedem Commit gegen die Geräteliste geprüft werden, OpenMLS tut das nicht.
 - Externe Commits und SelfRemove werden abgelehnt.
 

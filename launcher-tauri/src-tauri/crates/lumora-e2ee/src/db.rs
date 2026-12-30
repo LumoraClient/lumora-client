@@ -84,6 +84,8 @@ fn connect(path: &Path, key: &DbKey, access: Access, create: bool) -> Result<Con
     let db = Connection::open_with_flags(path, flags)?;
     db.busy_timeout(if access == Access::Shared { Duration::from_secs(5) } else { Duration::ZERO })?;
 
+    // SQLite wipes and locks its memory, from before it sees the key; errors would go to the console otherwise
+    db.execute_batch("PRAGMA cipher_log_level = NONE; PRAGMA cipher_memory_security = ON;")?;
     // a ready 256 bit key, so nothing is derived from a password
     let mut sql = Zeroizing::new(String::with_capacity(96));
     sql.push_str("PRAGMA key = \"x'");
@@ -92,8 +94,8 @@ fn connect(path: &Path, key: &DbKey, access: Access, create: bool) -> Result<Con
     }
     sql.push_str("'\";");
     db.execute_batch(&sql)?;
-    // the format of today, whatever a later SQLCipher writes by default; it logs to the console otherwise
-    db.execute_batch("PRAGMA cipher_log_level = NONE; PRAGMA cipher_compatibility = 4;")?;
+    // the format of today, whatever a later SQLCipher writes by default
+    db.execute_batch("PRAGMA cipher_compatibility = 4;")?;
     db.execute_batch("PRAGMA temp_store = MEMORY; PRAGMA trusted_schema = OFF; PRAGMA cell_size_check = ON;")?;
     if access == Access::Exclusive {
         db.execute_batch("PRAGMA locking_mode = EXCLUSIVE;")?;

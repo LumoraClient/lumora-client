@@ -24,7 +24,8 @@ const KILL_AT: &str = "LUMORA_E2EE_TEST_KILL_AT";
 const TORN: &str = "LUMORA_E2EE_TEST_TORN";
 
 const STORE: [&str; 4] = ["create", "packages", "last resort", "expire"];
-const TRUST: [&str; 6] = ["trust create", "trust first", "trust change", "trust accept", "trust keep", "trust verify"];
+const TRUST: [&str; 7] =
+    ["trust create", "trust first", "trust change", "trust accept", "trust keep", "trust verify", "trust restore"];
 
 /// One operation of the launcher or the game, from opening the database to closing it.
 fn operation(name: &str, dir: &Path) -> Result<()> {
@@ -35,7 +36,8 @@ fn operation(name: &str, dir: &Path) -> Result<()> {
         "create" => drop(Store::create(&dir.join("new.db"), &db_key(), &ALICE)?),
         "packages" => drop(open_store()?.key_packages(2)?),
         "last resort" => drop(open_store()?.last_resort()?),
-        "expire" => drop(open_store()?.drop_expired(now_ms() + 40 * 24 * 60 * 60 * 1000)?),
+        // prepared: all of them were already expired 31 days before
+        "expire" => drop(open_store()?.drop_expired(now_ms() + 71 * 24 * 60 * 60 * 1000)?),
         "trust create" => drop(Trust::create(&dir.join("new.db"), &db_key(), &ALICE)?),
         "trust first" => drop(open_trust()?.check(&[3; 16], &data([3; 16], &identity(3), 1, 1, &[3]))?),
         "trust change" => drop(open_trust()?.check(&BOB, &data(BOB, &identity(4), 2, 1, &[4]))?),
@@ -44,6 +46,8 @@ fn operation(name: &str, dir: &Path) -> Result<()> {
             open_trust()?.accept(&BOB)?;
         }
         "trust keep" => open_trust()?.keep(&BOB)?,
+        // prepared: replaced by another one
+        "trust restore" => open_trust()?.restore(&identity(1), &data(ALICE, &identity(1), 1, 2, &[1]))?,
         "trust verify" => {
             let mut trust = open_trust()?;
             let number = trust.safety_number(&BOB)?;
@@ -61,9 +65,16 @@ fn operation(name: &str, dir: &Path) -> Result<()> {
 fn prepare(name: &str, dir: &Path) {
     let mut store = Store::create(&dir.join("store.db"), &db_key(), &ALICE).unwrap();
     store.key_packages(3).unwrap();
+    if name == "expire" {
+        assert_eq!(store.drop_expired(now_ms() + 40 * 24 * 60 * 60 * 1000), Ok(0));
+    }
     let mut trust = Trust::create(&dir.join("trust.db"), &db_key(), &ALICE).unwrap();
     trust.check(&ALICE, &data(ALICE, &identity(1), 1, 1, &[1])).unwrap();
     trust.check(&BOB, &data(BOB, &identity(2), 1, 1, &[2])).unwrap();
+    if name == "trust restore" {
+        trust.check(&ALICE, &data(ALICE, &identity(5), 2, 1, &[5])).unwrap();
+        trust.accept(&ALICE).unwrap();
+    }
     if matches!(name, "trust accept" | "trust keep" | "trust verify") {
         trust.check(&BOB, &data(BOB, &identity(4), 2, 1, &[4])).unwrap();
     }

@@ -23,10 +23,11 @@ CREATE TABLE trust_contacts (
     -- devices that came with a list while nobody could be told about them
     untold INTEGER NOT NULL DEFAULT 0
 );
--- identities a contact had before, or that the player has refused: they never come back
+-- identities a contact had before, or that the player has refused: they never come back; list: the last one known
 CREATE TABLE trust_replaced (
     account BLOB NOT NULL REFERENCES trust_contacts ON DELETE CASCADE,
     identity BLOB NOT NULL,
+    list BLOB NOT NULL,
     PRIMARY KEY (account, identity)
 );";
 /// Far more identities than anyone ever has; after that a server only wants to fill the disk.
@@ -166,7 +167,7 @@ impl Trust {
             return Ok(Verdict::Rollback);
         }
         if let Some(skipped) = &row.new {
-            replaced(&tx, account, &skipped.identity)?;
+            replaced(&tx, account, skipped)?;
         }
         tx.execute("UPDATE trust_contacts SET new_list = ?2 WHERE account = ?1", (account.as_slice(), &data.list))?;
         tx.commit()?;
@@ -186,7 +187,7 @@ impl Trust {
     pub fn keep(&mut self, account: &Account) -> Result<()> {
         let tx = db::begin(&mut self.db)?;
         let refused = load(&tx, account)?.and_then(|row| row.new).ok_or(Error::Invalid)?;
-        replaced(&tx, account, &refused.identity)?;
+        replaced(&tx, account, &refused)?;
         tx.execute("UPDATE trust_contacts SET new_list = NULL WHERE account = ?1", [account.as_slice()])?;
         Ok(tx.commit()?)
     }
@@ -239,6 +240,49 @@ impl Trust {
         row.new.filter(mine).or(Some(row.list).filter(mine)).ok_or(Error::NotTrusted)
     }
 
+    /// Goes back to an identity of the own account that was replaced or refused here; every other one is refused from then
+    /// on. The private key only shows that it is an own one: it may have been replaced because someone stole it, so the
+    /// player has to ask for this. `Invalid`: not a list signed by this identity. `NotTrusted`: a newer one, or another
+    /// with the same number, was already known; nothing changes.
+    #[cfg(feature = "identity")]
+    pub fn restore(&mut self, identity: &Identity, data: &IdentityData) -> Result<()> {
+        let own = self.account;
+        let list = DeviceList::parse(&data.list)?;
+        list.verify(&data.sig, &own)?;
+        if list.identity != identity.public() {
+            return Err(Error::Invalid);
+        }
+        let tx = db::begin(&mut self.db)?;
+        let row = load(&tx, &own)?.ok_or(Error::NotTrusted)?;
+        let before: Option<Vec<u8>> = tx
+            .query_row(
+                "SELECT list FROM trust_replaced WHERE account = ?1 AND identity = ?2",
+                (own.as_slice(), list.identity.as_slice()),
+                |row| row.get(0),
+            )
+            .optional()?;
+        let before = before.map(|bytes| DeviceList::parse(&bytes).map_err(|_| Error::Corrupt)).transpose()?;
+        let same = row.list.identity == list.identity;
+        for known in [Some(row.list), row.new, before].into_iter().flatten() {
+            if known.identity != list.identity {
+                replaced(&tx, &own, &known)?;
+            } else if (list.generation, list.number) < (known.generation, known.number)
+                || (list.generation, list.number) == (known.generation, known.number) && list != known
+            {
+                return Err(Error::NotTrusted);
+            }
+        }
+        tx.execute("DELETE FROM trust_replaced WHERE account = ?1 AND identity = ?2", (own.as_slice(), list.identity.as_slice()))?;
+        tx.execute("UPDATE trust_contacts SET list = ?2, new_list = NULL WHERE account = ?1", (own.as_slice(), &data.list))?;
+        if !same {
+            tx.execute(
+                "UPDATE trust_contacts SET verified = 0, untold = 0, since = ?2 WHERE account = ?1",
+                (own.as_slice(), now_ms() as i64),
+            )?;
+        }
+        Ok(tx.commit()?)
+    }
+
     /// 60 digits for the newest identity known of the other player. The own identity has to be accepted.
     pub fn safety_number(&self, other: &Account) -> Result<String> {
         number_for(&self.db, &self.account, other)
@@ -271,7 +315,7 @@ fn number_for(db: &Connection, own: &Account, other: &Account) -> Result<String>
 
 fn accept(db: &Connection, account: &Account, row: &Row) -> Result<()> {
     if row.new.is_some() {
-        replaced(db, account, &row.list.identity)?;
+        replaced(db, account, &row.list)?;
         db.execute(
             "UPDATE trust_contacts SET list = new_list, new_list = NULL, verified = 0, untold = 0, since = ?2 WHERE account = ?1",
             (account.as_slice(), now_ms() as i64),
@@ -280,7 +324,10 @@ fn accept(db: &Connection, account: &Account, row: &Row) -> Result<()> {
     Ok(())
 }
 
-fn replaced(db: &Connection, account: &Account, identity: &PublicKey) -> Result<()> {
-    db.execute("INSERT OR IGNORE INTO trust_replaced (account, identity) VALUES (?1, ?2)", (account.as_slice(), identity.as_slice()))?;
+fn replaced(db: &Connection, account: &Account, list: &DeviceList) -> Result<()> {
+    db.execute(
+        "INSERT OR REPLACE INTO trust_replaced (account, identity, list) VALUES (?1, ?2, ?3)",
+        (account.as_slice(), list.identity.as_slice(), list.bytes()),
+    )?;
     Ok(())
 }

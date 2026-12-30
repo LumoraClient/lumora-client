@@ -6,11 +6,11 @@ use crate::{Account, Device, DeviceId, DeviceList, Error, Result};
 /// Bytes of the longest KeyPackage anyone may send.
 pub const MAX_KEY_PACKAGE: usize = 4096;
 pub(crate) const SUITE: Ciphersuite = Ciphersuite::MLS_128_DHKEMX25519_AES128GCM_SHA256_Ed25519;
-/// Seconds a KeyPackage is valid.
+/// Seconds a KeyPackage is valid, from the beginning of the day (UTC) it was made on.
 pub(crate) const LIFETIME: u64 = 30 * DAY;
 /// Seconds it is valid before it was made, for clocks that are wrong.
 pub(crate) const MARGIN: u64 = DAY;
-const DAY: u64 = 24 * 60 * 60;
+pub(crate) const DAY: u64 = 24 * 60 * 60;
 
 /// A KeyPackage that passed every check.
 #[derive(Clone, Debug, PartialEq, Eq)]
