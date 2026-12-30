@@ -366,10 +366,15 @@ und Testwerte stehen in [social-e2ee/README.md](social-e2ee/README.md), Launcher
 - **Sperren** (`device.revoke`) wirkt sofort und ohne Signatur: Das Gerät steht dann in `blocked`, bis eine neue Liste es weglässt.
 - **Neue Identität** (`identity.reset`): sofort, wenn kein anderes Gerät der alten Liste in den letzten 30 Tagen da war, sonst nach 24 Stunden.
   So lange kann jedes freigegebene Gerät sie ablehnen und jeder PC, der den Schlüssel der heutigen Identität hat, auch ein gesperrter oder einer
-  mit dem Wiederherstellungsschlüssel. Diese Unterschrift zählt immer, auch wenn die Limits des Kontos aufgebraucht sind. Auch gesperrte Geräte
-  zählen als „da gewesen“. Ist das Konto beim Ablauf gesperrt, verfällt der Antrag.
+  mit dem Wiederherstellungsschlüssel. Diese Unterschrift gilt auch, wenn die Limits des Kontos aufgebraucht sind; ist zu viel auf einmal
+  unterwegs, kommt `rate.changes`, und der Client versucht es gleich noch einmal. Auch gesperrte Geräte zählen als „da gewesen“. Ist das Konto
+  beim Ablauf gesperrt, verfällt der Antrag. Ein neuer Antrag ersetzt den alten, deshalb nennt der Server die wartende Identität.
+- **Beweis beim Anmelden:** Sind alle Verbindungen des Kontos belegt, bekommt trotzdem einen Platz, wer mit der Anmeldung den Schlüssel der heutigen
+  Identität beweist. Dafür endet die älteste Verbindung, die weder das bewiesen noch `device.hello` geschickt hat, mit
+  `account.too_many_connections`. Die Anmeldung bei Mojang ersetzt der Beweis nicht.
 - **Schlüsselpakete:** Jedes wird genau einmal ausgegeben. Bevor es jemand bekommt, ist gespeichert, dass es weg ist, danach bleibt nur sein
-  Hash. Nach einem Absturz geht höchstens eines verloren. Nur das Notfall-Paket (`lastResort`) kommt mehrmals. Pakete verfallen nach 30 Tagen.
+  Hash. Nach einem Absturz geht höchstens eines verloren. Nur das Notfall-Paket (`lastResort`) kommt mehrmals. Ausgegeben werden Pakete 29 Tage lang,
+  damit keines beim Empfänger schon abgelaufen ist.
 - **Privatsphäre:** Identität und Pakete bekommt, wer dem Spieler schreiben darf. Für alle anderen sieht es aus, als hätte er keine. Freunde, die
   ihn gerade nicht online sehen dürfen, erfahren von neuen Schlüsseln (`identity.changed`) erst, wenn sie es wieder dürfen. PC-Namen,
   letzte Tage und Verbindungen sieht nur das eigene Konto.
@@ -385,6 +390,7 @@ IDs sind hex, alles andere Base64. `sig` ist immer die Signatur zum Feld daneben
 | `identity.get` | `uuid`, auch die eigene | `identity`: `list`, `sig`, `blocked` (IDs) oder `null` |
 | `identity.reset` | wie `identity.create`, Generation + 1 | `due`, wenn es eine Wartezeit gibt |
 | `identity.reset.cancel` | `sig` der heutigen Identität (`ResetCancel`), nach `device.hello` nicht nötig | |
+| `login` | zusätzlich `e2eeSig`, wenn der Client die Identität hat (`Login`), über `e2ee` aus `challenge`: dieselben Bytes wie `welcome.e2ee.challenge` | |
 | `device.hello` | `device`, `sig` | |
 | `device.all` | | `pcs`: `pc`, `name`, `state` (`active`, `blocked`, `pending`), `since`, `devices` (`id`, `kind`, `lastActive`) |
 | `device.register` | `pc`, `name`, `identity`, `nonce`, `devices` | `expires` |
@@ -398,10 +404,10 @@ IDs sind hex, alles andere Base64. `sig` ist immer die Signatur zum Feld daneben
 
 | Nachricht | Inhalt |
 |---|---|
-| `welcome.e2ee` | `challenge`, `session`, `identity`, `pending`, `reset` (`due`) oder `null`, `recovery` (ob es eine Sicherung gibt) |
+| `welcome.e2ee` | `challenge`, `session`, `identity`, `pending`, `reset` (`due`, `identity`: der wartende Schlüssel) oder `null`, `recovery` (ob es eine Sicherung gibt) |
 | `device.changed` | `identity`: die eigene |
 | `device.pending` | `pending`: `pc`, `name`, `identity`, `devices` (`key`, `kind`), `nonce`, `expires` oder `null` |
-| `identity.reset` | `due`; fehlt es, wartet nichts mehr |
+| `identity.reset` | `due`, `identity`: der wartende Schlüssel; fehlen sie, wartet nichts mehr |
 | `identity.changed` | `uuid`, `identity` |
 | `keys.low` | `count`: weniger als 25 Pakete, auch gleich nach `device.hello` |
 
@@ -415,8 +421,11 @@ denselben Spieler.
 
 - Sperren und der Antrag auf eine neue Identität brauchen nur eine Anmeldung. Wer die Minecraft-Sitzung stiehlt, kann alle PCs sperren und eine
   neue Identität beantragen. Ablehnen kann dann nur noch, wer innerhalb der 24 Stunden den Schlüssel der heutigen Identität benutzt; ein PC, der ihn
-  nicht hat, kann es gesperrt nicht. Wer die Sitzung hat, kann außerdem die Limits und alle Verbindungen des Kontos belegen. Dann kommt der Besitzer auch
-  zum Ablehnen erst wieder hinein, wenn die fremde Microsoft-Sitzung beendet ist.
+  nicht hat, kann es gesperrt nicht und kommt auch nicht hinein, wenn alle Verbindungen belegt sind. Nach dem Ablehnen kann ein neuer Antrag kommen,
+  und verbrauchte Limits halten die Anmeldung eines PCs auf, bis die fremde Microsoft-Sitzung beendet ist.
+- **Schlüsselpakete können verraten, dass ein unsichtbarer Spieler da ist.** Ein Freund, der ihm schreiben darf, kann die Pakete eines Geräts
+  nach und nach aufbrauchen (höchstens 20 Abfragen je Stunde). Bekommt er nach dem Notfall-Paket wieder ein normales, hat sich das Gerät gerade
+  angemeldet. Das muss vor dem verschlüsselten Chat (Phase 4) weg: Was unsichtbar hochgeladen wird, bekommen Freunde ohne das Recht `online` erst danach.
 - Der Server erfährt nicht, wenn jemand einen falschen Freigabecode eintippt. Die Grenze von 5 Versuchen setzt nur der Client.
 - `identity.get` nennt immer den heutigen Stand. Wer sehr oft fragt, sieht den Zeitpunkt einer Änderung, auch wenn der Spieler unsichtbar ist.
 - `identity.changed` geht nur an Verbindungen, die gerade bestehen. Nach jeder Anmeldung fragt der Client selbst nach.

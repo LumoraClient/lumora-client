@@ -18,6 +18,8 @@ import java.util.Collection;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import java.util.function.Predicate;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -34,6 +36,8 @@ abstract class ServerFixture {
     static final class Breakable implements Persistence {
         private final Persistence to;
         volatile boolean broken;
+        /** Changes of keys wait for this; null if they do not. */
+        volatile CountDownLatch hold;
         /** The next change of keys is stored, but the server only sees an error. */
         volatile boolean lostAnswer;
 
@@ -178,6 +182,14 @@ abstract class ServerFixture {
         @Override
         public void saveKeyring(String uuid, Keyring before, Keyring after) throws IOException {
             check();
+            CountDownLatch h = hold;
+            try {
+                if (h != null && !h.await(30, TimeUnit.SECONDS)) {
+                    throw new IOException("held for too long");
+                }
+            } catch (InterruptedException e) {
+                throw new IOException(e);
+            }
             to.saveKeyring(uuid, before, after);
             if (lostAnswer) {
                 lostAnswer = false;

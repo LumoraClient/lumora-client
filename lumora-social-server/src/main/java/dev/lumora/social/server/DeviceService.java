@@ -16,6 +16,7 @@ import java.util.Arrays;
 import java.util.Deque;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -44,7 +45,11 @@ final class DeviceService {
     /** Whoever was here in this time is asked before that. */
     static long activeMs = 30 * DAY;
     static long pendingMs = 10L * 60 * 1000;
-    static long packageMs = 30 * DAY;
+    /**
+     * How long packages are given out. They are valid for 30 days from the beginning of the day they were made, which must not
+     * tell more of the player than that day: so one made late in the evening ends after little more than 29.
+     */
+    static long packageMs = 29 * DAY;
 
     static final int NAME_MAX = 32;
     static final int PACKAGE_MAX = 4096;
@@ -97,7 +102,7 @@ final class DeviceService {
         hub.onFor("identity.get", CAP, Limit.RATE_IDENTITIES, r -> r.ok().put("identity", identity(seen(r.me(), Hub.uuidArg(r.body())))));
         hub.onFor("identity.reset", CAP, Limit.RATE_DEVICES_NEW, r -> later(r, () -> reset(r)));
         // without a limit: who only has a login could use it up, and then nobody could refuse that one's new identity
-        hub.onFor("identity.reset.cancel", CAP, null, r -> later(r, () -> cancelReset(r)));
+        hub.onFor("identity.reset.cancel", CAP, null, this::cancelReset);
         hub.onFor("recovery.put", CAP, Limit.RATE_DEVICES, r -> later(r, () -> putRecovery(r)));
         hub.onFor("recovery.get", CAP, Limit.RATE_RECOVERY, r -> r.ok().put("data", orNull(ring(r.me()).recovery())));
         hub.onFor("keys.publish", CAP, Limit.RATE_KEYS, r -> later(r, () -> publish(r)));
@@ -331,8 +336,7 @@ final class DeviceService {
             hub.sendTo(uuid, CAP, Js.op("device.pending").put("pending", pending(after)).toString());
         }
         if (before.reset() != after.reset()) {
-            Js.Obj reset = Js.op("identity.reset");
-            hub.sendTo(uuid, CAP, (after.reset() == null ? reset : reset.put("due", after.reset().due())).toString());
+            hub.sendTo(uuid, CAP, reset(Js.op("identity.reset"), after.reset()).toString());
         }
         for (Hub.Client c : List.copyOf(hub.sessions(uuid))) {
             if (c.device != null && !after.active(c.device)) {
@@ -470,10 +474,38 @@ final class DeviceService {
         return b == null ? JsonNull.INSTANCE : Js.prim(KeyFormat.text(b));
     }
 
+    /** What waits, with the identity: only so can the player tell the own request from one of somebody else. */
+    private static Js.Obj reset(Js.Obj o, Keyring.Reset r) {
+        return r == null ? o : o.put("due", r.due()).put("identity", KeyFormat.text(r.list().identity()));
+    }
+
+    /**
+     * The identity of an account if a login proves with this signature that it has it, else null. Not under the lock.
+     *
+     * @param challenge of that connection
+     */
+    byte[] identityOf(String uuid, byte[] challenge, String signature) {
+        Keyring k = read(uuid);
+        byte[] sig = KeyFormat.bytes(signature, KeyFormat.SIGNATURE, KeyFormat.SIGNATURE);
+        if (k.identity() == null || sig == null) {
+            return null;
+        }
+        byte[] identity = k.identity().list().identity();
+        byte[] proof = new KeyFormat.Bytes().id(uuid).add(identity).add(challenge).get();
+        return KeyFormat.signed(identity, "Login", proof, sig) ? identity : null;
+    }
+
+    /** Whether a connection showed more than a login: as a device, or with the identity that counts now. */
+    boolean proven(String uuid, Hub.Client c) {
+        Keyring k = ring(uuid);
+        return c.device != null || c.identity != null && k.identity() != null
+                && Arrays.equals(c.identity, k.identity().list().identity());
+    }
+
     /** What a client learns when it signs in. */
     JsonObject welcome(Hub.Client c) {
         Keyring k = ring(c.profile.uuid);
-        JsonElement reset = k.reset() == null ? JsonNull.INSTANCE : Js.obj().put("due", k.reset().due()).json();
+        JsonElement reset = k.reset() == null ? JsonNull.INSTANCE : reset(Js.obj(), k.reset()).json();
         return Js.obj().put("challenge", KeyFormat.text(c.challenge)).put("session", c.id).put("identity", identity(k))
                 .put("pending", pending(k)).put("reset", reset).put("recovery", k.recovery() != null).json();
     }
@@ -707,11 +739,16 @@ final class DeviceService {
      * By a device, or by whoever has the identity that counts now: that is worth more than a login, which is all it takes to
      * block every PC. So the right signature also counts when there were too many wrong ones.
      */
-    private void cancelReset(Hub.Request r) throws IOException {
-        Keyring before = read(r.me());
+    private Js.Obj cancelReset(Hub.Request r) {
         if (!r.body().has("sig")) {
-            signedIn(r);
-        } else {
+            signedIn(r); // at once: it must not take a place in the lane from somebody who has a proof
+        }
+        return later(r, () -> refuseReset(r));
+    }
+
+    private void refuseReset(Hub.Request r) throws IOException {
+        Keyring before = read(r.me());
+        if (r.body().has("sig")) {
             byte[] sig = signatureArg(r.body());
             byte[] identity = needed(before).identity().list().identity();
             byte[] proof = new KeyFormat.Bytes().id(r.me()).add(identity).add(r.client().challenge).get();
@@ -804,14 +841,15 @@ final class DeviceService {
     /** Regularly: a connection can stay open for more than a day. */
     void seenToday() {
         long today = today(System.currentTimeMillis());
-        rings.forEach((uuid, k) -> {
+        for (String uuid : hub.players()) {
+            Keyring k = ring(uuid);
             for (Hub.Client c : hub.sessions(uuid)) {
                 String device = c.device;
                 if (device != null && k.active(device) && k.devices().get(device).lastActive() < today && !lanes.containsKey(uuid)) {
                     quietly(uuid, () -> active(uuid, device));
                 }
             }
-        });
+        }
     }
 
     /**
@@ -1003,11 +1041,12 @@ final class DeviceService {
         return later(r, () -> {
             long now = System.currentTimeMillis();
             List<Persistence.Issued> issued = hub.store.claim(devices, now, now - packageMs);
+            Map<String, JsonObject> packages = new LinkedHashMap<>();
+            issued.stream().filter(i -> i.data() != null).forEach(i -> packages.put(i.device(), Js.obj().put("device", i.device())
+                    .put("data", KeyFormat.text(i.data())).put("lastResort", i.lastResort()).json()));
             synchronized (hub) {
-                List<String> still = active(seen(r.me(), player));
-                List<Persistence.Issued> given = issued.stream().filter(i -> i.data() != null && still.contains(i.device())).toList();
-                answer(r, r.ok().put("packages", Js.array(given, i -> Js.obj().put("device", i.device())
-                        .put("data", KeyFormat.text(i.data())).put("lastResort", i.lastResort()).json())));
+                packages.keySet().retainAll(active(seen(r.me(), player))); // one may have gone meanwhile
+                answer(r, r.ok().put("packages", Js.array(List.copyOf(packages.values()), x -> x)));
                 for (Persistence.Issued i : issued) {
                     if (i.left() < PACKAGES_LOW) {
                         hub.sessions(player).stream().filter(c -> i.device().equals(c.device)).forEach(c -> c.conn.send(low(i.left())));

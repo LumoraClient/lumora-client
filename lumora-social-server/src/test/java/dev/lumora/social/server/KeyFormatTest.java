@@ -109,9 +109,11 @@ class KeyFormatTest {
             checkProof(c, bytes(c, "key"), new KeyFormat.Bytes().id(Js.str(c, "account", "")).id(Js.str(c, "device", ""))
                     .add(bytes(c, "challenge")).get());
         }
-        for (JsonObject c : all(proofs, "resetCancel")) {
-            checkProof(c, bytes(c, "key"), new KeyFormat.Bytes().id(Js.str(c, "account", "")).add(bytes(c, "key"))
-                    .add(bytes(c, "challenge")).get());
+        for (String kind : List.of("resetCancel", "login")) {
+            for (JsonObject c : all(proofs, kind)) {
+                checkProof(c, bytes(c, "key"), new KeyFormat.Bytes().id(Js.str(c, "account", "")).add(bytes(c, "key"))
+                        .add(bytes(c, "challenge")).get());
+            }
         }
         JsonObject r = Js.obj(cases, "recovery");
         JsonObject c = Js.obj(r, "proof");
