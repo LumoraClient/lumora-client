@@ -79,7 +79,10 @@ jobs:
           ./gradlew :lumora-social-server:test --tests '*E2eeTalk*' "-Dlumora.talk=$PWD/launcher-tauri/src-tauri/target/debug/examples/talk" \
             --configure-on-demand --no-daemon --stacktrace
           # skipped is not proven
-          grep -L '<skipped' lumora-social-server/build/test-results/test/TEST-*E2eeTalk*.xml | wc -l | grep -qx 2
+          for name in E2eeTalkTest E2eeTalkPgTest; do
+            grep -m1 '<testsuite ' "lumora-social-server/build/test-results/test/TEST-dev.lumora.social.server.$name.xml" | tee suite.txt
+            grep -q ' tests="[1-9][0-9]*" skipped="0" failures="0" errors="0"' suite.txt
+          done
       - uses: actions/upload-artifact@v4
         with:
           name: lumora-e2ee-test-linux
