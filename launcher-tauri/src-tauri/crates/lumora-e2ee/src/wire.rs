@@ -31,11 +31,20 @@ pub(crate) fn hash(label: &str, content: &[u8]) -> [u8; 32] {
     Sha256::digest(labeled(label, content)).into()
 }
 
-/// Checks a signature with one of our labels, strictly: one key and one content have no second valid signature.
+/// Checks a signature with one of our labels, strictly: nobody can make a second valid one out of it, and Java accepts
+/// exactly the same ones.
 pub fn verify_signature(key: &PublicKey, label: &str, content: &[u8], signature: &[u8]) -> Result<()> {
+    if !canonical(key) || !signature.first_chunk().is_some_and(canonical) {
+        return Err(Error::Invalid);
+    }
     let key = VerifyingKey::from_bytes(key).map_err(|_| Error::Invalid)?;
     let signature = Signature::from_slice(signature).map_err(|_| Error::Invalid)?;
     key.verify_strict(&labeled(label, content), &signature).map_err(|_| Error::Invalid)
+}
+
+/// The coordinate in these bytes is smaller than the prime 2^255 - 19; the top bit is a sign.
+fn canonical(point: &[u8; 32]) -> bool {
+    point[31] & 0x7f != 0x7f || point[1..31].iter().any(|byte| *byte != 0xff) || point[0] < 0xed
 }
 
 pub fn device_id(key: &PublicKey) -> DeviceId {

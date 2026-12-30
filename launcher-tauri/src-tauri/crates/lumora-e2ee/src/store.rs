@@ -161,7 +161,7 @@ impl Store {
     }
 }
 
-fn signer(db: &Connection, device: &DeviceInfo) -> Result<SignatureKeyPair> {
+pub(crate) fn signer(db: &Connection, device: &DeviceInfo) -> Result<SignatureKeyPair> {
     SignatureKeyPair::read(&SqliteStorageProvider::<Json, _>::new(db), &device.public, SUITE.signature_algorithm())
         .filter(|signer| signer.public() == device.public)
         .ok_or(Error::Corrupt)
@@ -171,17 +171,9 @@ fn package(db: &Connection, crypto: &RustCrypto, device: &DeviceInfo, now: u64, 
     let signer = signer(db, device)?;
     let seconds = now / 1000;
     let expires = seconds + LIFETIME;
-    // only what we use: anything else in a group is refused
-    let capabilities = Capabilities::new(
-        Some(&[ProtocolVersion::Mls10]),
-        Some(&[SUITE]),
-        Some(&[ExtensionType::LastResort]),
-        None,
-        Some(&[CredentialType::Basic]),
-    );
     let mut builder = KeyPackage::builder()
         .key_package_lifetime(Lifetime::init(seconds.saturating_sub(MARGIN), expires))
-        .leaf_node_capabilities(capabilities);
+        .leaf_node_capabilities(capabilities());
     if last_resort {
         builder = builder.mark_as_last_resort();
     }
@@ -203,10 +195,21 @@ fn package(db: &Connection, crypto: &RustCrypto, device: &DeviceInfo, now: u64, 
     Ok(bytes)
 }
 
+/// Only what we use: anything else in a group is refused.
+pub(crate) fn capabilities() -> Capabilities {
+    Capabilities::new(
+        Some(&[ProtocolVersion::Mls10]),
+        Some(&[SUITE]),
+        Some(&[ExtensionType::LastResort]),
+        None,
+        Some(&[CredentialType::Basic]),
+    )
+}
+
 /// The storage of OpenMLS inside our transaction.
-struct Provider<'a> {
-    crypto: &'a RustCrypto,
-    storage: SqliteStorageProvider<Json, &'a Connection>,
+pub(crate) struct Provider<'a> {
+    pub crypto: &'a RustCrypto,
+    pub storage: SqliteStorageProvider<Json, &'a Connection>,
 }
 
 impl<'a> OpenMlsProvider for Provider<'a> {
@@ -229,7 +232,7 @@ impl<'a> OpenMlsProvider for Provider<'a> {
 
 /// OpenMLS needs a format that describes itself.
 #[derive(Default)]
-struct Json;
+pub(crate) struct Json;
 
 impl Codec for Json {
     type Error = serde_json::Error;

@@ -60,3 +60,30 @@ fn input() -> ManuallyDrop<File> {
         ManuallyDrop::new(unsafe { File::from_raw_fd(std::io::stdin().as_raw_fd()) })
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use base64::prelude::{Engine, BASE64_STANDARD};
+
+    #[test]
+    fn only_the_agreed_bytes_are_keys() {
+        let all: serde_json::Value = serde_json::from_str(include_str!("../../../../../docs/social-e2ee/cases.json")).unwrap();
+        let case = |name: &str| BASE64_STANDARD.decode(all["gameKeys"][name].as_str().unwrap()).unwrap();
+        let bytes = case("stdin");
+        let keys = parse(&bytes).ok().unwrap();
+        let account: String = keys.account.iter().map(|byte| format!("{byte:02x}")).collect();
+        assert_eq!(account, all["gameKeys"]["account"].as_str().unwrap());
+        assert!(keys.game.as_slice() == case("game") && keys.trust.as_slice() == case("trust"));
+
+        for n in 0..bytes.len() {
+            assert_eq!(parse(&bytes[..n]).err(), Some(Error::Unavailable));
+        }
+        assert_eq!(parse(&[bytes.as_slice(), &[0]].concat()).err(), Some(Error::Unavailable));
+        for i in 0..5 {
+            let mut other = bytes.clone();
+            other[i] ^= 1;
+            assert_eq!(parse(&other).err(), Some(Error::Unavailable));
+        }
+    }
+}

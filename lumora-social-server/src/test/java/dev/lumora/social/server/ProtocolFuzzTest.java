@@ -107,7 +107,22 @@ class ProtocolFuzzTest {
             "{'op':'privacy.set','key':'online','level':'friends_of_friends'}",
             "{'op':'privacy.exception','uuid':'$mate','key':'server','allow':false}",
             "{'op':'privacy.reset'}",
-            "{'op':'report','uuid':'$mate','reason':'spam','text':'Zu viel'}");
+            "{'op':'report','uuid':'$mate','reason':'spam','text':'Zu viel'}",
+            "{'op':'device.hello','device':'$device','sig':'$hello'}",
+            "{'op':'device.all'}",
+            "{'op':'device.register','pc':'$newpc','name':'Neuer PC','identity':'$identity','nonce':'$random','devices':$proofs}",
+            "{'op':'device.list','list':'$list','sig':'$sigList'}",
+            "{'op':'device.reject','pc':'$newpc'}",
+            "{'op':'device.revoke','pc':'$oldpc'}",
+            "{'op':'device.rename','pc':'$pc','name':'Rechner'}",
+            "{'op':'identity.create','list':'$reset','sig':'$sigReset','name':'PC','devices':$proofs}",
+            "{'op':'identity.get','uuid':'$mate'}",
+            "{'op':'identity.reset','list':'$reset','sig':'$sigReset','name':'PC','devices':$proofs}",
+            "{'op':'identity.reset.cancel','sig':'$cancel'}",
+            "{'op':'recovery.put','data':'$backup','sig':'$sigBackup'}",
+            "{'op':'recovery.get'}",
+            "{'op':'keys.publish','packages':['$package'],'lastResort':null}",
+            "{'op':'keys.claim','uuid':'$mate'}");
 
     @TempDir
     Path data;
@@ -133,13 +148,48 @@ class ProtocolFuzzTest {
         volatile long message;
         volatile long folder;
         int nonces;
+        final TestPc pc;
+        /** Values of the keys, right for this connection. */
+        final Map<String, String> keys = new TreeMap<>();
 
         Attacker(int n) throws IOException {
             self = attacker(n);
             random = new Random(SEED * 1000 + n);
+            pc = new TestPc(self.uuid, "PC");
+            TestPc old = new TestPc(self.uuid, "Alt");
+            try (TestPlayer t = TestPlayer.login(server.port(), self)) {
+                pc.create(t);
+                old.register(t);
+                pc.publish(t, pc.list.with(old.devices(1)));
+            }
             wire = WireClient.open(server.port(), this::told);
             open.add(wire);
-            wire.login(self, "game", TestPlayer.CAPS);
+            signKeys(old, E2ee.b64(Js.str(Js.obj(wire.login(self, "game", TestPlayer.CAPS), "e2ee"), "challenge", "")));
+        }
+
+        private void signKeys(TestPc old, byte[] challenge) {
+            TestPc fresh = new TestPc(self.uuid, "Neu");
+            keys.put("$oldpc", old.id);
+            keys.put("$newpc", fresh.id);
+            keys.put("$pc", pc.id);
+            keys.put("$device", pc.device(E2ee.GAME));
+            keys.put("$hello", E2ee.b64(pc.game.sign("DeviceHello", E2ee.hello(self.uuid, pc.device(E2ee.GAME), challenge))));
+            keys.put("$identity", E2ee.b64(pc.pinned));
+            keys.put("$random", E2ee.b64(E2ee.random(32)));
+            keys.put("$proofs", fresh.proofs(challenge).toString());
+            JsonObject list = TestPc.signed("device.list", pc.list.next(2, pc.list.devices()), pc.identity);
+            keys.put("$list", Js.str(list, "list", ""));
+            keys.put("$sigList", Js.str(list, "sig", ""));
+            E2ee.Key next = E2ee.Key.create();
+            JsonObject reset = TestPc.signed("identity.reset", new E2ee.DeviceList(self.uuid, 2, next.pub, 1, 1,
+                    List.of(fresh.devices(1))), next);
+            keys.put("$reset", Js.str(reset, "list", ""));
+            keys.put("$sigReset", Js.str(reset, "sig", ""));
+            keys.put("$cancel", E2ee.b64(pc.identity.sign("ResetCancel", E2ee.resetCancel(self.uuid, pc.pinned, challenge))));
+            byte[] blob = E2ee.seal(E2ee.random(32), self.uuid, 1, pc.identity, E2ee.random(16), E2ee.random(24));
+            JsonObject backup = pc.backup(blob, challenge);
+            keys.put("$backup", Js.str(backup, "data", ""));
+            keys.put("$sigBackup", Js.str(backup, "sig", ""));
         }
 
         private void told(JsonObject o) {
@@ -154,6 +204,12 @@ class ProtocolFuzzTest {
         }
 
         String fill(String request, Stranger stranger) {
+            for (Map.Entry<String, String> k : keys.entrySet()) {
+                request = request.replace(k.getKey(), k.getValue());
+            }
+            if (request.contains("$package")) {
+                request = request.replace("$package", E2ee.b64(MlsPackage.create(self.uuid, pc.game, false)));
+            }
             return request.replace('\'', '"').replace("$mate", mate.self.uuid).replace("$victim", stranger.uuid).replace("$group", group)
                     .replace("$role", role).replace("$dm", Conv.dm(self.uuid, mate.self.uuid)).replace("$message", Long.toString(message))
                     .replace("$folder", Long.toString(folder)).replace("$nonce", "f" + ++nonces);
@@ -232,7 +288,7 @@ class ProtocolFuzzTest {
         start(() -> new FileStore(data));
         TreeSet<String> ops = new TreeSet<>();
         for (String r : REQUESTS) {
-            ops.add(Js.str(Js.object(r.replace('\'', '"').replaceAll("\\$(message|folder)", "1")), "op", ""));
+            ops.add(Js.str(Js.object(r.replace('\'', '"').replaceAll("\\$(message|folder|proofs)", "1")), "op", ""));
         }
         assertEquals(new TreeSet<>(server.ops()), ops, "add new operations to REQUESTS");
     }
@@ -394,6 +450,8 @@ class ProtocolFuzzTest {
                 parts.put(part, String.join("\n", items));
             }
             parts.put("settings", String.valueOf(welcome.get("settings")));
+            JsonObject keys = Js.obj(welcome, "e2ee"); // without what is only of this connection or ends by itself
+            parts.put("keys", keys.get("identity") + " " + keys.get("reset") + " " + keys.get("recovery"));
         }
         return parts;
     }

@@ -13,6 +13,9 @@ dependencies {
     // real PostgreSQL in the tests (binaries from Maven Central, started in a temporary folder)
     testImplementation("io.zonky.test:embedded-postgres:2.1.0")
     testImplementation(enforcedPlatform("io.zonky.test.postgres:embedded-postgres-binaries-bom:17.5.0"))
+    // a second opinion on the formats of the end-to-end encryption; the server itself needs neither
+    testImplementation("org.bouncycastle:bcprov-jdk18on:1.87")
+    testImplementation("org.bouncycastle:bcmls-jdk18on:1.87")
 
     testImplementation(platform(libs.junit.bom))
     testImplementation(libs.junit.jupiter)
@@ -23,11 +26,17 @@ tasks.withType<JavaCompile>().configureEach {
     options.release.set(21)
 }
 
-// -Dlumora.load=1000: LoadTest with that many connections; -Dlumora.seed=...: the same random choices as in an earlier run
+// -Dlumora.load=1000: LoadTest with that many connections; -Dlumora.seed=...: the same random choices as in an earlier run;
+// -Dlumora.java=21: on the Java that packaging/server/install.sh sets up, instead of the one of the build
 tasks.test {
+    providers.systemProperty("lumora.java").orNull?.let { version ->
+        javaLauncher.set(javaToolchains.launcherFor { languageVersion.set(JavaLanguageVersion.of(version)) })
+    }
     for (name in listOf("lumora.load", "lumora.seed")) {
         providers.systemProperty(name).orNull?.let { systemProperty(name, it) }
     }
+    // the values shared with the Rust library (E2eeCases)
+    inputs.file(rootProject.file("docs/social-e2ee/cases.json")).withPathSensitivity(PathSensitivity.RELATIVE)
     // the measurements are what a run with a chosen size is for
     testLogging.showStandardStreams = providers.systemProperty("lumora.load").isPresent
 }

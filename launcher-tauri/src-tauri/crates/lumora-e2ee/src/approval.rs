@@ -42,6 +42,12 @@ impl ApprovalRequest {
         }))
     }
 
+    #[cfg(test)]
+    pub(crate) fn with_nonce(mut self, nonce: [u8; 32]) -> Self {
+        self.0.nonce = nonce;
+        self
+    }
+
     /// For `device.register`. One that the server sends back is never used.
     pub fn nonce(&self) -> &[u8; 32] {
         &self.0.nonce
@@ -141,7 +147,7 @@ impl Joining {
 }
 
 /// Small letters, dashes and spaces do not matter, O is 0, I and L are 1.
-fn matches(typed: &str, code: &str) -> bool {
+pub(crate) fn matches(typed: &str, code: &str) -> bool {
     match (normal(typed), normal(code)) {
         (Some(typed), Some(code)) => bool::from(typed.as_slice().ct_eq(code.as_slice())),
         _ => false,
