@@ -8,11 +8,13 @@ use regex::Regex;
 /// Protocol version; a server rejects clients with another major version.
 pub const PROTOCOL: u32 = 1;
 /// What this client understands beyond the first version of the protocol (`hello.caps`).
-pub const CAPS: &[&str] = &["account", PRIVACY, FRIEND_META, STATUS, REPORT];
+pub const CAPS: &[&str] = &["account", PRIVACY, FRIEND_META, STATUS, REPORT, KEYS];
 pub const PRIVACY: &str = "privacy";
 pub const FRIEND_META: &str = "friend.meta";
 pub const STATUS: &str = "status";
 pub const REPORT: &str = "report";
+/// Devices and keys; only said where this computer can store keys safely.
+pub const KEYS: &str = "e2ee.keys";
 /// The highest limits a server may set; texts it sends are cut there, whatever its limits are.
 pub const MESSAGE_CAP: usize = 4000;
 pub const GROUP_NAME_CAP: usize = 64;

@@ -10,8 +10,9 @@
    gradlew.bat clean build
    cd launcher-tauri && npm ci && npm run check && cd src-tauri && cargo test
    ```
-4. Release bauen (Windows; braucht Node.js, Rust und `npm ci` in `launcher-tauri`):
+4. Release bauen (Windows; braucht Node.js, Rust, Perl und `npm ci` in `launcher-tauri`, siehe `docs/BUILD.md`):
    ```bat
+   node launcher-tauri/scripts/builds.mjs natives
    gradlew.bat :launcher:releaseDist
    ```
    Baut auch das Setup neu und signiert `SHA256SUMS.txt`, wenn der Release-Schlüssel auf dem Rechner liegt.

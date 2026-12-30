@@ -34,7 +34,7 @@ pub(super) fn explain(e: Error) -> Failure {
     }
 }
 
-async fn ask(app: &AppHandle, client: &Client, what: Own) -> Result<Option<String>> {
+pub(super) async fn ask(app: &AppHandle, client: &Client, what: Own<'_>) -> Result<Option<String>> {
     crate::builds::own_account(app, client.uuid(), what).await?.map_err(explain)
 }
 

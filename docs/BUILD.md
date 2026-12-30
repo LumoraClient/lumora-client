@@ -8,6 +8,7 @@
 | Gradle | nicht nötig | Der Wrapper (`gradlew`/`gradlew.bat`) lädt Gradle 9.7.1 und prüft die SHA-256-Summe. |
 | Rust | stable (rustup, MSVC-Toolchain) | für den Launcher, dazu die Microsoft C++ Build Tools |
 | Node.js | LTS | für die Oberfläche des Launchers; einmal `npm ci` in `launcher-tauri` |
+| Perl | nur für die Verschlüsselung | Windows: Strawberry Perl, dazu `OPENSSL_SRC_PERL=C:/Strawberry/perl/bin/perl.exe`. Baut OpenSSL für die Schlüsseldatenbanken (Feature `cipher`), siehe unten. |
 | Internet | – | Beim ersten Build lädt Loom Minecraft 26.1.2 und Fabric (~200 MB in den Gradle-Cache) |
 
 ## Befehle (Windows, PowerShell oder cmd)
@@ -41,6 +42,29 @@ Baut das Release nach `build\release\`: Setup, `LumoraClient.exe`, Social-Server
 Selbst-Update herunterlädt und startet. So kommen bestehende Spieler ohne eigenes Zutun auf den neuen Launcher.
 
 Linux/macOS: dieselben Befehle mit `./gradlew`. Das Setup entsteht nur unter Windows, das Disk-Image nur unter macOS.
+
+### Ohne Perl
+
+```bat
+cd launcher-tauri\src-tauri
+cargo check -p lumora-launcher -p lumora-builds --no-default-features
+cd ..
+npm run tauri dev -- -- --no-default-features
+```
+Ohne das Feature `cipher` läuft der Launcher, „Geräte und Schlüssel“ ist dann nicht verfügbar. Das geht nur im Entwicklungsprofil: Ein Release ohne `cipher`
+bricht mit `compile_error!` ab. `releaseDist` und `:launcher:setup` brauchen deshalb Perl auf dem Rechner, der sie baut.
+
+### Bibliothek für das Spiel
+
+`lumora-e2ee-windows-x64.dll` und `lumora-e2ee-macos.dylib` baut GitHub (`.github/workflows/e2ee.yml`, aufgerufen von `build.yml` und `macos.yml`). Für ein Setup oder
+einen Build auf dem eigenen Rechner:
+
+```bash
+node launcher-tauri/scripts/builds.mjs natives   # lädt sie aus dem grünen Lauf genau dieses Commits (braucht gh)
+gradlew :launcher:stageBundled
+```
+`natives` prüft die `SHA256SUMS.txt` und legt beide nach `launcher-tauri/build/native`. Fehlen sie, warnt `stageBundled` nur, Setup, `publish` und `promote`
+brechen ab.
 
 ## macOS (in Arbeit)
 
@@ -125,4 +149,6 @@ an. Ein Bild namens „lumora“ unter *Rich Presence → Art Assets* der Discor
 | `Unsupported class file major version 69` / Toolchain nicht gefunden | JDK 25 installieren oder `org.gradle.java.installations.paths` setzen |
 | `Could not resolve com.mojang:minecraft:26.1.2` | keine Internetverbindung beim ersten Build |
 | `The Lumora jars are missing` | zuerst `gradlew.bat :launcher:stageBundled` ausführen |
+| `A release needs the feature cipher` | nicht mit `--no-default-features` bauen, Perl installieren |
+| `every build needs the encryption library` | `builds.mjs natives`, dann `:launcher:stageBundled` |
 | `companion mod jar was not built` | `:client-mc26.1.2:jar` fehlgeschlagen, Ausgabe davor prüfen |

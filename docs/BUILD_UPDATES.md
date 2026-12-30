@@ -67,13 +67,16 @@ Je Build ein unveränderliches Dokument, Schema-Version `1`:
   "files": [
     { "path": "lumora-loader.jar", "sha256": "…", "size": 123, "type": "loader" },
     { "path": "lumora-client-mc26.3.jar", "sha256": "…", "size": 123, "type": "client", "minecraft": ["26.3"] },
-    { "path": "lumora-client-mc26.3-fabric.jar", "sha256": "…", "size": 123, "type": "client", "minecraft": ["26.3"], "loader": "fabric" }
+    { "path": "lumora-client-mc26.3-fabric.jar", "sha256": "…", "size": 123, "type": "client", "minecraft": ["26.3"], "loader": "fabric" },
+    { "path": "lumora-e2ee-windows-x64.dll", "sha256": "…", "size": 123, "type": "native", "platform": "windows-x64" }
   ]
 }
 ```
 
 - **Nur Nötiges laden:** `minecraft` und `loader` sagen, wofür eine Datei gebraucht wird. Statt 152 MB lädt ein Spieler
   den Loader und die JARs seiner Versionen. Fehlt später eine Version, lädt der Launcher sie vor dem Start nach.
+- **`platform`** (`windows-x64`, `macos`): Die Datei ist nur für dieses System, andere laden sie nicht. Es steht im signierten Manifest. Ältere Launcher
+  überlesen das Feld.
 - **Signatur:** Ed25519 über die exakten Bytes. Zwei Schlüssel: Production nimmt nur den vorhandenen Release-Schlüssel an, der
   nie in die CI kommt. Snapshot hat einen eigenen. Wer die CI übernimmt, kann damit keinen Production-Build ausgeben.
 - **Prüfungen:** Kanal und Build-ID müssen zur Anfrage passen, Pfade bestehen nur aus einfachen Namen, doppelte Pfade, falsche
@@ -219,10 +222,13 @@ liegt neben den Signaturschlüsseln in `~/.lumora-signing/release-admin.token`.
 ## Einen Build veröffentlichen
 
 ```bash
+node launcher-tauri/scripts/builds.mjs natives
 gradlew :launcher:stageBundled
 node launcher-tauri/scripts/builds.mjs publish --channel production --notes notes.md --token-file <admin-token>
 node launcher-tauri/scripts/builds.mjs status production/0.3.4 active --token-file <admin-token>
 ```
+
+`natives` holt die Bibliothek für die Verschlüsselung aus dem grünen Lauf dieses Commits auf GitHub. Ohne sie für jedes System gibt es keinen Build.
 
 Aus einem getesteten Snapshot: `builds.mjs promote <build-id> --notes notes.md`. Fehlerhafter Build: `builds.mjs texts
 production/0.3.4 --bug "…"`, dann `status production/0.3.4 withdrawn` oder `blocked`. Ein Setup und ein GitHub-Release braucht es nur,
