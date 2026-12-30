@@ -59,20 +59,64 @@ fn what_was_stored_is_there_again() {
     assert_eq!(store.package_count().unwrap(), 53);
 }
 
+fn private_parts(path: &Path) -> i64 {
+    open(path).unwrap().query_row("SELECT count(*) FROM openmls_key_packages", [], |row| row.get(0)).unwrap()
+}
+
 #[test]
 fn packages_go_when_they_expire() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("game.db");
     let mut store = Store::create(&path, &db_key(), &ALICE).unwrap();
-    store.key_packages(2).unwrap();
-    store.last_resort().unwrap();
-    assert_eq!(store.drop_expired(now_ms() + 29 * DAY), Ok(0));
-    assert_eq!(store.drop_expired(now_ms() + 31 * DAY), Ok(3));
-    assert_eq!(store.package_count(), Ok(0));
+    store.key_packages(3).unwrap();
+    drop(store);
+    open(&path).unwrap().execute("UPDATE lumora_packages SET expires = ?1 WHERE rowid <= 2", [now_ms() as i64 - 1]).unwrap();
+    let mut store = Store::open(&path, &db_key(), &ALICE).unwrap();
+    assert_eq!(store.package_count(), Ok(1));
+    assert_eq!(store.drop_expired(now_ms()), Ok(2));
+    assert_eq!(store.package_count(), Ok(1));
     assert_eq!(store.drop_expired(u64::MAX), Err(Error::Invalid));
     drop(store);
-    let left: i64 = open(&path).unwrap().query_row("SELECT count(*) FROM openmls_key_packages", [], |row| row.get(0)).unwrap();
-    assert_eq!(left, 0);
+    assert_eq!(private_parts(&path), 1);
+}
+
+#[test]
+fn a_clock_far_ahead_deletes_nothing_the_server_still_has() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("game.db");
+    let mut store = Store::create(&path, &db_key(), &ALICE).unwrap();
+    let now = now_ms();
+    store.key_packages(2).unwrap();
+    store.last_resort().unwrap();
+    assert_eq!(store.drop_expired(now + 29 * DAY), Ok(0));
+    // wrong for a while, then right again
+    assert_eq!(store.drop_expired(now + 100 * DAY), Ok(0));
+    assert_eq!(store.drop_expired(now + 129 * DAY), Ok(0));
+    assert_eq!(store.drop_expired(now), Ok(0));
+    assert_eq!(store.package_count(), Ok(2));
+    // really away for so long: 30 days later at the latest
+    assert_eq!(store.drop_expired(now + 40 * DAY), Ok(0));
+    assert_eq!(store.drop_expired(now + 69 * DAY), Ok(0));
+    assert_eq!(store.drop_expired(now + 70 * DAY), Ok(3));
+    drop(store);
+    assert_eq!(private_parts(&path), 0);
+}
+
+/// Everyone who may have a package can read its times.
+#[test]
+fn packages_do_not_say_when_they_were_made() {
+    use openmls::prelude::{tls_codec::DeserializeBytes, KeyPackageIn, ProtocolVersion};
+    let dir = tempfile::tempdir().unwrap();
+    let mut store = Store::create(&dir.path().join("game.db"), &db_key(), &ALICE).unwrap();
+    let mut packages = store.key_packages(2).unwrap();
+    packages.push(store.last_resort().unwrap());
+    let crypto = openmls_rust_crypto::RustCrypto::default();
+    let day = DAY / 1000;
+    for bytes in packages {
+        let package = KeyPackageIn::tls_deserialize_exact_bytes(&bytes).unwrap().validate(&crypto, ProtocolVersion::Mls10).unwrap();
+        let (from, until) = (package.life_time().not_before(), package.life_time().not_after());
+        assert_eq!((from % day, until % day, until - from), (0, 0, 31 * day));
+    }
 }
 
 #[test]
@@ -92,8 +136,7 @@ fn a_new_emergency_package_every_week() {
     // the clock was wrong when it was made
     assert_ne!(made(1), second);
     // the older ones can still be used
-    let left: i64 = open(&path).unwrap().query_row("SELECT count(*) FROM openmls_key_packages", [], |row| row.get(0)).unwrap();
-    assert_eq!(left, 3);
+    assert_eq!(private_parts(&path), 3);
 }
 
 #[test]

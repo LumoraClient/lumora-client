@@ -161,3 +161,72 @@ fn launcher_and_game_share_it() {
     let trust = Trust::open(&path, &db_key(), &ALICE).unwrap();
     assert!((1..41).chain(101..141).all(|n: u8| trust.state(&[n; 16]).unwrap().is_some()));
 }
+
+/// A server that was taken over for some minutes shows another identity; nobody accepts it.
+#[test]
+fn a_false_identity_does_not_burn_the_real_one() {
+    let (_dir, mut trust) = setup();
+    let number = trust.safety_number(&BOB).unwrap();
+    trust.set_verified(&BOB, &number).unwrap();
+    let real = |number, devices: &[u8]| data(BOB, &identity(2), 1, number, devices);
+    let foreign = data(BOB, &identity(7), 2, 1, &[7]);
+    assert_eq!(trust.check(&BOB, &foreign), Ok(CHANGED_VERIFIED));
+
+    // the real one again: nothing is decided, and it is still protected against older lists
+    assert_eq!(trust.check(&BOB, &real(5, &[2])), Ok(Verdict::Back));
+    assert_eq!(trust.check(&BOB, &real(4, &[2])), Ok(Verdict::Rollback));
+    assert_eq!(trust.check(&BOB, &real(5, &[3])), Ok(Verdict::Rollback));
+    assert_eq!(trust.check(&BOB, &real(6, &[2, 3])), Ok(Verdict::Back));
+    assert_eq!(trust.check(&BOB, &real(5, &[2])), Ok(Verdict::Rollback));
+    assert_eq!(trust.check(&BOB, &foreign), Ok(CHANGED_VERIFIED));
+    assert_eq!(trust.check(&BOB, &real(6, &[2, 3])), Ok(Verdict::Back));
+    let state = trust.state(&BOB).unwrap().unwrap();
+    assert!(state.unaccepted && state.was_verified && !state.verified);
+    assert_eq!(trust.list(&BOB), Err(Error::NotTrusted));
+
+    trust.keep(&BOB).unwrap();
+    let state = trust.state(&BOB).unwrap().unwrap();
+    assert!(state.verified && !state.unaccepted && !state.was_verified);
+    assert_eq!((state.identity, state.number), (identity(2).public(), 6));
+    assert_eq!(trust.safety_number(&BOB).unwrap(), number);
+    // the device that came in between is told once
+    assert_eq!(trust.check(&BOB, &real(6, &[2, 3])), Ok(Verdict::NewDevices));
+    assert_eq!(trust.check(&BOB, &real(6, &[2, 3])), Ok(Verdict::Same));
+    // the refused one never comes back
+    assert_eq!(trust.check(&BOB, &data(BOB, &identity(7), 9, 9, &[7])), Ok(Verdict::Rollback));
+    assert_eq!(trust.keep(&BOB), Err(Error::Invalid));
+    assert_eq!(trust.keep(&[7; 16]), Err(Error::Invalid));
+}
+
+#[test]
+fn the_new_identity_can_still_be_accepted() {
+    let (_dir, mut trust) = setup();
+    let (old, new) = (data(BOB, &identity(2), 1, 6, &[2, 3]), data(BOB, &identity(7), 2, 1, &[7]));
+    trust.check(&BOB, &new).unwrap();
+    assert_eq!(trust.check(&BOB, &old), Ok(Verdict::Back));
+    trust.accept(&BOB).unwrap();
+    assert_eq!(trust.check(&BOB, &new), Ok(Verdict::Same));
+    assert_eq!(trust.check(&BOB, &old), Ok(Verdict::Rollback));
+}
+
+#[test]
+fn the_own_identity_survives_a_false_one_too() {
+    let (_dir, mut trust) = setup();
+    let (own, number) = (data(ALICE, &identity(1), 1, 1, &[1]), trust.safety_number(&BOB).unwrap());
+    // two of them, one after the other
+    assert_eq!(trust.check(&ALICE, &data(ALICE, &identity(7), 2, 1, &[7])), Ok(CHANGED));
+    assert_eq!(trust.check(&ALICE, &data(ALICE, &identity(8), 2, 1, &[8])), Ok(CHANGED));
+    assert_eq!(trust.safety_number(&BOB), Err(Error::NotTrusted));
+    // the list is there for whoever has its key
+    assert_eq!(trust.list(&ALICE), Err(Error::NotTrusted));
+    assert_eq!(trust.own_list(&identity(1)).unwrap().bytes(), own.list);
+    assert_eq!(trust.own_list(&identity(8)).unwrap().identity, identity(8).public());
+    assert_eq!(trust.own_list(&identity(7)), Err(Error::NotTrusted));
+    assert_eq!(trust.check(&ALICE, &own), Ok(Verdict::Back));
+    trust.keep(&ALICE).unwrap();
+    assert_eq!(trust.check(&ALICE, &own), Ok(Verdict::Same));
+    assert_eq!(trust.safety_number(&BOB).unwrap(), number);
+    for refused in [7, 8] {
+        assert_eq!(trust.check(&ALICE, &data(ALICE, &identity(refused), 3, 1, &[1])), Ok(Verdict::Rollback));
+    }
+}

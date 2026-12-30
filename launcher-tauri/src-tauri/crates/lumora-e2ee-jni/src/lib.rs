@@ -7,6 +7,7 @@ use std::collections::HashMap;
 use std::path::Path;
 use std::sync::atomic::{AtomicI64, Ordering};
 use std::sync::{Arc, LazyLock, Mutex, Once};
+use std::time::{Duration, Instant};
 
 use jni::errors::ErrorPolicy;
 use jni::objects::{JByteArray, JClass, JString};
@@ -19,10 +20,12 @@ use lumora_e2ee::{Account, Error, IdentityData, Store, Trust, Verdict, MAX_LIST,
 compile_error!("A release needs the feature `cipher`: without it no database can be opened");
 
 /// Changes with every function or format of `Native`.
-const ABI: jint = 1;
+const ABI: jint = 2;
 /// More IDs than a list has devices make no sense, a few old ones may be there.
 const MAX_BLOCKED: usize = 64 * 16;
 const MAX_PATH: usize = 4096;
+/// How long the game before this one may take to end.
+const PATIENCE: Duration = Duration::from_secs(10);
 
 struct Session {
     account: Account,
@@ -121,6 +124,17 @@ fn fixed<const N: usize>(env: &Env, array: &JByteArray) -> Result<[u8; N]> {
     bytes(env, array, N)?.try_into().map_err(|_| Error::Invalid.into())
 }
 
+/// Tries again while another process has the database: the keys can be read only once, so Java cannot.
+fn patient<T>(limit: Duration, mut open: impl FnMut() -> std::result::Result<T, Error>) -> std::result::Result<T, Error> {
+    let end = Instant::now() + limit;
+    loop {
+        match open() {
+            Err(Error::Locked) if Instant::now() < end => std::thread::sleep(Duration::from_millis(100)),
+            result => return result,
+        }
+    }
+}
+
 /// A panic message could contain anything and would go to the log of the game.
 fn silence() {
     static ONCE: Once = Once::new();
@@ -151,7 +165,7 @@ pub extern "system" fn Java_dev_lumora_social_e2ee_Native_open<'l>(mut env: EnvU
             return Err(Error::Invalid.into());
         }
         let keys = keys::read()?;
-        let store = Store::open(&dir.join("game.db"), &keys.game, &keys.account)?;
+        let store = patient(PATIENCE, || Store::open(&dir.join("game.db"), &keys.game, &keys.account))?;
         let trust = Trust::open(&dir.join("trust.db"), &keys.trust, &keys.account)?;
         let handle = NEXT.fetch_add(1, Ordering::Relaxed);
         let session = Session { account: keys.account, store, trust, shown: HashMap::new() };
@@ -291,6 +305,7 @@ pub extern "system" fn Java_dev_lumora_social_e2ee_Native_trustCheck<'l>(
             Verdict::Changed { was_verified: false } => 3,
             Verdict::Changed { was_verified: true } => 4,
             Verdict::Rollback => 5,
+            Verdict::Back => 6,
         })
     })
     .resolve::<Throw>()
@@ -311,6 +326,26 @@ pub extern "system" fn Java_dev_lumora_social_e2ee_Native_trustAccept<'l>(
                 return Err(Error::NotTrusted.into());
             }
             Ok(session.trust.accept(&uuid)?)
+        })
+    })
+    .resolve::<Throw>()
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_dev_lumora_social_e2ee_Native_trustKeep<'l>(
+    mut env: EnvUnowned<'l>,
+    _class: JClass<'l>,
+    handle: jlong,
+    uuid: JByteArray<'l>,
+) {
+    env.with_env(|env| -> Result<()> {
+        let uuid = fixed(env, &uuid)?;
+        with(handle, |session| {
+            // like trustAccept
+            if uuid == session.account {
+                return Err(Error::NotTrusted.into());
+            }
+            Ok(session.trust.keep(&uuid)?)
         })
     })
     .resolve::<Throw>()
@@ -378,4 +413,26 @@ pub extern "system" fn Java_dev_lumora_social_e2ee_Native_safetyNumber<'l>(
 
 fn now_ms() -> u64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |time| time.as_millis() as u64)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn waits_only_for_another_process() {
+        let mut tries = 0;
+        let opened = patient(PATIENCE, || {
+            tries += 1;
+            if tries < 3 { Err(Error::Locked) } else { Ok(tries) }
+        });
+        assert_eq!(opened, Ok(3));
+        assert_eq!(patient(Duration::from_millis(250), || Err::<(), _>(Error::Locked)), Err(Error::Locked));
+        let mut tries = 0;
+        let broken = patient(PATIENCE, || {
+            tries += 1;
+            Err::<(), _>(Error::Corrupt)
+        });
+        assert_eq!((broken, tries), (Err(Error::Corrupt), 1));
+    }
 }
