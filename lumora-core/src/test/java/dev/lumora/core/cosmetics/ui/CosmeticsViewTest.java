@@ -66,11 +66,6 @@ class CosmeticsViewTest {
             }
 
             @Override
-            public int wheelSlots() {
-                return 6;
-            }
-
-            @Override
             public void openSettings() {
             }
         });
@@ -244,14 +239,40 @@ class CosmeticsViewTest {
         for (CosmeticSlot s : CosmeticSlot.values()) {
             assertTrue(clicked.contains(s.id()), "place not reachable: " + s);
         }
-        assertTrue(draw().contains("slot.emotes ›"), "emotes at the end of the places");
+        CosmeticSlot[] places = CosmeticSlot.values();
+        List<String> bottom = draw();
+        assertTrue(bottom.contains("slot." + places[places.length - 1].id()), "the last place at the end");
+        assertFalse(bottom.stream().anyMatch(t -> t.startsWith("slot.emotes")), "emotes have their own menu");
+    }
+
+    /** The animated names stand under their two headings, other lists have none. */
+    @Test
+    void nameTagsHaveHeadings() {
+        draw(); // the search field takes letters once it is there
+        "fx_".chars().forEach(ch -> view.charTyped((char) ch));
+        assertEquals(dev.lumora.core.cosmetics.NameFx.Effect.values().length, view.visible().size());
+        List<String> texts = draw();
+        assertTrue(texts.contains("names.effect") && !texts.contains("names.style"), "the effects come first");
+        for (int i = 0; i < 40; i++) {
+            view.mouseScrolled(250, 200, -1);
+            texts.addAll(draw());
+        }
+        assertTrue(texts.contains("names.style"));
+        assertTrue(texts.stream().anyMatch(t -> t.startsWith("item.fx_dec")), "the last card can be reached");
+        "\b\b\b".chars().forEach(ch -> view.keyPressed(dev.lumora.api.input.Keys.BACKSPACE, false, false));
+        "puppy".chars().forEach(ch -> view.charTyped((char) ch));
+        assertFalse(draw().stream().anyMatch(t -> t.startsWith("names.")));
     }
 
     @Test
-    void rightClickOnAPlaceTakesItOffAndThePreviewShowsTheName() {
+    void rightClickOnAPlaceTakesItOffAndThePreviewShowsTheName(@org.junit.jupiter.api.io.TempDir java.nio.file.Path dir) throws Exception {
+        for (String[] own : new String[][] {{"heart", "{\"symbol\": \"\u2665\"}"}, {"legend", "{\"title\": \"T\"}"}}) {
+            java.nio.file.Files.writeString(java.nio.file.Files.createDirectories(dir.resolve("cosmetics/" + own[0])).resolve("cosmetic.json"), own[1]);
+        }
+        registry.loadCustom(dir);
         cosmetics.equip(registry.cosmetic("sneakers"));
-        cosmetics.equip(registry.cosmetic("tag_heart"));
-        cosmetics.equip(registry.cosmetic("title_legend"));
+        cosmetics.equip(registry.cosmetic("custom:heart"));
+        cosmetics.equip(registry.cosmetic("custom:legend"));
         cosmetics.setPreview(cosmetics.state().equipped());
         List<String> texts = draw();
         assertTrue(texts.contains("\u2665") && texts.contains("T"), texts.toString());
@@ -263,6 +284,6 @@ class CosmeticsViewTest {
             view.mouseScrolled(40, 100, -1);
         }
         assertFalse(cosmetics.state().isEquipped("sneakers"));
-        assertEquals(Set.of("tag_heart", "title_legend"), cosmetics.previewSet(), "only what was clicked comes off");
+        assertEquals(Set.of("custom:heart", "custom:legend"), cosmetics.previewSet(), "only what was clicked comes off");
     }
 }

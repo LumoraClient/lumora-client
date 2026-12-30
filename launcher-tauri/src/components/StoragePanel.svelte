@@ -80,26 +80,28 @@
 </script>
 
 <div class="panel">
-  <div class="head">
-    <div class="title">{report && !busy ? t("storage.used", formatBytes(report.total)) : t("storage.calculating")}</div>
-    <div class="sub">
-      {report && report.diskTotal > 0 ? t("storage.disk_free", formatBytes(report.diskFree), formatBytes(report.diskTotal)) : " "}
+  <div class="top">
+    <div class="head">
+      <div class="title">{report && !busy ? t("storage.used", formatBytes(report.total)) : t("storage.calculating")}</div>
+      <div class="sub">
+        {report && report.diskTotal > 0 ? t("storage.disk_free", formatBytes(report.diskFree), formatBytes(report.diskTotal)) : " "}
+      </div>
     </div>
-  </div>
-  <div class="actions">
-    <div class="segmented">
-      <button class:on={sort === "standard"} onclick={() => (sort = "standard")}>{t("common.default")}</button>
-      <button class:on={sort === "size"} onclick={() => (sort = "size")}>{t("storage.sort.size")}</button>
-      <button class:on={sort === "name"} onclick={() => (sort = "name")}>{t("social.field.name")}</button>
+    <div class="actions">
+      <div class="segmented">
+        <button class:on={sort === "standard"} onclick={() => (sort = "standard")}>{t("common.default")}</button>
+        <button class:on={sort === "size"} onclick={() => (sort = "size")}>{t("storage.sort.size")}</button>
+        <button class:on={sort === "name"} onclick={() => (sort = "name")}>{t("social.field.name")}</button>
+      </div>
+      <button
+        class="with-icon"
+        disabled={busy || !report || report.unusedBytes <= 0}
+        title={report && report.unusedBytes > 0 ? t("storage.unused.tip", formatBytes(report.unusedBytes), report.unusedFiles) : t("storage.unused.nothing")}
+        onclick={clearUnused}><Icon kind="broom" size={15} />{t("storage.unused.button")}</button>
+      <button class="square" title={t("storage.recalculate")} aria-label={t("storage.recalculate")} disabled={busy} onclick={refresh}>
+        <Icon kind="refresh" size={15} />
+      </button>
     </div>
-    <button
-      class="with-icon"
-      disabled={busy || !report || report.unusedBytes <= 0}
-      title={report && report.unusedBytes > 0 ? t("storage.unused.tip", formatBytes(report.unusedBytes), report.unusedFiles) : t("storage.unused.nothing")}
-      onclick={clearUnused}><Icon kind="broom" size={15} />{t("storage.unused.button")}</button>
-    <button class="square" title={t("storage.recalculate")} aria-label={t("storage.recalculate")} disabled={busy} onclick={refresh}>
-      <Icon kind="refresh" size={15} />
-    </button>
   </div>
 
   <div class="bar stepped-1" role="img" aria-label={t("settings.storage.usage.title")} title={hover ? `${label(hover.kind)}: ${formatBytes(hover.bytes)}` : ""}>
@@ -153,6 +155,13 @@
     flex-direction: column;
     gap: 12px;
   }
+  .top {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px 16px;
+  }
   .title {
     font-size: 17px;
     font-weight: 700;
@@ -187,14 +196,14 @@
     height: 12px;
     overflow: hidden;
     border-radius: 6px;
-    background: var(--surface-2);
+    background: var(--opt-field);
   }
   :global(:root.pixel) .bar {
     border-radius: 0;
   }
   .seg {
     height: 100%;
-    border-right: 1px solid var(--surface);
+    border-right: 1px solid var(--opt-field);
   }
   .seg:last-child {
     border-right: none;
@@ -210,18 +219,17 @@
   }
   .row {
     display: flex;
-    align-items: flex-start;
+    align-items: center;
     gap: 12px;
     padding: 9px 0 9px 2px;
   }
   .row + .row {
-    border-top: 1px solid var(--border);
+    border-top: 1px solid var(--opt-line);
   }
   .dot {
     flex: none;
     width: 8px;
     height: 8px;
-    margin-top: 6px;
     border-radius: 3px;
   }
   :global(:root.pixel) .dot {

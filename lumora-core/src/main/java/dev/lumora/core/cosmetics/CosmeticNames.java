@@ -7,7 +7,7 @@ import java.util.UUID;
 import java.util.function.Function;
 
 /**
- * Draws the places "name tag" and "title": the symbol behind the name, the title above it in the world, and both
+ * Draws own cosmetics with a symbol or a title: the symbol behind the name, the title above it in the world, and both
  * behind the name in the tab list. Goes through the name tags of the core, so no version needs code of its own.
  */
 public final class CosmeticNames implements NameTags.Decorator {

@@ -2,12 +2,16 @@
   // 3D preview of a Minecraft skin (SkinViewer.java): head, body, arms (classic or slim) and legs including the second
   // layer (hat, jacket, sleeves, trousers). Software renderer on a canvas: every skin pixel is a small quad, faces are
   // sorted back to front. Drag to rotate; turns slowly on its own while idle (not with reduced motion).
-  let { png = null, slim = false }: { png?: string | null; slim?: boolean } = $props();
+  // `front` (start page): seen from the front, only swaying a little, and back to that some time after a drag.
+  let { png = null, slim = false, front = false }: { png?: string | null; slim?: boolean; front?: boolean } = $props();
 
   let canvas: HTMLCanvasElement;
   let skin: { w: number; h: number; px: Uint8ClampedArray } | null = null;
-  let yaw = (-28 * Math.PI) / 180;
-  let pitch = (-8 * Math.PI) / 180;
+  // svelte-ignore state_referenced_locally
+  let yaw = ((front ? -12 : -28) * Math.PI) / 180;
+  // svelte-ignore state_referenced_locally
+  const level = ((front ? -3 : -8) * Math.PI) / 180;
+  let pitch = level;
   let walk = 0;
   let lastDrag = 0;
   let drag: { x: number; y: number } | null = null;
@@ -102,7 +106,7 @@
   function transform(p: V, part: string): V {
     let [x, y, z] = p;
     // gentle idle swing of arms and legs around their shoulder / hip
-    const swing = Math.sin(walk) * 0.35;
+    const swing = front ? Math.sin(walk * 0.5) * 0.1 : Math.sin(walk) * 0.35;
     const angle = part === "rarm" || part === "lleg" ? swing : part === "larm" || part === "rleg" ? -swing : 0;
     if (angle !== 0) {
       const pivot = part.endsWith("arm") ? 22 : 12;
@@ -134,7 +138,7 @@
     g.clearRect(0, 0, cw, ch);
     if (!skin) return;
     const s = skin;
-    const scale = Math.min(cw / 22, ch / 38);
+    const scale = Math.min(cw / 22, ch / (front ? 35 : 38));
     const ox = cw / 2;
     const oy = ch / 2;
     const drawn: { f: Face; a: V; b: V; c: V; depth: number; light: number }[] = [];
@@ -195,7 +199,14 @@
       const calm = document.documentElement.classList.contains("calm");
       if (skin && !calm && canvas?.offsetParent) {
         walk += 0.06;
-        if (Date.now() - lastDrag > 2500) yaw += 0.006;
+        if (Date.now() - lastDrag > 2500) {
+          if (front) {
+            // the short way round
+            const away = Math.sin(walk * 0.22) * 0.3 - yaw;
+            yaw += Math.atan2(Math.sin(away), Math.cos(away)) * 0.06;
+            pitch += (level - pitch) * 0.06;
+          } else yaw += 0.006;
+        }
         dirty = true;
       }
       if (dirty) {
@@ -231,7 +242,7 @@
   }
 </script>
 
-<canvas bind:this={canvas} class="viewer" onpointerdown={down} onpointermove={move} onpointerup={up} onpointercancel={up}></canvas>
+<canvas bind:this={canvas} class="viewer" class:front onpointerdown={down} onpointermove={move} onpointerup={up} onpointercancel={up}></canvas>
 
 <style>
   .viewer {
@@ -241,6 +252,10 @@
     min-height: 300px;
     cursor: grab;
     touch-action: none;
+  }
+
+  .viewer.front {
+    min-height: 0;
   }
 
   .viewer:active {

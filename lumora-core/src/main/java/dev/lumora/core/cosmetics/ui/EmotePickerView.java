@@ -14,8 +14,8 @@ import java.util.Locale;
 
 /**
  * Chooses the emote for one wheel slot: a small wheel on the left marks the slot (with the page), a searchable list of
- * all emotes on the right; a click puts the emote into the slot and goes back to the wheel editor. "Empty" clears the
- * slot, "Cancel" (or Esc) goes back without a change.
+ * all emotes on the right; a click swaps the emote into the slot and goes back to the wheel editor. "Cancel" (or Esc)
+ * goes back without a change.
  */
 public final class EmotePickerView implements AddonView {
     private static final String K = "lumora.cosmetics.";
@@ -75,22 +75,17 @@ public final class EmotePickerView implements AddonView {
         int leftW = Math.max(120, Math.min(200, pw / 3));
         // left: what is being swapped, the small wheel, page, buttons
         EmoteDefinition current = cosmetics.registry().emote(cosmetics.state().slot(index()));
-        String title = current == null ? tr("picker.title_empty", slot + 1) : tr("picker.title", EmotesView.name(host, current));
+        String title = current == null ? "" : tr("picker.title", EmotesView.name(host, current));
         int ty = y0 + 8;
         for (String line : Ui.wrap(g, title, leftW - 12, 2)) {
             g.centeredText(line, x0 + 6 + leftW / 2, ty, Ui.TEXT, false);
             ty += g.lineHeight() + 1;
         }
-        int n = Math.max(4, Math.min(CosmeticsState.MAX_SLOTS, host.wheelSlots()));
-        int r = Math.max(30, Math.min(leftW / 2 - 8, (ph - 90) / 2));
-        wheel.layout(x0 + 6 + leftW / 2, ty + 6 + r, r, 0.3f, n);
+        int r = Math.max(30, Math.min(leftW / 2 - 8, (ph - 68) / 2));
+        wheel.layout(x0 + 6 + leftW / 2, ty + 6 + r, r, 0.3f, CosmeticsState.WHEEL_SLOTS);
         wheel.draw(g, s -> s == slot ? 0xFF0B0F15 : 0xFF232A38, 0xFF3A4458);
         g.centeredText(tr("picker.page", page + 1), wheel.cx(), wheel.cy() + r + 6, Ui.TEXT, false);
         int bw = leftW - 12;
-        Ui.button(g, regions, x0 + 6, y0 + ph - 46, bw, 16, tr("picker.clear"), false, current != null, mx, my, () -> {
-            cosmetics.state().setSlot(index(), null);
-            back();
-        });
         Ui.button(g, regions, x0 + 6, y0 + ph - 24, bw, 16, tr("picker.cancel"), false, true, mx, my, this::back);
         // right: search and the list
         int rx = x0 + leftW + 12;
@@ -121,7 +116,7 @@ public final class EmotePickerView implements AddonView {
             g.rightText(Ui.fit(g, cat, 80), listX + listW - 6, y + 4, Ui.DIM, false);
             if (inside) {
                 regions.add(listX, y, listW, ROW - 2, () -> {
-                    cosmetics.state().setSlot(index(), e.id());
+                    cosmetics.state().swapSlot(index(), e.id());
                     back();
                 });
             }

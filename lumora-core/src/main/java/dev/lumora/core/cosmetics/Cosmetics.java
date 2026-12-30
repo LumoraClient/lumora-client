@@ -1,5 +1,6 @@
 package dev.lumora.core.cosmetics;
 
+import dev.lumora.api.game.WorldAccess;
 import dev.lumora.core.cosmetics.anim.Animation;
 import dev.lumora.core.cosmetics.anim.AnimationController;
 import dev.lumora.core.cosmetics.anim.Molang;
@@ -61,10 +62,20 @@ public final class Cosmetics {
             return null;
         }
 
+        /** Whether anybody has an emote that others can join ({@link SyncType}). */
+        default boolean syncedEmotes() {
+            return false;
+        }
+
         /** When the player's current emote started (seconds on {@link #now()}'s clock); a new value restarts it. */
         default double emoteStart(UUID player) {
             return 0;
         }
+    }
+
+    /** A sound or particle keyframe of an emote, at the feet of the player who performs it. */
+    public interface Effects {
+        void play(Animation.Event event, double x, double y, double z);
     }
 
     /** Uploads an own cosmetic's texture; returns the texture id or {@code null} (render thread). */
@@ -97,7 +108,11 @@ public final class Cosmetics {
     private final List<CosmeticsState.Options> optsBuf = new ArrayList<>();
     private boolean animate = true;
     private boolean stopOnMove = true;
-    private Consumer<Animation.Event> events = e -> { };
+    private Effects effects = (e, x, y, z) -> { };
+    private final BeatClock beat = new BeatClock();
+    private final EmoteGroups groups = new EmoteGroups(this::ended);
+    /** The own eyes at the last tick, {@code null} outside a world. */
+    private WorldAccess.ViewPoint me;
     /** Told when the own emote starts ({@code def}) or is stopped by the player or by walking ({@code null}). */
     private Consumer<EmoteDefinition> emoteListener = e -> { };
     private long lastCleanup;
@@ -148,8 +163,14 @@ public final class Cosmetics {
         this.worker = e;
     }
 
-    public void events(Consumer<Animation.Event> sink) {
-        this.events = sink == null ? e -> { } : sink;
+    /** Plays the effects of emotes: sounds of the own player only, particles of every player drawn. */
+    public void effects(Effects sink) {
+        this.effects = sink == null ? (e, x, y, z) -> { } : sink;
+    }
+
+    /** The beat emotes dance to. */
+    public BeatClock beat() {
+        return beat;
     }
 
     public void emoteListener(Consumer<EmoteDefinition> listener) {
@@ -208,15 +229,22 @@ public final class Cosmetics {
         return c == null || player == null ? null : c.effect(c.names(player));
     }
 
-    /** The first name animation among these. */
+    /** The first effect and the first style of the name among these, together. */
     NameFx.Style effect(Iterable<WornDefinition> worn) {
+        NameFx.Style colors = null;
+        NameFx.Style moves = null;
         for (WornDefinition w : worn) {
             NameFx.Style s = NameFx.Style.of(w.definition(), w.options());
-            if (s != null) {
-                return s;
+            if (s == null) {
+                continue;
+            }
+            if (s.effect().colorsOnly()) {
+                colors = colors == null ? s : colors;
+            } else {
+                moves = moves == null ? s : moves;
             }
         }
-        return null;
+        return NameFx.Style.of(colors, moves);
     }
 
     /** The clock of the name animations; stands still while animations are switched off. */
@@ -314,7 +342,8 @@ public final class Cosmetics {
         if (e == null) {
             preview.stopEmote(now());
         } else {
-            preview.playEmote(e, now(), true);
+            // the preview has nobody to wait for
+            preview.playEmote(e, new EmoteGroups.Part(e.keyframes(), now(), false));
         }
     }
 
@@ -330,7 +359,7 @@ public final class Cosmetics {
         if (preview.emote.current() == null) {
             return false;
         }
-        preview.emote.update(now(), EMOTE_FADE_OUT, null);
+        advance(preview, null, now());
         return preview.emote.current() != null;
     }
 
@@ -341,9 +370,72 @@ public final class Cosmetics {
         if (e == null || !e.unlocked()) {
             return false;
         }
-        self.playEmote(e, now(), true);
+        self.playEmote(e, EmoteGroups.alone(e, now()));
         emoteListener.accept(e);
         return true;
+    }
+
+    /** Somebody close by with an emote the own player can join. */
+    public record Invitation(UUID player, String name, EmoteDefinition emote) {
+    }
+
+    private Invitation invitation;
+
+    /** The nearest player whose emote can be joined right now, {@code null} if there is none. */
+    public Invitation invitation() {
+        return invitation;
+    }
+
+    /** Starts the emote of {@link #invitation()}; doing that close by is all it takes to join. */
+    public boolean join() {
+        Invitation i = invitation;
+        EmoteDefinition e = i == null ? null : joinable(i.player);
+        invitation = null;
+        return e != null && playEmote(e);
+    }
+
+    /** Once per client tick: finds out who performs a synced emote with whom. */
+    void tick(WorldAccess world) {
+        invitation = null;
+        me = world == null ? null : world.viewPoint().orElse(null);
+        EmoteDefinition own = currentEmote();
+        boolean synced = own != null && own.sync() != SyncType.NONE;
+        if (me == null || !synced && !(showOthers && remote.syncedEmotes())) {
+            groups.clear();
+            return;
+        }
+        List<EmoteGroups.Performer> list = new ArrayList<>();
+        List<WorldAccess.PlayerInfo> near = showOthers ? world.players(CosmeticsSync.WATCH_LIMIT) : List.of();
+        if (synced) {
+            list.add(new EmoteGroups.Performer(me.id(), own, self.started, me.x(), me.y(), me.z()));
+        }
+        for (WorldAccess.PlayerInfo p : near) {
+            EmoteDefinition e = remote.emote(p.id());
+            if (e != null && e.sync() != SyncType.NONE) {
+                list.add(new EmoteGroups.Performer(p.id(), e, remote.emoteStart(p.id()), p.x(), p.y(), p.z()));
+            }
+        }
+        groups.update(list, now());
+        double best = Double.MAX_VALUE;
+        for (WorldAccess.PlayerInfo p : near) {
+            EmoteDefinition e = joinable(p.id());
+            double d = (p.x() - me.x()) * (p.x() - me.x()) + (p.y() - me.y()) * (p.y() - me.y()) + (p.z() - me.z()) * (p.z() - me.z());
+            if (e != null && d < best) {
+                best = d;
+                invitation = new Invitation(p.id(), p.name(), e);
+            }
+        }
+    }
+
+    /** The emote {@code player} performs and the own player could join by starting it, {@code null} if there is none. */
+    public EmoteDefinition joinable(UUID player) {
+        EmoteDefinition e = me == null || player == null || !showOthers ? null : groups.joinable(player, me.x(), me.y(), me.z(), now());
+        return e == null || !e.unlocked() || e == currentEmote() ? null : e;
+    }
+
+    private boolean ended(EmoteDefinition e, EmoteGroups.Part part, double now) {
+        double led = part.waiting() ? Double.NaN : beat.time(e, part.keyframes(), part.start(), now);
+        return part.keyframes().finished(Double.isNaN(led) ? now - part.start() : led);
     }
 
     public void stopEmote() {
@@ -438,6 +530,8 @@ public final class Cosmetics {
     /** Leaving a world: emotes end, other players are forgotten. */
     public void reset() {
         pets.clear();
+        groups.clear();
+        me = null;
         self.emote.reset();
         self.emoteDef = null;
         others.clear();
@@ -523,7 +617,7 @@ public final class Cosmetics {
                 st.remoteStart = 0;
             } else if (start != st.remoteStart) {
                 st.remoteStart = start;
-                st.playEmote(e, start > 0 ? Math.min(start, now) : now, true);
+                st.playEmote(e, EmoteGroups.alone(e, start > 0 ? Math.min(start, now) : now));
             }
             for (Worn w : worn) {
                 CosmeticDefinition d = registry.cosmetic(w.id());
@@ -555,7 +649,7 @@ public final class Cosmetics {
                 continue;
             }
             CosmeticsState.Options opts = optsBuf.get(i);
-            String texture = texture(d, opts);
+            String texture = d.skin() && in.skin != null ? in.skin : texture(d, opts);
             if (texture == null) {
                 continue;
             }
@@ -567,6 +661,9 @@ public final class Cosmetics {
                 made.put(d.id(), c);
             }
             c.used = ms;
+            if (d.skin()) {
+                c.builder.without(in.slim ? "_wide" : "_slim");
+            }
             boolean still = in.preview || menu;
             if (follows && !still) {
                 c.follow(in, now);
@@ -588,8 +685,11 @@ public final class Cosmetics {
                 c.follower.apply(mesh, in, frame.pose);
             }
             RenderMode render = opts.render(d.render());
+            if (render == RenderMode.EMISSIVE) {
+                mesh.glow();
+            }
             int alpha = opts.opacity() * 255 / 100 << 24;
-            if (opts.color() == 0) {
+            if (opts.color() == 0 || d.skin()) { // a skin keeps its colours, whatever another client sends
                 frame.add(d.id(), mesh, texture, render, alpha | 0xFFFFFF, follows);
                 continue;
             }
@@ -610,13 +710,22 @@ public final class Cosmetics {
         if (menu && st.menuPets.size() > defsBuf.size()) {
             st.menuPets.values().removeIf(c -> c.used != ms);
         }
+        frame.glowLast();
         frames++;
         return frame.isEmpty() ? null : frame;
     }
 
     /** The emote layer of a frame. */
     private void emote(PlayerAnimState st, PlayerFrame frame, PlayerInput in, double now) {
-        st.emote.update(now, EMOTE_FADE_OUT, in.self && !in.preview ? events : null);
+        if (!in.preview && st.emoteDef != null && st.emote.current() != null && st.emoteDef.sync() != SyncType.NONE) {
+            st.take(groups.part(in.id, st.started), now);
+        }
+        boolean playing = st.emote.current() != null;
+        advance(st, in.preview ? null : in, now);
+        if (in.self && !in.preview && playing && st.emote.current() == null && st.emoteDef.sync() == SyncType.PARTNER) {
+            // others may not have seen the partner and would let this player wait on
+            emoteListener.accept(null);
+        }
         if (in.self && !in.preview && stopOnMove && st.emoteDef != null && st.emoteDef.stopOnMove()
                 && st.emote.current() != null && moving(in) && now - st.emote.currentStart() > 0.3) {
             st.stopEmote(now);
@@ -632,6 +741,27 @@ public final class Cosmetics {
                 st.emoteDef = null;
             }
         }
+    }
+
+    /** Moves an emote on, with the beat if there is one; {@code in}: whose effects are played, {@code null} for nobody's. */
+    private void advance(PlayerAnimState st, PlayerInput in, double now) {
+        Animation a = st.emote.current();
+        if (a == null) {
+            st.emote.update(now, EMOTE_FADE_OUT, null);
+            return;
+        }
+        EmoteDefinition e = st.emoteDef;
+        st.emote.lead(st.part.waiting() ? Double.NaN : beat.time(e, a, st.part.start(), now), now);
+        st.emote.update(now, EMOTE_FADE_OUT, in == null || in.invisible || a.events().isEmpty() ? null : event -> {
+            boolean plays = switch (event.kind()) {
+                case "sound" -> e.sound() && in.self;
+                case "particle" -> e.particles();
+                default -> false;
+            };
+            if (plays) {
+                effects.play(event, in.x, in.y, in.z);
+            }
+        });
     }
 
     private static boolean moving(PlayerInput in) {
@@ -720,14 +850,32 @@ public final class Cosmetics {
         final PlayerFrame menuFrame = new PlayerFrame();
         final Map<String, CosmeticInstance> menuPets = new HashMap<>();
         EmoteDefinition emoteDef;
+        /** What of {@code emoteDef} is shown, and when the player started it. */
+        EmoteGroups.Part part;
+        double started;
         long lastSeen;
         /** Start of the remote emote being shown (to notice a replay of the same emote). */
         double remoteStart;
         private double lastAge = Double.NaN;
 
-        void playEmote(EmoteDefinition e, double start, boolean restart) {
+        void playEmote(EmoteDefinition e, EmoteGroups.Part p) {
             emoteDef = e;
-            emote.play(e.animation(), start, EMOTE_FADE_IN, restart);
+            part = p;
+            started = p.start();
+            emote.play(p.keyframes(), p.start(), EMOTE_FADE_IN, true);
+        }
+
+        /** Others came to perform the emote together or left; {@code null}: nothing known. */
+        void take(EmoteGroups.Part p, double now) {
+            if (p == null || p.equals(part)) {
+                return;
+            }
+            if (p.keyframes() == part.keyframes()) {
+                emote.seek(p.start(), now);
+            } else {
+                emote.play(p.keyframes(), p.start(), EMOTE_FADE_IN, true);
+            }
+            part = p;
         }
 
         void stopEmote(double now) {

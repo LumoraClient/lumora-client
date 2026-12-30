@@ -14,18 +14,20 @@ Minecraft. Die Vorschau im Menü ist immer nur lokal.
 
 | Was | Wo |
 |---|---|
-| Cosmetics-Menü | Taste **J**, Hub → Addons → Cosmetics & Emotes → „Cosmetics öffnen“ |
-| Emote-Rad | Taste **R** (nur in einer Welt) **halten**, auf ein Emote zeigen und loslassen. Kurz tippen lässt das Rad offen: dann Segment anklicken oder Ziffern 1–0. Mausrad, Pfeiltasten oder die Knöpfe blättern die Seiten. Die Mitte beendet ein laufendes Emote, Rechtsklick oder Esc schließt |
-| Emote-Menü | Reiter „Emotes“ im Menü, eigene Taste (frei belegbar) |
-| Emote beenden | eigene Taste (frei belegbar), Mitte des Rads, „Emote beenden“ im Emote-Menü, Laufen bei Ganzkörper-Emotes |
-| Emote auf Platz 1–4 | vier frei belegbare Tasten |
+| Cosmetics-Menü | Taste **J** oder Reiter „Cosmetics“ im Lumora Hub |
+| Emote-Rad | Taste **R** (nur in einer Welt) **halten**, auf ein Emote zeigen und loslassen. Kurz tippen lässt das Rad offen: dann Segment anklicken oder Ziffern 1–6. Mausrad, Pfeiltasten oder die Knöpfe blättern die Seiten. Die Mitte beendet ein laufendes Emote, Rechtsklick oder Esc schließt |
+| Emote-Menü | Reiter „Emotes“ im Lumora Hub |
+| Emote beenden | Mitte des Rads, „Emote beenden“ im Emote-Menü, Laufen bei Ganzkörper-Emotes |
 
-Im Menü: Kategorien, Suche, Filter nach Seltenheit, Favoriten (Stern oder Rechtsklick), „Angelegt“. Ein Klick auf
+Cosmetics und Emotes sind zwei getrennte Menüs.
+
+Im Cosmetics-Menü: Kategorien, Suche, Filter nach Seltenheit, Favoriten (Stern oder Rechtsklick), „Angelegt“. Ein Klick auf
 eine Karte probiert das Cosmetic in der Vorschau an, ohne es anzulegen. Mehrere Klicks ergeben eine Kombination,
 die „Übernehmen“ anlegt und „Zurücksetzen“ verwirft. Die Vorschau dreht sich beim Ziehen um 360° und zoomt mit dem
 Mausrad. Sie zeigt den eigenen Spieler und gibt es daher nur in einer Welt. Das Emote-Menü spielt das gewählte Emote
-in der Vorschau in einer Schleife. Darunter liegen die Plätze des Emote-Rads (4–10 pro Seite, 1–8 Seiten, Einstellungen): erst ein Emote wählen,
-dann einen Platz anklicken. Ein Rechtsklick leert einen Platz. „Bearbeiten“ öffnet das Rad mit allen Seiten: ein Platz
+in der Vorschau in einer Schleife. Darunter liegen die Plätze des Emote-Rads: immer 6 pro Seite und so viele Seiten, wie deine Emotes brauchen. Jedes
+eigene Emote steht genau einmal im Rad, neue kommen von selbst dazu. Zum Umsortieren erst ein Emote wählen, dann einen
+Platz anklicken: die beiden Emotes tauschen. „Bearbeiten“ öffnet das Rad mit allen Seiten: ein Platz
 öffnet ein Fenster mit kleinem Rad und einer durchsuchbaren Liste aller Emotes zum Tauschen.
 
 **Einstellungen je Cosmetic:** Jedes Cosmetic hat eigene Einstellungen, in breiten Fenstern neben den Karten, sonst über
@@ -42,29 +44,28 @@ dann einen Platz anklicken. Ein Rechtsklick leert einen Platz. „Bearbeiten“ 
 | Leuchten | an oder aus |
 | Tempo | 25–200 %, nur bei animierten |
 
-Haustiere haben Höhe, Größe, Farbe, Leuchten und Tempo, animierte Namen Farbe, Tempo und Stärke, Symbole und Titel nur ihre
-Varianten. Ziehen oder Mausrad ändert einen Wert, ein Rechtsklick setzt ihn zurück. Alles gilt sofort für Vorschau und
+Haustiere haben Höhe, Größe, Farbe, Leuchten und Tempo, animierte Namen Farbe, Tempo und Stärke, eigene Symbole und Titel nichts. Ziehen oder Mausrad ändert einen Wert, ein Rechtsklick setzt ihn zurück. Alles gilt sofort für Vorschau und
 angelegtes Cosmetic, für andere Spieler kurz nach der letzten Änderung.
 
 Einstellungen: eigene Cosmetics zeigen, Cosmetics anderer Spieler zeigen, Sichtbar für, animierte Cosmetics, Haustiere in der Ego-Ansicht, animierte Namen in der Tab-Liste und im Chat, Emote beim Laufen beenden, Kamera beim Emote nach
-hinten (dritte Person, danach zurück), Plätze im Emote-Rad. Gespeichert in `config/lumora/cosmetics.json`.
+hinten (dritte Person, danach zurück). Gespeichert in `config/lumora/cosmetics.json`.
 
 ## Plätze
 
-Jeder Platz trägt ein Cosmetic, alle 30 lassen sich gleichzeitig belegen. In der Seitenleiste des Menüs stehen sie unter
-„Plätze“: Ein Klick zeigt, was dort passt, ein Punkt heißt belegt, ein Rechtsklick legt es ab. „Emotes & Posen“ am Ende
-öffnet das Emote-Menü.
+Jeder Platz trägt ein Cosmetic, alle 26 lassen sich gleichzeitig belegen. In der Seitenleiste des Menüs stehen sie unter
+„Plätze“: Ein Klick zeigt, was dort passt, ein Punkt heißt belegt, ein Rechtsklick legt es ab.
 
 | Bereich | `slot` |
 |---|---|
 | Kopf | `head` (früher `head_top`), `face`, `eyes`, `ears`, `forehead`, `above_head`, `behind_head` |
-| Oberkörper | `neck`, `shoulders`, `chest`, `back`, `wings`, `cape`, `waist`, `hip` |
-| Arme und Beine | `arms`, `hands`, `legs`, `feet`, `shoes` |
-| Umgebung | `around`, `ground` (auch `underglow`), `aura`, `particles` (früher `trail`) |
-| Begleiter | `pet` (am Boden), `shoulder_pet` (früher `shoulder`), `companion` (schwebend) |
-| Name | `name_style` (auch `name_effect`: Farben und Bewegung des Namens selbst), `name_tag` (Symbol hinter dem Namen), `title` (über dem Namen, in der Tabliste dahinter) |
+| Oberkörper | `neck`, `shoulders`, `chest`, `back`, `wings`, `cape`, `waist` (Taille und Hüfte, auch `hip`) |
+| Arme und Beine | `arms`, `hands`, `legs`, `feet` (Füße und Schuhe, auch `shoes`) |
+| Umgebung | `around` (um den Spieler und Aura, auch `aura`), `ground` (auch `underglow`), `particles` (früher `trail`) |
+| Begleiter | `pet` (läuft hinterher), `shoulder_pet` (früher `shoulder`), `companion` (fliegt hinterher) |
+| NameTag-Effekt, NameTag-Style | `name_effect` (Farben und Licht des Namens), `name_style` (Bewegung und Partikel) |
 
-**Name:** Symbole und Titel laufen über das Namensschild-Register des Kerns, in allen Versionen ohne eigenen Code. Symbole
+**Symbole und Titel** gibt es nur noch als eigene Dateien (siehe „Eigene Cosmetics“), im Menü unter der Kategorie
+„NameTags“. Sie laufen über das Namensschild-Register des Kerns, in allen Versionen ohne eigenen Code. Symbole
 von Addons gehen vor, ihre Zeilen stehen neben dem Titel. Das eigene Namensschild zeigt Minecraft nur mit dem Modul
 „Name Tags“ (F5), in der Tabliste steht der Titel immer. Dafür fragt der Client auch die Spieler der Tabliste ab (mit denen in der Nähe
 höchstens 128).
@@ -76,16 +77,29 @@ höchstens 128).
 | Flügel | `angel_wings`, `dragon_wings`, `butterfly_wings`, `fairy_wings`, `crystal_wings`, `phoenix_wings`, `thorn_wings`, `mech_wings`, `shadow_wings` |
 | Neue Kopfbedeckungen | `straw_hat`, `propeller_cap`, `bucket_hat`, `safari_hat`, `flower_crown`, `pumpkin_head`, `mushroom_cap`, `panda_hat`, `fox_hat`, `frog_hat`, `sand_castle`, `miner_helmet`, `steampunk_goggles_hat`, `pirate_hat`, `viking_helmet`, `santa_hat`, `snow_beanie`, `turkey_hat`, `chef_hat` |
 | Augen und Taille | `cyber_visor`, `beach_sunglasses`, `swim_ring` |
-| Haustiere am Boden | `puppy`, `kitten`, `bunny`, `baby_penguin`, `slime` |
+| Haustiere am Boden | `puppy`, `kitten`, `bunny`, `baby_penguin`, `panda`, `mini_me`, `slime` |
+| Boden, Aura und Effekte | `underglow`, `flame_aura` („Flammen-Underglow“, Platz `ground`), `rune_circle`, `enchanted_aura` („Verzauberter Effekt“, Platz `particles`), `sparkle_trail` |
 | Schwebende Begleiter | `spirit_orb`, `mini_dragon`, `ghost`, `bee`, `tiny_ufo` |
 
-## Animierte Namen
+**Mini-Me (`mini_me`):** Mit `"skin": true` im Index zeichnet der Client das Modell mit dem Skin des Trägers statt mit der
+eigenen Textur (`PlayerInput.skin`). Die eigene Textur springt ein, solange der Skin nicht bekannt ist. Knochen, deren Name auf
+`_wide` oder `_slim` endet, erscheinen nur bei Skins mit breiten oder schmalen Armen. Eine eigene Farbe gibt es hier nicht.
 
-Der Platz `name_style` animiert den Spielernamen, Buchstabe für Buchstabe und mit frei gemischten Farben. Er lässt sich mit
-Symbol und Titel kombinieren. Ein solches Cosmetic hat kein Modell, sondern das Feld `effect`:
+**Leuchtende Cosmetics (`"render": "emissive"`):** Sie mischen sich in allen Versionen gleich mit dem Hintergrund und sind überall
+gleich hell. Der Kern richtet dafür ihre Normalen nach oben (`CosmeticMesh.glow`) und zeichnet sie zuletzt.
+
+## NameTags (animierte Namen)
+
+Im Menü stehen sie in zwei Abschnitten: „Effekt“ (nur Farben und Licht, `NameFx.Effect.colorsOnly`) und „Style“ (alles andere).
+Jeder Abschnitt hat einen eigenen Platz, `name_effect` und `name_style`: **Ein Effekt und ein Style gehen zusammen.** Dann kommen
+Farbe, Leuchten, Umriss und Schatten der Buchstaben vom Effekt, Bewegung, ausgetauschte Zeichen und Partikel vom Style
+(`NameFx.Style.under`). Die Farbe des Styles gilt dann nur noch für seine Partikel. Welcher Platz es ist, entscheidet `effect`,
+auch bei eigenen Dateien mit `"slot": "name_style"`. Beide animieren den Spielernamen, Buchstabe für Buchstabe und mit frei
+gemischten Farben, und lassen sich mit Symbol und Titel kombinieren. Ein solches Cosmetic hat kein Modell, sondern das Feld `effect`:
 
 | Art | `effect` |
 |---|---|
+| Neu nach 0.4.6 | Effekte: `aurora`, `heartbeat`, `stripes`, `lava`, `opal`, `disco`. Styles: `hearts`, `notes`, `bubbles`, `rain`, `confetti`, `orbit`, `pendulum`, `breathing`, `assemble`, `decode` |
 | Farben | `gradient` (Verlauf, steht still), `scrolling`, `rainbow`, `shimmer`, `metallic`, `golden_shine`, `glowing`, `neon`, `fade`, `blinking`, `outline`, `shadow` |
 | Bewegung | `wave`, `bounce`, `shaking`, `iterating`, `flipping` |
 | Technik | `typewriter`, `glitch`, `chromatic`, `hologram`, `radar`, `binary`, `matrix`, `electric` |
@@ -93,10 +107,10 @@ Symbol und Titel kombinieren. Ein solches Cosmetic hat kein Modell, sondern das 
 
 - **Farben:** Die Variante ist eine Palette: `lumora`, `mint`, `crimson`, `forest`, `sunrise`, `aqua`, `sunset`, `galaxy`,
   `candy`, `ocean`, `toxic`, `silver`, `gold`. Eigene feste Farben haben `rainbow`, `golden_shine`, `fire`, `ice`,
-  `dragon` und `sakura`.
+  `dragon`, `sakura`, `aurora`, `lava`, `opal`, `disco` und `hearts`.
 - **Tempo und Stärke:** 25–400 % und 10–100 %, Standard 100 % und 50 %. Sie stehen in den ersten beiden Zahlen des
   Versatzes (±8).
-- **Eigene Farbe:** Aus der gewählten Farbe entsteht eine Palette (nicht bei `rainbow` und `dragon`).
+- **Eigene Farbe:** Aus der gewählten Farbe entsteht eine Palette (nicht bei `rainbow`, `dragon`, `opal` und `disco`).
 - **Was animiert wird:** nur der Spielername. Rang und Clan-Tag vom Server behalten Aussehen und Platz. Steht der Name nicht im
   Namensschild (Nickname), wird die ganze Zeile animiert.
 - **Wo:** am Namensschild in der Welt, in der Tabliste und im Chat (beides einzeln abschaltbar), in allen Versionen gleich und in
@@ -180,7 +194,7 @@ Ordner `config/lumora/cosmetics/<name>/` (Minecraft-Ordner der Instanz):
 |---|---|
 | `*.geo.json` | Modell aus Blockbench (Format „Bedrock Entity“ oder „GeckoLib Animated Model“, 1.12.0 oder alt 1.8.0) |
 | `*.png` | Textur, höchstens 512 × 512 |
-| `*.animation.json` | optional: Animationen |
+| `*.animation.json` | optional: Animationen (leer `{}` = bewegt sich nicht) |
 | `cosmetic.json` | optional: Angaben (alle Felder optional) |
 
 ```json
@@ -215,6 +229,8 @@ Ordner `config/lumora/cosmetics/<name>/` (Minecraft-Ordner der Instanz):
   Farben: `white`, `gold`, `yellow`, `red`, `green`, `cyan`, `blue`, `purple`, `pink`. Nur du siehst sie.
 - **Eigener animierter Name:** ebenso, z. B. `{"name": "Meine Welle", "effect": "wave"}`, auch zusammen mit `symbol` oder
   `title`. Er nutzt die Palette `lumora`, eine im Menü gewählte Farbe oder die festen Farben des Effekts.
+- **Modelle mit anderem Ursprung:** `"offset": [x, y, z]` verschiebt das Modell in Pixeln. Manche Hüte zählen ab dem
+  Hals statt ab den Füßen (Unterkante bei y = 8 statt 32) und sitzen mit `"offset": [0, 24, 0]` richtig.
 - **Eigene Einstellungen:** `"options"` in der `cosmetic.json` nimmt Einstellungen weg, fügt sie hinzu oder begrenzt sie, z. B.
   `"options": {"turn": true, "color": false, "size": {"min": 80, "max": 120}}`. Namen: `height`, `side`, `depth`, `size`,
   `turn`, `lean`, `tilt`, `color`, `opacity`, `glow`, `speed` (`CosmeticOption`).
@@ -232,7 +248,54 @@ Jede Animation in `config/lumora/emotes/*.animation.json` wird ein Emote (Katego
 | `root` | den ganzen Spieler, Drehpunkt an den Füßen |
 
 Drehungen in Grad wie in Blockbench, Positionen in Pixeln. `loop`: `true`, `false` (spielt einmal) oder
-`"hold_on_last_frame"` (bleibt stehen, z. B. Sitzen). Emotes, die Beine oder `root` bewegen, enden beim Laufen.
+`"hold_on_last_frame"` (bleibt stehen, z. B. Sitzen).
+
+**Eigenschaften:** Jede steht für sich, alle lassen sich frei kombinieren. Für eigene Emotes stehen sie in
+`config/lumora/emotes/<name>.emotes.json` neben `<name>.animation.json`, unter dem Namen der Animation. Eingebaute
+haben dieselben Felder in der `index.json`. Alle Felder sind optional:
+
+```json
+{
+  "animation.tanz.kreis": {
+    "name": "Kreistanz", "description": "Alle zusammen", "category": "dance", "rarity": "rare",
+    "movement": "traversal", "body": "full_body", "playback": "looped",
+    "sync": "group", "beats": 4, "sound": true, "particles": false
+  },
+  "animation.abklatschen": {
+    "movement": "stationary", "playback": "one_take",
+    "sync": "partner", "partner": "animation.abklatschen_zwei", "waiting": "animation.abklatschen_warten"
+  }
+}
+```
+
+| Feld | Werte | Ohne Angabe |
+|---|---|---|
+| `movement` | `stationary` (endet beim Laufen und Springen), `traversal` (läuft dabei weiter) | `stationary`, wenn Beine oder `root` bewegt werden |
+| `body` | `full_body`, `upper_body` (Beine und `root` der Animation zählen nicht, die Beine laufen normal) | `full_body` |
+| `playback` | `looped` (Infinity: bis zum Beenden), `one_take` (genau einmal), `hold` (einmal, dann bleibt die letzte Pose) | `loop` der Animation |
+| `sync` | `none`, `group` (wer dasselbe Emote im Umkreis von 10 Blöcken startet, bewegt sich im Gleichtakt), `partner` (zwei Spieler, höchstens 3 Blöcke entfernt) | `none` |
+| `partner`, `waiting` | nur bei `sync: partner`: Animation dessen, der mitmacht, und Animation beim Warten | ohne `waiting` steht der Erste in der ersten Pose |
+| `beats` | so viele Schläge dauert ein Durchlauf, `0` = folgt keinem Beat | `0` |
+| `sound`, `particles` | `true`, `false`: Keyframes der Animation abspielen | `true` |
+
+Im Code ist das `EmoteDefinition.builder()` mit `MovementType`, `BodyType`, `AnimationType` und `SyncType`:
+
+```java
+EmoteDefinition.builder().id("lumora:dance_01").keyframes(animation)
+        .movement(MovementType.TRAVERSAL).body(BodyType.FULL_BODY).animation(AnimationType.LOOPED)
+        .sync(SyncType.GROUP).beats(4).sound(true).particles(false).build();
+```
+
+**Synced:** Übertragen wird weiter nur, wer welches Emote spielt. Wer zu wem gehört, rechnet jeder Client selbst aus
+Emote, Startzeit und Abstand aus (`EmoteGroups`), der Server braucht dafür nichts Neues. Mitmachen geht mit
+der Taste „Emote mitmachen“ (ab Werk B, änderbar): Spielt jemand in Reichweite ein Synced-Emote, steht unter dem Fadenkreuz ein Hinweis
+wie „[B] High Five mitmachen · Anna“ (abschaltbar, ohne belegte Taste ausgeblendet). Bei mehreren zählt der nächste Spieler
+(`Cosmetics.invitation`). Daneben gehen das Spieler-Menü („Emote mitmachen“) und das Starten desselben Emotes in der Nähe. Andere Spieler sehen nur eingebaute Emotes.
+
+**Beat:** Lumora spielt selbst keine Musik ab und kennt daher das Tempo nicht. Man tippt es mit: Taste „Beat mittippen“
+(ab Werk nicht belegt) oder der Knopf im Emote-Menü, viermal im Takt, ab dann läuft die Uhr weiter (40 bis 240 BPM). Ein Rechtsklick auf
+den Knopf schaltet sie aus. Ohne Beat läuft ein Emote in seinem eigenen Tempo. Ein Musik-Player kann die Uhr mit `BeatClock.play(bpm, ersterSchlag)`
+direkt stellen. Jeder Client folgt seiner eigenen Uhr.
 
 ## Molang
 
@@ -244,8 +307,9 @@ Zahlen, `+ - * / %`, Vergleiche, `&& || !`, `?:`, `??`, Klammern, `math.*` (`sin
 Unbekannte Abfragen und Funktionen sind 0 (wie bei GeckoLib).
 
 Sound-Keyframes (`sound_effects`) spielen beim eigenen Emote einen Minecraft-Sound (`minecraft:…` oder `clap`,
-`pop`, `whoosh`), nur für dich und nicht auf 1.8.9 und 1.12.2. Partikel-Keyframes werden gelesen, aber noch nicht
-gezeichnet.
+`pop`, `whoosh`), nur für dich und nicht auf 1.8.9 und 1.12.2. Partikel-Keyframes (`particle_effects`) erscheinen bei Emotes am
+Spieler, auch bei anderen. Es gehen Minecraft-Partikel ohne weitere Angaben (`minecraft:heart`, `minecraft:note` …), auf 1.8.9 und
+1.12.2 nur `heart`, `note`, `crit`, `flame`, `firework`, `happy_villager`, `angry_villager`, `cloud` und `portal`.
 
 ## Synchronisierung
 

@@ -1,0 +1,187 @@
+package dev.lumora.core.cosmetics.ui;
+
+import dev.lumora.api.input.Keys;
+import dev.lumora.api.render.HudGraphics;
+import dev.lumora.api.screen.AddonView;
+import dev.lumora.core.FakeGraphics;
+import dev.lumora.core.cosmetics.CosmeticRegistry;
+import dev.lumora.core.cosmetics.Cosmetics;
+import dev.lumora.core.cosmetics.CosmeticsState;
+import dev.lumora.core.cosmetics.EmoteDefinition;
+import org.junit.jupiter.api.Test;
+
+import java.util.ArrayList;
+import java.util.List;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+/** The emote menu, separate from the cosmetics menu, and the emote wheel with its pages. */
+class EmotesViewTest {
+    private static final int W = 640;
+    private static final int H = 360;
+
+    private final CosmeticRegistry registry = new CosmeticRegistry(null);
+    private final Cosmetics cosmetics;
+    private final List<AddonView> shown = new ArrayList<>();
+    private int closed;
+    private final UiHost host = new UiHost() {
+        @Override
+        public String tr(String key, Object... args) {
+            return key.replace("lumora.cosmetics.", "");
+        }
+
+        @Override
+        public String clipboard() {
+            return "";
+        }
+
+        @Override
+        public void close(AddonView v) {
+            closed++;
+        }
+
+        @Override
+        public void show(AddonView v) {
+            shown.add(v);
+        }
+
+        @Override
+        public boolean drawPreview(HudGraphics g, int x, int y, int w, int h, float yaw, float pitch, float zoom) {
+            return true;
+        }
+
+        @Override
+        public boolean inWorld() {
+            return true;
+        }
+
+        @Override
+        public void openSettings() {
+        }
+    };
+
+    EmotesViewTest() {
+        registry.loadBuiltIn();
+        cosmetics = new Cosmetics(registry, new CosmeticsState(null));
+    }
+
+    private void own(int emotes) {
+        cosmetics.state().arrangeWheel(registry.emotes().stream().limit(emotes).map(EmoteDefinition::id).toList());
+    }
+
+    private static List<String> draw(AddonView v, int mx, int my) {
+        FakeGraphics g = new FakeGraphics();
+        v.render(g, W, H, mx, my);
+        return g.texts;
+    }
+
+    /** No click anywhere in one menu leads to the other one, and neither names the other. */
+    @Test
+    void cosmeticsAndEmotesAreSeparateMenus() {
+        own(8);
+        CosmeticsView worn = new CosmeticsView(cosmetics, host);
+        List<String> texts = draw(worn, 0, 0);
+        assertTrue(texts.contains("title"));
+        assertFalse(texts.stream().anyMatch(t -> t.contains("emote")), texts.toString());
+        for (int y = 2; y < H; y += 5) {
+            for (int x = 2; x < W; x += 7) {
+                worn.mouseClicked(x, y, 0);
+                worn.mouseReleased(x, y, 0);
+                draw(worn, x, y);
+            }
+        }
+        assertEquals(List.of(), shown);
+        EmotesView emotes = new EmotesView(cosmetics, host);
+        texts = draw(emotes, 0, 0);
+        assertTrue(texts.contains("title_emotes"));
+        assertFalse(texts.contains("title"));
+        for (int y = 2; y < H; y += 5) {
+            for (int x = 2; x < W; x += 7) {
+                emotes.mouseClicked(x, y, 0);
+                emotes.mouseReleased(x, y, 0);
+                draw(emotes, x, y);
+            }
+        }
+        assertFalse(shown.isEmpty(), "the wheel editor");
+        assertTrue(shown.stream().allMatch(v -> v instanceof EmoteWheelView), shown.toString());
+    }
+
+    /** Clicks below the filters, row by row, until something happened. */
+    private static boolean click(AddonView v, int button, java.util.function.BooleanSupplier done) {
+        for (int y = 80; y < H; y += 5) {
+            for (int x = 200; x < W - 20; x += 9) {
+                draw(v, x, y);
+                v.mouseClicked(x, y, button);
+                v.mouseReleased(x, y, button);
+                if (done.getAsBoolean()) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    @Test
+    void filtersForTheKindsOfEmotesAddUp() {
+        EmotesView v = new EmotesView(cosmetics, host);
+        int all = v.visible().size();
+        draw(v, 0, 0);
+        // the row of filters: under the search field, from left to right
+        int y = 12 + 28 + 19 + 7;
+        int left = 12 + 6 + 102 + 6;
+        v.mouseClicked(left + 10, y, 0);
+        List<EmoteDefinition> walking = v.visible();
+        assertTrue(walking.size() < all && walking.stream().noneMatch(EmoteDefinition::stopOnMove), walking.toString());
+        draw(v, 0, 0);
+        v.mouseClicked(left + 300, y, 0);
+        List<EmoteDefinition> both = v.visible();
+        assertEquals(List.of("moonwalk", "fist_pump"), both.stream().filter(e -> !e.custom()).map(EmoteDefinition::id).toList());
+        draw(v, 0, 0);
+        v.mouseClicked(left + 10, y, 0);
+        draw(v, 0, 0);
+        v.mouseClicked(left + 300, y, 0);
+        assertEquals(all, v.visible().size());
+    }
+
+    @Test
+    void theInfoPanelNamesTheTypeAndTapsTheBeat() {
+        assertEquals("emote_type.stationary · emote_type.one_take · emote_type.partner", EmotesView.type(host, registry.emote("high_five")));
+        assertEquals("emote_type.traversal · emote_type.infinity · emote_type.synced · emote_type.beat · emote_type.upper_body",
+                EmotesView.type(host, registry.emote("fist_pump")));
+        EmotesView v = new EmotesView(cosmetics, host);
+        assertFalse(draw(v, 0, 0).contains("beat.tap"));
+        v.mouseClicked(12 + 6 + 102 + 6 + 300, 12 + 28 + 19 + 7, 0); // only emotes with a beat
+        assertTrue(v.visible().stream().allMatch(e -> e.beats() > 0));
+        assertTrue(click(v, 0, () -> draw(v, 0, 0).contains("beat.tap")), "a dance is chosen");
+        assertTrue(click(v, 0, () -> cosmetics.beat().counting(Cosmetics.now()) == 1));
+        assertTrue(draw(v, 0, 0).contains("beat.taps"));
+        cosmetics.beat().play(120, 0);
+        assertTrue(draw(v, 0, 0).contains("beat.running"));
+        assertTrue(click(v, 1, () -> !cosmetics.beat().running()), "a right click ends it");
+    }
+
+    @Test
+    void theWheelTurnsAsManyPagesAsNeeded() {
+        own(8);
+        EmoteWheelView wheel = new EmoteWheelView(cosmetics, host);
+        assertFalse(draw(wheel, 0, 0).contains("wheel.empty"));
+        for (int i = 0; i < 5; i++) {
+            wheel.mouseScrolled(0, 0, -1);
+        }
+        // page 2 of 2: two emotes, four free slots that do nothing
+        assertEquals(4, draw(wheel, 0, 0).stream().filter("wheel.empty"::equals).count());
+        wheel.keyPressed(Keys.NUM_0 + 3, false, false);
+        wheel.keyPressed(Keys.NUM_0 + 7, false, false);
+        assertEquals(0, closed);
+        assertNull(cosmetics.currentEmote());
+        wheel.keyPressed(Keys.NUM_0 + 2, false, false);
+        assertEquals(1, closed);
+        assertEquals(registry.emotes().get(7), cosmetics.currentEmote());
+        assertEquals(List.of(), shown);
+        own(6);
+        assertFalse(draw(new EmoteWheelView(cosmetics, host), 0, 0).contains("wheel.next"), "one page has no page buttons");
+    }
+}

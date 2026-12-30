@@ -85,6 +85,16 @@ public final class CosmeticsSync implements Cosmetics.RemoteSource, SocialClient
     }
 
     @Override
+    public boolean syncedEmotes() {
+        for (RemoteEmote e : emotes.values()) {
+            if (e.emote.sync() != SyncType.NONE) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    @Override
     public double emoteStart(UUID player) {
         RemoteEmote e = emotes.get(player);
         return e == null ? 0 : e.start;

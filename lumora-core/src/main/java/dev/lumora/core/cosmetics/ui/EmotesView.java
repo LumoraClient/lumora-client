@@ -3,18 +3,24 @@ package dev.lumora.core.cosmetics.ui;
 import dev.lumora.api.input.Keys;
 import dev.lumora.api.render.HudGraphics;
 import dev.lumora.api.screen.AddonView;
+import dev.lumora.core.cosmetics.BeatClock;
+import dev.lumora.core.cosmetics.BodyType;
 import dev.lumora.core.cosmetics.Cosmetics;
+import dev.lumora.core.cosmetics.CosmeticsState;
 import dev.lumora.core.cosmetics.EmoteCategory;
 import dev.lumora.core.cosmetics.EmoteDefinition;
+import dev.lumora.core.cosmetics.SyncType;
 
 import java.util.ArrayList;
+import java.util.EnumSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Set;
 
 /**
  * The emote menu: favourites and categories, search, all emotes as cards, a looping preview of the selected emote on
- * the own player (local only), play and stop, and the slots of the emote wheel (choose an emote, then click a slot;
- * right click empties a slot).
+ * the own player (local only), play and stop, and the slots of the emote wheel (choose an emote, then click a slot:
+ * the two emotes swap places).
  */
 public final class EmotesView implements AddonView {
     private static final String K = "lumora.cosmetics.";
@@ -30,6 +36,7 @@ public final class EmotesView implements AddonView {
     private final Ui.TextBox search = new Ui.TextBox(32);
     private EmoteCategory category;
     private boolean favoritesOnly;
+    private final Set<Kind> kinds = EnumSet.noneOf(Kind.class);
     private EmoteDefinition selected;
     private long previewEnded = -1;
     private int stripPage;
@@ -39,6 +46,26 @@ public final class EmotesView implements AddonView {
     private int gridY;
     private int gridW;
     private int gridH;
+
+    /** Filters above the cards; an emote has to fit all that are chosen. */
+    private enum Kind {
+        TRAVERSAL("traversal"), INFINITY("infinity"), SYNCED("synced"), BEAT("beat");
+
+        final String key;
+
+        Kind(String key) {
+            this.key = "emote_type." + key;
+        }
+
+        boolean fits(EmoteDefinition e) {
+            return switch (this) {
+                case TRAVERSAL -> !e.stopOnMove();
+                case INFINITY -> e.animation().endless();
+                case SYNCED -> e.sync() != SyncType.NONE;
+                case BEAT -> e.beats() > 0;
+            };
+        }
+    }
 
     public EmotesView(Cosmetics cosmetics, UiHost host) {
         this.cosmetics = cosmetics;
@@ -60,6 +87,24 @@ public final class EmotesView implements AddonView {
         return e.translated() ? host.tr(e.description()) : e.description();
     }
 
+    /** What kind of emote it is: "Traversal · Infinity · Synced · Beat". */
+    static String type(UiHost host, EmoteDefinition e) {
+        List<String> all = new ArrayList<>();
+        all.add(e.stopOnMove() ? "stationary" : "traversal");
+        all.add(e.animation().endless() ? "infinity" : "one_take");
+        if (e.sync() != SyncType.NONE) {
+            all.add(e.sync() == SyncType.PARTNER ? "partner" : "synced");
+        }
+        if (e.beats() > 0) {
+            all.add("beat");
+        }
+        if (e.body() == BodyType.UPPER_BODY) {
+            all.add("upper_body");
+        }
+        all.replaceAll(t -> host.tr(K + "emote_type." + t));
+        return String.join(" · ", all);
+    }
+
     List<EmoteDefinition> visible() {
         String q = search.get().trim().toLowerCase(Locale.ROOT);
         List<EmoteDefinition> out = new ArrayList<>();
@@ -68,6 +113,9 @@ public final class EmotesView implements AddonView {
                 continue;
             }
             if (favoritesOnly && !cosmetics.state().isEmoteFavorite(e.id())) {
+                continue;
+            }
+            if (!kinds.stream().allMatch(k -> k.fits(e))) {
                 continue;
             }
             if (!q.isEmpty() && !name(host, e).toLowerCase(Locale.ROOT).contains(q) && !e.id().contains(q)) {
@@ -90,14 +138,7 @@ public final class EmotesView implements AddonView {
         int ph = height - 2 * m;
         g.card(x0, y0, pw, ph, 8, Ui.PANEL, Ui.BORDER);
 
-        g.text(tr("title"), x0 + 10, y0 + 9, Ui.TEXT, false);
-        int tx = x0 + 16 + g.textWidth(tr("title"));
-        int tabW = Math.max(60, g.textWidth(tr("tab.emotes")) + 16);
-        Ui.chip(g, regions, tx, y0 + 5, tabW, 16, tr("tab.cosmetics"), false, mx, my, () -> {
-            host.close(this);
-            host.show(new CosmeticsView(cosmetics, host));
-        });
-        Ui.chip(g, regions, tx + tabW + 4, y0 + 5, tabW, 16, tr("tab.emotes"), true, mx, my, () -> { });
+        g.text(tr("title_emotes"), x0 + 10, y0 + 9, Ui.TEXT, false);
         Ui.button(g, regions, x0 + pw - 24, y0 + 5, 18, 16, "✕", false, true, mx, my, () -> host.close(this));
         Ui.button(g, regions, x0 + pw - 46, y0 + 5, 18, 16, "⚙", false, true, mx, my, host::openSettings);
 
@@ -111,10 +152,28 @@ public final class EmotesView implements AddonView {
         int cx = x0 + 6 + sb + 6;
         int cw = pw - sb - pv - 24;
         search.draw(g, cx, top, cw, 16, tr("search_emotes"), true);
-        grid(g, cx, top + 22, cw, bodyH - 22, mx, my);
+        // as wide as their texts, so they also fit into a small window
+        int free = cw - (Kind.values().length - 1);
+        for (Kind k : Kind.values()) {
+            free -= g.textWidth(tr(k.key));
+        }
+        int kx = cx;
+        for (Kind k : Kind.values()) {
+            int kw = Math.max(16, g.textWidth(tr(k.key)) + free / Kind.values().length);
+            Ui.chip(g, regions, kx, top + 19, kw, 14, tr(k.key), kinds.contains(k), mx, my, () -> {
+                if (!kinds.remove(k)) {
+                    kinds.add(k);
+                }
+                scroll = 0;
+            });
+            kx += kw + 1;
+        }
+        grid(g, cx, top + 37, cw, bodyH - 37, mx, my);
 
         int px = x0 + pw - pv - 6;
-        int infoH = Math.min(96, bodyH / 2);
+        boolean dances = selected != null && selected.beats() > 0;
+        // one more button for emotes that follow a beat
+        int infoH = dances ? Math.min(136, bodyH * 3 / 5) : Math.min(selected == null ? 96 : 116, bodyH / 2);
         preview.draw(g, host, px, top, pv, bodyH - infoH - 4, mx, my);
         info(g, px, top + bodyH - infoH, pv, infoH, mx, my);
 
@@ -221,8 +280,9 @@ public final class EmotesView implements AddonView {
     private void info(HudGraphics g, int x, int y, int w, int h, int mx, int my) {
         g.card(x, y, w, h, 6, Ui.CARD, Ui.BORDER);
         int ty = y + 6;
-        // text only above the two buttons (16 px + gaps each)
-        int textBottom = y + h - 2 * (16 + 4) - 6;
+        boolean dances = selected != null && selected.beats() > 0;
+        // text only above the buttons (16 px + gaps each)
+        int textBottom = y + h - (dances ? 3 : 2) * (16 + 4) - 6;
         int room = Math.max(1, (textBottom - ty) / (g.lineHeight() + 1));
         if (selected == null) {
             for (String line : Ui.wrap(g, tr("select_emote_hint"), w - 12, Math.min(3, room))) {
@@ -232,7 +292,12 @@ public final class EmotesView implements AddonView {
         } else {
             g.text(Ui.fit(g, name(host, selected), w - 12), x + 6, ty, selected.rarity().color, false);
             ty += g.lineHeight() + 2;
-            for (String line : Ui.wrap(g, description(host, selected), w - 12, Math.max(0, Math.min(2, room - 1)))) {
+            List<String> type = Ui.wrap(g, type(host, selected), w - 12, Math.max(0, Math.min(2, room - 1)));
+            for (String line : type) {
+                g.text(line, x + 6, ty, Ui.TEXT, false);
+                ty += g.lineHeight() + 1;
+            }
+            for (String line : Ui.wrap(g, description(host, selected), w - 12, Math.max(0, Math.min(2, room - 1 - type.size())))) {
                 g.text(line, x + 6, ty, Ui.MUTED, false);
                 ty += g.lineHeight() + 1;
             }
@@ -250,11 +315,21 @@ public final class EmotesView implements AddonView {
                     cosmetics.playEmote(sel);
                     host.close(this);
                 });
+        if (dances) {
+            by -= bh + 4;
+            BeatClock beat = cosmetics.beat();
+            int taps = beat.counting(Cosmetics.now());
+            String label = taps > 0 ? tr("beat.taps", taps, BeatClock.MIN_TAPS)
+                    : beat.running() ? tr("beat.running", beat.bpm()) : tr("beat.tap");
+            Ui.button(g, regions, x + 6, by, bw, bh, label, false, true, mx, my, null);
+            // a click on every beat, a right click switches it off
+            regions.add(x + 6, by, bw, bh, () -> beat.tap(Cosmetics.now()), beat::stop);
+        }
     }
 
     private void wheelSlots(HudGraphics g, int x, int y, int w, int h, int mx, int my) {
         g.card(x, y, w, h, 6, Ui.CARD, Ui.BORDER);
-        int pages = Math.max(1, Math.min(dev.lumora.core.cosmetics.CosmeticsState.MAX_PAGES, host.wheelPages()));
+        int pages = cosmetics.state().wheelPages();
         stripPage = Math.min(stripPage, pages - 1);
         String title = pages > 1 ? tr("wheel.title_page", stripPage + 1, pages) : tr("wheel.title");
         g.text(title, x + 6, y + 5, Ui.TEXT, false);
@@ -273,25 +348,27 @@ public final class EmotesView implements AddonView {
         String hint = selected == null ? tr("wheel.hint_select") : tr("wheel.hint_assign", name(host, selected));
         int hx = x + 12 + g.textWidth(title);
         g.text(Ui.fit(g, hint, Math.max(0, right - hx - 4)), hx, y + 5, Ui.MUTED, false);
-        int n = host.wheelSlots();
+        int n = CosmeticsState.WHEEL_SLOTS;
         int sx = x + 6;
         int sy = y + 17;
         int sw = (w - 12 - (n - 1) * 4) / n;
         for (int i = 0; i < n; i++) {
-            int slot = dev.lumora.core.cosmetics.CosmeticsState.slotIndex(stripPage, i);
+            int slot = CosmeticsState.slotIndex(stripPage, i);
             int bx = sx + i * (sw + 4);
             EmoteDefinition e = cosmetics.registry().emote(cosmetics.state().slot(slot));
-            boolean hot = Ui.hover(mx, my, bx, sy, sw, 18);
+            boolean hot = e != null && Ui.hover(mx, my, bx, sy, sw, 18);
             g.card(bx, sy, sw, 18, 4, hot ? Ui.ROW_HOVER : Ui.ROW, Ui.BORDER);
             String label = (i + 1) + " " + (e == null ? "–" : name(host, e));
             g.text(Ui.fit(g, label, sw - 8), bx + 4, sy + 5, e == null ? Ui.DIM : Ui.TEXT, false);
-            regions.add(bx, sy, sw, 18, () -> {
-                if (selected != null) {
-                    cosmetics.state().setSlot(slot, selected.id());
-                } else if (e != null) {
-                    select(e);
-                }
-            }, () -> cosmetics.state().setSlot(slot, null));
+            if (e != null) {
+                regions.add(bx, sy, sw, 18, () -> {
+                    if (selected != null) {
+                        cosmetics.state().swapSlot(slot, selected.id());
+                    } else {
+                        select(e);
+                    }
+                });
+            }
         }
     }
 

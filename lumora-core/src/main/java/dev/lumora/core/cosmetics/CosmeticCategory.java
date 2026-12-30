@@ -14,7 +14,7 @@ public enum CosmeticCategory {
     ACCESSORIES,
     EFFECTS,
     COMPANIONS,
-    /** Symbols and titles at the player's name (no model). */
+    /** Animations of the player's name, own symbols and titles at it (no model). */
     NAMES;
 
     public String id() {

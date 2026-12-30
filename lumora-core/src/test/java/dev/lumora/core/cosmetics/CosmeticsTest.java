@@ -139,6 +139,20 @@ class CosmeticsTest {
         assertEquals(24 / 16f, r[3], EPS);
     }
 
+    /** Some models count from the neck instead of the feet: moved by 24 px they sit and tilt like the others. */
+    @Test
+    void aModelWithAnotherOriginCanBeMoved() {
+        String cube = "{\"format_version\": \"1.12.0\", \"minecraft:geometry\": [{\"description\": {}, \"bones\": [{\"name\": \"Hat\", "
+                + "\"pivot\": [1, %d, 0], \"rotation\": [0, 0, 20], \"cubes\": [{\"origin\": [-3, %d, -5], \"size\": [10, 2, 10], \"uv\": [0, 0]}]}]}]}";
+        float[] want = bounds(new MeshBuilder(GeoModel.parse(String.format(cube, 34, 32), AttachPoint.HEAD)).build(null), AttachPoint.HEAD);
+        GeoModel low = GeoModel.parse(String.format(cube, 10, 8), AttachPoint.HEAD);
+        float[] got = bounds(new MeshBuilder(low.moved(0, 24, 0)).build(null), AttachPoint.HEAD);
+        org.junit.jupiter.api.Assertions.assertArrayEquals(want, got, 1e-5f);
+        float[] side = bounds(new MeshBuilder(low.moved(3, 24, 2)).build(null), AttachPoint.HEAD);
+        assertEquals(want[0] + 3 / 16f, side[0], EPS);
+        assertEquals(want[4] + 2 / 16f, side[4], EPS);
+    }
+
     @Test
     void animatedBoneMovesItsChildren() {
         GeoModel m = GeoModel.parse(HAT, AttachPoint.ROOT);
@@ -245,7 +259,7 @@ class CosmeticsTest {
                 assertTrue(f.item(0).mesh().totalVertices() > 0 || id.equals("sparkle_trail"), id + " in " + state);
             }
         }
-        assertTrue(r.emote("wave").animation().length() > 1);
+        assertTrue(r.emote("wave").keyframes().length() > 1);
         assertFalse(r.emote("wave").stopOnMove(), "waving while walking");
         assertTrue(r.emote("sit").stopOnMove());
     }
@@ -261,7 +275,8 @@ class CosmeticsTest {
         c.equip(r.cosmetic("angel_wings"));
         c.equip(r.cosmetic("crown"));
         assertEquals(List.of("angel_wings", "crown"), List.copyOf(state.equipped()));
-        state.setSlot(0, "wave");
+        state.arrangeWheel(List.of("clap", "wave"));
+        state.swapSlot(0, "wave");
         state.toggleFavorite("crown");
         CosmeticsState again = new CosmeticsState(file);
         again.load();
@@ -270,6 +285,40 @@ class CosmeticsTest {
         assertEquals("wave", again.slot(0));
         assertTrue(again.isFavorite("crown"));
         assertTrue(Files.size(file) > 0);
+    }
+
+    /** Six per page and as many pages as the own emotes need: every emote is in the wheel exactly once. */
+    @Test
+    void theWheelHoldsEveryOwnEmoteOnce(@TempDir Path dir) throws Exception {
+        CosmeticRegistry r = new CosmeticRegistry(null);
+        r.loadBuiltIn();
+        CosmeticsState state = new CosmeticsState(null);
+        java.util.Set<String> own = CosmeticsModule.ownEmotes(r);
+        state.arrangeWheel(own);
+        assertEquals(CosmeticsModule.DEFAULT_WHEEL.get(0), state.slot(0));
+        assertEquals((own.size() + 5) / 6, state.wheelPages());
+        java.util.Set<String> seen = new java.util.HashSet<>();
+        for (int i = 0; i < own.size(); i++) {
+            assertTrue(seen.add(state.slot(i)), "twice: " + state.slot(i));
+        }
+        assertEquals(own, seen);
+        assertEquals(null, state.slot(own.size()));
+        // a file of an older version: ten places per page of which six were shown, with gaps, repeats and unknown ones
+        Path file = dir.resolve("cosmetics.json");
+        Files.writeString(file, "{\"wheel\":[\"a\",\"b\",\"\",\"a\",\"gone\",\"c\",\"h\",\"\",\"\",\"\",\"d\",\"e\"]}");
+        CosmeticsState old = new CosmeticsState(file);
+        old.load();
+        old.arrangeWheel(List.of("a", "b", "c", "d", "e", "f", "g", "h"));
+        assertEquals(List.of("a", "b", "h", "f", "g", "c", "d", "e"), java.util.stream.IntStream.range(0, 8).mapToObj(old::slot).toList());
+        assertEquals(2, old.wheelPages());
+        // a swap keeps both; new emotes come last, a removed one makes room
+        old.swapSlot(0, "e");
+        old.swapSlot(1, "unknown");
+        old.swapSlot(8, "a");
+        CosmeticsState again = new CosmeticsState(file);
+        again.load();
+        again.arrangeWheel(List.of("a", "c", "d", "e", "f", "g", "h", "new"));
+        assertEquals(List.of("e", "new", "h", "f", "g", "c", "d", "a"), java.util.stream.IntStream.range(0, 8).mapToObj(again::slot).toList());
     }
 
     @Test
@@ -281,6 +330,7 @@ class CosmeticsTest {
         java.awt.image.BufferedImage img = new java.awt.image.BufferedImage(64, 32, java.awt.image.BufferedImage.TYPE_INT_ARGB);
         javax.imageio.ImageIO.write(img, "png", hat.resolve("pom_hat.png").toFile());
         Files.writeString(hat.resolve("cosmetic.json"), "{\"name\": \"Bommelmütze\", \"category\": \"hats\", \"attach\": \"head\"}");
+        Files.writeString(hat.resolve("pom_hat.animation.json"), "{ }"); // does not move, but is no error either
         List<String> warnings = new ArrayList<>();
         CosmeticRegistry r = new CosmeticRegistry(warnings::add);
         r.loadCustom(dir);
@@ -408,7 +458,8 @@ class CosmeticsTest {
         assertEquals("gold", own.get(0).getAsJsonObject().get("variant").getAsString());
         assertEquals(1.0, own.get(0).getAsJsonObject().getAsJsonArray("offset").get(2).getAsDouble(), EPS, "half pixels");
         // options and wheel pages are saved
-        state.setSlot(CosmeticsState.slotIndex(2, 3), "clap");
+        state.arrangeWheel(CosmeticsModule.ownEmotes(r));
+        state.swapSlot(CosmeticsState.slotIndex(2, 3), "clap");
         CosmeticsState again = new CosmeticsState(dir.resolve("c.json"));
         again.load();
         assertEquals("gold", again.options("angel_wings").variant());
@@ -455,7 +506,7 @@ class CosmeticsTest {
         PlayerInput in = new PlayerInput();
         in.self = true;
         in.id = UUID.randomUUID();
-        assertEquals(slots - 3, c.frame(in).count(), "all but the three places at the name are drawn at the model");
+        assertEquals(slots - 2, c.frame(in).count(), "all but effect and style of the name are drawn at the model");
         // the whole outfit survives the server's rules and shows on another client
         CosmeticsSync sync = new CosmeticsSync(c, () -> null, () -> null);
         com.google.gson.JsonArray sent = dev.lumora.social.Rules.cosmetics(sync.ownLoadout());
@@ -467,8 +518,8 @@ class CosmeticsTest {
         viewerSync.loadout("0f8fad5bd9cb469fa16570867728950e", sent);
         in.reset();
         in.id = other;
-        assertEquals(slots - 3, viewer.frame(in).count());
-        assertEquals(3, viewer.names(other).size());
+        assertEquals(slots - 2, viewer.frame(in).count());
+        assertEquals(2, viewer.names(other).size());
         assertTrue(viewerSync.anyNames());
         viewer.options(true, false, true, true);
         assertTrue(viewer.names(other).isEmpty(), "cosmetics of others are hidden, names too");
@@ -483,7 +534,7 @@ class CosmeticsTest {
             CosmeticDefinition d = r.cosmetic("fx_" + e.id());
             assertNotNull(d, "no cosmetic for " + e);
             assertEquals(e, d.nameStyle().effect());
-            assertEquals(CosmeticSlot.NAME_STYLE.id(), d.slot());
+            assertEquals((e.colorsOnly() ? CosmeticSlot.NAME_EFFECT : CosmeticSlot.NAME_STYLE).id(), d.slot());
             for (CosmeticDefinition.Variant v : d.variants()) {
                 assertEquals(v.id(), NameFx.Palette.of(v.id()).name().toLowerCase(java.util.Locale.ROOT), e + " has an unknown palette");
             }
@@ -499,6 +550,50 @@ class CosmeticsTest {
         sync.loadout("0f8fad5bd9cb469fa16570867728950e", sent);
         assertEquals(new NameFx.Style(NameFx.Effect.WAVE, NameFx.Palette.SUNRISE, 2, 1), viewer.effect(viewer.names(other)));
         assertNull(viewer.effect(viewer.names(UUID.randomUUID())));
+    }
+
+    /** One effect and one style of the name are worn together, by the own player and for everybody who sees them. */
+    @Test
+    void oneEffectAndOneStyleOfTheName() {
+        CosmeticRegistry r = new CosmeticRegistry(null);
+        r.loadBuiltIn();
+        Cosmetics c = new Cosmetics(r, new CosmeticsState(null));
+        c.equip(r.cosmetic("fx_wave"));
+        c.equip(r.cosmetic("fx_neon"));
+        c.equip(r.cosmetic("fx_rainbow")); // instead of neon
+        assertEquals(java.util.Set.of("fx_wave", "fx_rainbow"), c.state().equipped());
+        c.state().prune(r);
+        assertEquals(2, c.state().equipped().size());
+        com.google.gson.JsonArray sent = dev.lumora.social.Rules.cosmetics(new CosmeticsSync(c, () -> null, () -> null).ownLoadout());
+        Cosmetics viewer = new Cosmetics(r, new CosmeticsState(null));
+        CosmeticsSync sync = new CosmeticsSync(viewer, () -> null, () -> null);
+        viewer.remote(sync);
+        sync.loadout("0f8fad5bd9cb469fa16570867728950e", sent);
+        NameFx.Style s = viewer.effect(viewer.names(UUID.fromString("0f8fad5b-d9cb-469f-a165-70867728950e")));
+        assertEquals(NameFx.Effect.WAVE, s.effect());
+        assertEquals(NameFx.Effect.RAINBOW, s.under().effect());
+        c.equip(r.cosmetic("fx_bounce")); // instead of the wave, the rainbow stays
+        assertEquals(java.util.Set.of("fx_bounce", "fx_rainbow"), c.state().equipped());
+        // the same in the menu before "apply"
+        c.setPreview(java.util.Set.of());
+        for (String id : List.of("fx_glowing", "fx_fire", "fx_outline", "fx_ice")) {
+            c.togglePreview(r.cosmetic(id));
+        }
+        assertEquals(java.util.Set.of("fx_outline", "fx_ice"), c.previewSet());
+        assertEquals(NameFx.Effect.OUTLINE, c.effect(c.previewWorn()).under().effect());
+        c.unequip("fx_bounce");
+        assertEquals(NameFx.Effect.RAINBOW, c.effect(c.equippedDefinitions().stream()
+                .map(d -> new Cosmetics.WornDefinition(d, CosmeticsState.Options.DEFAULT)).toList()).effect());
+    }
+
+    /** Own files that only know the one place of before end up where their animation belongs. */
+    @Test
+    void ownNameAnimationsFindTheirPlace(@TempDir Path dir) throws Exception {
+        custom(dir, "colors", "{\"effect\": \"rainbow\", \"slot\": \"name_style\"}");
+        custom(dir, "moves", "{\"effect\": \"wave\"}");
+        CosmeticRegistry r = new CosmeticRegistry(null);
+        r.loadCustom(dir);
+        assertEquals(List.of("name_effect", "name_style"), r.cosmetics().stream().map(CosmeticDefinition::slot).sorted().toList());
     }
 
     /** Pets move on their own in the world, but stand still beside the player in the menu. */
@@ -528,12 +623,45 @@ class CosmeticsTest {
         assertEquals(CosmeticSlot.HEAD, CosmeticSlot.of("head_top"));
         assertEquals(CosmeticSlot.SHOULDER_PET, CosmeticSlot.of("shoulder"));
         assertEquals(CosmeticSlot.PARTICLES, CosmeticSlot.of("trail"));
+        assertEquals(CosmeticSlot.FEET, CosmeticSlot.of("shoes"));
+        assertEquals(CosmeticSlot.WAIST, CosmeticSlot.of("hip"));
+        assertEquals(CosmeticSlot.AROUND, CosmeticSlot.of("aura"));
         assertNull(CosmeticSlot.of("my_own"));
         assertEquals("my_own", CosmeticSlot.normalize("my_own"));
     }
 
+    /** What was saved while the places were still apart: of two that now share one, the first stays; removed ones go. */
+    @Test
+    void savedOutfitFitsTheJoinedPlaces(@TempDir Path dir) throws Exception {
+        Path file = dir.resolve("cosmetics.json");
+        Files.writeString(file, "{\"equipped\":[\"belt\",\"tag_star\",\"title_legend\",\"sneakers\",\"hip_pouch\",\"winged_anklets\",\"flame_aura\",\"rune_circle\"]}");
+        CosmeticRegistry r = new CosmeticRegistry(null);
+        r.loadBuiltIn();
+        CosmeticsState s = new CosmeticsState(file);
+        s.load();
+        s.prune(r);
+        assertEquals(java.util.Set.of("belt", "sneakers", "flame_aura", "rune_circle"), s.equipped());
+    }
+
+    /** The menu's two groups of animated names, in the order in which they are listed. */
+    @Test
+    void nameTagsAreEffectsOrStyles() {
+        CosmeticRegistry r = new CosmeticRegistry(null);
+        r.loadBuiltIn();
+        List<NameFx.Effect> listed = r.cosmetics().stream().filter(d -> d.nameStyle() != null).map(d -> d.nameStyle().effect()).toList();
+        assertEquals(NameFx.Effect.values().length, listed.size(), "only animated names are built in");
+        assertEquals("[GRADIENT, SCROLLING, RAINBOW, GLOWING, SHIMMER, FADE, BLINKING, NEON, CHROMATIC, METALLIC, OUTLINE, SHADOW, AURORA, HEARTBEAT, STRIPES,"
+                + " LAVA, OPAL, DISCO]",
+                listed.stream().filter(NameFx.Effect::colorsOnly).toList().toString());
+        assertEquals("[WAVE, BOUNCE, SHAKING, GLITCH, TYPEWRITER, RADAR, BINARY, ITERATING, FLIPPING, HOLOGRAM, GOLDEN_SHINE, FIRE, ICE,"
+                + " MATRIX, ELECTRIC, MAGIC, DRAGON, GALAXY, SAKURA, SNOWFALL, HEARTS, NOTES, BUBBLES, RAIN, CONFETTI, ORBIT, PENDULUM, BREATHING, ASSEMBLE, DECODE]",
+                listed.stream().filter(e -> !e.colorsOnly()).toList().toString());
+    }
+
     @Test
     void symbolAndTitleAtTheName(@TempDir Path dir) throws Exception {
+        custom(dir, "star", "{\"symbol\": \"\u2605\"}");
+        custom(dir, "legend", "{\"title\": \"Legende\", \"color\": \"cyan\"}");
         Path mine = Files.createDirectories(dir.resolve("cosmetics/my_title"));
         Files.writeString(mine.resolve("cosmetic.json"), "{\"title\": \"\u00a74Chef\u00a7l\", \"color\": \"red\"}");
         List<String> warnings = new ArrayList<>();
@@ -542,7 +670,7 @@ class CosmeticsTest {
         r.loadCustom(dir);
         assertEquals(List.of(), warnings);
         Cosmetics c = new Cosmetics(r, new CosmeticsState(null));
-        CosmeticNames names = new CosmeticNames(c, key -> key.endsWith("title_legend") ? "Legende" : key);
+        CosmeticNames names = new CosmeticNames(c, key -> key);
         dev.lumora.core.render.NameTagRegistry tags = new dev.lumora.core.render.NameTagRegistry(null);
         assertFalse(tags.active());
         dev.lumora.api.Registration reg = tags.registerFallback(names);
@@ -550,17 +678,16 @@ class CosmeticsTest {
         UUID me = UUID.randomUUID();
         c.self(me);
         assertTrue(tags.icon(me, dev.lumora.api.render.NameTags.Place.WORLD).isEmpty());
-        c.equip(r.cosmetic("tag_star"));
-        c.equip(r.cosmetic("title_legend"));
-        c.state().setOptions("title_legend", CosmeticsState.Options.DEFAULT.withVariant("cyan"));
+        c.equip(r.cosmetic("custom:star"));
+        c.equip(r.cosmetic("custom:legend"));
         assertEquals("\u2605", tags.icon(me, dev.lumora.api.render.NameTags.Place.WORLD).orElseThrow().glyph());
         assertEquals("\u2605 Legende", tags.icon(me, dev.lumora.api.render.NameTags.Place.TAB_LIST).orElseThrow().glyph());
         assertEquals("\u00a7bLegende", tags.lines(me).orElseThrow().above());
         assertTrue(tags.lines(UUID.randomUUID()).isEmpty(), "only the own name");
-        // an own title replaces it: formatting codes are taken out, and it is not sent
+        // another title replaces it: formatting codes are taken out, and own files are not sent
         c.equip(r.cosmetic("custom:my_title"));
         assertEquals("\u00a7c4Chefl", tags.lines(me).orElseThrow().above());
-        assertEquals(1, new CosmeticsSync(c, () -> null, () -> null).ownLoadout().size());
+        assertEquals(0, new CosmeticsSync(c, () -> null, () -> null).ownLoadout().size());
         // only a title and a symbol: nothing to draw at the model
         PlayerInput in = new PlayerInput();
         in.self = true;
@@ -568,6 +695,10 @@ class CosmeticsTest {
         assertNull(c.frame(in));
         reg.unregister();
         assertFalse(tags.active());
+    }
+
+    private static void custom(Path dir, String name, String json) throws Exception {
+        Files.writeString(Files.createDirectories(dir.resolve("cosmetics/" + name)).resolve("cosmetic.json"), json);
     }
 
     private static void sleep(long ms) {

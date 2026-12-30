@@ -1,10 +1,8 @@
 package dev.lumora.core.cosmetics;
 
-import dev.lumora.api.render.NameTags;
 import dev.lumora.core.LumoraCore;
 import dev.lumora.core.extras.GameExtras;
 import dev.lumora.core.extras.NameTagsModule;
-import dev.lumora.core.render.NameTagRegistry;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -25,9 +23,9 @@ public final class CosmeticsCheck {
 
     /** One for every {@link CosmeticSlot}. */
     static final List<String> WEAR = List.of("top_hat", "ninja_mask", "sunglasses", "headphones", "forehead_gem", "halo",
-            "sun_wreath", "scarf", "pauldrons", "amulet", "backpack", "angel_wings", "lumora_cape", "belt", "hip_pouch", "bracers",
-            "gloves", "knee_pads", "winged_anklets", "sneakers", "rune_circle", "underglow", "flame_aura", "sparkle_trail", "puppy",
-            "shoulder_fox", "spirit_orb", "fx_wave", "tag_star", "title_legend");
+            "sun_wreath", "scarf", "pauldrons", "amulet", "backpack", "angel_wings", "lumora_cape", "belt", "bracers",
+            "gloves", "knee_pads", "sneakers", "rune_circle", "flame_aura", "enchanted_aura", "puppy",
+            "shoulder_fox", "spirit_orb", "fx_rainbow", "fx_wave");
 
     /** What the check needs from the version. */
     public interface Game {
@@ -184,19 +182,15 @@ public final class CosmeticsCheck {
         c.setPreview(tried);
     }
 
-    /** The own symbol and title reach the name tags: symbol and line above in the world, both in the tab list. */
+    /** The own name is animated. */
     private static void names(Cosmetics c, CosmeticsModule m, List<String> problems) {
-        NameTagRegistry tags = m.nameTags();
         UUID me = c.self();
-        if (tags == null || me == null) {
+        if (m.nameTags() == null || me == null) {
             problems.add("cosmetics: name tags not available");
             return;
         }
         if (Cosmetics.nameEffect(me) == null) {
             problems.add("cosmetics: the name is not animated");
-        }
-        if (tags.icon(me, NameTags.Place.WORLD).isEmpty() || tags.icon(me, NameTags.Place.TAB_LIST).isEmpty() || tags.lines(me).isEmpty()) {
-            problems.add("cosmetics: symbol or title missing at the name");
         }
     }
 }

@@ -44,6 +44,8 @@ public final class CosmeticsRender {
     private static final int FULL_BRIGHT = 0xF000F0;
     private static final PlayerInput INPUT = new PlayerInput();
     private static final Map<String, ResourceLocation> IDS = new HashMap<>();
+    /** The ids of the players' skins as text, for the core. */
+    private static final Map<ResourceLocation, String> SKINS = new HashMap<>();
     /** Set while the cosmetics menu draws the preview player. */
     public static boolean preview;
     /** Cosmetic vertices drawn and model poses changed by an emote (smoke test). */
@@ -93,6 +95,8 @@ public final class CosmeticsRender {
         in.scale = 1;
         in.riding = p.isPassenger() || p.isSleeping() || p.isDeadOrDying();
         in.drop = in.sneaking ? 0.125f : 0;
+        in.skin = SKINS.computeIfAbsent(p.getSkinTextureLocation(), ResourceLocation::toString);
+        in.slim = "slim".equals(p.getModelName());
         in.blocks = CosmeticsRender::top;
         in.limbSwing = p.animationPosition - p.animationSpeed * (1 - partial);
         in.limbAmount = Mth.lerp(partial, p.animationSpeedOld, p.animationSpeed);
@@ -233,7 +237,7 @@ public final class CosmeticsRender {
         ResourceLocation texture = IDS.computeIfAbsent(id, ResourceLocation::new);
         return switch (render) {
             case TRANSLUCENT -> RenderType.entityTranslucent(texture);
-            case EMISSIVE -> RenderType.eyes(texture);
+            case EMISSIVE -> RenderType.entityTranslucent(texture);
             default -> RenderType.entityCutoutNoCull(texture);
         };
     }

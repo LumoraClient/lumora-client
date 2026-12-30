@@ -447,6 +447,13 @@ public interface GameExtras {
     default void playSoundEvent(String sound, float volume) {
     }
 
+    /**
+     * One particle at {@code x, y, z} for this client only (particle keyframes of emotes), e.g. {@code "minecraft:heart"}.
+     * Unknown names and particles that need more than a name (blocks, colours) are ignored.
+     */
+    default void spawnParticle(String particle, double x, double y, double z) {
+    }
+
     /** Yaw and pitch of the own player in degrees, or null outside a world. */
     default float[] playerRotation() {
         return null;

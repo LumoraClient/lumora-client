@@ -27,6 +27,8 @@ public final class CosmeticsView implements AddonView {
     private static final String K = "lumora.cosmetics.";
     private static final int CARD_H = 48;
     private static final int GAP = 6;
+    /** Height of a heading between the cards. */
+    private static final int HEAD_H = 16;
     /** From this width between sidebar and preview on, cards and settings both fit. */
     private static final int WIDE = 380;
 
@@ -84,6 +86,12 @@ public final class CosmeticsView implements AddonView {
         return s == null ? tr("category." + d.category().id()) : tr("slot." + s.id());
     }
 
+    /** 0: everything without a heading, 1 and 2: the animated names that are an effect or a style. */
+    private static int group(CosmeticDefinition d) {
+        NameFx.Effect e = d.nameStyle() == null ? null : d.nameStyle().effect();
+        return e == null ? 0 : e.colorsOnly() ? 1 : 2;
+    }
+
     List<CosmeticDefinition> visible() {
         String q = search.get().trim().toLowerCase(Locale.ROOT);
         Set<String> equipped = cosmetics.state().equipped();
@@ -111,6 +119,7 @@ public final class CosmeticsView implements AddonView {
             }
             out.add(d);
         }
+        out.sort(java.util.Comparator.comparingInt(CosmeticsView::group)); // keeps the order within a group
         return out;
     }
 
@@ -126,15 +135,8 @@ public final class CosmeticsView implements AddonView {
         int ph = height - 2 * m;
         g.card(x0, y0, pw, ph, 8, Ui.PANEL, Ui.BORDER);
 
-        // header: title, tabs, settings, close
+        // header: title, settings, close
         g.text(tr("title"), x0 + 10, y0 + 9, Ui.TEXT, false);
-        int tx = x0 + 16 + g.textWidth(tr("title"));
-        int tabW = Math.max(60, g.textWidth(tr("tab.emotes")) + 16);
-        Ui.chip(g, regions, tx, y0 + 5, tabW, 16, tr("tab.cosmetics"), true, mx, my, () -> { });
-        Ui.chip(g, regions, tx + tabW + 4, y0 + 5, tabW, 16, tr("tab.emotes"), false, mx, my, () -> {
-            host.close(this);
-            host.show(new EmotesView(cosmetics, host));
-        });
         Ui.button(g, regions, x0 + pw - 24, y0 + 5, 18, 16, "✕", false, true, mx, my, () -> host.close(this));
         Ui.button(g, regions, x0 + pw - 46, y0 + 5, 18, 16, "⚙", false, true, mx, my, host::openSettings);
 
@@ -253,7 +255,7 @@ public final class CosmeticsView implements AddonView {
         sideW = w;
         sideH = h;
         int filters = (CosmeticCategory.values().length + 3) * line;
-        maxSideScroll = Math.max(0, filters + 10 + 14 + (CosmeticSlot.values().length + 1) * line - h);
+        maxSideScroll = Math.max(0, filters + 10 + 14 + CosmeticSlot.values().length * line - 2 - h);
         sideScroll = Math.max(0, Math.min(sideScroll, maxSideScroll));
         int at = 0;
         if (sideRow(at, row)) {
@@ -306,12 +308,6 @@ public final class CosmeticsView implements AddonView {
             }
             at += line;
         }
-        if (sideRow(at, row)) {
-            Ui.chip(g, regions, x, y + at - sideScroll, w, row, tr("slot.emotes") + " ›", false, mx, my, () -> {
-                host.close(this);
-                host.show(new EmotesView(cosmetics, host));
-            });
-        }
         if (maxSideScroll > 0) {
             int barH = Math.max(12, h * h / (h + maxSideScroll));
             int barY = y + (h - barH) * sideScroll / maxSideScroll;
@@ -359,8 +355,27 @@ public final class CosmeticsView implements AddonView {
         List<CosmeticDefinition> list = visible();
         int cols = Math.max(1, (w + GAP) / (96 + GAP));
         int cardW = (w - (cols - 1) * GAP) / cols;
-        int rows = (list.size() + cols - 1) / cols;
-        maxScroll = Math.max(0, rows * (CARD_H + GAP) - GAP - h);
+        // where every card stands; the animated names are in two groups with a heading each
+        int[] cardX = new int[list.size()];
+        int[] cardY = new int[list.size()];
+        int[] headY = {-1, -1, -1};
+        int col = 0;
+        int end = 0;
+        for (int i = 0; i < list.size(); i++) {
+            int group = group(list.get(i));
+            if (group > 0 && headY[group] < 0) {
+                headY[group] = end;
+                end += HEAD_H;
+                col = 0;
+            }
+            if (col == 0) {
+                end += CARD_H + GAP;
+            }
+            cardX[i] = x + col * (cardW + GAP);
+            cardY[i] = end - CARD_H - GAP;
+            col = (col + 1) % cols;
+        }
+        maxScroll = Math.max(0, end - GAP - h);
         scroll = Math.max(0, Math.min(scroll, maxScroll));
         if (list.isEmpty()) {
             g.centeredText(tr("empty"), x + w / 2, y + 30, Ui.MUTED, false);
@@ -369,14 +384,20 @@ public final class CosmeticsView implements AddonView {
         Set<String> inPreview = cosmetics.previewSet();
         g.enableScissor(x, y, x + w, y + h);
         for (int i = 0; i < list.size(); i++) {
-            int col = i % cols;
-            int row = i / cols;
-            int cx = x + col * (cardW + GAP);
-            int cy = y + row * (CARD_H + GAP) - scroll;
+            int cx = cardX[i];
+            int cy = y + cardY[i] - scroll;
             if (cy + CARD_H < y || cy > y + h) {
                 continue;
             }
             card(g, list.get(i), cx, cy, cardW, inPreview.contains(list.get(i).id()), mx, my, my >= y && my < y + h);
+        }
+        for (int group = 1; group < headY.length; group++) {
+            int hy = y + headY[group] - scroll;
+            if (headY[group] >= 0 && hy + HEAD_H > y && hy < y + h) {
+                String text = tr(group == 1 ? "names.effect" : "names.style");
+                g.text(text, x + 2, hy + 3, Ui.TEXT, false);
+                g.fill(x + g.textWidth(text) + 8, hy + 7, x + w, hy + 8, Ui.BORDER);
+            }
         }
         g.disableScissor();
         if (maxScroll > 0) {

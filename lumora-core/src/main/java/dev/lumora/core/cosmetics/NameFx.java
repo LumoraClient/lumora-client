@@ -16,15 +16,26 @@ public final class NameFx {
     public static final int ABOVE = 2;
 
     private static final String[] GLITCH = {"#", "%", "&", "$", "/", "=", "+", "?", "!", "x"};
+    private static final String CODE = "0123456789ABCDEF#%&$?";
     private static final int DARK = 0x101014;
 
     public enum Effect {
         GRADIENT, SCROLLING, RAINBOW, WAVE, BOUNCE, SHAKING, GLOWING, GLITCH, TYPEWRITER, SHIMMER, FADE, BLINKING, NEON,
         CHROMATIC, METALLIC, GOLDEN_SHINE, FIRE, ICE, OUTLINE, RADAR, BINARY, MATRIX, ELECTRIC, MAGIC, DRAGON, GALAXY,
-        HOLOGRAM, SAKURA, SNOWFALL, SHADOW, ITERATING, FLIPPING;
+        HOLOGRAM, SAKURA, SNOWFALL, SHADOW, ITERATING, FLIPPING, AURORA, HEARTBEAT, STRIPES, LAVA, OPAL, DISCO, HEARTS, NOTES,
+        BUBBLES, RAIN, CONFETTI, ORBIT, PENDULUM, BREATHING, ASSEMBLE, DECODE;
 
         public String id() {
             return name().toLowerCase(Locale.ROOT);
+        }
+
+        /** Only colours and light, the letters stay as they are: an "effect". All others are a "style"; one of each can be worn. */
+        public boolean colorsOnly() {
+            return switch (this) {
+                case GRADIENT, SCROLLING, RAINBOW, GLOWING, SHIMMER, FADE, BLINKING, NEON, CHROMATIC, METALLIC, OUTLINE, SHADOW,
+                        AURORA, HEARTBEAT, STRIPES, LAVA, OPAL, DISCO -> true;
+                default -> false;
+            };
         }
 
         /** The effect with this id, or {@code null}. */
@@ -58,6 +69,9 @@ public final class NameFx {
         public static final Palette FLAME = named("FLAME", 0xFFE066, 0xFF8A1E, 0xF0351A);
         public static final Palette FROST = named("FROST", 0xFFFFFF, 0x9FE4FF, 0x5AB6F5);
         public static final Palette BLOSSOM = named("BLOSSOM", 0xFFD9EA, 0xFF8FC0);
+        public static final Palette AURORA = named("AURORA", 0x4DFFB0, 0x35C8FF, 0xA65CFF);
+        public static final Palette LAVA = named("LAVA", 0xFFF07A, 0xFF7A1E, 0x9F1E10);
+        public static final Palette LOVE = named("LOVE", 0xFFB3CB, 0xFF4F86);
 
         /** Made from picked colours, looked up for every drawn name. */
         private static final java.util.Map<Integer, Palette> PICKED = new java.util.concurrent.ConcurrentHashMap<>();
@@ -147,8 +161,19 @@ public final class NameFx {
      *
      * @param speed     1 is normal
      * @param intensity 0 to 1, how strong movement and particles are
+     * @param under     the colours and light worn together with it ({@link Effect#colorsOnly}), {@code null} for its own
      */
-    public record Style(Effect effect, Palette palette, float speed, float intensity) {
+    public record Style(Effect effect, Palette palette, float speed, float intensity, Style under) {
+        public Style(Effect effect, Palette palette, float speed, float intensity) {
+            this(effect, palette, speed, intensity, null);
+        }
+
+        /** One effect and one style together; either may be {@code null}. */
+        static Style of(Style colors, Style moves) {
+            return moves == null || colors == null ? moves == null ? colors : moves
+                    : new Style(moves.effect, moves.palette, moves.speed, moves.intensity, colors);
+        }
+
         /** How cosmetic {@code d} would look with these options, {@code null} if it does not animate the name. */
         public static Style of(CosmeticDefinition d, CosmeticsState.Options o) {
             if (d.nameStyle() == null || d.nameStyle().effect() == null) {
@@ -168,6 +193,9 @@ public final class NameFx {
                 case FIRE, DRAGON -> Palette.FLAME;
                 case ICE -> Palette.FROST;
                 case SAKURA -> Palette.BLOSSOM;
+                case AURORA -> Palette.AURORA;
+                case LAVA -> Palette.LAVA;
+                case HEARTS -> Palette.LOVE;
                 default -> Palette.of(variant);
             };
             return new Style(effect, p, (float) Math.pow(2, o.x() / 4), Math.max(0.1f, (o.y() + 8) / 16f));
@@ -306,7 +334,7 @@ public final class NameFx {
     public static int[] colors(Line line, Style style, double time) {
         int[] out = line.colors.clone();
         for (int i = line.from; i < line.to; i++) {
-            out[i] = style.palette.at(part(line, i)); // of characters the effect leaves out right now
+            out[i] = (style.under == null ? style : style.under).palette.at(part(line, i)); // of characters the effect leaves out right now
         }
         draw(line, style, time, (glyph, i, x, y, argb, layer) -> {
             if (layer == MAIN && i >= line.from && i < line.to) {
@@ -324,10 +352,76 @@ public final class NameFx {
                 sink.glyph(line.glyphs[i], i, line.x[i], 0, 0xFF000000 | line.colors[i], MAIN);
             }
         }
-        int n = line.to - line.from;
-        if (n <= 0) {
+        if (line.to <= line.from) {
             return;
         }
+        if (style.under == null) {
+            animate(line, style, time, OWN, sink);
+        } else {
+            Colors c = new Colors(line, style.under, time);
+            animate(line, style, time, c, c.on(sink));
+        }
+    }
+
+    /** The colour of character {@code i}; {@code own} is the one the style would give it. */
+    private interface Tone {
+        int of(int i, int own);
+    }
+
+    private static final Tone OWN = (i, own) -> own;
+
+    /** What an effect does to every character, to be put on the characters a style has moved or exchanged. */
+    private static final class Colors implements Tone {
+        private final int first;
+        private final int[] argb;
+        /** Glow, outline and shadow of every character: x and y from the character, colour. */
+        private final List<List<float[]>> behind = new ArrayList<>();
+        private final List<List<Integer>> behindArgb = new ArrayList<>();
+
+        Colors(Line line, Style effect, double time) {
+            first = line.from;
+            argb = new int[line.to - line.from];
+            for (int i = 0; i < argb.length; i++) {
+                behind.add(new ArrayList<>(4));
+                behindArgb.add(new ArrayList<>(4));
+            }
+            animate(line, effect, time, OWN, (glyph, i, x, y, color, layer) -> {
+                if (layer == MAIN) {
+                    argb[i - first] = color;
+                } else {
+                    behind.get(i - first).add(new float[] {x - line.x[i], y});
+                    behindArgb.get(i - first).add(color);
+                }
+            });
+        }
+
+        @Override
+        public int of(int i, int own) {
+            return argb[i - first] & 0xFFFFFF;
+        }
+
+        Sink on(Sink sink) {
+            return (glyph, i, x, y, color, layer) -> {
+                if (i < 0) {
+                    sink.glyph(glyph, i, x, y, color, layer);
+                    return;
+                }
+                int j = i - first;
+                double seen = (color >>> 24) / 255.0;
+                if (layer == MAIN) {
+                    for (int b = 0; b < behind.get(j).size(); b++) {
+                        float[] at = behind.get(j).get(b);
+                        int c = behindArgb.get(j).get(b);
+                        sink.glyph(glyph, i, x + at[0], y + at[1], argb(c, seen * (c >>> 24) / 255), BELOW);
+                    }
+                }
+                sink.glyph(glyph, i, x, y, argb(color, seen * (argb[j] >>> 24) / 255), layer);
+            };
+        }
+    }
+
+    private static void animate(Line line, Style style, double time, Tone tone, Sink sink) {
+        int n = line.to - line.from;
         double t = time * style.speed;
         double k = style.intensity * 2; // 1 at the default strength
         Palette pal = style.palette;
@@ -337,14 +431,14 @@ public final class NameFx {
             case GRADIENT -> each(line, (i, j, p) -> put(sink, line, i, 0, 0, pal.at(p), 1));
             case SCROLLING -> each(line, (i, j, p) -> put(sink, line, i, 0, 0, pal.loop(p * 0.6 - t * 0.35), 1));
             case RAINBOW -> each(line, (i, j, p) -> put(sink, line, i, 0, 0, hue(p * 0.7 - t * 0.3), 1));
-            case WAVE -> each(line, (i, j, p) -> put(sink, line, i, 0, Math.sin(t * 5 - j * 0.65) * 1.8 * k, pal.at(p), 1));
+            case WAVE -> each(line, (i, j, p) -> put(sink, line, i, 0, Math.sin(t * 5 - j * 0.65) * 1.8 * k, tone.of(i, pal.at(p)), 1));
             case BOUNCE -> each(line, (i, j, p) -> {
                 double s = Math.max(0, Math.sin(t * 4.5 - j * 0.45));
-                put(sink, line, i, 0, -s * 3 * k, pal.at(p), 1);
+                put(sink, line, i, 0, -s * 3 * k, tone.of(i, pal.at(p)), 1);
             });
             case SHAKING -> {
                 long step = (long) Math.floor(t * 18);
-                each(line, (i, j, p) -> put(sink, line, i, (noise(step, j) - 0.5) * 1.2 * k, (noise(step, j + 99) - 0.5) * 1.8 * k, pal.at(p), 1));
+                each(line, (i, j, p) -> put(sink, line, i, (noise(step, j) - 0.5) * 1.2 * k, (noise(step, j + 99) - 0.5) * 1.8 * k, tone.of(i, pal.at(p)), 1));
             }
             case GLOWING -> {
                 double s = 0.5 + 0.5 * Math.sin(t * 2.4);
@@ -354,8 +448,8 @@ public final class NameFx {
                     put(sink, line, i, 0, 0, mix(c, 0xFFFFFF, 0.55 * s), 1);
                 });
             }
-            case GLITCH -> glitch(line, sink, pal, t, k);
-            case TYPEWRITER -> typewriter(line, sink, pal, t, n);
+            case GLITCH -> glitch(line, sink, pal, tone, t, k);
+            case TYPEWRITER -> typewriter(line, sink, pal, tone, t, n);
             case SHIMMER -> {
                 double at = (t * 0.55) % 1.9 * 1.4 - 0.2;
                 each(line, (i, j, p) -> put(sink, line, i, 0, 0, mix(mix(pal.at(p), DARK, 0.12), 0xFFFFFF, bump(p - at, 0.16) * Math.min(1, 0.5 + k / 2)), 1));
@@ -386,18 +480,18 @@ public final class NameFx {
             });
             case GOLDEN_SHINE -> {
                 double at = frac(t * 0.38) * 1.9 - 0.2;
-                each(line, (i, j, p) -> put(sink, line, i, 0, 0, mix(pal.loop(p * 0.5 + 0.2), 0xFFFFFF, bump(p - at, 0.12)), 1));
+                each(line, (i, j, p) -> put(sink, line, i, 0, 0, mix(tone.of(i, pal.loop(p * 0.5 + 0.2)), 0xFFFFFF, bump(p - at, 0.12)), 1));
                 if (at > 0 && at < 1) {
                     spark(sink, "\u2726", x0 + at * w - 3, -7, 0xFFFBE0, 0.9 * bump(at - 0.5, 0.5));
                 }
             }
             case FIRE -> {
                 each(line, (i, j, p) -> put(sink, line, i, 0, -0.5 * k * noiseSmooth(t * 9, j),
-                        pal.at(0.15 + 0.8 * noiseSmooth(t * 6, j * 7 + 3)), 1));
+                        tone.of(i, pal.at(0.15 + 0.8 * noiseSmooth(t * 6, j * 7 + 3))), 1));
                 embers(sink, pal, t, k, x0, w, 7);
             }
             case ICE -> {
-                each(line, (i, j, p) -> put(sink, line, i, 0, 0, mix(pal.loop(p * 0.7 + 0.1), 0xFFFFFF, 0.8 * bump(frac(p * 0.9 - t * 0.25) - 0.5, 0.12)), 1));
+                each(line, (i, j, p) -> put(sink, line, i, 0, 0, mix(tone.of(i, pal.loop(p * 0.7 + 0.1)), 0xFFFFFF, 0.8 * bump(frac(p * 0.9 - t * 0.25) - 0.5, 0.12)), 1));
                 twinkle(sink, "\u2744", 0xD8F4FF, 0xFFFFFF, t * 0.7, k, x0, w, 3);
             }
             case OUTLINE -> {
@@ -418,7 +512,8 @@ public final class NameFx {
                     // since the beam came by on its way there or back: the glow stays when it turns round
                     double since = Math.min(frac(run - p / 2), frac(run - 1 + p / 2));
                     double lit = Math.exp(-since * 8);
-                    put(sink, line, i, 0, 0, mix(mix(pal.at(p), DARK, 0.42), mix(pal.at(p), 0xFFFFFF, 0.75), lit), 1);
+                    int c = tone.of(i, pal.at(p));
+                    put(sink, line, i, 0, 0, mix(mix(c, DARK, 0.42), mix(c, 0xFFFFFF, 0.75), lit), 1);
                 });
                 sink.glyph("|", -1, (float) (x0 + at * w - 0.5), 0, argb(mix(pal.at(at), 0xFFFFFF, 0.6), 0.9), ABOVE);
             }
@@ -431,7 +526,7 @@ public final class NameFx {
                         run[0] = run[0] < 0 ? i : run[0];
                         run[1] = i + 1;
                     } else {
-                        put(sink, line, i, 0, 0, pal.at(p), 1);
+                        put(sink, line, i, 0, 0, tone.of(i, pal.at(p)), 1);
                     }
                 });
                 if (run[0] >= 0) {
@@ -442,13 +537,13 @@ public final class NameFx {
                     for (int d = 0; d < digits; d++) {
                         int i = run[0] + d * (run[1] - run[0]) / digits;
                         sink.glyph(noise(step, i) < 0.5 ? "0" : "1", i, start + room * (d + 0.5f) / digits - 2.5f, 0,
-                                argb(mix(pal.at(part(line, i)), 0xFFFFFF, 0.55), 1), MAIN);
+                                argb(mix(tone.of(i, pal.at(part(line, i))), 0xFFFFFF, 0.55), 1), MAIN);
                     }
                 }
             }
             case MATRIX -> {
                 long step = (long) Math.floor(t * 8);
-                each(line, (i, j, p) -> put(sink, line, i, 0, 0, mix(pal.at(p), 0xFFFFFF, noise(step / 2, j) > 0.8 ? 0.75 : 0.1), 1));
+                each(line, (i, j, p) -> put(sink, line, i, 0, 0, mix(tone.of(i, pal.at(p)), 0xFFFFFF, noise(step / 2, j) > 0.8 ? 0.75 : 0.1), 1));
                 int count = count(7, k);
                 for (int s = 0; s < count; s++) {
                     double life = frac(t * 0.6 + noise(s, 1));
@@ -467,7 +562,7 @@ public final class NameFx {
                 each(line, (i, j, p) -> {
                     boolean hit = surge && noise(step, j) > 0.7;
                     put(sink, line, i, hit ? (noise(step, j + 50) - 0.5) * 1.4 * k : 0, hit ? (noise(step, j + 70) - 0.5) * 1.8 * k : 0,
-                            hit ? 0xFFFFFF : pal.loop(p * 0.5 + t * 0.4), 1);
+                            hit ? 0xFFFFFF : tone.of(i, pal.loop(p * 0.5 + t * 0.4)), 1);
                 });
                 if (surge) {
                     int count = count(4, k);
@@ -479,10 +574,10 @@ public final class NameFx {
                 }
             }
             case MAGIC -> {
-                each(line, (i, j, p) -> put(sink, line, i, 0, Math.sin(t * 2 - j * 0.4) * 0.6 * k, pal.loop(p * 0.5 - t * 0.2), 1));
+                each(line, (i, j, p) -> put(sink, line, i, 0, Math.sin(t * 2 - j * 0.4) * 0.6 * k, tone.of(i, pal.loop(p * 0.5 - t * 0.2)), 1));
                 twinkle(sink, "\u2726", mix(pal.first(), 0xFFFFFF, 0.4), mix(pal.last(), 0xFFFFFF, 0.6), t, k, x0, w, 7);
             }
-            case DRAGON -> dragon(line, sink, pal, t, k, x0, w);
+            case DRAGON -> dragon(line, sink, pal, tone, t, k, x0, w);
             case GALAXY -> {
                 int count = count(9, k);
                 for (int s = 0; s < count; s++) {
@@ -491,7 +586,7 @@ public final class NameFx {
                     sink.glyph(s % 3 == 0 ? "\u2726" : ".", -1, (float) (x0 - 6 + sx * (w + 10)), (float) (-6 + noise(s, 5) * 11),
                             argb(s % 2 == 0 ? 0xFFFFFF : mix(pal.last(), 0xFFFFFF, 0.5), Math.max(0, a)), BELOW);
                 }
-                each(line, (i, j, p) -> put(sink, line, i, 0, 0, mix(pal.loop(p * 0.6 - t * 0.15), 0xFFFFFF, 0.12), 1));
+                each(line, (i, j, p) -> put(sink, line, i, 0, 0, mix(tone.of(i, pal.loop(p * 0.6 - t * 0.15)), 0xFFFFFF, 0.12), 1));
             }
             case HOLOGRAM -> {
                 long step = (long) Math.floor(t * 16);
@@ -499,17 +594,17 @@ public final class NameFx {
                 double jump = noise(step / 2, 2) > 0.9 ? (noise(step, 3) - 0.5) * 4 * k : 0;
                 double scan = frac(t * 0.8);
                 each(line, (i, j, p) -> {
-                    int c = mix(pal.at(p), 0xBFF6FF, 0.3);
+                    int c = mix(tone.of(i, pal.at(p)), 0xBFF6FF, 0.3);
                     sink.glyph(line.glyphs[i], i, (float) (line.x[i] + jump + 0.8 * k), 0, argb(c, 0.25), BELOW);
                     put(sink, line, i, jump, 0, mix(c, 0xFFFFFF, 0.6 * bump(frac(p * 0.5 + scan) - 0.5, 0.12)), a);
                 });
             }
             case SAKURA -> {
-                each(line, (i, j, p) -> put(sink, line, i, 0, 0, pal.loop(p * 0.5 - t * 0.12), 1));
+                each(line, (i, j, p) -> put(sink, line, i, 0, 0, tone.of(i, pal.loop(p * 0.5 - t * 0.12)), 1));
                 fall(sink, "\u2740", 0xFFB3D4, 0xFFFFFF, t * 0.45, k, x0, w, 6, 3);
             }
             case SNOWFALL -> {
-                each(line, (i, j, p) -> put(sink, line, i, 0, 0, mix(pal.at(p), 0xFFFFFF, 0.2), 1));
+                each(line, (i, j, p) -> put(sink, line, i, 0, 0, mix(tone.of(i, pal.at(p)), 0xFFFFFF, 0.2), 1));
                 fall(sink, "\u2744", 0xFFFFFF, 0xCDEBFF, t * 0.4, k, x0, w, 7, 1.5);
             }
             case SHADOW -> {
@@ -524,13 +619,13 @@ public final class NameFx {
                 double at = frac(t * 0.35) * (n + 3) - 1;
                 each(line, (i, j, p) -> {
                     double s = bump(j - at, 1.2);
-                    put(sink, line, i, 0, -2.4 * k * s, mix(mix(pal.at(p), DARK, 0.2), 0xFFFFFF, 0.8 * s), 1);
+                    put(sink, line, i, 0, -2.4 * k * s, mix(mix(tone.of(i, pal.at(p)), DARK, 0.2), 0xFFFFFF, 0.8 * s), 1);
                 });
             }
             case FLIPPING -> each(line, (i, j, p) -> {
                 double f = frac(t * 0.3 - j * 0.045) * 7; // one flip, then it rests
                 // the other side with the other colours comes up while it stands on edge
-                int c = ((long) Math.floor(t * 0.3 - j * 0.045) + (f < 0.5 ? 1 : 0) & 1) == 0 ? pal.at(p) : pal.at(1 - p);
+                int c = ((long) Math.floor(t * 0.3 - j * 0.045) + (f < 0.5 ? 1 : 0) & 1) == 0 ? tone.of(i, pal.at(p)) : tone.of(line.to - 1 - j, pal.at(1 - p));
                 if (f < 1) {
                     boolean thin = f > 0.3 && f < 0.7;
                     if (thin) {
@@ -542,17 +637,129 @@ public final class NameFx {
                 }
                 put(sink, line, i, 0, 0, c, 1);
             });
+            case AURORA -> each(line, (i, j, p) -> {
+                // curtains of light drift against each other
+                int c = pal.loop(p * 0.45 + 0.18 * Math.sin(t * 0.7 + p * 3) + t * 0.08);
+                double lit = 0.5 + 0.5 * Math.sin(p * 5 - t * 1.3 + 2 * Math.sin(t * 0.5));
+                halo(sink, line, i, 0, 0, c, (0.06 + 0.2 * lit) * Math.min(1.6, k));
+                put(sink, line, i, 0, 0, mix(mix(c, DARK, 0.3 * (1 - lit)), 0xFFFFFF, 0.25 * lit), 1);
+            });
+            case HEARTBEAT -> {
+                double beat = frac(t * 0.9);
+                double s = Math.max(bump(beat - 0.12, 0.11), 0.7 * bump(beat - 0.36, 0.14));
+                each(line, (i, j, p) -> {
+                    int c = pal.at(p);
+                    halo(sink, line, i, 0, 0, c, 0.4 * s * Math.min(1.6, k));
+                    put(sink, line, i, 0, 0, mix(mix(c, DARK, 0.28 * (1 - s)), 0xFFFFFF, 0.5 * s), 1);
+                });
+            }
+            case STRIPES -> {
+                long step = (long) Math.floor(t * 3);
+                each(line, (i, j, p) -> put(sink, line, i, 0, 0, Math.floorMod(j - step, 4L) < 2 ? pal.first() : pal.last(), 1));
+            }
+            case LAVA -> each(line, (i, j, p) -> {
+                double heat = 0.5 + 0.25 * Math.sin(p * 6 + t * 0.8) + 0.25 * Math.sin(p * 11 - t * 1.3);
+                int c = pal.at(1 - heat);
+                halo(sink, line, i, 0, 0, c, (0.05 + 0.22 * heat) * Math.min(1.6, k));
+                put(sink, line, i, 0, 0, c, 1);
+            });
+            case OPAL -> each(line, (i, j, p) -> put(sink, line, i, 0, 0,
+                    mix(hue(p * 0.5 + 0.25 * Math.sin(t * 0.6) + t * 0.06), 0xFFFFFF, 0.45 + 0.25 * Math.sin(p * 8 - t * 1.6)), 1));
+            case DISCO -> {
+                long step = (long) Math.floor(t * 3.5);
+                each(line, (i, j, p) -> {
+                    int c = hue(noise(step, j));
+                    halo(sink, line, i, 0, 0, c, 0.22 * noise(step, j + 60) * Math.min(1.6, k));
+                    put(sink, line, i, 0, 0, c, 1);
+                });
+            }
+            case HEARTS -> {
+                each(line, (i, j, p) -> put(sink, line, i, 0, 0, tone.of(i, pal.loop(p * 0.5 - t * 0.12)), 1));
+                rise(sink, new String[] {"\u2665"}, 0xFF5C8A, 0xFFB3CB, t * 0.42, k, x0, w, 6, 2.5);
+            }
+            case NOTES -> {
+                // the letters nod in time, every other one
+                double nod = Math.pow(Math.abs(Math.sin(t * 3)), 3) * 1.2 * k;
+                boolean odd = ((long) Math.floor(t * 3 / Math.PI) & 1) == 0;
+                each(line, (i, j, p) -> put(sink, line, i, 0, (j & 1) == 0 == odd ? -nod : 0, tone.of(i, pal.at(p)), 1));
+                rise(sink, new String[] {"\u266a", "\u266b"}, mix(pal.first(), 0xFFFFFF, 0.35), mix(pal.last(), 0xFFFFFF, 0.35), t * 0.38, k, x0, w, 5, 3);
+            }
+            case BUBBLES -> {
+                each(line, (i, j, p) -> put(sink, line, i, 0, Math.sin(t * 1.6 - j * 0.5) * 0.7 * k, tone.of(i, pal.at(p)), 1));
+                rise(sink, new String[] {"\u00b0", "o", "."}, mix(pal.first(), 0xFFFFFF, 0.5), mix(pal.last(), 0xFFFFFF, 0.6), t * 0.5, k, x0, w, 8, 1.5);
+            }
+            case RAIN -> {
+                each(line, (i, j, p) -> put(sink, line, i, 0, 0, tone.of(i, pal.at(p)), 1));
+                fall(sink, "'", mix(pal.last(), 0xFFFFFF, 0.45), mix(pal.first(), 0xFFFFFF, 0.45), t * 1.5, k, x0, w, 10, 0);
+            }
+            case CONFETTI -> {
+                each(line, (i, j, p) -> put(sink, line, i, 0, 0, tone.of(i, pal.at(p)), 1));
+                int count = count(12, k);
+                for (int s = 0; s < count; s++) {
+                    double u = t * (0.35 + 0.2 * noise(s, 2)) + noise(s, 1);
+                    double life = frac(u);
+                    long turn = (long) Math.floor(u);
+                    behind(sink, s % 3 == 0 ? "\u2666" : s % 3 == 1 ? "\u2022" : ".", x0 - 5 + spread(turn, s, count) * (w + 5) + Math.sin(life * 9 + s) * 2,
+                            -12 + life * 22, hue(noise(turn, s + 30)), Math.min(1, Math.sin(Math.PI * life) * 1.6));
+                }
+            }
+            case ORBIT -> {
+                each(line, (i, j, p) -> put(sink, line, i, 0, 0, tone.of(i, pal.at(p)), 1));
+                int count = count(3, k);
+                for (int s = 0; s < count; s++) {
+                    // each with a short tail; in front of the name on one half of the way, behind it on the other
+                    for (int tail = 0; tail < 4; tail++) {
+                        double a = t * 1.7 + s * 2 * Math.PI / count - tail * 0.16;
+                        double depth = Math.sin(a);
+                        sink.glyph(tail == 0 ? "\u2726" : ".", -1, (float) (x0 + w / 2 + Math.cos(a) * (w / 2 + 6) - (tail == 0 ? 4 : 1)), (float) (depth * 4),
+                                argb(mix(pal.loop(s / (double) count), 0xFFFFFF, 0.5), (0.7 + 0.3 * depth) * (1 - tail * 0.24)), depth > 0 ? ABOVE : BELOW);
+                    }
+                }
+            }
+            case PENDULUM -> each(line, (i, j, p) -> {
+                double s = Math.sin(t * 2.4 - j * 0.07);
+                put(sink, line, i, s * 2.6 * k, -s * s * 1.2 * k, tone.of(i, pal.at(p)), 1);
+            });
+            case BREATHING -> {
+                double wide = Math.min(0.14 * k, 14 / w) * (0.5 - 0.5 * Math.cos(t * 2));
+                each(line, (i, j, p) -> put(sink, line, i, (line.x[i] - x0 - w / 2 + 3) * wide, 0, tone.of(i, pal.at(p)), 1));
+            }
+            case ASSEMBLE -> {
+                double phase = frac(t * 0.17);
+                long turn = (long) Math.floor(t * 0.17);
+                each(line, (i, j, p) -> {
+                    // every letter flies on a way of its own, one a little after the other
+                    double off = phase < 0.3 ? 1 - (phase - p * 0.1) / 0.18 : (phase - 0.82 - p * 0.05) / 0.13;
+                    off = Math.max(0, Math.min(1, off));
+                    off = off * off;
+                    put(sink, line, i, (noise(turn, j) - 0.5) * 16 * k * off, (noise(turn, j + 40) - 0.5) * 14 * k * off, tone.of(i, pal.at(p)), 1 - 0.9 * off);
+                });
+            }
+            case DECODE -> {
+                double phase = frac(t * 0.16);
+                long step = (long) Math.floor(t * 14);
+                double done = phase < 0.45 ? phase / 0.45 * (n + 1) : n + 9;
+                each(line, (i, j, p) -> {
+                    int c = tone.of(i, pal.at(p));
+                    if (j < Math.floor(done) && phase < 0.95) {
+                        put(sink, line, i, 0, 0, mix(c, 0xFFFFFF, 0.8 * bump(done - 1 - j, 1.5)), 1);
+                    } else {
+                        int at = (int) (noise(step, j) * CODE.length());
+                        center(sink, line, i, CODE.substring(at, at + 1), mix(c, DARK, 0.3), 1);
+                    }
+                });
+            }
         }
     }
 
     // --- longer effects
 
-    private static void glitch(Line line, Sink sink, Palette pal, double t, double k) {
+    private static void glitch(Line line, Sink sink, Palette pal, Tone tone, double t, double k) {
         double phase = frac(t * 0.45);
         boolean burst = phase < 0.16 || phase > 0.62 && phase < 0.7;
         long step = (long) Math.floor(t * 20);
         each(line, (i, j, p) -> {
-            int c = pal.at(p);
+            int c = tone.of(i, pal.at(p));
             if (!burst) {
                 put(sink, line, i, 0, 0, c, 1);
                 return;
@@ -568,7 +775,7 @@ public final class NameFx {
         });
     }
 
-    private static void typewriter(Line line, Sink sink, Palette pal, double t, int n) {
+    private static void typewriter(Line line, Sink sink, Palette pal, Tone tone, double t, int n) {
         double typing = n / 7.0;
         double hold = 3.2;
         double erase = n / 20.0;
@@ -584,7 +791,7 @@ public final class NameFx {
         int last = Math.min(n, shown);
         each(line, (i, j, p) -> {
             if (j < last) {
-                put(sink, line, i, 0, 0, pal.at(p), 1);
+                put(sink, line, i, 0, 0, tone.of(i, pal.at(p)), 1);
             }
         });
         boolean writing = cycle < typing || cycle > typing + hold;
@@ -608,13 +815,13 @@ public final class NameFx {
     }
 
     /** A small flame flies along the name and leaves it glowing. */
-    private static void dragon(Line line, Sink sink, Palette pal, double t, double k, float x0, float w) {
+    private static void dragon(Line line, Sink sink, Palette pal, Tone tone, double t, double k, float x0, float w) {
         double run = frac(t * 0.24) * 1.6 - 0.15;
         double cool = Math.max(0, Math.min(1, (1.45 - run) / 0.35)); // cold again before the next flight
         each(line, (i, j, p) -> {
             double behind = run - p;
             double heat = behind < 0 ? 0 : Math.exp(-behind * 2.6) * cool;
-            int c = mix(0xC9502F, pal.at(0.9 - 0.8 * heat + 0.15 * noiseSmooth(t * 8, j)), 0.35 + 0.65 * heat);
+            int c = mix(tone.of(i, 0xC9502F), pal.at(0.9 - 0.8 * heat + 0.15 * noiseSmooth(t * 8, j)), (tone == OWN ? 0.35 : 0) + 0.65 * heat);
             put(sink, line, i, 0, -heat * 0.8 * k * noiseSmooth(t * 10, j + 4), c, 1);
         });
         if (run < 1.12) {
@@ -667,6 +874,17 @@ public final class NameFx {
             double life = frac(u);
             double sx = x0 - 6 + spread((long) Math.floor(u), s, count) * (w + 6) + Math.sin(life * 5 + s) * sway;
             behind(sink, glyph, sx, -12 + life * 22, s % 2 == 0 ? a : b, Math.min(1, Math.sin(Math.PI * life) * 1.4) * 0.9);
+        }
+    }
+
+    /** The other way round: up from below the name. */
+    private static void rise(Sink sink, String[] glyphs, int a, int b, double t, double k, float x0, float w, int amount, double sway) {
+        int count = count(amount, k);
+        for (int s = 0; s < count; s++) {
+            double u = t * (0.8 + 0.4 * noise(s, 2)) + noise(s, 1);
+            double life = frac(u);
+            double sx = x0 - 6 + spread((long) Math.floor(u), s, count) * (w + 6) + Math.sin(life * 5 + s) * sway;
+            behind(sink, glyphs[s % glyphs.length], sx, 9 - life * 21, s % 2 == 0 ? a : b, Math.min(1, Math.sin(Math.PI * life) * 1.4) * 0.9);
         }
     }
 

@@ -6,6 +6,8 @@ import dev.lumora.api.interaction.PlayerTarget;
 import dev.lumora.api.notify.Notification;
 import dev.lumora.api.notify.NotificationType;
 import dev.lumora.core.LumoraCore;
+import dev.lumora.core.cosmetics.Cosmetics;
+import dev.lumora.core.cosmetics.EmoteDefinition;
 import dev.lumora.core.Platform;
 import dev.lumora.core.social.LumoraSocial;
 import dev.lumora.core.social.SocialTexts;
@@ -292,6 +294,15 @@ public final class PlayerInteraction {
                         platform.extras().openChat("/" + command);
                     }
                 }).build());
+        registry.builtin(entry("emote", "menu.emote").icon("♪").order(30)
+                .visibleWhen(t -> joinableEmote(t) != null)
+                .onSelect(t -> {
+                    // starting the same emote close by is all it takes
+                    EmoteDefinition e = joinableEmote(t);
+                    if (e != null) {
+                        Cosmetics.get().playEmote(e);
+                    }
+                }).build());
         registry.builtin(entry("message", "menu.message").icon("✉").order(40)
                 .visibleWhen(t -> t instanceof Target && socialOnline() && t.friend())
                 .onSelect(t -> {
@@ -336,6 +347,11 @@ public final class PlayerInteraction {
                     platform.views().setClipboard(t.name());
                     note(t("menu.copied"), t.name(), NotificationType.SUCCESS);
                 }).build());
+    }
+
+    private static EmoteDefinition joinableEmote(PlayerTarget t) {
+        Cosmetics c = Cosmetics.get();
+        return c == null ? null : c.joinable(t.id());
     }
 
     /** Why friend and party entries cannot be used right now (" · reason"), or "" when they can. */

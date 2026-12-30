@@ -87,6 +87,20 @@ export const account = {
   historyRemoveServer: (address: string) => invoke<HistoryView>("history_remove_server", { address }),
 };
 
+const defaults = new Map<boolean, Promise<string | null>>();
+
+/** Steve or Alex (`slim`) from an installed Minecraft as a data URL, null when there is none yet. */
+export function defaultSkin(slim: boolean): Promise<string | null> {
+  let skin = defaults.get(slim);
+  if (!skin) {
+    skin = account.skinDefault(slim).catch(() => null);
+    defaults.set(slim, skin);
+    // none yet: asked for again the next time, a version may be installed by then
+    skin.then((s) => s ?? defaults.delete(slim));
+  }
+  return skin;
+}
+
 /** "d. MMM yyyy, HH:mm" as format.date_time in the language of the launcher. */
 export function dateTime(ms: number, lang: string): string {
   return new Date(ms).toLocaleString(lang.replace("_", "-"), { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" });

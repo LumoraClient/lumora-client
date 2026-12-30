@@ -258,7 +258,7 @@
   }
 
   .build.active {
-    border-color: var(--accent);
+    --opt-line: var(--accent);
   }
 
   .name {
@@ -295,7 +295,7 @@
   .bar {
     height: 6px;
     overflow: hidden;
-    background: var(--surface-2);
+    background: var(--opt-field);
     border-radius: 999px;
   }
 

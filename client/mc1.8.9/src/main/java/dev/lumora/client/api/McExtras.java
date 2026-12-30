@@ -696,4 +696,27 @@ final class McExtras implements GameExtras {
         }
         return true;
     }
+
+    @Override
+    public void spawnParticle(String particle, double x, double y, double z) {
+        if (mc().world == null || particle == null) {
+            return;
+        }
+        // today's names, which this version does not know
+        net.minecraft.client.particle.ParticleType type = switch (particle.startsWith("minecraft:") ? particle.substring(10) : particle) {
+            case "heart" -> net.minecraft.client.particle.ParticleType.HEART;
+            case "note" -> net.minecraft.client.particle.ParticleType.NOTE;
+            case "crit" -> net.minecraft.client.particle.ParticleType.CRIT;
+            case "flame" -> net.minecraft.client.particle.ParticleType.FIRE;
+            case "firework" -> net.minecraft.client.particle.ParticleType.FIREWORK_SPARK;
+            case "happy_villager" -> net.minecraft.client.particle.ParticleType.HAPPY_VILLAGER;
+            case "angry_villager" -> net.minecraft.client.particle.ParticleType.ANGRY_VILLAGER;
+            case "cloud" -> net.minecraft.client.particle.ParticleType.CLOUD;
+            case "portal" -> net.minecraft.client.particle.ParticleType.NETHER_PORTAL;
+            default -> null;
+        };
+        if (type != null) {
+            mc().world.addParticle(type, x, y, z, 0, 0, 0);
+        }
+    }
 }

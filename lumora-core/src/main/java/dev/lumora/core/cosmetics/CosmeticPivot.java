@@ -48,8 +48,8 @@ final class CosmeticPivot {
             case CAPE -> new float[] {0, 0, 2 * PX};
             case NECK, SHOULDERS, WAIST -> new float[] {0, cy, 0};
             case ABOVE_HEAD, BEHIND_HEAD, AROUND -> new float[] {0, cy, cz};
-            case SHOES, SHOULDER_PET -> new float[] {cx, bottom, cz};
-            case GROUND, AURA, PARTICLES, PET, COMPANION -> new float[] {0, FEET, 0};
+            case FEET, SHOULDER_PET -> new float[] {cx, bottom, cz};
+            case GROUND, PARTICLES, PET, COMPANION -> new float[] {0, FEET, 0};
             default -> new float[] {cx, cy, cz};
         };
     }

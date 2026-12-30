@@ -8,13 +8,13 @@ import dev.lumora.core.cosmetics.CosmeticsState;
 import dev.lumora.core.cosmetics.EmoteDefinition;
 
 /**
- * The emote wheel: a ring of 4 to 10 slots per page around the screen centre, up to 8 pages.
+ * The emote wheel: a ring of six slots per page around the screen centre, as many pages as the own emotes need.
  * <ul>
  * <li><b>Play</b> (in the game): hold the wheel key, point at an emote, release the key to play it; a short tap
- * keeps the wheel open, then a click plays (number keys 1-9 and 0 too). The centre stops a running emote; right click
+ * keeps the wheel open, then a click plays (number keys 1-6 too). The centre stops a running emote; right click
  * or Esc closes. It only stays open until a choice is made, so it never blocks the controls for long.</li>
- * <li><b>Edit</b> (from the emote menu): "choose a slot to edit" opens the {@link EmotePickerView} for that slot;
- * right click empties a slot.</li>
+ * <li><b>Edit</b> (from the emote menu): "choose a slot to edit" opens the {@link EmotePickerView} for that
+ * slot.</li>
  * </ul>
  * Pages: buttons below the wheel, the mouse wheel, the arrow keys or Page Up/Down.
  */
@@ -57,11 +57,7 @@ public final class EmoteWheelView implements AddonView {
     }
 
     private int pages() {
-        return Math.max(1, Math.min(CosmeticsState.MAX_PAGES, host.wheelPages()));
-    }
-
-    private int slots() {
-        return Math.max(4, Math.min(CosmeticsState.MAX_SLOTS, host.wheelSlots()));
+        return cosmetics.state().wheelPages();
     }
 
     private EmoteDefinition emoteAt(int slot) {
@@ -77,14 +73,14 @@ public final class EmoteWheelView implements AddonView {
         if (edit) {
             g.fill(0, 0, width, height, Ui.BACKDROP);
         }
-        int n = slots();
+        int n = CosmeticsState.WHEEL_SLOTS;
         int r = Math.max(48, Math.min(edit ? 120 : 112, Math.min(width, height) / 2 - 34));
         wheel.layout(width / 2, height / 2 - (pages() > 1 ? 8 : 0), r, 0.38f, n);
         // holding the key: the slot the mouse points to (from the centre, any distance) is chosen on release
         hovered = holding ? wheel.slotToward(mx, my, wheel.inner()) : wheel.slotAt(mx, my);
         if (holding && !host.wheelKeyDown()) {
             holding = false;
-            if (hovered >= 0) {
+            if (hovered >= 0 && emoteAt(hovered) != null) {
                 choose(hovered);
                 return;
             }
@@ -102,7 +98,7 @@ public final class EmoteWheelView implements AddonView {
         int lw = wheel.labelWidth();
         for (int i = 0; i < n; i++) {
             int[] p = wheel.labelPos(i);
-            g.centeredText(Integer.toString((i + 1) % 10), p[0], p[1] - 11, i == hovered ? 0xFFFFFFFF : Ui.DIM, false);
+            g.centeredText(Integer.toString(i + 1), p[0], p[1] - 11, i == hovered ? 0xFFFFFFFF : Ui.DIM, false);
             String label = emotes[i] == null ? tr("wheel.empty") : EmotesView.name(host, emotes[i]);
             g.centeredText(Ui.fit(g, label, lw), p[0], p[1] - 1, emotes[i] == null ? Ui.DIM : Ui.TEXT, true);
         }
@@ -113,7 +109,7 @@ public final class EmoteWheelView implements AddonView {
         }
         if (pages() > 1) {
             g.centeredText(tr("wheel.page", page + 1, pages()), width / 2, below, Ui.TEXT, true);
-            int bw = Math.max(70, g.textWidth(tr("wheel.next")) + 14);
+            int bw = Math.max(70, Math.max(g.textWidth(tr("wheel.previous")), g.textWidth(tr("wheel.next"))) + 14);
             Ui.button(g, regions, width / 2 - bw - 3, below + 12, bw, 16, tr("wheel.previous"), false, page > 0, mx, my, () -> page--);
             Ui.button(g, regions, width / 2 + 3, below + 12, bw, 16, tr("wheel.next"), false, page < pages() - 1, mx, my, () -> page++);
             below += 32;
@@ -130,7 +126,7 @@ public final class EmoteWheelView implements AddonView {
         String center;
         int color = Ui.TEXT;
         if (hovered >= 0) {
-            center = emotes[hovered] == null ? tr(edit ? "wheel.assign" : "wheel.empty") : EmotesView.name(host, emotes[hovered]);
+            center = emotes[hovered] == null ? tr("wheel.empty") : EmotesView.name(host, emotes[hovered]);
         } else if (edit) {
             center = tr("wheel.edit_center");
             color = Ui.MUTED;
@@ -148,19 +144,13 @@ public final class EmoteWheelView implements AddonView {
     }
 
     private void choose(int slot) {
-        if (slot < 0 || slot >= slots()) {
-            return;
-        }
-        int index = CosmeticsState.slotIndex(page, slot);
-        if (edit) {
-            host.close(this);
-            host.show(new EmotePickerView(cosmetics, host, page, slot));
-            return;
-        }
-        EmoteDefinition e = cosmetics.registry().emote(cosmetics.state().slot(index));
-        host.close(this);
+        EmoteDefinition e = slot < 0 || slot >= CosmeticsState.WHEEL_SLOTS ? null : emoteAt(slot);
         if (e == null) {
-            host.show(new EmoteWheelView(cosmetics, host, true, page));
+            return; // free at the end of the last page
+        }
+        host.close(this);
+        if (edit) {
+            host.show(new EmotePickerView(cosmetics, host, page, slot));
         } else {
             cosmetics.playEmote(e);
         }
@@ -178,9 +168,7 @@ public final class EmoteWheelView implements AddonView {
         }
         int slot = wheel.slotAt(x, y);
         if (button == 1) {
-            if (edit && slot >= 0) {
-                cosmetics.state().setSlot(CosmeticsState.slotIndex(page, slot), null);
-            } else if (!edit) {
+            if (!edit) {
                 host.close(this);
             }
             return true;
@@ -216,10 +204,6 @@ public final class EmoteWheelView implements AddonView {
     public boolean keyPressed(int key, boolean ctrl, boolean shift) {
         if (key >= Keys.NUM_0 + 1 && key <= Keys.NUM_9) {
             choose(key - Keys.NUM_0 - 1);
-            return true;
-        }
-        if (key == Keys.NUM_0) {
-            choose(9);
             return true;
         }
         if (key >= Keys.KP_0 + 1 && key <= Keys.KP_9) {

@@ -1,7 +1,7 @@
 <script lang="ts">
   // Launcher settings as the Swing launcher's SettingsPage: one tab per category, search, "Erweiterter Modus" for the
-  // settings marked "Erweitert". Settings with their own control are sections (icon, title, description, control
-  // below), on/off switches compact boxes in two columns. Every change is saved by Rust right away (no save button).
+  // settings marked "Erweitert". Every setting is a card: icon, title and description, at the right its control (wide
+  // ones below the text). Every change is saved by Rust right away (no save button).
   import { onMount } from "svelte";
   import { t, te, tn, isMac, language } from "../lib/i18n";
   import { applyAppearance } from "../lib/theme";
@@ -40,7 +40,7 @@
   const MAX_MEMORY_MB = 65536;
   const REPOSITORY = "LumoraClient/lumora-client";
 
-  /** A setting: switches (`bool`) become boxes, everything else a section with the control `id` renders. */
+  /** A setting: a switch (`bool`) or the control `id` renders; `wide` ones get their own line below the text. */
   interface Setting {
     id: string;
     cat: string;
@@ -301,34 +301,34 @@
     const st = s;
     const all: Setting[] = [
       // Allgemein
-      { id: "data_dir", cat: "general", icon: "folder", title: t("settings.general.data_dir.title"), desc: t("settings.general.data_dir.desc"), adv: false },
-      { id: "game_dir", cat: "general", icon: "folder", title: t("settings.general.game_dir.title"), desc: t("settings.general.game_dir.desc"), adv: false },
-      { id: "version", cat: "general", icon: "rocket", title: t("settings.general.version.title", st.version), desc: t("settings.general.version.desc", `github.com/${REPOSITORY}`), adv: false },
-      ...(channels.length > 1
-        ? [{ id: "build_channel", cat: "general", icon: "archive" as IconKind, title: t("settings.general.build_channel.title"), desc: t("settings.general.build_channel.desc"), adv: false }]
-        : []),
-      { id: "update_auto", cat: "general", icon: "refresh", title: t("settings.general.update_auto.title"), desc: t("settings.general.update_auto.desc"), adv: false, bool: b("checkForUpdates") },
       { id: "language", cat: "general", icon: "globe", title: t("settings.general.language.title"), desc: t("settings.general.language.desc"), adv: false },
+      { id: "game_dir", cat: "general", icon: "folder_open", title: t("settings.general.game_dir.title"), desc: t("settings.general.game_dir.desc"), adv: false },
+      { id: "data_dir", cat: "general", icon: "folder_open", title: t("settings.general.data_dir.title"), desc: t("settings.general.data_dir.desc"), adv: false },
+      ...(channels.length > 1
+        ? [{ id: "build_channel", cat: "general", icon: "flask" as IconKind, title: t("settings.general.build_channel.title"), desc: t("settings.general.build_channel.desc"), adv: false }]
+        : []),
       { id: "channel", cat: "general", icon: "bolt", title: t("settings.general.channel.title"), desc: t("settings.general.channel.desc"), adv: true },
+      { id: "update_auto", cat: "general", icon: "cloud_download", title: t("settings.general.update_auto.title"), desc: t("settings.general.update_auto.desc"), adv: false, bool: b("checkForUpdates") },
+      { id: "version", cat: "general", icon: "refresh", title: t("settings.general.version.title", st.version), desc: t("settings.general.version.desc", `github.com/${REPOSITORY}`), adv: false },
       {
         id: "autostart",
         cat: "general",
-        icon: "play",
+        icon: "power",
         title: t("settings.general.autostart.title"),
         desc: t("settings.general.autostart.desc") + (st.autostart === null ? t("settings.general.autostart.installed_only") : ""),
         adv: false,
         bool: { get: () => s?.autostart === true, set: setAutostart, disabled: st.autostart === null },
       },
-      { id: "tray", cat: "general", icon: "archive", title: t("settings.general.tray.title"), desc: t("settings.general.tray.desc"), adv: false, bool: b("minimizeToTray") },
-      { id: "downloads", cat: "general", icon: "archive", title: t("settings.general.downloads.title"), desc: t("settings.general.downloads.desc"), adv: true },
-      { id: "ingame", cat: "general", icon: "palette", title: t("settings.general.ingame.title"), desc: t("settings.general.ingame.desc"), adv: false },
+      { id: "tray", cat: "general", icon: "minimize", title: t("settings.general.tray.title"), desc: t("settings.general.tray.desc"), adv: false, bool: b("minimizeToTray") },
+      { id: "downloads", cat: "general", icon: "cloud_download", title: t("settings.general.downloads.title"), desc: t("settings.general.downloads.desc"), adv: true },
+      { id: "ingame", cat: "general", icon: "gears", title: t("settings.general.ingame.title"), desc: t("settings.general.ingame.desc"), adv: false },
       // Darstellung
-      { id: "start_page", cat: "appearance", icon: "monitor", title: t("settings.appearance.start_page.title"), desc: t("settings.appearance.start_page.desc"), adv: false },
-      { id: "snapshots", cat: "appearance", icon: "library", title: t("settings.appearance.snapshots.title"), desc: t("settings.appearance.snapshots.desc"), adv: false, bool: b("showSnapshots") },
-      { id: "quick_play", cat: "appearance", icon: "server", title: t("settings.appearance.quick_play.title"), desc: t("settings.appearance.quick_play.desc"), adv: false, bool: b("quickPlay") },
       { id: "accent", cat: "appearance", icon: "palette", title: t("settings.appearance.accent.title"), desc: t("settings.appearance.accent.desc_live"), adv: false, wide: true },
       { id: "pixel", cat: "appearance", icon: "cube", title: t("settings.appearance.pixel.title"), desc: t("settings.appearance.pixel.desc"), adv: false, bool: b("pixelStyle") },
       { id: "motion", cat: "appearance", icon: "pulse", title: t("settings.appearance.motion.title"), desc: t("settings.appearance.motion.desc"), adv: false, bool: b("reduceMotion") },
+      { id: "start_page", cat: "appearance", icon: "monitor", title: t("settings.appearance.start_page.title"), desc: t("settings.appearance.start_page.desc"), adv: false },
+      { id: "quick_play", cat: "appearance", icon: "server", title: t("settings.appearance.quick_play.title"), desc: t("settings.appearance.quick_play.desc"), adv: false, bool: b("quickPlay") },
+      { id: "snapshots", cat: "appearance", icon: "library", title: t("settings.appearance.snapshots.title"), desc: t("settings.appearance.snapshots.desc"), adv: false, bool: b("showSnapshots") },
       {
         id: "hw",
         cat: "appearance",
@@ -340,17 +340,17 @@
       },
       // Spiel
       { id: "versions", cat: "game", icon: "cube", title: t("settings.game.versions.title"), desc: t("settings.game.versions.desc"), adv: false, wide: true },
+      { id: "patch", cat: "game", icon: "cube", title: t("settings.game.patch.title"), desc: t("settings.game.patch.desc"), adv: false, bool: b("rememberPatch") },
       { id: "instances", cat: "game", icon: "archive", title: t("settings.game.instances.title"), desc: t("settings.game.instances.desc"), adv: false, bool: b("multipleInstances") },
       { id: "after_launch", cat: "game", icon: "rocket", title: t("settings.game.after_launch.title"), desc: t("settings.game.after_launch.desc"), adv: false },
-      { id: "memory", cat: "game", icon: "memory", title: t("settings.game.memory.title"), desc: t("settings.game.memory.desc", Math.floor(totalRam / 1024)), adv: false },
       { id: "resolution", cat: "game", icon: "monitor", title: t("settings.game.resolution.title"), desc: t("settings.game.resolution.desc"), adv: false },
       { id: "fullscreen", cat: "game", icon: "monitor", title: t("settings.game.fullscreen.title"), desc: t("settings.game.fullscreen.desc"), adv: false, bool: b("forceFullscreen") },
-      { id: "perf", cat: "game", icon: "bolt", title: t("settings.game.perf.title"), desc: t("settings.game.perf.desc"), adv: false, bool: b("performanceFlags") },
       { id: "backend", cat: "game", icon: "monitor", title: t("settings.game.backend.title"), desc: t("settings.game.backend.desc"), adv: false },
-      { id: "patch", cat: "game", icon: "cube", title: t("settings.game.patch.title"), desc: t("settings.game.patch.desc"), adv: false, bool: b("rememberPatch") },
+      { id: "memory", cat: "game", icon: "memory", title: t("settings.game.memory.title"), desc: t("settings.game.memory.desc", Math.floor(totalRam / 1024)), adv: false },
+      { id: "perf", cat: "game", icon: "bolt", title: t("settings.game.perf.title"), desc: t("settings.game.perf.desc"), adv: false, bool: b("performanceFlags") },
+      { id: "java", cat: "game", icon: "chip", title: t("settings.game.java.title"), desc: t("settings.game.java.desc"), adv: true },
       { id: "jvm", cat: "game", icon: "terminal", title: t("settings.game.jvm.title"), desc: t("settings.game.jvm.desc"), adv: true },
       { id: "env", cat: "game", icon: "terminal", title: t("settings.game.env.title"), desc: t("settings.game.env.desc"), adv: true },
-      { id: "java", cat: "game", icon: "chip", title: t("settings.game.java.title"), desc: t("settings.game.java.desc"), adv: true },
       // tabs of their own: found by the search
       { id: "open_performance", cat: "performance", icon: "chart", title: t("nav.performance"), desc: t("settings.performance.desc"), adv: false },
       { id: "open_builds", cat: "builds", icon: "archive", title: t("nav.builds"), desc: t("builds.subtitle"), adv: false },
@@ -359,6 +359,8 @@
       { id: "cache", cat: "storage", icon: "harddrive", title: t("settings.storage.cache.title"), desc: t("settings.storage.cache.desc"), adv: false },
       { id: "log_keep", cat: "storage", icon: "terminal", title: t("settings.storage.logs.title"), desc: t("settings.storage.logs.desc"), adv: false },
       // Freunde & Chat
+      { id: "notify", cat: "chat", icon: "chat", title: t("settings.chat.notify.title"), desc: t("settings.chat.notify.desc"), adv: false },
+      { id: "badge", cat: "chat", icon: "bell", title: t("settings.chat.badge.title"), desc: t("settings.chat.badge.desc"), adv: false, bool: b("unreadBadge") },
       { id: "share_server", cat: "chat", icon: "server", title: t("settings.chat.share_server.title"), desc: t("settings.chat.share_server.desc"), adv: false, bool: b("socialShareServer") },
       {
         id: "online_first",
@@ -369,23 +371,21 @@
         adv: false,
         bool: b("socialOnlineFirst"),
       },
-      { id: "badge", cat: "chat", icon: "bell", title: t("settings.chat.badge.title"), desc: t("settings.chat.badge.desc"), adv: false, bool: b("unreadBadge") },
-      { id: "notify", cat: "chat", icon: "chat", title: t("settings.chat.notify.title"), desc: t("settings.chat.notify.desc"), adv: false },
       // Integrationen
       { id: "discord", cat: "integrations", icon: "discord", title: t("settings.integrations.discord.title"), desc: t("settings.integrations.discord.desc"), adv: false, bool: b("discordShowServer") },
-      { id: "curseforge", cat: "integrations", icon: "lock", title: t("settings.integrations.curseforge.title"), desc: t("settings.integrations.curseforge.desc"), adv: false },
+      { id: "curseforge", cat: "integrations", icon: "lock", title: t("settings.integrations.curseforge.title"), desc: t("settings.integrations.curseforge.desc"), adv: false, wide: true },
       { id: "stats", cat: "integrations", icon: "chart", title: t("settings.integrations.stats.title"), desc: t("settings.integrations.stats.desc"), adv: false, bool: b("anonymousStats") },
       { id: "news", cat: "integrations", icon: "globe", title: t("settings.integrations.news.title"), desc: t("settings.integrations.news.desc"), adv: false },
       // Fehlersuche
       { id: "logs", cat: "debug", icon: "terminal", title: t("settings.debug.logs.title"), desc: t("settings.debug.logs.desc"), adv: false },
-      { id: "diag", cat: "debug", icon: "pulse", title: t("settings.debug.diag.title"), desc: t("settings.debug.diag.desc"), adv: false },
       { id: "crashes", cat: "debug", icon: "alert", title: t("settings.debug.crashes.title"), desc: t("settings.debug.crashes.desc"), adv: false },
-      { id: "heap", cat: "debug", icon: "memory", title: t("settings.debug.heap.title"), desc: t("settings.debug.heap.desc"), adv: true, bool: b("heapDumpOnOom") },
-      { id: "threads", cat: "debug", icon: "chip", title: t("settings.debug.threads.title"), desc: t("settings.debug.threads.desc"), adv: true, bool: b("hangDump") },
+      { id: "diag", cat: "debug", icon: "pulse", title: t("settings.debug.diag.title"), desc: t("settings.debug.diag.desc"), adv: false },
       { id: "debug_mode", cat: "debug", icon: "bug", title: t("settings.debug.mode.title"), desc: t("settings.debug.mode.desc"), adv: true },
       { id: "debug_address", cat: "debug", icon: "bug", title: t("settings.debug.address.title"), desc: t("settings.debug.address.desc"), adv: true },
-      { id: "client_reset", cat: "debug", icon: "refresh", title: t("settings.debug.client_reset.title"), desc: t("settings.debug.client_reset.desc"), adv: true },
+      { id: "heap", cat: "debug", icon: "memory", title: t("settings.debug.heap.title"), desc: t("settings.debug.heap.desc"), adv: true, bool: b("heapDumpOnOom") },
+      { id: "threads", cat: "debug", icon: "chip", title: t("settings.debug.threads.title"), desc: t("settings.debug.threads.desc"), adv: true, bool: b("hangDump") },
       { id: "restore", cat: "debug", icon: "archive", title: t("settings.debug.restore.title"), desc: t("settings.debug.restore.desc"), adv: true },
+      { id: "client_reset", cat: "debug", icon: "refresh", title: t("settings.debug.client_reset.title"), desc: t("settings.debug.client_reset.desc"), adv: true },
       { id: "reset", cat: "debug", icon: "refresh", title: t("settings.debug.reset.title"), desc: t("settings.debug.reset.desc"), adv: true },
     ];
     return isMac ? all.filter((x) => !NOT_ON_MAC.has(x.id)) : all;
@@ -398,7 +398,7 @@
 
   /** The groups shown: the chosen tab, or every category with a match while searching. */
   const groups = $derived.by(() => {
-    const out: { cat: string; sections: Setting[]; switches: Setting[] }[] = [];
+    const out: { cat: string; settings: Setting[] }[] = [];
     for (const cat of CATEGORIES) {
       const inCat = list.filter(
         (x) =>
@@ -406,7 +406,7 @@
           (!x.adv || advanced) &&
           (q === "" ? cat === category : `${x.title} ${x.desc ?? ""} ${x.cat}`.toLowerCase().includes(q)),
       );
-      if (inCat.length > 0) out.push({ cat, sections: inCat.filter((x) => !x.bool), switches: inCat.filter((x) => x.bool) });
+      if (inCat.length > 0) out.push({ cat, settings: inCat });
     }
     return out;
   });
@@ -419,6 +419,8 @@
   }
 
   const memoryLabel = (mb: number) => `${(mb / 1024).toLocaleString(language.replace("_", "-"), { minimumFractionDigits: 1, maximumFractionDigits: 1 })} GB`;
+  /** The filled part of a slider. */
+  const fill = (value: number, min: number, max: number) => `${Math.max(0, Math.min(100, (100 * (value - min)) / (max - min)))}%`;
   let memory = $state(4096);
   $effect(() => {
     if (v) memory = Math.min(v.maxMemoryMb, maxSlider);
@@ -460,47 +462,39 @@
   <div class="line"></div>
 
   {#if q === "" && PAGES.includes(category)}
-    <div class="embedded">
+    <div class="embedded opts">
       {#if category === "performance"}<PerformancePage />{:else}<BuildsPage {onplay} />{/if}
     </div>
   {:else}
-  <div class="list">
+  <div class="list opts">
     {#if s && v}
       {#each groups as g, gi (g.cat)}
         {#if q !== ""}
           <div class="caps group" class:first={gi === 0}>{t(`settings.category.${g.cat}`)}</div>
         {/if}
-        {#each g.sections as x (x.id)}
+        {#each g.settings as x (x.id)}
           {#if x.id === "usage"}
-            <div class="card calm usage">
+            <div class="card">
               <StoragePanel bind:this={storage} />
             </div>
           {:else}
-            <section class="section">
-              <div class="stitle">
-                <Icon kind={x.icon} size={17} />
-                <span class="caps">{x.title}</span>
-                {#if x.adv}<span class="chip">{t("settings.advanced")}</span>{/if}
+            <section class="card setting" class:wide={x.wide}>
+              <span class="icon"><Icon kind={x.icon} size={20} filled /></span>
+              <div class="text">
+                <div class="name">{x.title}</div>
+                {#if x.desc}<p class="desc">{x.desc}</p>{/if}
               </div>
-              {#if x.desc}<p class="desc">{x.desc}</p>{/if}
-              <div class="control" class:wide={x.wide}>
-                {@render control(x.id)}
+              <div class="control">
+                {#if x.adv}<span class="chip">{t("settings.advanced")}</span>{/if}
+                {#if x.bool}
+                  <ToggleSwitch checked={x.bool.get()} title={x.title} disabled={x.bool.disabled} onchange={x.bool.set} />
+                {:else}
+                  {@render control(x.id)}
+                {/if}
               </div>
             </section>
           {/if}
         {/each}
-        {#if g.switches.length > 0}
-          <div class="switches">
-            {#each g.switches as x (x.id)}
-              <div class="box" title={x.desc ?? ""}>
-                <span class="bname">{x.title}</span>
-                {#if x.adv}<span class="chip">{t("settings.advanced")}</span>{/if}
-                <span class="grow"></span>
-                <ToggleSwitch checked={x.bool!.get()} title={x.title} disabled={x.bool!.disabled} onchange={x.bool!.set} />
-              </div>
-            {/each}
-          </div>
-        {/if}
       {:else}
         <p class="muted">{q === "" ? t("settings.search.empty_category") : t("settings.search.no_match", query.trim())}</p>
       {/each}
@@ -529,26 +523,24 @@
     {:else if id === "version"}
       <button disabled={launcherUpdate.checking || launcherUpdate.loading !== null} onclick={() => launcherUpdate.check(true)}>{launcherUpdate.checking ? t("common.loading") : t("settings.general.update.check")}</button>
     {:else if id === "language"}
-      <div class="segmented">
+      <select
+        value={v.language}
+        onchange={async (e) => {
+          await set("language", e.currentTarget.value);
+          restartHint(t("settings.general.language.title"));
+        }}>
         {#each ["de_de", "en_us"] as l (l)}
-          <button
-            class:on={v.language === l}
-            onclick={async () => {
-              if (v.language === l) return;
-              await set("language", l);
-              restartHint(t("settings.general.language.title"));
-            }}>{t(`settings.general.language.${l}`)}</button>
+          <option value={l}>{t(`settings.general.language.${l}`)}</option>
         {/each}
-      </div>
+      </select>
     {:else if id === "build_channel"}
       <div class="row">
+        {#if switching && builds.state?.loading}<span class="hint">{t("builds.loading", builds.state.loading[1])}</span>{/if}
         <div class="segmented" role="group" aria-label={t("settings.general.build_channel.title")}>
           {#each channels as c (c)}
             <button class:on={builds.state?.channel === c} aria-pressed={builds.state?.channel === c} disabled={switching} onclick={() => setChannel(c)}>{t(`builds.channel.${c}`)}</button>
           {/each}
         </div>
-        <span class="hint">{switching && builds.state?.loading ? t("builds.loading", builds.state.loading[1]) : `Lumora ${builds.label}`}</span>
-        <button onclick={() => openCategory("builds")}>{t("builds.open")}</button>
       </div>
     {:else if id === "channel"}
       <div class="segmented">
@@ -557,11 +549,11 @@
       </div>
     {:else if id === "downloads"}
       <div class="row">
-        <input type="range" min="1" max="16" bind:value={downloads} onchange={() => set("parallelDownloads", downloads)} />
+        <input type="range" style:--fill={fill(downloads, 1, 16)} min="1" max="16" bind:value={downloads} onchange={() => set("parallelDownloads", downloads)} />
         <input class="num" type="number" min="1" max="16" bind:value={downloads} onchange={() => set("parallelDownloads", downloads)} />
       </div>
     {:else if id === "ingame"}
-      <button onclick={ingame}>{t("settings.general.ingame.button")}</button>
+      <button class="primary" onclick={ingame}>{t("settings.general.ingame.button")}</button>
     {:else if id === "start_page"}
       <select value={v.startPage} onchange={(e) => set("startPage", e.currentTarget.value)}>
         <option value="home">{t("nav.home_page")}</option>
@@ -596,10 +588,12 @@
           onchange={(e) => set("accentColor", e.currentTarget.value.toUpperCase())} />
       </div>
     {:else if id === "versions"}
-      <div class="chips">
-        {#each s.profiles as p (p.id)}
-          <button class:on={v.visibleProfiles.length === 0 || v.visibleProfiles.includes(p.id)} onclick={() => toggleVersion(p.id)}>{p.minecraftVersion}</button>
-        {/each}
+      <div class="row">
+        <div class="segmented">
+          {#each s.profiles as p (p.id)}
+            <button class:on={v.visibleProfiles.length === 0 || v.visibleProfiles.includes(p.id)} onclick={() => toggleVersion(p.id)}>{p.minecraftVersion}</button>
+          {/each}
+        </div>
         <button onclick={() => set("visibleProfiles", s!.profiles.map((p) => p.id))}>{t("common.all")}</button>
       </div>
     {:else if id === "after_launch"}
@@ -611,7 +605,7 @@
     {:else if id === "memory"}
       <div class="row">
         <b class="mem">{memoryLabel(memory)}</b>
-        <input class="wide-range" type="range" min={MIN_MEMORY_MB} max={maxSlider} step="256" bind:value={memory} onchange={() => set("maxMemoryMb", memory)} />
+        <input class="wide-range" style:--fill={fill(memory, MIN_MEMORY_MB, maxSlider)} type="range" min={MIN_MEMORY_MB} max={maxSlider} step="256" bind:value={memory} onchange={() => set("maxMemoryMb", memory)} />
       </div>
     {:else if id === "resolution"}
       {@const w = v.windowWidth}
@@ -676,7 +670,7 @@
       </div>
     {:else if id === "cache"}
       <div class="row">
-        <input type="range" min="0" max="32" bind:value={cache} onchange={() => set("downloadCacheGb", cache)} />
+        <input type="range" style:--fill={fill(cache, 0, 32)} min="0" max="32" bind:value={cache} onchange={() => set("downloadCacheGb", cache)} />
         <input class="num" type="number" min="0" max="256" bind:value={cache} onchange={() => set("downloadCacheGb", cache)} />
       </div>
     {:else if id === "log_keep"}
@@ -841,6 +835,7 @@
     flex: 1;
     min-height: 0;
     overflow: auto;
+    scrollbar-gutter: stable;
     padding-right: 6px;
   }
   .caps {
@@ -863,23 +858,57 @@
   .group.first {
     margin-top: 0;
   }
-  .section {
-    margin-bottom: 24px;
+  .list > .card {
+    margin-bottom: 10px;
   }
-  .stitle {
+  .list > .card:last-child {
+    margin-bottom: 0;
+  }
+  .setting {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
-    gap: 10px;
+    gap: 10px 16px;
+    min-height: 68px;
+    padding: 12px 18px;
+  }
+  .icon {
+    display: grid;
+    flex: none;
+    place-items: center;
+    width: 22px;
+    color: color-mix(in srgb, var(--text) 45%, var(--muted));
+  }
+  /* a control that finds no room beside 340 px of text goes below it */
+  .text {
+    flex: 1 1 340px;
+    min-width: 0;
+  }
+  .name {
+    font-size: 16px;
+    font-weight: 700;
+    line-height: 21px;
   }
   .desc {
-    margin: 8px 0 0;
+    max-width: 1250px;
+    margin: 2px 0 0;
     font-size: 13.5px;
-    line-height: 1.45;
-    color: var(--muted);
-    max-width: 900px;
+    line-height: 18px;
+    color: color-mix(in srgb, var(--text) 20%, var(--muted));
   }
   .control {
-    margin-top: 12px;
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 14px;
+    max-width: 100%;
+    margin-left: auto;
+  }
+  .wide .control {
+    flex: 1 1 100%;
+    justify-content: flex-start;
+    margin-left: 0;
+    padding-left: 38px;
   }
   .row {
     display: flex;
@@ -923,11 +952,6 @@
   }
   input[type="range"] {
     width: 150px;
-    accent-color: var(--accent);
-    padding: 0;
-    min-height: 0;
-    border: none;
-    background: transparent;
   }
   .wide-range {
     width: 260px !important;
@@ -944,53 +968,14 @@
   .danger-text {
     color: var(--fail);
   }
-  .usage {
-    padding: 18px 20px 14px 18px;
-    margin-bottom: 24px;
-  }
-  .switches {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: 10px 14px;
-    margin-bottom: 24px;
-  }
-  .box {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    padding: 9px 12px 9px 14px;
-    background: var(--surface);
-    border: 1px solid var(--border);
-    border-radius: var(--arc);
-  }
-  .bname {
-    font-size: 14px;
-  }
-  .grow {
-    flex: 1;
-  }
   .hidden-hint {
-    margin: 0 0 12px 2px;
+    margin: 14px 0 12px 2px;
     font-size: 12.5px;
     color: var(--muted);
   }
-  .chips {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 6px;
-  }
-  .chips button {
-    height: 34px;
-    font-size: 13px;
-    font-weight: 700;
-  }
-  .chips button.on {
-    background: var(--accent);
-    border-color: var(--accent);
-    color: var(--on-accent);
-  }
   .accent {
     display: flex;
+    flex: 1;
     align-items: center;
     gap: 12px;
   }

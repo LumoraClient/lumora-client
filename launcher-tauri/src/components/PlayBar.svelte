@@ -3,6 +3,7 @@
   // progress in the middle, the selected version with stop and play on the right (hidden on the start page, whose
   // banner has its own play button).
   import { t } from "../lib/i18n";
+  import { builds } from "../lib/builds.svelte";
   import { play } from "../lib/play.svelte";
   import { launcherUpdate } from "../lib/launcherUpdate.svelte";
   import type { AccountList } from "../lib/api";
@@ -36,7 +37,8 @@
     if (play.busy && event) return event.detail || event.stage;
     if (launcherUpdate.loading) return launcherUpdate.loading.text;
     if (status) return status;
-    return t("status.ready");
+    // the start page has no button with the chosen version here
+    return showPlay || !play.version ? t("status.ready") : `${t("status.ready")}  ·  ${play.version}${builds.label ? `  ·  Lumora ${builds.label}` : ""}`;
   });
   let fraction = $derived(play.busy && event ? event.fraction : (launcherUpdate.loading?.fraction ?? null));
   let running = $derived(play.running.length > 0);

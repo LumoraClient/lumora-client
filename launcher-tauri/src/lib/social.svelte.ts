@@ -950,6 +950,28 @@ export function presenceColor(p: Presence): string {
   return p.state === "launcher" || p.state === "menu" ? "var(--ok)" : "var(--warn)";
 }
 
+/** Chosen, or because nobody touches the game. */
+const isAway = (p: Presence) => p.state !== "offline" && (p.mode === "away" || p.afk > 0);
+
+/** Colour of the status a friend chose: online, away or busy. */
+export function modeColor(p: Presence): string {
+  if (p.state === "offline") return "#6b7280";
+  return p.mode === "busy" ? "var(--fail)" : isAway(p) ? "var(--warn)" : "var(--ok)";
+}
+
+/** What a friend is doing, for the start page: "spielt auf" and the server, "Im Launcher aktiv", "abwesend" … */
+export function activity(p: Presence): { text: string; server: string | null } {
+  const server = p.activity ? sharedServer(p) : null;
+  if (isAway(p)) return { text: t(server ? "friends.sidebar.away_on" : "friends.sidebar.away"), server };
+  return { text: p.state === "launcher" && p.activity ? t("friends.sidebar.launcher") : listText(p), server };
+}
+
+const RANK_ORDER: Rank[] = ["founder", "team", "gremium", "lac_plus", ""];
+
+/** Highest rank first, then by name (a new list). */
+export const byRank = <T extends Profile>(list: T[]): T[] =>
+  [...list].sort((a, b) => RANK_ORDER.indexOf(a.rank) - RANK_ORDER.indexOf(b.rank) || a.name.localeCompare(b.name, undefined, { sensitivity: "base" }));
+
 const version = (p: Presence) => (p.version ? ` · ${p.version}` : "");
 
 /** "Online", "Im Hauptmenü · 1.8.9", "Auf hypixel.net", "Offline" … */

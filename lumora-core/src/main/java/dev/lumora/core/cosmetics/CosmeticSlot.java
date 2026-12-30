@@ -21,26 +21,23 @@ public enum CosmeticSlot {
     BACK(AttachPoint.BODY),
     WINGS(AttachPoint.BODY),
     CAPE(AttachPoint.BODY),
-    WAIST(AttachPoint.BODY),
-    HIP(AttachPoint.BODY),
+    WAIST(AttachPoint.BODY, "hip"),
     ARMS(AttachPoint.ROOT),
     HANDS(AttachPoint.ROOT),
     LEGS(AttachPoint.ROOT),
-    FEET(AttachPoint.ROOT),
-    SHOES(AttachPoint.ROOT),
-    AROUND(AttachPoint.ROOT),
+    FEET(AttachPoint.ROOT, "shoes"),
+    AROUND(AttachPoint.ROOT, "aura"),
     GROUND(AttachPoint.ROOT, "underglow"),
-    AURA(AttachPoint.ROOT),
     PARTICLES(AttachPoint.ROOT, "trail"),
+    /** Walks after the player. */
     PET(AttachPoint.ROOT),
     SHOULDER_PET(AttachPoint.BODY, "shoulder"),
+    /** Flies after the player. */
     COMPANION(AttachPoint.ROOT),
-    /** How the player's name moves and which colours it has. */
-    NAME_STYLE(AttachPoint.ROOT, "name_effect"),
-    /** A symbol behind the player's name. */
-    NAME_TAG(AttachPoint.ROOT),
-    /** A title above the name and in the tab list. */
-    TITLE(AttachPoint.ROOT);
+    /** Colours and light of the player's name ({@link NameFx.Effect#colorsOnly}). */
+    NAME_EFFECT(AttachPoint.ROOT),
+    /** How the player's name moves and what flies around it. */
+    NAME_STYLE(AttachPoint.ROOT);
 
     /** Where a model of this place hangs by default. */
     public final AttachPoint attach;
@@ -55,7 +52,7 @@ public enum CosmeticSlot {
         return name().toLowerCase(Locale.ROOT);
     }
 
-    /** The place with this id or older name ({@code head_top}, {@code shoulder}, {@code trail}), or {@code null}. */
+    /** The place with this id or older name ({@code head_top}, {@code shoulder}, {@code shoes}), or {@code null}. */
     public static CosmeticSlot of(String name) {
         String n = name == null ? "" : name.trim().toLowerCase(Locale.ROOT);
         for (CosmeticSlot s : values()) {

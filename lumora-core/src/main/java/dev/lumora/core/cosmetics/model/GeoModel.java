@@ -89,6 +89,28 @@ public final class GeoModel {
         return n;
     }
 
+    /** The same model somewhere else, in Bedrock pixels (for models that do not count from the feet). */
+    public GeoModel moved(float x, float y, float z) {
+        if (x == 0 && y == 0 && z == 0) {
+            return this;
+        }
+        Bone[] out = new Bone[bones.length];
+        for (int i = 0; i < out.length; i++) {
+            Bone b = bones[i];
+            float[] q = b.quads.clone();
+            for (int quad = 0; quad < b.quadCount; quad++) {
+                for (int v = 0; v < 4; v++) {
+                    int at = quad * QUAD + v * 5;
+                    q[at] -= x; // x is mirrored
+                    q[at + 1] += y;
+                    q[at + 2] += z;
+                }
+            }
+            out[i] = new Bone(b.name, b.parent, b.pivotX - x, b.pivotY + y, b.pivotZ + z, b.rotX, b.rotY, b.rotZ, b.attach, q, b.quadCount);
+        }
+        return new GeoModel(textureWidth, textureHeight, out);
+    }
+
     /** Number of quads attached to each point (index = {@link AttachPoint#ordinal()}). */
     public int[] quadsPerAttach() {
         int[] q = new int[AttachPoint.values().length];
