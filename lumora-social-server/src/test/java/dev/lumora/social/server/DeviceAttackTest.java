@@ -88,6 +88,48 @@ class DeviceAttackTest extends DeviceFixture {
         unchanged(a);
     }
 
+    /** Neither refuse a new identity in the name of the player, nor keep the player from doing it, nor get a computer in. */
+    @Test
+    void aStolenSessionCannotStopTheOwner() throws Exception {
+        start();
+        TestPc a = computer(MAX, "A");
+        TestPlayer owner = connect(MAX);
+        TestPlayer stolen = connect(MAX);
+        stolen.ok("{'op':'device.revoke','pc':'" + a.id + "'}");
+        TestPc thief = new TestPc(MAX.uuid, "Dieb");
+        thief.reset(stolen); // its identity does not count yet
+        byte[] c = TestPc.challenge(stolen);
+        byte[] right = E2ee.resetCancel(MAX.uuid, a.pinned, c);
+        for (byte[] wrong : List.of(new byte[0], new byte[64], thief.identity.sign("ResetCancel", right),
+                thief.identity.sign("ResetCancel", E2ee.resetCancel(MAX.uuid, thief.pinned, c)), a.launcher.sign("ResetCancel", right),
+                a.identity.sign("Recovery", right), a.identity.raw(right), E2ee.malleable(a.identity.sign("ResetCancel", right)),
+                a.identity.sign("ResetCancel", E2ee.resetCancel(MAX.uuid, a.pinned, TestPc.challenge(owner))),
+                a.identity.sign("ResetCancel", E2ee.resetCancel(TOBY.uuid, a.pinned, c)),
+                a.identity.sign("ResetCancel", E2ee.resetCancel(MAX.uuid, thief.pinned, c)))) {
+            JsonObject o = Js.op("identity.reset.cancel").put("sig", E2ee.b64(wrong)).json();
+            assertEquals("device.invalid", TestPc.code(stolen, o));
+        }
+        assertEquals("device.not_signed_in", stolen.code("{'op':'identity.reset.cancel'}"));
+        assertNotNull(Js.obj(TestPc.e2ee(connect(MAX)), "reset"));
+        // in with the computer of the thief, signed by the identity that is to come
+        TestPc second = new TestPc(MAX.uuid, "Dieb 2");
+        second.register(stolen);
+        E2ee.DeviceList l = a.list.with(second.devices(1));
+        assertEquals("device.invalid", TestPc.code(stolen, TestPc.signed("device.list", l, thief.identity)));
+        unchanged(a);
+
+        // uses up everything the account may do
+        TestLimits.set(api, "rate.devices.signatures", 1);
+        TestLimits.set(api, "rate.devices.changes", 5);
+        for (int i = 0; i < 40; i++) {
+            stolen.code("{'op':'device.reject','pc':'" + a.id + "'}");
+            TestPc.code(stolen, thief.cancel(stolen));
+        }
+        TestPc.ok(owner, a.cancel(owner));
+        assertNull(Js.obj(TestPc.e2ee(connect(MAX)), "reset"));
+        unchanged(a);
+    }
+
     @Test
     void oldAndForkedListsAreRefused() throws Exception {
         start();

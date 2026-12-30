@@ -217,6 +217,12 @@ final class TestPc {
         return this;
     }
 
+    /** Refuses a new identity somebody asked for: with the one of now, also if this computer is blocked. */
+    JsonObject cancel(TestPlayer on) {
+        return Js.op("identity.reset.cancel").put("sig", E2ee.b64(identity.sign("ResetCancel",
+                E2ee.resetCancel(account, identity.pub, challenge(on))))).json();
+    }
+
     // ------------------------------------------------------------------ as a device
 
     JsonObject greeting(TestPlayer on, int kind) {

@@ -263,6 +263,76 @@ class DeviceFlowTest extends DeviceFixture {
         assertArrayEquals(a.list.bytes(), TestPc.read(TestPc.identityOf(connect(TOBY), MAX.uuid), MAX.uuid).bytes());
     }
 
+    /** Somebody who has only the session of Minecraft blocks every computer and asks for a new identity: the owner wins. */
+    @ParameterizedTest
+    @EnumSource(Then.class)
+    void theOwnerWinsAgainstAStolenSession(Then then) throws Exception {
+        start();
+        friends(MAX, TOBY);
+        TestPc a = computer(MAX, "A");
+        TestPc b = computer(MAX, "B", a); // without the identity
+        TestPlayer game = b.hello(connect(MAX), E2ee.GAME);
+        this.then = then;
+        TestPc thief = new TestPc(MAX.uuid, "Dieb");
+        TestPlayer stolen = connect(MAX);
+        long before = System.currentTimeMillis();
+        for (TestPc pc : List.of(a, b)) {
+            stolen.ok("{'op':'device.revoke','pc':'" + pc.id + "'}");
+        }
+        game.wire.awaitClosed();
+        step();
+        stolen = connect(MAX);
+        long due = Js.num(thief.reset(stolen), "due", 0);
+        assertTrue(due >= before + 23 * 3_600_000L, "blocking the computers must not end the waiting: " + due);
+        step();
+
+        // the computer of the owner is blocked, sees both and refuses
+        TestPlayer owner = connect(MAX, "launcher");
+        assertEquals(due, Js.num(Js.obj(TestPc.e2ee(owner), "reset"), "due", 0));
+        assertEquals(devices(a, b), new TreeSet<>(TestPc.blocked(Js.obj(TestPc.e2ee(owner), "identity"))));
+        assertEquals("device.unknown", TestPc.code(owner, a.greeting(owner, E2ee.LAUNCHER)));
+        TestPc.ok(owner, a.cancel(owner));
+        step();
+        assertNull(Js.obj(TestPc.e2ee(connect(MAX)), "reset"));
+
+        // the same computer with new keys: it lets itself in and leaves the old ones out
+        TestPc again = new TestPc(MAX.uuid, "A", a.id, E2ee.Key.create(), E2ee.Key.create());
+        owner = connect(MAX, "launcher");
+        again.register(owner);
+        step();
+        again.identity = a.identity;
+        owner = connect(MAX, "launcher");
+        long now = System.currentTimeMillis();
+        again.publish(owner, a.list.next(now, List.of(again.devices(now))));
+        step();
+        TestPlayer t = again.hello(connect(MAX), E2ee.GAME);
+        assertEquals(1, again.packages(t, E2ee.GAME, 1, false));
+        TestPlayer toby = connect(TOBY);
+        E2ee.DeviceList seen = TestPc.read(TestPc.identityOf(toby, MAX.uuid), MAX.uuid);
+        assertArrayEquals(a.pinned, seen.identity(), "contacts are not warned");
+        assertEquals(devices(again), listed(seen));
+        assertEquals(Set.of(again.device(E2ee.GAME)), TestPc.claim(toby, MAX.uuid).keySet());
+        assertEquals("device.unknown", TestPc.code(t, a.greeting(t, E2ee.GAME)), "blocked for good");
+    }
+
+    /** The computer with the identity is gone, but the recovery key is not. */
+    @Test
+    void theRecoveryKeyRefusesANewIdentity() throws Exception {
+        start();
+        TestPc a = computer(MAX, "A");
+        TestPlayer t = connect(MAX);
+        String written = a.backUp(t);
+        TestPlayer stolen = connect(MAX);
+        stolen.ok("{'op':'device.revoke','pc':'" + a.id + "'}");
+        assertNotEquals(0, Js.num(new TestPc(MAX.uuid, "Dieb").reset(stolen), "due", 0));
+        TestPc fresh = new TestPc(MAX.uuid, "B").recover(t, written);
+        assertNotEquals(0, Js.num(Js.obj(TestPc.e2ee(connect(MAX)), "reset"), "due", 0), "a list alone does not refuse it");
+        TestPc.ok(t, fresh.cancel(t));
+        stolen.await("identity.reset", o -> !o.has("due"));
+        assertNull(Js.obj(TestPc.e2ee(connect(MAX)), "reset"));
+        fresh.hello(t, E2ee.LAUNCHER);
+    }
+
     @Test
     void aNewIdentityNobodyRefusesCounts() throws Exception {
         start();

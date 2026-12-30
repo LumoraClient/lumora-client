@@ -99,6 +99,20 @@ class InvisibleTest {
         QUIET.put("friend.folder.delete", List.of("{'op':'friend.folder.delete','id':$folder}"));
         QUIET.put("report", List.of("{'op':'report','uuid':'$friend','reason':'spam','text':'Secret report'}"));
 
+        // the signatures are made in Story.signed
+        QUIET.put("device.hello", List.of("{'op':'device.hello'}"));
+        QUIET.put("device.all", List.of("{'op':'device.all'}"));
+        QUIET.put("device.rename", List.of("{'op':'device.rename','pc':'$pc','name':'Secret PC'}"));
+        QUIET.put("device.register", List.of("{'op':'device.register'}"));
+        QUIET.put("device.reject", List.of("{'op':'device.reject','pc':'$guest'}"));
+        QUIET.put("identity.get", List.of("{'op':'identity.get','uuid':'$friend'}"));
+        QUIET.put("identity.reset", List.of("{'op':'identity.reset'}")); // has to wait
+        QUIET.put("identity.reset.cancel", List.of("{'op':'identity.reset.cancel'}"));
+        QUIET.put("recovery.put", List.of("{'op':'recovery.put'}"));
+        QUIET.put("recovery.get", List.of("{'op':'recovery.get'}"));
+        QUIET.put("keys.publish", List.of("{'op':'keys.publish'}"));
+        QUIET.put("keys.claim", List.of("{'op':'keys.claim','uuid':'$friend'}"));
+
         String others = "says or changes something for others, which shows that the player is there";
         for (String op : List.of("friend.request", "friend.accept", "friend.decline", "friend.remove", "block", "unblock", "msg.send",
                 "msg.edit", "msg.delete", "group.create", "group.update", "group.delete", "group.add", "group.kick", "group.leave",
@@ -109,11 +123,17 @@ class InvisibleTest {
         for (String op : List.of("privacy.set", "privacy.exception", "privacy.reset")) {
             OPEN.put(op, "decides what others get to see from now on; that nobody is told at that moment is part of LeakTest");
         }
+        for (String op : List.of("identity.create", "device.list", "device.revoke")) {
+            OPEN.put(op, "whoever asks for the keys gets the ones of now, a lost computer must not stay; that nobody is told at that "
+                    + "moment is part of KeyClaimTest");
+        }
 
         ASKED.put("friend.accept", List.of("{'op':'friend.accept','uuid':'$target'}"));
         ASKED.put("friend.request", List.of("{'op':'friend.request','name':'$name'}", "{'op':'friend.request','name':'tARGET'}"));
         ASKED.put("friend.decline", List.of("{'op':'friend.decline','uuid':'$target'}"));
         ASKED.put("player.card", List.of("{'op':'player.card','uuid':'$target'}"));
+        ASKED.put("identity.get", List.of("{'op':'identity.get','uuid':'$target'}"));
+        ASKED.put("keys.claim", List.of("{'op':'keys.claim','uuid':'$target'}"));
         ASKED.put("cosmetics.watch", List.of("{'op':'cosmetics.watch','uuids':[]}", "{'op':'cosmetics.watch','uuids':['$target']}"));
         ASKED.put("lumora.who", List.of("{'op':'lumora.who','uuids':['$target']}"));
         ASKED.put("status.get", List.of("{'op':'status.get','key':'spotify','uuids':['$target']}"));
@@ -148,6 +168,11 @@ class InvisibleTest {
                 "privacy.set",
                 "privacy.reset", "friend.folder.save", "friend.folder.delete")) {
             NOT_ASKED.put(op, "only about the one who sends it");
+        }
+        for (String op : List.of("device.hello", "device.all", "device.rename", "device.register", "device.reject", "device.list",
+                "device.revoke", "identity.create", "identity.reset", "identity.reset.cancel", "recovery.put", "recovery.get",
+                "keys.publish")) {
+            NOT_ASKED.put(op, "about the computers and keys of the one who sends it");
         }
         for (String op : List.of("group.create", "group.update", "group.delete", "group.leave", "group.role.save", "group.role.delete")) {
             NOT_ASKED.put(op, "about a group the viewer can see anyway");
@@ -306,6 +331,9 @@ class InvisibleTest {
         private final Map<TestPlayer, Integer> read = new HashMap<>();
         private final Map<TestPlayer, Map<String, String>> ids = new HashMap<>();
         private final List<TestPlayer> target = new ArrayList<>();
+        /** The computer of the player and one that asks to be let in; the same keys in every run. */
+        private final TestPc pc = new TestPc(TARGET.uuid, "PC", "1".repeat(32), key(1), key(2));
+        private final TestPc guest = new TestPc(TARGET.uuid, "PC 2", "2".repeat(32), key(3), key(4));
         private String group;
         private long left;
 
@@ -377,6 +405,25 @@ class InvisibleTest {
             return heard;
         }
 
+        private static E2ee.Key key(int n) {
+            byte[] seed = new byte[32];
+            seed[0] = (byte) n;
+            return new E2ee.Key(seed);
+        }
+
+        /** What needs signatures or keys, made for this connection. */
+        private JsonObject signed(TestPlayer t, JsonObject o) {
+            return switch (Js.str(o, "op", "")) {
+                case "device.hello" -> pc.greeting(t, E2ee.GAME);
+                case "device.register" -> guest.registration(t);
+                case "identity.reset" -> guest.creation(t, "identity.reset", E2ee.Key.create(), 2);
+                case "recovery.put" -> pc.backup(E2ee.seal(E2ee.random(32), TARGET.uuid, 1, pc.identity, E2ee.random(16),
+                        E2ee.random(24)), TestPc.challenge(t));
+                case "keys.publish" -> TestPc.packages(List.of(E2ee.b64(MlsPackage.create(TARGET.uuid, pc.game, false))), null);
+                default -> o;
+            };
+        }
+
         private String mode() {
             return then == Then.INVISIBLE ? "invisible" : "busy";
         }
@@ -420,6 +467,13 @@ class InvisibleTest {
                     viewer(v).ok("{'op':'privacy.set','key':'party','level':'everyone'}");
                 }
             }
+            JsonObject created = pc.creation(t, "identity.create", key(5), 1);
+            TestPc.ok(t, created);
+            pc.settle(key(5), created);
+            guest.pinned = pc.pinned;
+            guest.nonce = E2ee.random(32);
+            pc.hello(t, E2ee.GAME);
+            pc.packages(t, E2ee.GAME, 50, true);
             t.ok("{'op':'presence','presence':{'state':'MULTIPLAYER','detail':'mc.example.net','version':'26.1.2'}}");
             t.ok("{'op':'status.text.set','text':'Building','emoji':'house','until':0}");
             t.ok("{'op':'status.set','key':'spotify','text':'Song','scope':'all'}");
@@ -472,9 +526,13 @@ class InvisibleTest {
                 for (String r : requests) {
                     for (Viewer v : r.contains("$dm") ? List.of(Viewer.FRIEND, Viewer.GROUP_MEMBER, Viewer.BLOCKED)
                             : List.of(Viewer.FRIEND)) {
-                        JsonObject done = t.call(TestPlayer.json(r.replace("$everybody", everybody).replace("$mode", mode())
+                        JsonObject o = TestPlayer.json(r.replace("$everybody", everybody).replace("$mode", mode())
                                 .replace("$dm", dm(v)).replace("$group", "g:" + group).replace("$friend", v.profile.uuid)
-                                .replace("$folder", folder)));
+                                .replace("$folder", folder).replace("$pc", pc.id).replace("$guest", guest.id));
+                        JsonObject done = t.call(signed(t, o));
+                        if (r.matches(".'op':'(device|identity|recovery|keys)\\..*")) { // else nothing is tested here
+                            assertEquals("ok", Js.str(done, "op", ""), r + ": " + done);
+                        }
                         // later on the group or the friendship is gone, and one report is open: a refusal is fine then
                         if (r.contains("folder.save")) {
                             folder = id(done);
@@ -533,6 +591,20 @@ class InvisibleTest {
             JsonObject m = o.deepCopy();
             if (m.has("serverId")) {
                 m.addProperty("serverId", "random");
+            }
+            JsonObject e2ee = Js.obj(m, "e2ee");
+            if (e2ee != null) {
+                e2ee.addProperty("challenge", "random");
+                e2ee.addProperty("session", "random");
+            }
+            JsonObject identity = Js.obj(m, "identity");
+            if (identity != null) { // holds the time it was made
+                E2ee.DeviceList l = TestPc.read(identity, TARGET.uuid);
+                identity.addProperty("list", l.generation() + "/" + l.number() + " " + l.devices().stream().map(E2ee.Device::id).toList());
+                identity.addProperty("sig", "random");
+            }
+            for (JsonObject p : Js.list(m, "packages", x -> x)) {
+                p.addProperty("data", "random");
             }
             for (String unordered : List.of("groups", "conversations")) { // the order depends on the random ids
                 if (m.has(unordered)) {
