@@ -37,8 +37,11 @@ abstract class ServerFixture {
     static final class Breakable implements Persistence {
         private final Persistence to;
         volatile boolean broken;
+        /** Changes of keys wait for this; null if they do not. */
+        volatile CountDownLatch hold;
         /** The next change of keys is stored, but the server only sees an error. */
         volatile boolean lostAnswer;
+        /** Stops only the next one, see {@link #holdNext}. */
         private volatile CompletableFuture<Runnable> next;
 
         Breakable(Persistence to) {
@@ -50,7 +53,7 @@ abstract class ServerFixture {
             return next = new CompletableFuture<>();
         }
 
-        private void hold() throws IOException {
+        private void stop() throws IOException {
             CompletableFuture<Runnable> f = next;
             next = null;
             if (f != null) {
@@ -203,7 +206,15 @@ abstract class ServerFixture {
         @Override
         public void saveKeyring(String uuid, Keyring before, Keyring after) throws IOException {
             check();
-            hold();
+            stop();
+            CountDownLatch h = hold;
+            try {
+                if (h != null && !h.await(30, TimeUnit.SECONDS)) {
+                    throw new IOException("held for too long");
+                }
+            } catch (InterruptedException e) {
+                throw new IOException(e);
+            }
             to.saveKeyring(uuid, before, after);
             if (lostAnswer) {
                 lostAnswer = false;

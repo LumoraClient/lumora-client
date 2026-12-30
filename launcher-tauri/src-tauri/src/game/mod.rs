@@ -292,6 +292,10 @@ impl Game {
         self.instances(&paths).find(key).ok_or_else(|| GameError::new("instances.error.missing", &[&key]))
     }
 
+    pub fn is_playing(&self) -> bool {
+        !self.running().is_empty()
+    }
+
     fn is_running(&self, key: &str) -> bool {
         self.running().iter().any(|g| g.instance_id == key)
     }

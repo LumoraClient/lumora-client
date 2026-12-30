@@ -418,7 +418,7 @@ async fn sign_in(app: &AppHandle, again: bool) -> CmdResult<()> {
 
 /// A request about the social account `uuid` with the session of the release server; signs in first where necessary. Only
 /// the active account can be meant: another one gets no answer.
-pub(crate) async fn own_account(app: &AppHandle, uuid: &str, what: Own) -> CmdResult<Result<Option<String>, Error>> {
+pub(crate) async fn own_account(app: &AppHandle, uuid: &str, what: Own<'_>) -> CmdResult<Result<Option<String>, Error>> {
     let state = app.state::<AppState>();
     let b = state.game.builds();
     sign_in(app, false).await?;

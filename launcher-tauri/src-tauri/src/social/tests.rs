@@ -30,7 +30,7 @@ type Log = Arc<Mutex<Vec<Event>>>;
 fn client(url: &str, name: &str, uuid: &str, join: Join) -> (Arc<Client>, Log) {
     let log = Log::default();
     let l = log.clone();
-    let c = Client::new(url, Profile::new(uuid.into(), name.into()), join, Box::new(move |_, e| l.lock().unwrap().push(e.clone())));
+    let c = Client::new(url, Profile::new(uuid.into(), name.into()), join, Box::new(move |_, e| l.lock().unwrap().push(e.clone())), None);
     tokio::spawn(c.clone().run());
     (c, log)
 }
@@ -615,7 +615,7 @@ async fn commands_are_only_for_the_account_they_were_meant_for() {
     let social = Social::default();
     let switch = |to: Option<(&str, &str)>| {
         let new = |(name, uuid): (&str, &str)| {
-            Client::new("ws://127.0.0.1:1/", Profile::new(uuid.into(), name.into()), proven(), Box::new(|_, _| {}))
+            Client::new("ws://127.0.0.1:1/", Profile::new(uuid.into(), name.into()), proven(), Box::new(|_, _| {}), None)
         };
         *social.client.lock().unwrap() = to.map(new);
     };
@@ -714,6 +714,75 @@ fn every_code_of_the_server_has_a_text() {
             .collect();
         assert!(wrong.is_empty(), "{lang}: missing or with other placeholders: {wrong:?}");
     }
+}
+
+/// A client that cannot keep keys says nothing about them, whatever the server offers.
+#[tokio::test]
+async fn keys_are_only_offered_where_they_can_be_kept() {
+    let url = server(|mut ws, _| async move {
+        let hello = read(&mut ws).await;
+        assert!(hello["caps"].as_array().unwrap().iter().all(|c| c != "e2ee.keys"), "{hello}");
+        write(&mut ws, json!({"op": "challenge", "serverId": SERVER_ID})).await;
+        assert_eq!(read(&mut ws).await["op"], "login");
+        write(&mut ws, json!({"op": "welcome", "self": {"uuid": ALEX, "name": "Alex"}, "caps": ["account", "e2ee.keys"],
+            "e2ee": {"challenge": "AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=", "session": "s1", "identity": null}})).await;
+        while ws.next().await.is_some_and(|m| m.is_ok()) {}
+    })
+    .await;
+    let (c, _) = client(&url, "Alex", ALEX, proven());
+    until("online", || state(&c)["status"] == "online").await;
+    let s = state(&c);
+    assert_eq!((&s["caps"], &s["devices"]["available"], &s["devices"]["standing"]), (&json!(["account"]), &json!(false), &json!("unknown")));
+    c.close();
+}
+
+/// The whole way of the first PC: set up, sign in as a device, upload packages when the server asks for some.
+#[cfg(feature = "cipher")]
+#[tokio::test]
+async fn a_first_pc_sets_up_its_keys() {
+    if !crate::secret::ENCRYPTS {
+        return;
+    }
+    const CHALLENGE: &str = "AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=";
+    let packages = Arc::new(Mutex::new(0));
+    let seen = packages.clone();
+    let url = server(move |mut ws, _| {
+        let seen = seen.clone();
+        async move {
+            let hello = read(&mut ws).await;
+            assert!(hello["caps"].as_array().unwrap().iter().any(|c| c == "e2ee.keys"), "{hello}");
+            write(&mut ws, json!({"op": "challenge", "serverId": SERVER_ID})).await;
+            assert_eq!(read(&mut ws).await["op"], "login");
+            write(&mut ws, json!({"op": "welcome", "self": {"uuid": ALEX, "name": "Alex"}, "caps": ["e2ee.keys"],
+                "e2ee": {"challenge": CHALLENGE, "session": "s1", "identity": null, "pending": null, "reset": null, "recovery": false}})).await;
+            while let Some(Ok(m)) = ws.next().await {
+                let Message::Text(t) = m else { continue };
+                let m: Value = serde_json::from_str(t.as_str()).unwrap();
+                match m["op"].as_str().unwrap() {
+                    "identity.create" => assert_eq!((m["name"].as_str(), m["devices"].as_array().unwrap().len()), (Some("PC 1"), 2)),
+                    "device.hello" => assert_eq!(m["device"].as_str().unwrap().len(), 32),
+                    "keys.publish" => *seen.lock().unwrap() += m["packages"].as_array().unwrap().len(),
+                    _ => continue,
+                }
+                write(&mut ws, json!({"op": "ok", "rid": m["rid"]})).await;
+                if m["op"] == "device.hello" {
+                    write(&mut ws, json!({"op": "keys.low", "count": 0})).await;
+                }
+            }
+        }
+    })
+    .await;
+    let dir = tempfile::tempdir().unwrap();
+    let place = super::devices::Place::new(dir.path(), ALEX, Arc::new(|| false));
+    let c = Client::new(&url, Profile::new(ALEX.into(), "Alex".into()), proven(), Box::new(|_, _| {}), place);
+    tokio::spawn(c.clone().run());
+    until("known", || state(&c)["devices"]["standing"] == "none").await;
+    assert!(super::devices::set_up(&c, "  ").await.is_err(), "a name is needed");
+    super::devices::set_up(&c, " PC 1 ").await.map_err(|e| e.error.key).unwrap();
+    let d = state(&c)["devices"].clone();
+    assert_eq!((&d["standing"], &d["manages"], &d["signedIn"], &d["pcs"]), (&json!("active"), &json!(true), &json!(true), &json!(1)));
+    until("packages", || *packages.lock().unwrap() == 50).await;
+    c.close();
 }
 
 /// The page shows the limits with a name; the list of them is only in the server's code.
