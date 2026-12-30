@@ -2,7 +2,7 @@
   // The safety number of a friend: both see the same one when the keys really belong to them. It may have changed; it is
   // then accepted only by the player, and never when the server shows something outdated or unsigned.
   import { untrack } from "svelte";
-  import { devices, type Safety } from "../../lib/devices";
+  import { devices, type Decision, type Safety } from "../../lib/devices";
   import { longDay, social } from "../../lib/social.svelte";
   import { t, te } from "../../lib/i18n";
   import type { SocialForm } from "./SocialDialog.svelte";
@@ -35,7 +35,7 @@
     );
   });
 
-  function ask(title: string, text: string, action: string, decision: "compared" | "notCompared" | "accepted", danger = false) {
+  function ask(title: string, text: string, action: string, decision: Decision, danger = false) {
     const of = uuid;
     const number = safety?.number;
     if (!number) return;
@@ -53,6 +53,15 @@
     });
   }
 </script>
+
+{#snippet keep(primary: boolean)}
+  <button
+    class="wide"
+    class:primary
+    onclick={() => ask(t("devices.safety.keep"), t("devices.safety.keep.sure", name), t("devices.safety.keep"), "kept", !primary)}>
+    {t("devices.safety.keep")}
+  </button>
+{/snippet}
 
 <div class="section">{t("devices.safety")}</div>
 {#if !ready}
@@ -73,6 +82,12 @@
       {t("devices.safety.changed", name)}
       {#if safety.wasVerified}<b>{t("devices.safety.changed.verified")}</b>{/if}
     </div>
+  {:else if safety.state === "back"}
+    <div class="warn" role="status">
+      {t("devices.safety.back", name)}
+      {#if safety.wasVerified}<b>{t("devices.safety.changed.verified")}</b>{/if}
+    </div>
+    {#if safety.number}{@render keep(true)}{/if}
   {/if}
   {#if safety.number}
     <div class="number">{#each safety.number.match(/\d{1,5}/g) ?? [] as part, i (i)}<span>{part}</span>{/each}</div>
@@ -84,13 +99,17 @@
         {t("devices.safety.forget")}
       </button>
     {:else}
-      <div class="note">{t("devices.safety.hint")}</div>
+      <div class="note">
+        {t("devices.safety.hint")}
+        {#if safety.state !== "same"}{t("devices.safety.hint.new")}{/if}
+      </div>
       <button
         class="wide"
         onclick={() => ask(t("devices.safety.compare"), t("devices.safety.compare.sure"), t("devices.safety.compare"), "compared")}>
         {t("devices.safety.compare")}
       </button>
-      {#if safety.state === "changed"}
+      {#if safety.state === "changed"}{@render keep(false)}{/if}
+      {#if safety.state !== "same"}
         <button
           class="wide"
           onclick={() => ask(t("devices.safety.accept"), t("devices.safety.accept.sure", name), t("devices.safety.accept"), "accepted", true)}>
@@ -127,6 +146,7 @@
   }
   .number {
     display: grid;
+    margin-top: 8px;
     grid-template-columns: repeat(4, 1fr);
     gap: 4px 8px;
     font-family: monospace;

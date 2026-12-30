@@ -21,6 +21,7 @@
         kind: "device";
         title: string;
         text: string;
+        warning?: string;
         name: string | null;
         typed?: { label: string; missing: string; max: number };
         danger?: boolean;
@@ -489,6 +490,7 @@
         <input id="social-name" use:first bind:value={name} maxlength="16" spellcheck="false" autocomplete="off" />
       {:else if form.kind === "device"}
         <div class="text">{form.text}</div>
+        {#if form.warning}<div class="text warned">{form.warning}</div>{/if}
         {#if form.name !== null}
           <label class="caption" for="social-name">{t("devices.name")}</label>
           <input id="social-name" use:first bind:value={name} maxlength={PC_NAME_MAX} spellcheck="false" autocomplete="off" />

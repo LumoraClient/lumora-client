@@ -50,6 +50,8 @@ pub enum Standing {
     Removed,
     /// Another identity than the one known here, and nothing on this PC made it.
     Changed { was_verified: bool },
+    /// The known identity again after another one that nobody accepted. The player decides, unless this PC has its key.
+    Back,
     /// The server shows an older list than before, or a second one with the same number.
     Rollback,
     /// What the server sent is not signed or not readable.
@@ -58,7 +60,7 @@ pub enum Standing {
 
 pub struct Look {
     pub standing: Standing,
-    /// This PC has the private key of the identity.
+    /// This PC has the private key of the identity it knows, also while the server shows another one.
     pub manages: bool,
     /// The signed list of the devices, only if it can be trusted.
     pub list: Option<DeviceList>,
@@ -151,7 +153,7 @@ pub fn look(folder: &Folder, server: Option<&IdentityData>, playing: bool) -> Re
     if folder.is_set_up() {
         look.pc = folder.keys().ok().flatten().map(|k| k.pc);
     }
-    let known = !matches!(look.standing, Standing::Changed { .. } | Standing::Rollback);
+    let known = !matches!(look.standing, Standing::Changed { .. } | Standing::Back | Standing::Rollback);
     look.list = known.then_some(list);
     Ok(look)
 }
@@ -161,25 +163,42 @@ fn standing(folder: &Folder, data: &IdentityData, list: &DeviceList, manages: &m
         return Ok(Standing::NotHere);
     }
     let keys = keys(folder)?;
-    let owns = identity(folder)?.is_some_and(|i| i.public() == list.identity);
+    let own = folder.account();
+    let mine = identity(folder)?;
     let mut trust = trust(folder, &keys)?;
-    match trust.check(&folder.account(), data)? {
+    // an old key that was replaced does not count
+    let knows = |trust: &Trust| mine.as_ref().is_some_and(|i| trust.own_list(i).is_ok());
+    let mut verdict = trust.check(&own, data)?;
+    let unsettled = !matches!(verdict, Verdict::First | Verdict::Same | Verdict::NewDevices);
+    // whoever has the private key made this identity or typed its recovery key, whatever the server showed in between
+    if unsettled && mine.as_ref().is_some_and(|i| i.public() == list.identity) {
+        if let Some(contact) = trust.state(&own)?.filter(|c| c.unaccepted) {
+            if contact.identity == list.identity {
+                trust.accept(&own)?;
+            } else if knows(&trust) {
+                trust.keep(&own)?;
+            }
+            verdict = trust.check(&own, data)?;
+        }
+    }
+    let removed = folder.is_removed();
+    *manages = !removed && knows(&trust);
+    match verdict {
         Verdict::Rollback => return Ok(Standing::Rollback),
-        // whoever has its private key made it or typed the recovery key
-        Verdict::Changed { .. } if owns => trust.accept(&folder.account())?,
+        Verdict::Back => return Ok(Standing::Back),
         Verdict::Changed { was_verified } => return Ok(Standing::Changed { was_verified }),
         _ => {}
     }
-    if folder.is_removed() {
+    if removed {
         return Ok(Standing::Removed);
     }
     let me = Store::open(&folder.file(LAUNCHER_DB), &keys.launcher, &folder.account())?.device().id;
     if list.device(&me).is_none_or(|d| d.pc != keys.pc) {
         // signed by the owner, so it is certain
         folder.removed().map_err(failed)?;
+        *manages = false;
         return Ok(Standing::Removed);
     }
-    *manages = owns;
     Ok(if data.blocked.contains(&me) { Standing::Blocked } else { Standing::Active })
 }
 
@@ -198,6 +217,7 @@ fn take_over(folder: &Folder, data: &IdentityData) -> Result<bool> {
         Verdict::Rollback => return Ok(false),
         // made here, approved with a code over exactly this identity, or opened with its recovery key
         Verdict::Changed { .. } => trust.accept(&folder.account())?,
+        Verdict::Back => trust.keep(&folder.account())?,
         _ => {}
     }
     drop(trust);
@@ -341,18 +361,43 @@ pub fn packages(folder: &Folder, n: usize) -> Result<(Vec<Vec<u8>>, Vec<u8>)> {
     Ok((new, store.last_resort()?))
 }
 
-/// The identity and the present list, on a PC that manages the devices.
+/// The identity and its newest list, on a PC that manages the devices. The own key decides which list that is, not what
+/// the server shows: a wrong identity must not keep the owner from approving.
 fn managed(folder: &Folder) -> Result<(Identity, DeviceList)> {
     let identity = identity(folder)?.ok_or(Error::NotTrusted)?;
-    let list = trust(folder, &keys(folder)?)?.list(&folder.account())?;
-    if list.identity == identity.public() { Ok((identity, list)) } else { Err(Error::NotTrusted) }
+    let list = trust(folder, &keys(folder)?)?.own_list(&identity)?;
+    Ok((identity, list))
+}
+
+/// This PC, and the list the next one is made from.
+pub fn present(folder: &Folder) -> Result<(PcId, DeviceList)> {
+    let _lock = files::lock();
+    Ok((keys(folder)?.pc, managed(folder)?.1))
+}
+
+/// Stays with the identity known here, which the server shows again.
+pub fn keep(folder: &Folder, data: &IdentityData) -> Result<()> {
+    let _lock = files::lock();
+    let mut trust = trust(folder, &keys(folder)?)?;
+    match trust.check(&folder.account(), data)? {
+        Verdict::Back => trust.keep(&folder.account()),
+        _ => Err(Error::Invalid),
+    }
+}
+
+/// Proves the identity while signing in: with all connections taken the server then makes room. None: it is not here.
+pub fn login(folder: &Folder, challenge: &Challenge) -> Result<Option<Vec<u8>>> {
+    let _lock = files::lock();
+    Ok(identity(folder)?.map(|i| i.sign_login(&folder.account(), challenge)))
 }
 
 /// Signs the next list with the PC that waits, if `typed` is the code it shows. None: it is not, or too many were wrong.
+/// The `blocked` devices are gone for good then.
 pub fn approve(folder: &Folder, waiting: &mut PendingPc, typed: &str, blocked: &[DeviceId]) -> Result<Option<Signed>> {
     let _lock = files::lock();
     let (identity, list) = managed(folder)?;
-    match waiting.approve(typed, &identity, &list, blocked, now().max(list.time)) {
+    let own = Store::open(&folder.file(LAUNCHER_DB), &keys(folder)?.launcher, &folder.account())?.device().id;
+    match waiting.approve(typed, &identity, &list, &own, blocked, now().max(list.time)) {
         Ok((list, sig)) => Ok(Some(Signed { list: list.bytes(), sig })),
         Err(Error::NotTrusted) => Ok(None),
         Err(e) => Err(e),
@@ -412,7 +457,7 @@ pub fn seal(folder: &Folder, key: &RecoveryKey, challenge: &Challenge) -> Result
 /// Proves the identity to refuse a new one, also from a PC that is blocked.
 pub fn refuse_reset(folder: &Folder, challenge: &Challenge) -> Result<Vec<u8>> {
     let _lock = files::lock();
-    let (identity, _) = managed(folder)?;
+    let identity = identity(folder)?.ok_or(Error::NotTrusted)?;
     Ok(identity.sign_reset_cancel(&folder.account(), challenge))
 }
 
@@ -449,6 +494,8 @@ pub enum Decision {
     NotCompared,
     /// Goes on with the new identity without comparing.
     Accepted,
+    /// Stays with the identity known before; the new one never counts.
+    Kept,
 }
 
 /// `NotTrusted`: the number is another one by now.
@@ -458,8 +505,10 @@ pub fn decide(folder: &Folder, uuid: &[u8; 16], number: &str, decision: Decision
     match decision {
         Decision::Compared => trust.set_verified(uuid, number),
         Decision::NotCompared => trust.clear_verified(uuid),
-        Decision::Accepted if trust.safety_number(uuid)? == number => trust.accept(uuid),
-        Decision::Accepted => Err(Error::NotTrusted),
+        // only the one on the screen
+        _ if trust.safety_number(uuid)? != number => Err(Error::NotTrusted),
+        Decision::Accepted => trust.accept(uuid),
+        Decision::Kept => trust.keep(uuid),
     }
 }
 
@@ -597,10 +646,98 @@ mod tests {
         let new = shown(&list);
         assert_eq!(standing_of(&two, &new), (Standing::Active, true));
         for _ in 0..2 {
-            assert_eq!(standing_of(&one, &new), (Standing::Changed { was_verified: false }, false));
+            assert_eq!(standing_of(&one, &new), (Standing::Changed { was_verified: false }, true));
         }
         let broken = IdentityData { sig: vec![0; 64], ..shown(&list) };
         assert_eq!(standing_of(&two, &broken).0, Standing::Invalid);
+    }
+
+    /// A server that shows a wrong identity for a moment must not lock the owner out.
+    #[test]
+    fn the_own_key_decides_which_identity_is_right() {
+        if !crate::secret::ENCRYPTS {
+            return;
+        }
+        let d: Vec<_> = (0..4).map(|_| tempfile::tempdir().unwrap()).collect();
+        let (one, two, three, wrong) = (pc(d[0].path()), pc(d[1].path()), pc(d[2].path()), pc(d[3].path()));
+        let data = first(&one);
+        let j = prepare_join(&two, &data, "PC 2", &CHALLENGE).unwrap();
+        let data = shown(&approve(&one, &mut waiting_pc(&j), &j.request.code(), &[]).unwrap().unwrap());
+        for f in [&one, &two] {
+            assert_eq!(standing_of(f, &data).0, Standing::Active);
+        }
+        let old = DeviceList::parse(&data.list).unwrap();
+        let other = shown(&prepare_identity(&wrong, Some(&old), "X", &CHALLENGE).unwrap().0);
+        assert_eq!(standing_of(&one, &other), (Standing::Changed { was_verified: false }, true));
+        assert_eq!(standing_of(&two, &other), (Standing::Changed { was_verified: false }, false));
+
+        // meanwhile the first one still refuses and approves
+        assert_eq!(refuse_reset(&one, &CHALLENGE).unwrap().len(), 64);
+        assert_eq!(present(&one).unwrap().1, old);
+        let j = prepare_join(&three, &data, "PC 3", &CHALLENGE).unwrap();
+        let next = shown(&approve(&one, &mut waiting_pc(&j), &j.request.code(), &[]).unwrap().unwrap());
+        assert!(present(&two).is_err(), "without the identity it signs nothing");
+
+        assert_eq!(standing_of(&one, &next), (Standing::Active, true));
+        assert_eq!(standing_of(&one, &other).0, Standing::Rollback, "the wrong one is refused for good");
+        assert_eq!(standing_of(&one, &next), (Standing::Active, true));
+        // the second PC has no key to know it by: its player decides
+        assert!(keep(&two, &other).is_err());
+        assert_eq!(standing_of(&two, &next), (Standing::Back, false));
+        keep(&two, &next).unwrap();
+        assert_eq!(standing_of(&two, &next), (Standing::Active, false));
+    }
+
+    #[test]
+    fn the_player_can_stay_with_the_known_identity_of_a_friend() {
+        if !crate::secret::ENCRYPTS {
+            return;
+        }
+        const STEVE: &str = "8667ba71b85a4004af54457a9734eed7";
+        let d: Vec<_> = (0..3).map(|_| tempfile::tempdir().unwrap()).collect();
+        let me = pc(d[0].path());
+        first(&me);
+        let steve = |d: &Path, old: Option<&DeviceList>| {
+            shown(&prepare_identity(&Folder::of(d, STEVE).unwrap(), old, "PC", &CHALLENGE).unwrap().0)
+        };
+        let data = steve(d[1].path(), None);
+        let list = DeviceList::parse(&data.list).unwrap();
+        let (uuid, other) = (list.account, steve(d[2].path(), Some(&list)));
+        let look = |data| player(&me, &uuid, Some(data)).unwrap();
+        let number = look(&data).number.unwrap();
+        decide(&me, &uuid, &number, Decision::Compared).unwrap();
+
+        let changed = look(&other);
+        assert_eq!(changed.verdict, Some(Verdict::Changed { was_verified: true }));
+        assert_eq!(look(&data).verdict, Some(Verdict::Back));
+        assert!(matches!(decide(&me, &uuid, &number, Decision::Kept), Err(Error::NotTrusted)), "not the number on the screen");
+        decide(&me, &uuid, &changed.number.unwrap(), Decision::Kept).unwrap();
+        let kept = look(&data);
+        assert!(kept.verdict == Some(Verdict::Same) && kept.contact.unwrap().verified);
+        assert_eq!(look(&other).verdict, Some(Verdict::Rollback));
+    }
+
+    #[test]
+    fn approving_drops_blocked_pcs_but_never_the_own_one() {
+        if !crate::secret::ENCRYPTS {
+            return;
+        }
+        let d: Vec<_> = (0..3).map(|_| tempfile::tempdir().unwrap()).collect();
+        let (one, two, three) = (pc(d[0].path()), pc(d[1].path()), pc(d[2].path()));
+        let data = first(&one);
+        let j = prepare_join(&two, &data, "PC 2", &CHALLENGE).unwrap();
+        let data = shown(&approve(&one, &mut waiting_pc(&j), &j.request.code(), &[]).unwrap().unwrap());
+        assert_eq!(standing_of(&one, &data).0, Standing::Active);
+        let ids = |f: &Folder| {
+            let (pc, list) = (f.keys().unwrap().unwrap().pc, DeviceList::parse(&data.list).unwrap());
+            list.devices.iter().filter(|x| x.pc == pc).map(|x| x.id).collect::<Vec<_>>()
+        };
+        assert_eq!(standing_of(&two, &data).0, Standing::Active);
+        let j = prepare_join(&three, &data, "PC 3", &CHALLENGE).unwrap();
+        let mut asks = waiting_pc(&j);
+        assert!(matches!(approve(&one, &mut asks, &j.request.code(), &ids(&one)), Err(Error::Invalid)));
+        let next = approve(&one, &mut asks, &j.request.code(), &ids(&two)).unwrap().unwrap();
+        assert_eq!(standing_of(&two, &shown(&next)).0, Standing::Removed);
     }
 
     #[test]
