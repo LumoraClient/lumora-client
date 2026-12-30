@@ -105,6 +105,15 @@ abstract class DeviceFixture extends ServerFixture {
         return connect(p, "game");
     }
 
+    /** Why a login is refused; the server here only takes connections that name an address, as behind the proxy. */
+    @Override
+    String rejected(Profile p) throws Exception {
+        try (WireClient c = WireClient.open(server.port(), o -> { })) {
+            c.logIn(p, "game", TestPlayer.CAPS, null);
+            return Js.str(c.expect("rejected"), "code", "");
+        }
+    }
+
     @Override
     void start() throws Exception {
         store = new Breakable(open());
