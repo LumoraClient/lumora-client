@@ -20,6 +20,21 @@ interface SocialApi {
     /** Everything stored about the account, in a readable form; nothing private about others. */
     JsonObject export(String uuid) throws IOException;
 
+    /**
+     * The PCs of the account: {@code {pcs: [{pc, name, state: "active" | "blocked" | "pending", devices: [{id, kind, lastActive}],
+     * since}]}}; lastActive only to the day.
+     */
+    JsonObject devices(String uuid);
+
+    /** Blocks a PC at once and ends its connections; refused with {@code device.unknown} if there is none. Stored when this returns. */
+    void revokeDevice(String uuid, String pc) throws IOException;
+
+    /** {@code {sessions: [{id, kind: "launcher" | "game", since, device | null}]}}: the connections that are open now. */
+    JsonObject sessions(String uuid);
+
+    /** Ends one of them, and its client does not come back by itself; false if there is none with this id. */
+    boolean endSession(String uuid, String id);
+
     /** Asks for the deletion after the time to think it over; gives the time it is due. A second call changes nothing. */
     long requestDeletion(String uuid) throws IOException;
 

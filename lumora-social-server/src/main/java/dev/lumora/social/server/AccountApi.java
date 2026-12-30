@@ -36,6 +36,7 @@ final class AccountApi implements RestApi.Area {
     private static final Limit VIEW = new Limit("view", 60, 60_000);
     private static final Limit EXPORT = new Limit("export", 5, 3_600_000);
     private static final Limit DELETION = new Limit("deletion", 10, 3_600_000);
+    private static final Limit DEVICES = new Limit("devices", 30, 3_600_000);
     private static final Limit MODERATION = new Limit("moderation", 60, 60_000);
 
     private static final int REASON_MAX = 500;
@@ -103,9 +104,11 @@ final class AccountApi implements RestApi.Area {
 
     /** Also for banned accounts: everybody may see, take along and delete what is stored about them. */
     private JsonObject me(HttpExchange x, String[] p) throws IOException, SQLException, Refused {
-        String route = x.getRequestMethod() + " " + String.join("/", p);
+        boolean one = p.length == 3 && (p[1].equals("devices") || p[1].equals("sessions"));
+        String route = x.getRequestMethod() + " " + (one ? "me/" + p[1] + "/{id}" : String.join("/", p));
         Limit limit = switch (route) {
-            case "GET me" -> VIEW;
+            case "GET me", "GET me/devices", "GET me/sessions" -> VIEW;
+            case "DELETE me/devices/{id}", "DELETE me/sessions/{id}" -> DEVICES;
             case "GET me/export" -> EXPORT;
             case "DELETE me", "POST me/restore" -> DELETION;
             default -> throw new Refused(404, "not_found");
@@ -115,6 +118,21 @@ final class AccountApi implements RestApi.Area {
         JsonObject me = found(ask(() -> api.me(uuid)));
         return switch (route) {
             case "GET me/export" -> found(ask(() -> api.export(uuid)));
+            case "GET me/devices" -> ask(() -> api.devices(uuid));
+            case "DELETE me/devices/{id}" -> {
+                ask(() -> {
+                    api.revokeDevice(uuid, p[2]);
+                    return null;
+                });
+                yield value("revoked", new JsonPrimitive(true));
+            }
+            case "GET me/sessions" -> ask(() -> api.sessions(uuid));
+            case "DELETE me/sessions/{id}" -> {
+                if (!ask(() -> api.endSession(uuid, p[2]))) {
+                    throw new Refused(404, "not_found");
+                }
+                yield value("ended", new JsonPrimitive(true));
+            }
             case "DELETE me" -> value("due", new JsonPrimitive(ask(() -> api.requestDeletion(uuid))));
             case "POST me/restore" -> value("restored", new JsonPrimitive(ask(() -> api.cancelDeletion(uuid))));
             default -> me;
@@ -235,7 +253,7 @@ final class AccountApi implements RestApi.Area {
             return q.ask();
         } catch (Hub.Refusal e) {
             throw switch (e.getMessage()) {
-                case "not_found", "player.unknown" -> new Refused(404, "not_found");
+                case "not_found", "player.unknown", "device.unknown" -> new Refused(404, "not_found");
                 case "not_allowed" -> new Refused(403, "not_allowed");
                 default -> new Refused(400, e.getMessage(), e.args);
             };

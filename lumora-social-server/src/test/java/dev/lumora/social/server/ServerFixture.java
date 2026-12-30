@@ -34,6 +34,8 @@ abstract class ServerFixture {
     static final class Breakable implements Persistence {
         private final Persistence to;
         volatile boolean broken;
+        /** The next change of keys is stored, but the server only sees an error. */
+        volatile boolean lostAnswer;
 
         Breakable(Persistence to) {
             this.to = to;
@@ -160,6 +162,51 @@ abstract class ServerFixture {
         @Override
         public Stored stored(String uuid) throws IOException {
             return to.stored(uuid);
+        }
+
+        @Override
+        public Map<String, Keyring> keyrings() throws IOException {
+            return to.keyrings();
+        }
+
+        @Override
+        public Keyring keyring(String uuid) throws IOException {
+            check();
+            return to.keyring(uuid);
+        }
+
+        @Override
+        public void saveKeyring(String uuid, Keyring before, Keyring after) throws IOException {
+            check();
+            to.saveKeyring(uuid, before, after);
+            if (lostAnswer) {
+                lostAnswer = false;
+                throw new IOException("stored, but nobody knows");
+            }
+        }
+
+        @Override
+        public int publish(String device, List<byte[]> packages, byte[] lastResort, long now, long since) throws IOException {
+            check();
+            return to.publish(device, packages, lastResort, now, since);
+        }
+
+        @Override
+        public List<Issued> claim(Collection<String> devices, long now, long since) throws IOException {
+            check();
+            return to.claim(devices, now, since);
+        }
+
+        @Override
+        public Map<String, Integer> packages(Collection<String> devices, long since) throws IOException {
+            check();
+            return to.packages(devices, since);
+        }
+
+        @Override
+        public void forgetPackages(long time) throws IOException {
+            check();
+            to.forgetPackages(time);
         }
 
         @Override
