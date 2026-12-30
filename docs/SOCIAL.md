@@ -359,8 +359,9 @@ und Testwerte stehen in [social-e2ee/README.md](social-e2ee/README.md), Launcher
   Neustart). Entfernte Geräte kommen nie zurück. Ihre Verbindungen enden mit `rejected` (`device.unknown`, `retry`).
 - **Sperren** (`device.revoke`) wirkt sofort und ohne Signatur: Das Gerät steht dann in `blocked`, bis eine neue Liste es weglässt.
 - **Neue Identität** (`identity.reset`): sofort, wenn kein anderes Gerät der alten Liste in den letzten 30 Tagen da war, sonst nach 24 Stunden.
-  So lange kann jedes freigegebene Gerät sie ablehnen. Auch gesperrte Geräte zählen als „da gewesen“. Ist das Konto beim Ablauf gesperrt,
-  verfällt der Antrag.
+  So lange kann jedes freigegebene Gerät sie ablehnen und jeder PC, der den Schlüssel der heutigen Identität hat, auch ein gesperrter oder einer
+  mit dem Wiederherstellungsschlüssel. Diese Unterschrift zählt immer, auch wenn die Limits des Kontos aufgebraucht sind. Auch gesperrte Geräte
+  zählen als „da gewesen“. Ist das Konto beim Ablauf gesperrt, verfällt der Antrag.
 - **Schlüsselpakete:** Jedes wird genau einmal ausgegeben. Bevor es jemand bekommt, ist gespeichert, dass es weg ist, danach bleibt nur sein
   Hash. Nach einem Absturz geht höchstens eines verloren. Nur das Notfall-Paket (`lastResort`) kommt mehrmals. Pakete verfallen nach 30 Tagen.
 - **Privatsphäre:** Identität und Pakete bekommt, wer dem Spieler schreiben darf. Für alle anderen sieht es aus, als hätte er keine. Freunde, die
@@ -377,7 +378,7 @@ IDs sind hex, alles andere Base64. `sig` ist immer die Signatur zum Feld daneben
 | `identity.create` | `list`, `sig`, `name` des PCs, `devices`: genau Launcher und Spiel, je `key`, `kind` (`launcher`, `game`), `sig` | |
 | `identity.get` | `uuid`, auch die eigene | `identity`: `list`, `sig`, `blocked` (IDs) oder `null` |
 | `identity.reset` | wie `identity.create`, Generation + 1 | `due`, wenn es eine Wartezeit gibt |
-| `identity.reset.cancel` | nur mit `device.hello` | |
+| `identity.reset.cancel` | `sig` der heutigen Identität (`ResetCancel`), nach `device.hello` nicht nötig | |
 | `device.hello` | `device`, `sig` | |
 | `device.all` | | `pcs`: `pc`, `name`, `state` (`active`, `blocked`, `pending`), `since`, `devices` (`id`, `kind`, `lastActive`) |
 | `device.register` | `pc`, `name`, `identity`, `nonce`, `devices` | `expires` |
@@ -407,8 +408,9 @@ denselben Spieler.
 **Bekannte Grenzen**
 
 - Sperren und der Antrag auf eine neue Identität brauchen nur eine Anmeldung. Wer die Minecraft-Sitzung stiehlt, kann alle PCs sperren und eine
-  neue Identität beantragen; gesperrte Geräte können dann nicht ablehnen. Es bleiben die 24 Stunden, die Meldung an alle Verbindungen des
-  Kontos und die Warnung bei den Kontakten.
+  neue Identität beantragen. Ablehnen kann dann nur noch, wer innerhalb der 24 Stunden den Schlüssel der heutigen Identität benutzt; ein PC, der ihn
+  nicht hat, kann es gesperrt nicht. Wer die Sitzung hat, kann außerdem die Limits und alle Verbindungen des Kontos belegen. Dann kommt der Besitzer auch
+  zum Ablehnen erst wieder hinein, wenn die fremde Microsoft-Sitzung beendet ist.
 - Der Server erfährt nicht, wenn jemand einen falschen Freigabecode eintippt. Die Grenze von 5 Versuchen setzt nur der Client.
 - `identity.get` nennt immer den heutigen Stand. Wer sehr oft fragt, sieht den Zeitpunkt einer Änderung, auch wenn der Spieler unsichtbar ist.
 - `identity.changed` geht nur an Verbindungen, die gerade bestehen. Nach jeder Anmeldung fragt der Client selbst nach.

@@ -26,23 +26,3 @@ pub(crate) fn half(id: &[u8], key: &[u8], iterations: u32) -> String {
         .map(|group| format!("{:05}", group.iter().fold(0u64, |n, byte| n << 8 | u64::from(*byte)) % 100_000))
         .collect()
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// The values published with libsignal; its keys have a byte for their kind in front, its IDs are phone numbers.
-    #[test]
-    fn matches_signal() {
-        let alice = bytes("0506863bc66d02b40d27b8d49ca7c09e9239236f9d7d25d6fcca5ce13c7064d868");
-        let bob = bytes("05f781b6fb32fed9ba1cf2de978d4d5da28dc34046ae814402b5c0dbd96fda907b");
-        let (a, b) = (half(b"+14152222222", &alice, ITERATIONS), half(b"+14153333333", &bob, ITERATIONS));
-        let expected = "300354477692869396892869876765458257569162576843440918079131";
-        assert_eq!(combine(a.clone(), b.clone()), expected);
-        assert_eq!(combine(b, a), expected);
-    }
-
-    fn bytes(hex: &str) -> Vec<u8> {
-        (0..hex.len()).step_by(2).map(|i| u8::from_str_radix(&hex[i..i + 2], 16).unwrap()).collect()
-    }
-}

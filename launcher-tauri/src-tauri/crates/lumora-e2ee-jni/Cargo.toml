@@ -18,3 +18,7 @@ jni = "0.22.5"
 # without "identity": the game never holds the identity key
 lumora-e2ee = { path = "../lumora-e2ee", default-features = false }
 zeroize = "1.9.2"
+
+[dev-dependencies]
+base64 = "0.23.1"
+serde_json = "1.0.157"
