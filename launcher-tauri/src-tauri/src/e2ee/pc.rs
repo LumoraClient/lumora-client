@@ -43,7 +43,8 @@ pub enum Standing {
     /// The account has one, but this PC is none of its devices.
     NotHere,
     Active,
-    /// The server says that this PC is removed; the signed list does not say so yet.
+    /// The server says that this PC is removed; the signed list does not say so. It takes no more than a sign-in to the
+    /// account to do that, so it may have been somebody else.
     Blocked,
     /// The owner removed this PC.
     Removed,
@@ -358,11 +359,11 @@ pub fn approve(folder: &Folder, waiting: &mut PendingPc, typed: &str, blocked: &
     }
 }
 
-/// The next list, without the PC `gone` and without the devices the server has `blocked`.
-pub fn shorter_list(folder: &Folder, gone: Option<&PcId>, blocked: &[DeviceId]) -> Result<Signed> {
+/// The next list, without the PC `gone`.
+pub fn shorter_list(folder: &Folder, gone: &PcId) -> Result<Signed> {
     let _lock = files::lock();
     let (identity, list) = managed(folder)?;
-    let devices = list.devices.iter().filter(|d| Some(&d.pc) != gone && !blocked.contains(&d.id)).cloned().collect();
+    let devices = list.devices.iter().filter(|d| d.pc != *gone).cloned().collect();
     sign(&identity, &list.next(now().max(list.time), devices)?)
 }
 
@@ -377,7 +378,8 @@ pub fn restore(folder: &Folder, key: &RecoveryKey, backup: &[u8], data: &Identit
     place.save_identity(&identity.seed()).map_err(failed)
 }
 
-/// With the identity from the recovery key this PC lets itself in; None: it does not have it. `data`: the present list.
+/// With the identity (from the recovery key, or still here although the PC is blocked) this PC lets itself in; None: it
+/// does not have it. `data`: the present list.
 pub fn admit_itself(folder: &Folder, data: &IdentityData) -> Result<Option<Signed>> {
     let _lock = files::lock();
     let next = folder.next();
@@ -386,7 +388,8 @@ pub fn admit_itself(folder: &Folder, data: &IdentityData) -> Result<Option<Signe
     if plan.is_none_or(|p| p.goal != Goal::Join || p.identity != hex::encode(list.identity)) {
         return Ok(None);
     }
-    let Some(identity) = identity(&next)? else { return Ok(None) };
+    let own = |i: &Identity| i.public() == list.identity;
+    let Some(identity) = identity(&next)?.filter(own).map_or_else(|| identity(folder), |i| Ok(Some(i)))?.filter(own) else { return Ok(None) };
     let keys = keys(&next)?;
     let mine = stores(&next, &keys)?;
     let time = now().max(list.time);
@@ -402,6 +405,13 @@ pub fn seal(folder: &Folder, key: &RecoveryKey, challenge: &Challenge) -> Result
     let backup = key.seal(&folder.account(), list.generation, &identity)?;
     let sig = identity.sign_recovery(&folder.account(), list.generation, &backup, challenge);
     Ok((backup, sig))
+}
+
+/// Proves the identity to refuse a new one, also from a PC that is blocked.
+pub fn refuse_reset(folder: &Folder, challenge: &Challenge) -> Result<Vec<u8>> {
+    let _lock = files::lock();
+    let (identity, _) = managed(folder)?;
+    Ok(identity.sign_reset_cancel(&folder.account(), challenge))
 }
 
 /// This PC is given up by its own player.

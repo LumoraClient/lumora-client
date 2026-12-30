@@ -104,6 +104,7 @@ impl Folder {
         self.account
     }
 
+    #[cfg(test)]
     pub fn dir(&self) -> &Path {
         &self.dir
     }
@@ -124,10 +125,6 @@ impl Folder {
     /// This PC has its own devices.
     pub fn is_set_up(&self) -> bool {
         self.file(KEYS).is_file()
-    }
-
-    pub fn manages(&self) -> bool {
-        self.file(IDENTITY).is_file()
     }
 
     pub fn is_removed(&self) -> bool {
@@ -391,6 +388,6 @@ mod tests {
         }
         assert!(for_game(d.path(), &"1".repeat(32)).is_none());
         f.removed().unwrap();
-        assert!(for_game(d.path(), ALEX).is_none() && !f.manages());
+        assert!(for_game(d.path(), ALEX).is_none() && !f.file(IDENTITY).is_file());
     }
 }

@@ -83,6 +83,17 @@ pub async fn social_devices_restore(state: State<'_, AppState>, me: String, name
     devices::restore(&state.social.of(&me)?, &name, key).await
 }
 
+/// This PC was blocked, and it was not the player.
+#[tauri::command]
+pub async fn social_devices_reclaim(state: State<'_, AppState>, me: String, name: String) -> Result<()> {
+    devices::reclaim(&state.social.of(&me)?, &name).await
+}
+
+#[tauri::command]
+pub async fn social_devices_give_up(state: State<'_, AppState>, me: String) -> Result<()> {
+    devices::give_up(&state.social.of(&me)?).await
+}
+
 #[tauri::command]
 pub async fn social_devices_approve(state: State<'_, AppState>, me: String, code: String) -> Result<()> {
     devices::approve(&state.social.of(&me)?, code).await

@@ -334,14 +334,15 @@ impl Devices {
             Some(Standing::NoIdentity) => "none",
             Some(Standing::NotHere) => "other",
             Some(Standing::Active) => "active",
-            Some(Standing::Blocked | Standing::Removed) => "removed",
+            Some(Standing::Blocked) => "blocked",
+            Some(Standing::Removed) => "removed",
             Some(Standing::Changed { .. }) => "changed",
             Some(Standing::Rollback) => "rollback",
             Some(Standing::Invalid) => "invalid",
         };
         let server = s.server.as_ref();
         let manages = look.is_some_and(|l| l.manages);
-        let asks = server.and_then(|x| x.asking.as_ref()).filter(|p| manages && p.expires > now());
+        let asks = server.and_then(|x| x.asking.as_ref()).filter(|p| manages && standing == "active" && p.expires > now());
         let request = s.request.as_ref().filter(|(_, expires)| s.joining() && *expires > now());
         View {
             available: self.place.is_some(),
@@ -454,11 +455,7 @@ async fn compare(client: &Arc<Client>) -> Result<()> {
             return Err(e.into());
         }
     };
-    let (standing, waits, manages) = (look.standing, look.waits_for_game, look.manages);
-    let left: Vec<DeviceId> = {
-        let others = |b: &DeviceId| look.list.as_ref().and_then(|l| l.device(b)).is_some_and(|x| Some(x.pc) != look.pc);
-        server.blocked().into_iter().filter(others).collect()
-    };
+    let (standing, waits) = (look.standing, look.waits_for_game);
     {
         let mut s = d.state();
         if s.conn != conn {
@@ -475,11 +472,6 @@ async fn compare(client: &Arc<Client>) -> Result<()> {
     }
     if standing == Standing::Active {
         sign_in(client, conn, &server).await?;
-        // a PC that was removed by one without the identity, or whose removal was interrupted: out of the signed list, too
-        if manages && !left.is_empty() {
-            let next = d.work(move |p| pc::shorter_list(&p.folder, None, &left)).await?;
-            send_list(client, next).await?;
-        }
     }
     Ok(())
 }
@@ -646,7 +638,9 @@ async fn register(client: &Client, name: &str) -> Result<IdentityData> {
     let d = &client.devices;
     no_reset_waits(d)?;
     let data = refresh(client).await?.ok_or_else(no_identity)?;
-    if pcs(&DeviceList::parse(&data.list)?).len() >= lumora_e2ee::MAX_PCS {
+    let there = DeviceList::parse(&data.list)?;
+    let active = pcs(&there).into_iter().filter(|p| !there.devices.iter().any(|d| d.pc == *p && data.blocked.contains(&d.id)));
+    if active.count() >= lumora_e2ee::MAX_PCS {
         return Err(plain("social.server.device.too_many"));
     }
     let (_, server) = d.server()?;
@@ -710,6 +704,35 @@ async fn open_backup(client: &Client, raw: &str, key: RecoveryKey, active: bool)
     send_list(client, list).await
 }
 
+/// "That was not me": a blocked PC that still has the identity refuses the new one that waits, and comes back with new
+/// keys, since the old ones stay blocked for good.
+pub async fn reclaim(client: &Arc<Client>, raw: &str) -> Result<()> {
+    let name = name(raw)?;
+    let _turn = client.devices.turn.lock().await;
+    let done = come_back(client, &name).await;
+    settled(client, done).await
+}
+
+async fn come_back(client: &Client, name: &str) -> Result<()> {
+    if client.devices.server()?.1.reset.is_some() {
+        cancel_reset(client).await?;
+    }
+    let data = register(client, name).await?;
+    let list = client.devices.work(move |p| pc::admit_itself(&p.folder, &data)).await?.ok_or(Error::NotTrusted)?;
+    send_list(client, list).await
+}
+
+/// "That was me": the keys that manage the devices leave this PC as well.
+pub async fn give_up(client: &Arc<Client>) -> Result<()> {
+    let _turn = client.devices.turn.lock().await;
+    if !client.devices.state().look.as_ref().is_some_and(|l| l.standing == Standing::Blocked) {
+        return Err(Error::Invalid.into());
+    }
+    client.devices.work(|p| pc::leave(&p.folder)).await?;
+    reconcile(client).await;
+    Ok(())
+}
+
 /// Lets the new PC in if `typed` is the code it shows.
 pub async fn approve(client: &Arc<Client>, typed: String) -> Result<()> {
     let d = &client.devices;
@@ -756,7 +779,9 @@ pub async fn reject(client: &Client) -> Result<()> {
     }
 }
 
-/// Removes a PC: the server shuts it out at once, then the signed list says so to everybody.
+/// Removes a PC: the server shuts it out at once, then the signed list says so to everybody. If only the first happens,
+/// the PC stays in the list as blocked, and removing it again does the rest. That is never done by itself: a PC may also
+/// be blocked by somebody who only took over the Minecraft session.
 pub async fn remove(client: &Arc<Client>, pc: &str) -> Result<()> {
     let d = &client.devices;
     let gone = id(pc).ok_or(Error::Invalid)?;
@@ -773,7 +798,7 @@ pub async fn remove(client: &Arc<Client>, pc: &str) -> Result<()> {
     if own {
         if manages {
             // signed while this PC still can; the list alone also ends its devices
-            let next = d.work(move |p| pc::shorter_list(&p.folder, Some(&gone), &[])).await?;
+            let next = d.work(move |p| pc::shorter_list(&p.folder, &gone)).await?;
             send_list(client, next).await?;
         } else {
             client.call(json!({"op": "device.revoke", "pc": pc})).await?;
@@ -782,11 +807,19 @@ pub async fn remove(client: &Arc<Client>, pc: &str) -> Result<()> {
         reconcile(client).await;
         return Ok(());
     }
-    let removed = client.call(json!({"op": "device.revoke", "pc": pc})).await.map(|_| ());
-    // the server now names it as blocked, and comparing signs the next list without it
+    let removed = shut_out(client, gone, manages).await;
     let _ = refresh(client).await;
     reconcile(client).await;
     removed
+}
+
+async fn shut_out(client: &Client, gone: PcId, manages: bool) -> Result<()> {
+    client.call(json!({"op": "device.revoke", "pc": hex::encode(gone)})).await?;
+    if manages {
+        let next = client.devices.work(move |p| pc::shorter_list(&p.folder, &gone)).await?;
+        send_list(client, next).await?;
+    }
+    Ok(())
 }
 
 pub async fn rename(client: &Client, pc: &str, raw: &str) -> Result<()> {
@@ -835,9 +868,20 @@ pub async fn new_identity(client: &Arc<Client>, raw: &str) -> Result<Option<i64>
 /// Refuses the new identity that waits: the old one stays.
 pub async fn refuse_identity(client: &Arc<Client>) -> Result<()> {
     let _turn = client.devices.turn.lock().await;
-    client.call(json!({"op": "identity.reset.cancel"})).await?;
-    client.devices.learned(|s| s.reset = None);
-    reconcile(client).await;
+    let refused = cancel_reset(client).await;
+    settled(client, refused).await
+}
+
+/// Any device may do that, and whoever has the present identity.
+async fn cancel_reset(client: &Client) -> Result<()> {
+    let d = &client.devices;
+    let mut body = json!({"op": "identity.reset.cancel"});
+    if !d.state().signed_in {
+        let challenge = d.server()?.1.challenge;
+        body["sig"] = B64.encode(d.work(move |p| pc::refuse_reset(&p.folder, &challenge)).await?).into();
+    }
+    client.call(body).await?;
+    d.learned(|s| s.reset = None);
     Ok(())
 }
 

@@ -802,6 +802,8 @@ pub fn run() {
             social::device_commands::social_devices_join,
             social::device_commands::social_devices_join_cancel,
             social::device_commands::social_devices_restore,
+            social::device_commands::social_devices_reclaim,
+            social::device_commands::social_devices_give_up,
             social::device_commands::social_devices_approve,
             social::device_commands::social_devices_reject,
             social::device_commands::social_devices_rename,
