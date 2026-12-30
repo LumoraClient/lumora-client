@@ -19,6 +19,11 @@ opt-level = "s"
 strip = true
 panic = "abort"
 
+# It stops on input that is too short, but only with debug assertions; a release refuses that input. The tests have to see
+# what players get.
+[profile.dev.package.tls_codec]
+debug-assertions = false
+
 # The library of the game: a panic must reach Java as an exception, "abort" would end the game.
 [profile.release-jni]
 inherits = "release"
