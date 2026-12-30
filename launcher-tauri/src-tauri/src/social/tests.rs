@@ -1026,7 +1026,13 @@ async fn a_message_leaves_this_pc_only_encrypted() {
 
     let asked = Arc::new(Mutex::new(Vec::new()));
     let log = asked.clone();
+    let start = std::time::Instant::now();
+    let steps = Arc::new(Mutex::new(Vec::new()));
+    let noted = steps.clone();
+    let note = move |what: &str| noted.lock().unwrap().push(format!("{} ms {what}", start.elapsed().as_millis()));
+    let on_server = note.clone();
     let url = server(move |mut ws, _| {
+        let note = on_server.clone();
         let (log, mine, his, device, package) = (log.clone(), mine.clone(), his.clone(), device.clone(), package.clone());
         async move {
             read(&mut ws).await;
@@ -1040,6 +1046,7 @@ async fn a_message_leaves_this_pc_only_encrypted() {
                 let m: Value = serde_json::from_str(t.as_str()).unwrap();
                 log.lock().unwrap().push(m.clone());
                 let op = m["op"].as_str().unwrap().to_string();
+                note(&op);
                 let mut answer = match op.as_str() {
                     "identity.get" => json!({"identity": if m["uuid"] == STEVE { &his } else { &mine }}),
                     "mls.sync" => json!({"entries": [], "more": false}),
@@ -1071,14 +1078,40 @@ async fn a_message_leaves_this_pc_only_encrypted() {
     let c = keys_client(&url, dir.path());
     until("signed in", || state(&c)["devices"]["signedIn"] == true).await;
     let say = Write::Say { text: TEXT.into(), quote: None, forwarded: false };
+    note("signed in");
     c.chats.write(STEVE, say).await.map_err(|e| e.error.key).unwrap();
-    until("sent", || state(&c)["chats"][0]["last"]["state"] == "sent").await;
+    note("written");
+    // it has to pass every step of a new chat, and other tests need the files too
+    let sent = tokio::time::timeout(Duration::from_secs(30), async {
+        while state(&c)["chats"][0]["last"]["state"] != "sent" {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    });
+    assert!(sent.await.is_ok(), "not sent: {:?} {:#?}", state(&c)["chats"], steps.lock().unwrap());
 
     drop(files::lock()); // somebody else needed the files
     let history = serde_json::to_value(c.chats.history(STEVE, 50).await.map_err(|e| e.error.key).unwrap()).unwrap();
     assert_eq!((&history["messages"][0]["text"], &history["complete"]), (&json!(TEXT), &json!(true)));
     let found = c.chats.search(STEVE, "leuchtturm", 0).await.map_err(|e| e.error.key).unwrap();
     assert_eq!(found[0]["text"], TEXT);
+
+    // the files cannot be used for a moment: what came in the meantime is not forgotten
+    let syncs = || asked.lock().unwrap().iter().filter(|m: &&Value| m["op"] == "mls.sync").count();
+    let (before, file, away) = (syncs(), own.file(files::LAUNCHER_DB), own.file("away"));
+    {
+        let _lock = files::lock();
+        std::fs::rename(&file, &away).unwrap();
+    }
+    c.chats.pushed(json!({"op": "mls.changed", "uuid": STEVE}));
+    assert!(c.chats.search(STEVE, "leuchtturm", 0).await.is_err());
+    std::fs::rename(&away, &file).unwrap();
+    let back = tokio::time::timeout(Duration::from_secs(60), async {
+        while syncs() == before {
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    });
+    assert!(back.await.is_ok(), "does not start again: {:#?}", steps.lock().unwrap());
+    println!("{:#?}", steps.lock().unwrap());
     c.close();
 
     let sent = asked.lock().unwrap().clone();

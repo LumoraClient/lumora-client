@@ -27,6 +27,8 @@ const PAGE: usize = 50;
 const SHOWN_MAX: usize = 2000;
 const WAKE_MIN: Duration = Duration::from_millis(50);
 const WAKE_MAX: Duration = Duration::from_secs(600);
+/// After the files could not be used; doubles up to [`WAKE_MAX`].
+const AGAIN: Duration = Duration::from_secs(5);
 
 enum Job {
     Connected,
@@ -190,6 +192,9 @@ pub fn start(client: &Arc<Client>) {
         device: None,
         started: Instant::now(),
         wake: None,
+        online: false,
+        failures: 0,
+        again: None,
         checking: Arc::default(),
     };
     let started = std::thread::Builder::new().name("lumora-chats".into()).spawn(move || {
@@ -213,6 +218,12 @@ struct Worker {
     device: Option<DeviceId>,
     started: Instant,
     wake: Option<Instant>,
+    /// Signed in, so the core has to be connected.
+    online: bool,
+    /// Commands in a row that did not reach the core.
+    failures: u32,
+    /// Then the core starts again from the disk: it does not know what it missed.
+    again: Option<Instant>,
     /// Players whose device list is asked for right now.
     checking: Arc<Mutex<HashSet<String>>>,
 }
@@ -224,13 +235,17 @@ impl Worker {
             let job = match next.take() {
                 Some(job) => job,
                 None => {
-                    let wait = self.wake.map_or(Duration::MAX, |at| at.saturating_duration_since(Instant::now()));
+                    let next = self.wake.into_iter().chain(self.again).min();
+                    let wait = next.map_or(Duration::MAX, |at| at.saturating_duration_since(Instant::now()));
                     // `recv_timeout` cannot wait for ever
                     match jobs.recv_timeout(wait.min(Duration::from_secs(86_400))) {
                         Ok(job) => job,
                         Err(mpsc::RecvTimeoutError::Disconnected) => return,
                         Err(mpsc::RecvTimeoutError::Timeout) => {
-                            if self.wake.is_some_and(|at| at <= Instant::now()) {
+                            if self.again.is_some_and(|at| at <= Instant::now()) {
+                                self.again = None;
+                                self.quietly(&json!({"do": "connected"}));
+                            } else if self.wake.is_some_and(|at| at <= Instant::now()) {
                                 self.wake = None;
                                 self.quietly(&json!({"do": "step"}));
                             }
@@ -240,9 +255,12 @@ impl Worker {
                 }
             };
             match job {
-                Job::Connected => self.quietly(&json!({"do": "connected"})),
+                Job::Connected => {
+                    (self.online, self.failures, self.again) = (true, 0, None);
+                    self.quietly(&json!({"do": "connected"}));
+                }
                 Job::Disconnected => {
-                    self.wake = None;
+                    (self.online, self.wake, self.again) = (false, None, None);
                     self.quietly(&json!({"do": "disconnected"}));
                 }
                 Job::Pushed(first) => {
@@ -296,12 +314,21 @@ impl Worker {
         Ok(answer["result"].take())
     }
 
-    /// A command nobody waits for. After an error everything starts again from the disk with the next connection.
+    /// A command nobody waits for.
     fn quietly(&mut self, command: &Value) {
-        match self.run(command) {
-            // no keys here, or none yet: then there are no chats
-            Ok(_) => {}
-            Err(e) => log::debug!("Lumora Social: chats: {}: {}", text(command, "do"), e.error.key),
+        match self.step(command) {
+            Ok(answer) => {
+                self.failures = 0;
+                self.out(&answer["out"]);
+            }
+            Err(e) => {
+                // no keys here, or none yet: then there are no chats
+                log::debug!("Lumora Social: chats: {}: {}", text(command, "do"), e.code());
+                if self.online && e != Error::Invalid && self.again.is_none() {
+                    self.again = Some(Instant::now() + (AGAIN * (1 << self.failures.min(7))).min(WAKE_MAX));
+                    self.failures += 1;
+                }
+            }
         }
     }
 

@@ -17,7 +17,8 @@ fn a_command_does_only_what_it_says() {
     trust.check(&ALICE, &IdentityData { sig: by.sign_list(&list).unwrap(), list: list.bytes(), blocked: vec![] }).unwrap();
     let mut courier = Courier::new();
     let bob = Hex(&BOB).to_string();
-    let mut run = |command: Value| run(&mut courier, &mut store, &trust, &command, 1000);
+    let now = std::cell::Cell::new(1000);
+    let mut run = |command: Value| run(&mut courier, &mut store, &trust, &command, now.get());
 
     for bad in [
         json!({}),
@@ -46,7 +47,10 @@ fn a_command_does_only_what_it_says() {
     let answer = json!({"do": "answered", "id": online["out"]["requests"][0]["id"], "answer": {"entries": [], "more": false}});
     let next = run(answer).unwrap();
     // nobody knows Bob's devices yet
-    assert!(next["out"]["check"] == json!([bob]) || next["out"]["requests"].as_array().is_some_and(|all| !all.is_empty()), "{next}");
+    assert_eq!(next["out"]["check"], json!([bob]), "{next}");
+    assert_eq!(run(json!({"do": "step"})).unwrap()["out"]["check"], json!([]), "not all the time");
+    now.set(next["out"]["wake"].as_u64().expect("asking can fail, so it does not stay at that"));
+    assert_eq!(run(json!({"do": "step"})).unwrap()["out"]["check"], json!([bob]));
     run(json!({"do": "forget", "uuid": bob})).unwrap();
     assert_eq!(run(json!({"do": "chats"})).unwrap()["result"], json!([]));
 }

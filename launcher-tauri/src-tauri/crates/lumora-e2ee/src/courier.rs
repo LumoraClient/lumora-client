@@ -180,7 +180,9 @@ impl Courier {
     /// What there is to do after [`step`](Self::step) failed.
     pub(crate) fn interrupted(&mut self, now: u64) -> Output {
         self.out.requests.clear();
-        self.out.wake = self.wake(now);
+        // nothing else may come that would go on with what is left
+        let again = (!matches!(self.line, Line::Off)).then_some(now + RETRY_MS);
+        self.out.wake = self.wake(now).into_iter().chain(again).min();
         std::mem::take(&mut self.out)
     }
 
@@ -420,7 +422,7 @@ impl Courier {
     /// The next thing for a chat with something in its queue.
     fn send(&mut self, store: &mut Store, trust: &Trust, partner: Account, only_receipts: bool, now: u64) -> Result<()> {
         let me = store.device().account;
-        let Some((mine, theirs)) = self.lists(trust, &me, &partner)? else { return Ok(()) };
+        let Some((mine, theirs)) = self.lists(trust, &me, &partner, now)? else { return Ok(()) };
         let lists = Lists { mine: &mine, partner: &theirs };
         let Some(server) = self.groups.get(&partner) else {
             self.ask(Task::State(partner), json!({"op": "mls.state", "uuid": name(&partner)}));
@@ -474,18 +476,27 @@ impl Courier {
     }
 
     /// The accepted devices of both, or the reason why there are none.
-    fn lists(&mut self, trust: &Trust, me: &Account, partner: &Account) -> Result<Option<(crate::DeviceList, crate::DeviceList)>> {
+    fn lists(
+        &mut self,
+        trust: &Trust,
+        me: &Account,
+        partner: &Account,
+        now: u64,
+    ) -> Result<Option<(crate::DeviceList, crate::DeviceList)>> {
+        // the other problems end with a decision of the player. Asking for an identity can also just have failed
+        let mut until = u64::MAX;
         let problem = match (trust.list(me), trust.list(partner)) {
             (Ok(mine), Ok(theirs)) => return Ok(Some((mine, theirs))),
             (Err(Error::NotTrusted), _) => Problem::Own,
             (Ok(_), Err(Error::NotTrusted)) if trust.state(partner)?.is_some() => Problem::Changed,
             (Ok(_), Err(Error::NotTrusted)) => {
                 self.out.check.insert(*partner);
+                until = now + ALONE_MS;
                 Problem::NoIdentity
             }
             (Err(error), _) | (_, Err(error)) => return Err(error),
         };
-        self.pause(*partner, u64::MAX, Some(problem));
+        self.pause(*partner, until, Some(problem));
         Ok(None)
     }
 
@@ -495,7 +506,7 @@ impl Courier {
         let Some(server) = self.groups.get_mut(&partner) else { return Ok(()) };
         server.missing.retain(|id| !self.bare.contains(id));
         let server = server.clone();
-        let Some((mine, theirs)) = self.lists(trust, &me, &partner)? else { return Ok(()) };
+        let Some((mine, theirs)) = self.lists(trust, &me, &partner, now)? else { return Ok(()) };
         let change = match store.chat_change(&partner, Lists { mine: &mine, partner: &theirs }, &server, &packages) {
             Err(Error::NotTrusted) => {
                 self.pause(partner, now + ALONE_MS, Some(Problem::NoDevice));
