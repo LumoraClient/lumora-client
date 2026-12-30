@@ -61,6 +61,7 @@ final class FriendDetails {
         String blocking;
         String comparing;
         String accepting;
+        String keeping;
     }
 
     private record Named(String name, int color) {
@@ -206,6 +207,7 @@ final class FriendDetails {
             // another number is another question
             s.comparing = "compare:" + player + s.number;
             s.accepting = "accept:" + player + s.number;
+            s.keeping = "keep:" + player + s.number;
             s.warning = warning(s.contact, f.profile.name);
         }
         s.meta = c.metas().of(player);
@@ -237,6 +239,7 @@ final class FriendDetails {
     private String warning(DeviceKeys.Contact k, String name) {
         return switch (k.trust()) {
             case CHANGED -> ui.t("friend.keys.changed", name) + (k.wasVerified() ? " " + ui.t("friend.keys.changed.verified") : "");
+            case BACK -> ui.t("friend.keys.back", name) + (k.wasVerified() ? " " + ui.t("friend.keys.changed.verified") : "");
             case ROLLBACK -> ui.t("friend.keys.rollback", name);
             case INVALID -> ui.t("friend.keys.invalid", name);
             default -> null;
@@ -365,6 +368,11 @@ final class FriendDetails {
             return d.warning != null ? yy : ui.paragraph(g, k.trust() == DeviceKeys.Trust.NONE ? ui.t("friend.keys.none")
                     : ui.t("friend.keys.own_missing"), x + 6, yy, w - 12, SocialUi.MUTED) + 2;
         }
+        if (k.trust() == DeviceKeys.Trust.BACK) { // its number is the one of the identity in between: nothing to compare
+            yy = decide(g, c, d, true, x, yy, w);
+            yy = decide(g, c, d, false, x, yy, w);
+            return ui.paragraph(g, ui.t("friend.keys.chat"), x + 6, yy, w - 12, SocialUi.DIM) + 2;
+        }
         yy = ui.paragraph(g, d.number, x + 6, yy, w - 12, SocialUi.TEXT) + 3;
         if (k.verified()) {
             yy = ui.paragraph(g, ui.t("friend.keys.verified"), x + 6, yy, w - 12, SocialUi.OK) + 3;
@@ -374,15 +382,28 @@ final class FriendDetails {
         } else if (k.trust() == DeviceKeys.Trust.KNOWN || k.trust() == DeviceKeys.Trust.CHANGED) {
             yy = ui.paragraph(g, ui.t("friend.keys.hint"), x + 6, yy, w - 12, SocialUi.MUTED) + 3;
             ui.sure(g, x + 6, yy, w - 12, 13, d.comparing, ui.t("friend.keys.compare"), ui.t("friend.keys.compare.sure"),
-                    () -> ui.run(c.keys().verify(player, k.number(), true), ui.t("friend.keys.compared")));
+                    false, () -> ui.run(c.keys().verify(player, k.number(), true), ui.t("friend.keys.compared")));
             yy += 16;
             if (k.trust() == DeviceKeys.Trust.CHANGED) {
-                ui.sure(g, x + 6, yy, w - 12, 13, d.accepting, ui.t("friend.keys.accept"), ui.t("friend.keys.accept.sure"),
-                        () -> ui.run(c.keys().accept(player, k.number()), null));
-                yy += 16;
+                yy = decide(g, c, d, false, x, yy, w);
+                yy = decide(g, c, d, true, x, yy, w);
             }
         }
         return ui.paragraph(g, ui.t("friend.keys.chat"), x + 6, yy, w - 12, SocialUi.DIM) + 2;
+    }
+
+    /** The button to stay with the known identity ({@code keep}) or to take the new one without comparing. */
+    private int decide(HudGraphics g, SocialClient c, Shown d, boolean keep, int x, int yy, int w) {
+        String player = uuid;
+        String number = d.contact.number();
+        if (keep) {
+            ui.sure(g, x + 6, yy, w - 12, 13, d.keeping, ui.t("friend.keys.keep"), ui.t("friend.keys.keep.sure"),
+                    d.contact.trust() == DeviceKeys.Trust.BACK, () -> ui.run(c.keys().keep(player, number), null));
+        } else {
+            ui.sure(g, x + 6, yy, w - 12, 13, d.accepting, ui.t("friend.keys.accept"), ui.t("friend.keys.accept.sure"),
+                    false, () -> ui.run(c.keys().accept(player, number), null));
+        }
+        return yy + 16;
     }
 
     /** Favorite, pinned, color and folders. */

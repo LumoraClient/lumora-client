@@ -222,6 +222,7 @@ public final class SocialClient implements AutoCloseable {
             String name = nameOf(uuid);
             tell(switch (what) {
                 case CHANGED -> SocialText.client("identity_changed", name);
+                case BACK -> SocialText.client("identity_back", name);
                 case ROLLBACK -> SocialText.client("identity_rollback", name);
                 default -> SocialText.client("identity_invalid", name);
             });

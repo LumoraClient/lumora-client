@@ -224,6 +224,10 @@ class DeviceKeysTest {
         var number = FakeStore.number("somebody");
         assertThrows(CompletionException.class, () -> keys.accept(ME, number).join());
         assertThrows(CompletionException.class, () -> keys.verify(ME, number, true).join());
+        assertThrows(CompletionException.class, () -> keys.keep(ME, number).join());
+        keys.ownChanged(identity("me 1", 1)); // also when the server shows the known one again
+        Thread.sleep(50);
+        assertEquals(1, link.calls.stream().filter(c -> c.op().equals("device.hello")).count());
         assertTrue(store.entries.containsKey(ME));
         state(DeviceKeys.State.CHANGED);
     }
@@ -275,6 +279,47 @@ class DeviceKeysTest {
         keys.accept(ALEX, FakeStore.number("other")).get(10, TimeUnit.SECONDS);
         assertEquals(DeviceKeys.Trust.KNOWN, keys.contact(ALEX).trust());
         assertFalse(keys.contact(ALEX).verified());
+    }
+
+    /** A server that showed a false identity for a while must not have burned the real one. */
+    @Test
+    void theKnownIdentityCanStayAfterAFalseOne() throws Exception {
+        signIn();
+        keys.changed(ALEX, identity("alex 1", 1));
+        until(() -> keys.contact(ALEX) != null);
+        keys.verify(ALEX, FakeStore.number("alex"), true).get(10, TimeUnit.SECONDS);
+        keys.changed(ALEX, identity("false 1", 1));
+        until(() -> keys.contact(ALEX).trust() == DeviceKeys.Trust.CHANGED);
+        keys.changed(ALEX, identity("alex 1", 1));
+        call("identity.get", 0).answer.complete(Js.obj().put("identity", identity("alex 1", 1)).json());
+        until(() -> keys.contact(ALEX).trust() == DeviceKeys.Trust.BACK);
+        assertEquals(new DeviceKeys.Contact(DeviceKeys.Trust.BACK, false, true, FakeStore.number("false")), keys.contact(ALEX),
+                "nothing is decided for the player");
+        assertThrows(CompletionException.class, () -> keys.keep(ALEX, FakeStore.number("alex")).join(), "not what was asked about");
+        assertEquals(List.of("1 changed", "1 back"), link.warnings);
+        keys.keep(ALEX, FakeStore.number("false")).get(10, TimeUnit.SECONDS);
+        assertEquals(new DeviceKeys.Contact(DeviceKeys.Trust.KNOWN, true, false, FakeStore.number("alex")), keys.contact(ALEX));
+        assertThrows(CompletionException.class, () -> keys.keep(ALEX, FakeStore.number("alex")).join(), "no question is open");
+        assertTrue(keys.contact(ALEX).verified());
+    }
+
+    @Test
+    void whatIsRefusedOrReplacedCountsAsOutdated() throws Exception {
+        signIn();
+        for (String f : List.of(ALEX, TOBY)) {
+            keys.changed(f, identity("first 1", 1));
+            keys.changed(f, identity("second 1", 1));
+            until(() -> keys.contact(f) != null && keys.contact(f).trust() == DeviceKeys.Trust.CHANGED);
+        }
+        // the server still shows the second one
+        keys.keep(ALEX, FakeStore.number("second")).get(10, TimeUnit.SECONDS);
+        assertEquals(new DeviceKeys.Contact(DeviceKeys.Trust.ROLLBACK, false, false, FakeStore.number("first")), keys.contact(ALEX));
+        keys.changed(TOBY, identity("first 1", 1));
+        call("identity.get", 0).answer.complete(Js.obj().put("identity", identity("first 1", 1)).json());
+        until(() -> keys.contact(TOBY).trust() == DeviceKeys.Trust.BACK);
+        keys.accept(TOBY, FakeStore.number("second")).get(10, TimeUnit.SECONDS);
+        assertEquals(new DeviceKeys.Contact(DeviceKeys.Trust.ROLLBACK, false, false, FakeStore.number("second")), keys.contact(TOBY));
+        assertEquals(List.of("1 changed", "2 changed", "2 back"), link.warnings, "no warning about the own decision");
     }
 
     @Test

@@ -33,6 +33,8 @@ class KeysViewTest {
     /** Knows one friend; the first byte of a list is his identity. */
     private static final class Store implements DeviceStore {
         private int identity;
+        /** The identity before an open change. */
+        private int known;
         private boolean verified;
         private boolean unaccepted;
         private boolean wasVerified;
@@ -72,7 +74,11 @@ class KeysViewTest {
             if (!uuid.equals(ALEX.uuid)) {
                 return Check.SAME;
             }
+            if (unaccepted && known == d.list()[0]) {
+                return Check.BACK;
+            }
             if (identity != 0 && identity != d.list()[0]) {
+                known = identity;
                 unaccepted = true;
                 wasVerified = verified;
                 verified = false;
@@ -83,6 +89,13 @@ class KeysViewTest {
 
         @Override
         public void accept(String uuid) {
+            unaccepted = false;
+        }
+
+        @Override
+        public void keep(String uuid) {
+            identity = known;
+            verified = wasVerified;
             unaccepted = false;
         }
 
@@ -180,6 +193,22 @@ class KeysViewTest {
             assertTrue(text(view).contains("You had compared the old number."));
             assertFalse(text(view).contains("You have compared"));
             until(f, () -> notifications(f) > before);
+            assertTrue(draw(view).texts.contains("Stay with the known one"));
+
+            // the server shows the first one again; it is asked twice
+            f.receive(Js.op("identity.changed").put("uuid", ALEX.uuid).put("identity", identity(1)));
+            JsonObject first = SocialFixture.last(sent, "identity.get");
+            until(f, () -> !SocialFixture.last(sent, "identity.get").equals(first));
+            f.receive(Js.op("ok").put("rid", Js.num(SocialFixture.last(sent, "identity.get"), "rid", 0)).put("identity", identity(1)));
+            until(f, () -> text(view).contains("shows the known identity"));
+            assertFalse(text(view).contains("Mark as compared"), "the number would be the one of the other identity");
+            click(view, "Stay with the known one");
+            assertEquals(DeviceKeys.Trust.BACK, f.client.keys().contact(ALEX.uuid).trust(), "asks first");
+            click(view, "Reject the new one for good?");
+            until(f, () -> text(view).contains("You have compared"));
+
+            f.receive(Js.op("identity.changed").put("uuid", ALEX.uuid).put("identity", identity(4)));
+            until(f, () -> text(view).contains("has changed"));
             click(view, "Accept without comparing");
             click(view, "Really without comparing?");
             until(f, () -> !text(view).contains("has changed"));

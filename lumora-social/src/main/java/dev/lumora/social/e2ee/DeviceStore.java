@@ -14,7 +14,9 @@ public interface DeviceStore extends AutoCloseable {
         /** Another identity; stays so until it is accepted or compared. */
         CHANGED,
         /** Older than what is known: must not be used. */
-        ROLLBACK
+        ROLLBACK,
+        /** The known identity again while another one waits for a decision; that one still does. */
+        BACK
     }
 
     /** What is remembered about a player. */
@@ -40,6 +42,9 @@ public interface DeviceStore extends AutoCloseable {
     Check check(String uuid, IdentityData identity) throws E2eeException;
 
     void accept(String uuid) throws E2eeException;
+
+    /** Stays with the known identity and refuses the new one for good; a comparison remains. */
+    void keep(String uuid) throws E2eeException;
 
     void verified(String uuid, boolean verified) throws E2eeException;
 

@@ -608,10 +608,11 @@ final class SocialUi {
         asking(g, x, y, w, h, key, asks ? question : label, asks ? DANGER_NOW : DANGER, asks ? TEXT : FAIL, action);
     }
 
-    /** {@link #danger} for something the player only should not click by accident. */
-    void sure(HudGraphics g, int x, int y, int w, int h, String key, String label, String question, Runnable action) {
+    /** {@link #danger} for something the player only should not click by accident; {@code advised}: the better choice. */
+    void sure(HudGraphics g, int x, int y, int w, int h, String key, String label, String question, boolean advised, Runnable action) {
         boolean asks = confirming(key);
-        asking(g, x, y, w, h, key, asks ? question : label, asks ? SELECTED : SURFACE_2, TEXT, action);
+        asking(g, x, y, w, h, key, asks ? question : label, asks ? SELECTED : advised ? LumoraTheme.accent() : SURFACE_2,
+                advised && !asks ? 0xFF070B14 : TEXT, action);
     }
 
     private void asking(HudGraphics g, int x, int y, int w, int h, String key, String label, int fill, int fg, Runnable action) {

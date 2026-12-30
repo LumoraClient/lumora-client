@@ -76,6 +76,8 @@ public final class DeviceKeys implements AutoCloseable {
         KNOWN,
         /** Another identity than before that the player here has not accepted. */
         CHANGED,
+        /** The known identity again after another one; the player has to decide which one stays. */
+        BACK,
         /** Older than what is remembered; not used. */
         ROLLBACK,
         /** Not signed by the player; not used. */
@@ -83,12 +85,13 @@ public final class DeviceKeys implements AutoCloseable {
 
         /** To be told to the player. */
         public boolean warns() {
-            return this == CHANGED || this == ROLLBACK || this == INVALID;
+            return this != NONE && this != KNOWN;
         }
     }
 
     /**
-     * @param number the safety number with what is remembered (60 digits), "" without an identity
+     * @param number the safety number with the newest identity (60 digits), "" without one; with {@link Trust#BACK} it belongs
+     *               to the identity in between, not to the one the server shows
      */
     public record Contact(Trust trust, boolean verified, boolean wasVerified, String number) {
     }
@@ -300,19 +303,25 @@ public final class DeviceKeys implements AutoCloseable {
      * one by now: only what was on the screen can have been compared.
      */
     public CompletableFuture<Void> verify(String uuid, String number, boolean verified) {
-        return confirm(uuid, number, s -> s.verified(uuid, verified));
+        return confirm(uuid, number, true, s -> s.verified(uuid, verified));
     }
 
     /** The player knows that this identity is new and goes on without comparing. */
     public CompletableFuture<Void> accept(String uuid, String number) {
-        return confirm(uuid, number, s -> s.accept(uuid));
+        return confirm(uuid, number, true, s -> s.accept(uuid));
+    }
+
+    /** The player refuses the new identity {@code number} belongs to and stays with the one that was known. */
+    public CompletableFuture<Void> keep(String uuid, String number) {
+        return confirm(uuid, number, false, s -> s.keep(uuid));
     }
 
     private interface Decision {
         void apply(DeviceStore s) throws E2eeException;
     }
 
-    private CompletableFuture<Void> confirm(String uuid, String number, Decision d) {
+    /** @param newest whether the newest identity is the one that counts afterwards */
+    private CompletableFuture<Void> confirm(String uuid, String number, boolean newest, Decision d) {
         CompletableFuture<Void> done = new CompletableFuture<>();
         boolean queued = later(() -> {
             DeviceStore s = store;
@@ -326,8 +335,11 @@ public final class DeviceKeys implements AutoCloseable {
                     throw new E2eeException("not_trusted");
                 }
                 d.apply(s);
-                // the list was fine apart from the question that is answered now
-                show(uuid, c.trust == Trust.CHANGED ? Trust.KNOWN : c.trust);
+                show(uuid, switch (c.trust) { // what the server showed last is now the right identity or a refused one
+                    case CHANGED -> newest ? Trust.KNOWN : Trust.ROLLBACK;
+                    case BACK -> newest ? Trust.ROLLBACK : Trust.KNOWN;
+                    default -> c.trust;
+                });
                 done.complete(null);
             } catch (E2eeException e) {
                 boolean other = e.code.equals("not_trusted");
@@ -412,8 +424,9 @@ public final class DeviceKeys implements AutoCloseable {
         for (String f : friends) {
             try {
                 DeviceStore.Known k = store.known(f);
-                if (k != null && (k.verified() || k.wasVerified())) {
-                    watch.add(f); // whoever compared a number wants to know; for others opening the friend is enough
+                if (k != null && (k.verified() || k.unaccepted())) {
+                    // whoever compared a number wants to know, and an open question may be settled; for others opening is enough
+                    watch.add(f);
                 }
             } catch (E2eeException | RuntimeException | LinkageError e) {
                 break;
@@ -442,8 +455,8 @@ public final class DeviceKeys implements AutoCloseable {
         IdentityData d = IdentityData.read(identity);
         try {
             DeviceStore.Check c = d == null ? null : store.check(self, d);
-            if (c == null || c == DeviceStore.Check.CHANGED || c == DeviceStore.Check.ROLLBACK) {
-                set(State.CHANGED); // only the launcher may accept it
+            if (c == null || c == DeviceStore.Check.CHANGED || c == DeviceStore.Check.ROLLBACK || c == DeviceStore.Check.BACK) {
+                set(State.CHANGED); // only the launcher may decide about it
                 return;
             }
         } catch (E2eeException e) {
@@ -623,6 +636,7 @@ public final class DeviceKeys implements AutoCloseable {
                 t = d == null ? Trust.INVALID : switch (store.check(uuid, d)) {
                     case FIRST, SAME, NEW_DEVICES -> Trust.KNOWN;
                     case CHANGED -> Trust.CHANGED;
+                    case BACK -> Trust.BACK;
                     case ROLLBACK -> Trust.ROLLBACK;
                 };
             } catch (E2eeException e) {
@@ -634,7 +648,7 @@ public final class DeviceKeys implements AutoCloseable {
                 return;
             }
         }
-        if (t == Trust.ROLLBACK && again) {
+        if ((t == Trust.ROLLBACK || t == Trust.BACK) && again) {
             later(() -> {
                 if (s == session.get()) {
                     ask(uuid, s, false);
