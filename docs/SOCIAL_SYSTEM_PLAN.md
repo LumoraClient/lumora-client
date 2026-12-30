@@ -22,7 +22,7 @@ Kennzeichnung: **[vorhanden]** läuft heute, **[Ausbau]** wird erweitert, **[neu
 ### Fehler, die vor dem Ausbau weg müssen
 
 Alle sind im Code nachvollzogen und mit Phase 0 behoben, jeweils mit Test. Was sich dadurch geändert hat, steht in
-[SOCIAL.md](SOCIAL.md). Offen bleibt aus F9 nur die Liste aktiver Sitzungen (kommt mit der Geräteverwaltung in Phase 3).
+[SOCIAL.md](SOCIAL.md). Die Liste aktiver Sitzungen aus F9 kam mit der Geräteverwaltung in Phase 3.
 
 | Nr. | Fehler |
 |---|---|
@@ -208,8 +208,9 @@ Spieler. Kryptografie wird nicht selbst entwickelt.
 Suite `MLS_128_DHKEMX25519_AES128GCM_SHA256_Ed25519`. Die Suiten gegen Quantencomputer sind noch kein fertiger Standard. Der Wechsel
 ist vorgesehen: Jede Gruppe kennt ihre Suite und kann neu angelegt werden.
 
-**Offener Punkt bei OpenMLS:** Laut Changelog wird erst nach 0.10.0 behoben, dass alte Schlüssel in der lokalen Datenbank stehen
-bleiben. Phase 3 prüft das. Ist es bis Phase 4 nicht behoben, wird Forward Secrecy auf der Festplatte nicht versprochen.
+**Alte Schlüssel in der Datenbank:** Laut Changelog von OpenMLS wird erst nach 0.10.0 behoben, dass welche stehen bleiben. Phase 3 sucht deshalb nach jedem Verbrauch in
+allen Seiten der entsperrten Datenbank (`leftovers.rs`): private Teile abgelaufener und benutzter KeyPackages und die Schlüssel, die ein Commit ersetzt. Phase 4 sucht genauso
+nach den Geheimnissen alter Epochen. Erst wenn auch das besteht, wird Forward Secrecy auf der Festplatte versprochen.
 
 ### Schlüssel
 
@@ -430,6 +431,11 @@ Gebaut und getestet wird auf GitHub unter Linux, Windows und macOS. Ohne bestand
    - PostgreSQL 12 bekommt keine Updates mehr und muss erneuert werden. Ubuntu 22.04 wird noch bis 2027 versorgt, 24.04 ist sinnvoll.
    - Backups liegen nur auf derselben Platte. Eine verschlüsselte Kopie muss woanders hin.
    - Dateianhänge brauchen Platz: Bei 84 GB frei ist die Ablage zunächst auf 40 GB begrenzt.
+7. **Vor dem ersten verschlüsselten Chat im Code nötig** (Einzelheiten: [social-e2ee/README.md](social-e2ee/README.md#offen-für-phase-4)):
+   - Pakete, die während „Unsichtbar“ nachgefüllt werden, dürfen niemandem ohne Recht auf den Online-Status auffallen.
+   - Einladungen, die länger liegen als ein KeyPackage gilt, brauchen einen Weg.
+   - Die Grenze von 1000 privaten Teilen je Gerät darf ein Freund nicht durch dauerndes Abholen erreichen.
+   - Jeder Beitritt und jeder Commit wird gegen die unterschriebene Geräteliste geprüft.
 
 ## 13. Größte Risiken
 
