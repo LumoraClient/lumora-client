@@ -1,6 +1,7 @@
 package dev.lumora.social;
 
 import com.google.gson.JsonObject;
+import dev.lumora.social.e2ee.DeviceKeys;
 import dev.lumora.social.model.ChatMessage;
 import dev.lumora.social.model.ConversationInfo;
 import dev.lumora.social.model.Folder;
@@ -100,11 +101,19 @@ public final class SocialClient implements AutoCloseable {
 
     /** What this client understands beyond the first version of the protocol ({@code hello.caps}). */
     private static final List<String> CAPS = List.of("account", "privacy", "friend.meta", "status", "report");
+    /** Additionally with keys for this account. */
+    private static final List<String> CAPS_KEYS = List.of("account", "privacy", "friend.meta", "status", "report", DeviceKeys.CAP);
+    /** So long a connection waits for the library with the keys, before the server is contacted. */
+    private static final long KEYS_WAIT_MS = 10_000;
 
     private final URI uri;
     private final Identity identity;
     private final String clientKind;
     private final String clientVersion;
+    /** Null without keys (the launcher has its own client). */
+    private final DeviceKeys keys;
+    /** This connection told the server that it knows keys. */
+    private volatile boolean keysOffered;
     private final List<Consumer<SocialEvent>> listeners = new CopyOnWriteArrayList<>();
     private final ExecutorService worker = Executors.newSingleThreadExecutor(r -> {
         Thread t = new Thread(r, "lumora-social");
@@ -180,11 +189,58 @@ public final class SocialClient implements AutoCloseable {
      * @param clientKind "launcher" or "game" (shown nowhere, for server statistics and debugging)
      */
     public SocialClient(URI uri, Identity identity, String clientKind, String clientVersion, Presence initial) {
+        this(uri, identity, clientKind, clientVersion, initial, null);
+    }
+
+    /** @param keys the keys of this device, or null; started and closed together with this client */
+    public SocialClient(URI uri, Identity identity, String clientKind, String clientVersion, Presence initial, DeviceKeys keys) {
+        this.keys = keys;
         this.uri = uri;
         this.identity = identity;
         this.clientKind = clientKind;
         this.clientVersion = clientVersion;
         this.presence = initial;
+        if (keys != null) {
+            keys.attach(new KeysLink());
+        }
+    }
+
+    /** What the keys need of the connection. */
+    private final class KeysLink implements DeviceKeys.Link {
+        @Override
+        public CompletableFuture<JsonObject> call(Js.Obj body) {
+            return SocialClient.this.call(body);
+        }
+
+        @Override
+        public void changed() {
+            later(() -> fire(SocialEvent.of(SocialEvent.Kind.KEYS)));
+        }
+
+        @Override
+        public void warn(String uuid, DeviceKeys.Trust what) {
+            String name = nameOf(uuid);
+            tell(switch (what) {
+                case CHANGED -> SocialText.client("identity_changed", name);
+                case ROLLBACK -> SocialText.client("identity_rollback", name);
+                default -> SocialText.client("identity_invalid", name);
+            });
+        }
+
+        @Override
+        public void resetRequested(long due) {
+            tell(SocialText.client("identity_reset", Long.toString(due)));
+        }
+
+        /** Shown also to a player who does not want to be disturbed. */
+        private void tell(SocialText text) {
+            later(() -> fire(new SocialEvent(SocialEvent.Kind.ERROR, null, null, text)));
+        }
+    }
+
+    /** The keys of this device, or null. */
+    public DeviceKeys keys() {
+        return keys;
     }
 
     public URI uri() {
@@ -206,6 +262,9 @@ public final class SocialClient implements AutoCloseable {
             return;
         }
         rejected = false;
+        if (keys != null) {
+            keys.start();
+        }
         loop = new Thread(this::run, "lumora-social-connection");
         loop.setDaemon(true);
         loop.start();
@@ -247,6 +306,9 @@ public final class SocialClient implements AutoCloseable {
         if (t != null) {
             t.interrupt();
         }
+        if (keys != null) {
+            keys.close();
+        }
         setStatus(Status.STOPPED, SocialText.NONE);
         worker.shutdown();
     }
@@ -260,6 +322,7 @@ public final class SocialClient implements AutoCloseable {
             CompletableFuture<SocialText> done = new CompletableFuture<>();
             connection = done;
             try {
+                keysOffered = keys != null && keys.ready(identity.profile().uuid, KEYS_WAIT_MS);
                 WebSocket w = http.newWebSocketBuilder().connectTimeout(Duration.ofSeconds(10))
                         .buildAsync(uri, new Receiver(done)).get(20, TimeUnit.SECONDS);
                 ws = w;
@@ -268,7 +331,8 @@ public final class SocialClient implements AutoCloseable {
                 }
                 lastSeen = System.currentTimeMillis();
                 sendRaw(Js.op("hello").put("v", Rules.PROTOCOL).put("profile", identity.profile().json())
-                        .put("client", clientKind).put("version", clientVersion).put("caps", Js.array(CAPS, Js::prim)).toString());
+                        .put("client", clientKind).put("version", clientVersion)
+                        .put("caps", Js.array(keysOffered ? CAPS_KEYS : CAPS, Js::prim)).toString());
                 reason = null;
                 while (reason == null && !closed) {
                     try {
@@ -293,6 +357,9 @@ public final class SocialClient implements AutoCloseable {
                 w.abort();
             }
             failCalls(SocialText.client("disconnected"));
+            if (keys != null) {
+                keys.disconnected();
+            }
             if (closed) {
                 break;
             }
@@ -461,6 +528,27 @@ public final class SocialClient implements AutoCloseable {
                         self = me;
                     }
                     fire(SocialEvent.of(SocialEvent.Kind.SETTINGS));
+                }
+            }
+            case "device.changed" -> {
+                if (keysOffered) {
+                    keys.ownChanged(o.get("identity"));
+                }
+            }
+            case "identity.changed" -> {
+                String uuid = Rules.uuid(Js.str(o, "uuid", null));
+                if (keysOffered && uuid != null && friend(uuid) != null) {
+                    keys.changed(uuid, o.get("identity"));
+                }
+            }
+            case "identity.reset" -> {
+                if (keysOffered) {
+                    keys.reset(Js.num(o, "due", 0));
+                }
+            }
+            case "keys.low" -> {
+                if (keysOffered) {
+                    keys.low(Js.num(o, "count", 0));
                 }
             }
             case "account" -> {
@@ -725,6 +813,9 @@ public final class SocialClient implements AutoCloseable {
         fire(SocialEvent.of(SocialEvent.Kind.GROUPS));
         fire(SocialEvent.of(SocialEvent.Kind.SETTINGS));
         fire(SocialEvent.of(SocialEvent.Kind.PARTY));
+        if (keysOffered) {
+            keys.connected(can(DeviceKeys.CAP) ? Js.obj(o, "e2ee") : null, self().uuid, fl.stream().map(f -> f.profile.uuid).toList());
+        }
         if (focus != null) {
             loadHistory(focus);
         }

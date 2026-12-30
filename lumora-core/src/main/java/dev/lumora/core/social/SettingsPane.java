@@ -7,6 +7,8 @@ import dev.lumora.core.theme.LumoraTheme;
 import dev.lumora.core.ui.PopupMenu;
 import dev.lumora.social.Rules;
 import dev.lumora.social.SocialClient;
+import dev.lumora.social.e2ee.DeviceKeys;
+import dev.lumora.social.e2ee.Library;
 import dev.lumora.social.model.Privacy;
 import dev.lumora.social.model.Profile;
 import dev.lumora.social.model.StatusText;
@@ -42,6 +44,11 @@ final class SettingsPane {
     private String asBefore = "";
     private List<Special> exceptions = List.of();
     private int made;
+    /** The state of the keys in {@link #keysText}. */
+    private DeviceKeys.Status keys;
+    private int keysMade;
+    private String keysText = "";
+    private String resetText = "";
     private boolean privacyTab;
     private double scroll;
     private EmojiPanel panel;
@@ -65,7 +72,7 @@ final class SettingsPane {
         y2 = y + h - 1;
         ui.clip(g, x1, y1, x2, y2);
         int start = y1 + 3 - (int) scroll;
-        int end = privacyTab ? privacy(g, c, x, start, w) : status(g, c, x, start, w);
+        int end = privacyTab ? privacy(g, c, x, start, w) : keys(g, c, x, status(g, c, x, start, w), w);
         ui.unclip(g);
         scroll = Math.max(0, Math.min(Math.max(0, end - start + 6 - (y2 - y1)), scroll));
         if (panel != null) {
@@ -164,6 +171,58 @@ final class SettingsPane {
             yy = ui.paragraph(g, until, x + 6, yy, w - 12, SocialUi.MUTED) + 2;
         }
         return yy;
+    }
+
+    /** How it stands with the keys of this computer; everything about them is done in the launcher. */
+    private int keys(HudGraphics g, SocialClient c, int x, int yy, int w) {
+        if (c.keys() == null) {
+            return yy;
+        }
+        DeviceKeys.Status s = c.keys().status();
+        if (s != keys || keysMade != ui.state()) {
+            keys = s;
+            keysMade = ui.state();
+            keysText = text(s);
+            resetText = s.resetDue() > 0 ? ui.t("keys.reset", ui.texts.time(Long.toString(s.resetDue()))) : "";
+        }
+        yy = SocialUi.section(g, ui.t("keys"), x, yy);
+        yy = ui.paragraph(g, keysText, x + 6, yy, w - 12, switch (s.state()) {
+            case READY -> SocialUi.OK;
+            case CHANGED, NOT_APPROVED, FAILED -> SocialUi.WARN;
+            default -> SocialUi.MUTED;
+        }) + 2;
+        return resetText.isEmpty() ? yy : ui.paragraph(g, resetText, x + 6, yy, w - 12, SocialUi.WARN) + 2;
+    }
+
+    private String text(DeviceKeys.Status s) {
+        return switch (s.state()) {
+            case LOADING -> ui.t("keys.loading");
+            case OFF -> text(s.reason());
+            case OFFLINE -> ui.t("keys.offline");
+            case OLD_SERVER -> ui.t("keys.old_server");
+            case NO_IDENTITY -> ui.t("keys.off.launcher");
+            case SIGNING_IN -> ui.t("keys.signing_in");
+            case NOT_APPROVED -> ui.t("keys.not_approved");
+            case CHANGED -> ui.t("keys.changed");
+            case FAILED -> ui.t("keys.failed");
+            case READY -> ui.t("keys.ready");
+        };
+    }
+
+    private String text(Library.Reason why) {
+        return switch (why) {
+            case SYSTEM -> ui.t("keys.off.system");
+            case LAUNCHER -> ui.t("keys.off.launcher");
+            case PATH, MISSING, HASH -> ui.t("keys.off.file");
+            case BLOCKED -> ui.t("keys.off.blocked");
+            case VERSION, SELF_TEST -> ui.t("keys.off.version");
+            case KEYS -> ui.t("keys.off.keys");
+            case LOCKED -> ui.t("keys.off.locked");
+            case NEWER -> ui.t("keys.off.newer");
+            case DAMAGED -> ui.t("keys.off.damaged");
+            case ACCOUNT -> ui.t("keys.off.account");
+            case FAILED -> ui.t("keys.off.failed");
+        };
     }
 
     /** Shows what the account has; something being written stays. */
