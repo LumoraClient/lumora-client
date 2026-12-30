@@ -44,6 +44,11 @@ impl Identity {
         self.sign("Recovery", &content)
     }
 
+    /// Proof for `identity.reset.cancel`: whoever has the identity can refuse a new one, also from a removed PC.
+    pub fn sign_reset_cancel(&self, account: &Account, challenge: &Challenge) -> Vec<u8> {
+        self.sign("ResetCancel", &[account.as_slice(), &self.public(), challenge].concat())
+    }
+
     fn sign(&self, label: &str, content: &[u8]) -> Vec<u8> {
         self.0.sign(&labeled(label, content)).to_bytes().to_vec()
     }
