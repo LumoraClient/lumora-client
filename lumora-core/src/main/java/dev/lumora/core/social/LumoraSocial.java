@@ -16,6 +16,8 @@ import dev.lumora.social.MojangSession;
 import dev.lumora.social.Rules;
 import dev.lumora.social.SocialClient;
 import dev.lumora.social.SocialEvent;
+import dev.lumora.social.e2ee.DeviceKeys;
+import dev.lumora.social.e2ee.Library;
 import dev.lumora.social.model.ConversationInfo;
 import dev.lumora.social.model.Friend;
 import dev.lumora.social.model.FriendRequest;
@@ -79,6 +81,8 @@ public final class LumoraSocial {
     private volatile boolean notesDeleted;
     private volatile EmojiRegistry emojis;
     private boolean emojisAsked;
+    /** The state of the keys in the log. */
+    private DeviceKeys.Status keysLogged;
 
     LumoraSocial(LumoraCore core, Platform platform, SocialClient client, String disabledKey, String disabledArg,
                          boolean shareServer) {
@@ -122,7 +126,8 @@ public final class LumoraSocial {
             public void join(String serverId) throws IOException {
                 MojangSession.join(session.accessToken().get(), me.uuid, serverId);
             }
-        }, "game", platform.minecraftVersion(), new Presence(Presence.State.MENU, "", platform.minecraftVersion()));
+        }, "game", platform.minecraftVersion(), new Presence(Presence.State.MENU, "", platform.minecraftVersion()),
+                new DeviceKeys(Library::open));
         LumoraSocial social = new LumoraSocial(core, platform, c, null, null, share);
         social.saveNotes(); // reads them
         c.start();
@@ -487,6 +492,13 @@ public final class LumoraSocial {
             case NOTICE -> {
                 if (!busy()) {
                     show("Lumora Social", texts.text(e.info), NotificationType.INFO);
+                }
+            }
+            case KEYS -> {
+                DeviceKeys.Status s = client.keys().status();
+                if (keysLogged == null || s.state() != keysLogged.state()) {
+                    keysLogged = s;
+                    core.logger().info("Lumora Social keys: " + s.state() + (s.reason() == null ? "" : " (" + s.reason() + ")"));
                 }
             }
             case ERROR -> show("Lumora Social", texts.text(e.info), NotificationType.WARNING);
