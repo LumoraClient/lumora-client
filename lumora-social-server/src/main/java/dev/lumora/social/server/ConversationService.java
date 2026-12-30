@@ -1,5 +1,6 @@
 package dev.lumora.social.server;
 
+import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import dev.lumora.social.Conv;
 import dev.lumora.social.Js;
@@ -40,6 +41,7 @@ final class ConversationService {
         this.hub = hub;
         this.state = hub.state;
         hub.on("conv.mute", LimitService.Limit.RATE_CHANGES, this::mute);
+        hub.onFor("conv.archive", ChatService.CAP, LimitService.Limit.RATE_CHANGES, this::archive);
         hub.on("msg.send", null, this::sendMessage); // counts what is new and checks a mute itself, a repeated one is stored already
         hub.onUnlessMuted("msg.edit", LimitService.Limit.RATE_MESSAGE_CHANGES, this::edit);
         hub.on("msg.delete", LimitService.Limit.RATE_MESSAGE_CHANGES, this::deleteMessage);
@@ -97,6 +99,7 @@ final class ConversationService {
             if (other == null) {
                 throw new Hub.Refusal("conv.not_found");
             }
+            checkPlain();
             checkMessages(me, other);
         } else if (!canRead(me, conv)) {
             throw new Hub.Refusal("conv.not_found");
@@ -184,7 +187,14 @@ final class ConversationService {
         return text;
     }
 
-    private void checkMessages(String from, String to) {
+    /** Direct messages everybody who runs the server can read, for clients that know no others. Old ones stay readable. */
+    private void checkPlain() {
+        if (hub.limits.get(LimitService.Limit.PLAIN_DM) == 0) {
+            throw new Hub.Refusal("chat.plain_off");
+        }
+    }
+
+    void checkMessages(String from, String to) {
         String refusal = hub.privacy.messageRefusal(from, to);
         if (refusal != null) {
             throw refusal.equals("msg.friends_only") ? new Hub.Refusal(refusal) : new Hub.Refusal(refusal, hub.accounts.profile(to).name);
@@ -194,6 +204,7 @@ final class ConversationService {
     private Js.Obj edit(Hub.Request r) {
         String conv = convArg(r);
         if (Conv.isDm(conv)) {
+            checkPlain();
             checkMessages(r.me(), Conv.other(conv, r.me())); // a new text is as good as a new message
         }
         String text = textArg(r.body());
@@ -367,6 +378,24 @@ final class ConversationService {
         return null;
     }
 
+    private Js.Obj archive(Hub.Request r) {
+        String conv = Js.str(r.body(), "conv", "");
+        boolean on = Js.bool(r.body(), "on", false);
+        if (on && !hub.chat.has(conv)) { // one that is gone can always be taken back
+            conv = convArg(r);
+        }
+        if (on && !canRead(r.me(), conv)) {
+            throw new Hub.Refusal("conv.not_found");
+        }
+        state.archive(r.me(), conv, on);
+        hub.sendTo(r.me(), ChatService.CAP, Js.op("conv.archived").put("conv", conv).put("on", on).toString());
+        return null;
+    }
+
+    JsonArray archived(String uuid) {
+        return Js.array(state.archived.getOrDefault(uuid, Set.of()).stream().sorted().toList(), Js::prim);
+    }
+
     /** New members only count messages after joining as unread, and see no newer read marks than others who may not see a player. */
     void joined(String uuid, String conv) {
         state.read(uuid, conv, newest(conv));
@@ -396,12 +425,13 @@ final class ConversationService {
     void forgetAccount(String uuid) {
         Set<String> direct = new HashSet<>();
         for (Set<String> convs : List.of(state.messages.keySet(), state.reads.getOrDefault(uuid, Map.of()).keySet(),
-                state.muted.getOrDefault(uuid, Set.of()))) {
+                state.muted.getOrDefault(uuid, Set.of()), state.archived.getOrDefault(uuid, Set.of()))) {
             convs.stream().filter(conv -> Conv.involves(conv, uuid)).forEach(direct::add);
         }
         for (String other : state.users.keySet()) {
             String conv = other.equals(uuid) ? "" : Conv.dm(uuid, other);
-            if (state.reads.getOrDefault(other, Map.of()).containsKey(conv) || state.muted.getOrDefault(other, Set.of()).contains(conv)) {
+            if (state.reads.getOrDefault(other, Map.of()).containsKey(conv) || state.muted.getOrDefault(other, Set.of()).contains(conv)
+                    || state.archived.getOrDefault(other, Set.of()).contains(conv)) {
                 direct.add(conv);
             }
         }

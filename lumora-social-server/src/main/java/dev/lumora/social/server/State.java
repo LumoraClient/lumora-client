@@ -152,6 +152,8 @@ final class State {
     final Map<String, Map<String, Long>> shownToAll = new HashMap<>();
     /** uuid -> muted conversations */
     final Map<String, Set<String>> muted = new HashMap<>();
+    /** uuid -> conversations the player put away, encrypted ones too */
+    final Map<String, Set<String>> archived = new HashMap<>();
     /** blocker uuid -> (blocked uuid -> at) */
     final Map<String, Map<String, Long>> blocks = new HashMap<>();
     /** uuid -> privacy and status settings (absent = defaults) */
@@ -235,15 +237,8 @@ final class State {
                     .put("showBadge", e.getValue().showBadge).put("updated", e.getValue().updated).json());
         }
         o.add("settings", st);
-        JsonObject mu = new JsonObject();
-        for (Map.Entry<String, Set<String>> e : muted.entrySet()) {
-            JsonArray a = new JsonArray();
-            for (String c : e.getValue()) {
-                a.add(Js.prim(c));
-            }
-            mu.add(e.getKey(), a);
-        }
-        o.add("muted", mu);
+        o.add("muted", sets(muted));
+        o.add("archived", sets(archived));
         JsonObject sorted = new JsonObject();
         JsonObject privacy = new JsonObject();
         JsonObject texts = new JsonObject();
@@ -280,6 +275,26 @@ final class State {
         o.add("privacy", privacy);
         o.add("statusTexts", texts);
         return o;
+    }
+
+    private static JsonObject sets(Map<String, Set<String>> m) {
+        JsonObject o = new JsonObject();
+        m.forEach((uuid, convs) -> o.add(uuid, Js.array(List.copyOf(convs), Js::prim)));
+        return o;
+    }
+
+    private static void readSets(JsonObject o, Map<String, Set<String>> into) {
+        for (Map.Entry<String, JsonElement> e : o == null ? Set.<Map.Entry<String, JsonElement>>of() : o.entrySet()) {
+            Set<String> set = new HashSet<>();
+            if (e.getValue().isJsonArray()) {
+                for (JsonElement c : e.getValue().getAsJsonArray()) {
+                    if (c.isJsonPrimitive()) {
+                        set.add(c.getAsString());
+                    }
+                }
+            }
+            into.put(e.getKey(), set);
+        }
     }
 
     // ------------------------------------------------------------------ changes
@@ -413,13 +428,18 @@ final class State {
     }
 
     void mute(String uuid, String conv, boolean on) {
-        Set<String> set = muted.computeIfAbsent(uuid, k -> new HashSet<>());
-        if (on) {
-            set.add(conv);
-        } else {
-            set.remove(conv);
+        mark(muted, uuid, conv, on);
+    }
+
+    void archive(String uuid, String conv, boolean on) {
+        mark(archived, uuid, conv, on);
+    }
+
+    private void mark(Map<String, Set<String>> in, String uuid, String conv, boolean on) {
+        Set<String> set = in.computeIfAbsent(uuid, k -> new HashSet<>());
+        if (on ? set.add(conv) : set.remove(conv)) {
+            touch(Part.READS, uuid);
         }
-        touch(Part.READS, uuid);
     }
 
     /** Read position and mute of somebody who is not in the conversation any more. */
@@ -434,6 +454,8 @@ final class State {
         boolean was = remove(reads, uuid, conv);
         Set<String> m = muted.get(uuid);
         was |= m != null && m.remove(conv);
+        Set<String> a = archived.get(uuid);
+        was |= a != null && a.remove(conv);
         if (was) {
             touch(Part.READS, uuid);
         }
@@ -533,6 +555,7 @@ final class State {
         messages.remove(conv);
         Set<String> with = new HashSet<>(reads.keySet());
         with.addAll(muted.keySet());
+        with.addAll(archived.keySet());
         for (String uuid : with) {
             forgetReads(uuid, conv);
         }
@@ -541,7 +564,7 @@ final class State {
     /** An account is gone; nothing refers to it any more ({@link DeletionService}). */
     void remove(String uuid) {
         for (Map<String, ?> m : List.of(users, friends, requests, requestEnds, cooldowns, blocks, settings, reads, shownReads, shownToAll,
-                muted, nonces, metas, folders, levels, exceptions, statuses)) {
+                muted, archived, nonces, metas, folders, levels, exceptions, statuses)) {
             m.remove(uuid);
         }
         for (String other : List.copyOf(cooldowns.keySet())) {
@@ -775,20 +798,8 @@ final class State {
                 s.groups.put(id, rec);
             }
         }
-        JsonObject mu = Js.obj(o, "muted");
-        if (mu != null) {
-            for (Map.Entry<String, JsonElement> e : mu.entrySet()) {
-                Set<String> set = new HashSet<>();
-                if (e.getValue().isJsonArray()) {
-                    for (JsonElement c : e.getValue().getAsJsonArray()) {
-                        if (c.isJsonPrimitive()) {
-                            set.add(c.getAsString());
-                        }
-                    }
-                }
-                s.muted.put(e.getKey(), set);
-            }
-        }
+        readSets(Js.obj(o, "muted"), s.muted);
+        readSets(Js.obj(o, "archived"), s.archived);
         s.nextReportId = Math.max(1, Js.num(o, "nextReportId", 1));
         long end = System.currentTimeMillis() + FriendService.requestMs;
         s.requests.forEach((from, to) -> to.keySet()

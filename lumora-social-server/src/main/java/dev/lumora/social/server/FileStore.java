@@ -26,6 +26,8 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.TreeMap;
+import java.util.TreeSet;
 import java.util.function.Consumer;
 import java.util.function.Predicate;
 
@@ -37,11 +39,12 @@ import java.util.function.Predicate;
  *       {@link Rules#HISTORY_KEPT} are loaded and longer files are shortened.</li>
  *   <li>{@code accounts.json}: changed limits, punishments, reports, deletions asked for and the names players had,</li>
  *   <li>{@code keyrings.json} and {@code packages.json}: identities and devices of the accounts, and their key packages,</li>
+ *   <li>{@code chats.json}: groups of encrypted chats and what waits for their devices,</li>
  *   <li>{@code audit.jsonl}: the protocol of security-relevant actions,</li>
  *   <li>{@code ranks.json} and {@code banned.json}, optional and only read: Lumora ranks for tests,
  *       {@code {"<uuid>": "founder"}}, and accounts that are locked out.</li>
  * </ul>
- * Message texts are stored as plain text: whoever runs the server can read them (documented in SOCIAL.md).
+ * Texts of the old chat are stored as plain text: whoever runs the server can read them (documented in SOCIAL.md).
  */
 final class FileStore implements Persistence {
     private final Path dir;
@@ -61,8 +64,17 @@ final class FileStore implements Persistence {
     private Map<String, Keyring> keyrings = Map.of();
     private List<KeyPackage> packages = List.of();
 
-    /** @param data null once it was given to somebody; then only the hash is left */
-    private record KeyPackage(String device, String hash, String data, boolean lastResort, long created) {
+    /** Written as chats.json; the queue holds what the next write adds to it. */
+    private final Map<String, ChatGroup> groups = new HashMap<>();
+    private final TreeMap<Long, ChatEntry> entries = new TreeMap<>();
+    /** Device to the numbers of the entries it does not have yet. */
+    private final Map<String, TreeSet<Long>> deliveries = new HashMap<>();
+    private long lastEntry;
+    private List<Runnable> chatQueue = new ArrayList<>();
+    private boolean chatsUnwritten;
+
+    /** @param issued when it was given to somebody; then only the hash is left and {@code data} is null */
+    private record KeyPackage(String device, String hash, String data, boolean lastResort, long created, long issued) {
         boolean free(String device, long since) {
             return !lastResort && data != null && created > since && this.device.equals(device);
         }
@@ -74,6 +86,133 @@ final class FileStore implements Persistence {
         Files.createDirectories(messagesDir);
         readAccounts();
         readKeys();
+        readChats();
+    }
+
+    // ------------------------------------------------------------------ chats.json
+
+    private void readChats() throws IOException {
+        Path f = dir.resolve("chats.json");
+        if (!Files.isRegularFile(f)) {
+            return;
+        }
+        JsonObject o = Js.object(Files.readString(f, StandardCharsets.UTF_8));
+        lastEntry = Js.num(o, "last", 0);
+        for (JsonObject g : Js.list(o, "groups", x -> x)) {
+            Map<String, Boolean> members = new LinkedHashMap<>();
+            JsonObject m = Js.obj(g, "members");
+            m.keySet().forEach(device -> members.put(device, Js.bool(m, device, false)));
+            groups.put(Js.str(g, "conv", ""), new ChatGroup(chatBytes(g, "id"), Js.num(g, "epoch", 1), members));
+        }
+        for (JsonObject e : Js.list(o, "entries", x -> x)) {
+            long n = Js.num(e, "n", 0);
+            entries.put(n, new ChatEntry(n, Js.str(e, "conv", ""), Js.str(e, "sender", ""), chatBytes(e, "group"), Js.num(e, "epoch", 0),
+                    Js.str(e, "kind", ""), chatBytes(e, "id"), Js.num(e, "at", 0), chatBytes(e, "data")));
+            e.getAsJsonArray("to").forEach(d -> deliveries.computeIfAbsent(d.getAsString(), k -> new TreeSet<>()).add(n));
+        }
+    }
+
+    private static byte[] chatBytes(JsonObject o, String key) {
+        return KeyFormat.bytes(Js.str(o, key, null), 1, ChatService.HANDSHAKE_MAX);
+    }
+
+    private void writeChats() throws IOException {
+        Map<Long, List<String>> to = new HashMap<>();
+        deliveries.forEach((device, l) -> l.forEach(n -> to.computeIfAbsent(n, k -> new ArrayList<>()).add(device)));
+        writeAtomically(dir.resolve("chats.json"), Js.obj().put("last", lastEntry)
+                .put("groups", Js.array(List.copyOf(groups.entrySet()), g -> {
+                    Js.Obj members = Js.obj();
+                    g.getValue().members().forEach((device, on) -> members.put(device, on.booleanValue()));
+                    return Js.obj().put("conv", g.getKey()).put("id", KeyFormat.text(g.getValue().id())).put("epoch", g.getValue().epoch())
+                            .put("members", members.json()).json();
+                })).put("entries", Js.array(List.copyOf(entries.values()), e -> Js.obj().put("n", e.n()).put("conv", e.conv())
+                        .put("sender", e.sender()).put("group", KeyFormat.text(e.group())).put("epoch", e.epoch()).put("kind", e.kind())
+                        .put("id", KeyFormat.text(e.id())).put("at", e.at()).put("data", KeyFormat.text(e.data()))
+                        .put("to", Js.array(to.getOrDefault(e.n(), List.of()), Js::prim)).json())).toString());
+    }
+
+    /** Takes what was queued so far; the caller writes it later. */
+    private Write chatWrite() {
+        List<Runnable> queued = chatQueue;
+        chatQueue = new ArrayList<>();
+        return () -> {
+            synchronized (this) {
+                if (!queued.isEmpty()) {
+                    chatsUnwritten = true;
+                    queued.forEach(Runnable::run);
+                    queued.clear(); // done, also if the file cannot be written: the next write has all of it
+                    Set<Long> needed = new HashSet<>();
+                    deliveries.values().forEach(needed::addAll);
+                    entries.keySet().retainAll(needed);
+                }
+                if (chatsUnwritten) {
+                    writeChats();
+                    chatsUnwritten = false;
+                }
+            }
+            return Set.of();
+        };
+    }
+
+    @Override
+    public synchronized Chats chats() {
+        return new Chats(Map.copyOf(groups), lastEntry);
+    }
+
+    @Override
+    public synchronized void saveGroup(String conv, ChatGroup g) {
+        chatQueue.add(() -> groups.put(conv, g));
+    }
+
+    @Override
+    public synchronized void addEntry(ChatEntry e, Collection<String> devices) {
+        List<String> to = List.copyOf(devices);
+        chatQueue.add(() -> {
+            entries.put(e.n(), e);
+            lastEntry = Math.max(lastEntry, e.n());
+            to.forEach(d -> deliveries.computeIfAbsent(d, k -> new TreeSet<>()).add(e.n()));
+        });
+    }
+
+    @Override
+    public synchronized void ackEntries(String device, long n) {
+        chatQueue.add(() -> deliveries.getOrDefault(device, new TreeSet<>()).headSet(n, true).clear());
+    }
+
+    @Override
+    public synchronized void dropEntries(String conv, String device, long n) {
+        chatQueue.add(() -> deliveries.getOrDefault(device, new TreeSet<>())
+                .removeIf(x -> x <= n && entries.get(x).conv().equals(conv)));
+    }
+
+    @Override
+    public synchronized Page entries(String device, long n, int max, int bytes) {
+        List<ChatEntry> l = new ArrayList<>();
+        long size = 0;
+        for (long x : deliveries.getOrDefault(device, new TreeSet<>()).tailSet(n, false)) {
+            ChatEntry e = entries.get(x);
+            size += e.data().length;
+            if (l.size() >= max || !l.isEmpty() && size > bytes) {
+                return new Page(l, true);
+            }
+            l.add(e);
+        }
+        return new Page(l, false);
+    }
+
+    @Override
+    public synchronized List<Late> late(long time, int max) {
+        List<Late> l = new ArrayList<>();
+        deliveries.forEach((device, waiting) -> {
+            Map<String, List<ChatEntry>> convs = new HashMap<>();
+            waiting.forEach(n -> convs.computeIfAbsent(entries.get(n).conv(), k -> new ArrayList<>()).add(entries.get(n)));
+            convs.forEach((conv, es) -> {
+                if (es.size() > max || es.get(0).at() < time) {
+                    l.add(new Late(conv, device));
+                }
+            });
+        });
+        return l;
     }
 
     // ------------------------------------------------------------------ keyrings.json, packages.json
@@ -90,7 +229,7 @@ final class FileStore implements Persistence {
         if (Files.isRegularFile(f)) {
             JsonObject o = Js.object(Files.readString(f, StandardCharsets.UTF_8));
             packages = Js.list(o, "packages", p -> new KeyPackage(Js.str(p, "device", ""), Js.str(p, "hash", ""),
-                     Js.str(p, "data", null), Js.bool(p, "lastResort", false), Js.num(p, "created", 0)));
+                     Js.str(p, "data", null), Js.bool(p, "lastResort", false), Js.num(p, "created", 0), Js.num(p, "issued", 0)));
         }
     }
 
@@ -103,7 +242,7 @@ final class FileStore implements Persistence {
 
     private void writePackages(List<KeyPackage> l) throws IOException {
         writeAtomically(dir.resolve("packages.json"), Js.obj().put("packages", Js.array(l, p -> Js.obj().put("device", p.device)
-                .put("hash", p.hash).put("data", p.data).put("lastResort", p.lastResort).put("created", p.created).json())).toString());
+                .put("hash", p.hash).put("data", p.data).put("lastResort", p.lastResort).put("created", p.created).put("issued", p.issued).json())).toString());
         packages = l;
     }
 
@@ -141,7 +280,8 @@ final class FileStore implements Persistence {
     }
 
     @Override
-    public synchronized int publish(String device, List<byte[]> fresh, byte[] lastResort, long now, long since) throws IOException {
+    public synchronized int publish(String device, List<byte[]> fresh, byte[] lastResort, long replace, long now, long since)
+            throws IOException {
         List<KeyPackage> l = new ArrayList<>(packages);
         Set<String> hashes = new HashSet<>();
         l.forEach(p -> hashes.add(p.hash));
@@ -150,7 +290,7 @@ final class FileStore implements Persistence {
         }
         if (lastResort != null) {
             String hash = KeyFormat.text(KeyFormat.sha256(lastResort));
-            if (l.stream().noneMatch(p -> p.lastResort && p.device.equals(device) && p.hash.equals(hash))) {
+            if (l.stream().noneMatch(p -> p.lastResort && p.device.equals(device) && (p.hash.equals(hash) || p.created >= replace))) {
                 l.removeIf(p -> p.lastResort && p.device.equals(device));
                 add(l, hashes, device, lastResort, true, now);
             }
@@ -166,7 +306,7 @@ final class FileStore implements Persistence {
         if (!hashes.add(hash)) {
             throw new Hub.Refusal("keys.invalid");
         }
-        l.add(new KeyPackage(device, hash, KeyFormat.text(p), lastResort, now));
+        l.add(new KeyPackage(device, hash, KeyFormat.text(p), lastResort, now, 0));
     }
 
     private static void dropOldest(List<KeyPackage> l, Predicate<KeyPackage> which, int keep) {
@@ -179,13 +319,21 @@ final class FileStore implements Persistence {
     }
 
     @Override
-    public synchronized List<Issued> claim(Collection<String> devices, long now, long since) throws IOException {
+    public synchronized Set<String> supplied(Collection<String> devices, long since) {
+        Set<String> s = new HashSet<>(devices);
+        s.retainAll(packages.stream().filter(p -> p.data != null && p.created > since).map(KeyPackage::device).toList());
+        return s;
+    }
+
+    @Override
+    public synchronized List<Issued> claim(Collection<String> devices, int perDay, long now, long since) throws IOException {
         List<KeyPackage> l = new ArrayList<>(packages);
         Map<String, KeyPackage> taken = new LinkedHashMap<>();
         for (String device : devices) {
-            KeyPackage p = l.stream().filter(x -> x.free(device, since)).findFirst().orElse(null);
+            boolean enough = l.stream().filter(x -> x.device.equals(device) && x.issued > now - DeviceService.DAY).count() >= perDay;
+            KeyPackage p = enough ? null : l.stream().filter(x -> x.free(device, since)).findFirst().orElse(null);
             if (p != null) {
-                l.set(l.indexOf(p), new KeyPackage(device, p.hash, null, false, p.created));
+                l.set(l.indexOf(p), new KeyPackage(device, p.hash, null, false, p.created, now));
             } else {
                 p = l.stream().filter(x -> x.lastResort && x.device.equals(device) && x.created > since).findFirst().orElse(null);
             }
@@ -229,7 +377,7 @@ final class FileStore implements Persistence {
         reports.addAll(Js.list(o, "reports", r -> new Report(Js.num(r, "id", 0), Js.str(r, "reporter", null), Js.str(r, "target", ""),
                 Js.str(r, "reason", ""), Js.str(r, "text", ""), Js.num(r, "created", 0), Js.num(r, "closed", 0),
                 Js.str(r, "closedBy", null),
-                Js.str(r, "note", ""))));
+                Js.str(r, "note", ""), Said.read(r))));
         for (JsonObject x : Js.list(o, "deletions", x -> x)) {
             deletions.put(Js.str(x, "uuid", ""), new Deletion(Js.num(x, "requested", 0), Js.num(x, "due", 0)));
         }
@@ -260,7 +408,7 @@ final class FileStore implements Persistence {
                         .put("lifted", s.lifted()).put("liftedBy", s.liftedBy()).json()))
                 .put("reports", Js.array(reports, r -> Js.obj().put("id", r.id()).put("reporter", r.reporter()).put("target", r.target())
                         .put("reason", r.reason()).put("text", r.text()).put("created", r.created()).put("closed", r.closed())
-                        .put("closedBy", r.closedBy()).put("note", r.note()).json()))
+                        .put("closedBy", r.closedBy()).put("note", r.note()).put("messages", Said.json(r.messages())).json()))
                 .put("deletions", Js.array(List.copyOf(deletions.entrySet()), e -> Js.obj().put("uuid", e.getKey())
                         .put("requested", e.getValue().requested()).put("due", e.getValue().due()).json()))
                 .put("names", n.json()).toString());
@@ -339,7 +487,7 @@ final class FileStore implements Persistence {
         for (int i = 0; i < reports.size(); i++) {
             Report r = reports.get(i);
             if (r.id() == id && r.open()) {
-                Report closed = new Report(id, r.reporter(), r.target(), r.reason(), r.text(), r.created(), at, by, note);
+                Report closed = new Report(id, r.reporter(), r.target(), r.reason(), r.text(), r.created(), at, by, note, r.messages());
                 reports.set(i, closed);
                 try {
                     writeAccounts();
@@ -397,13 +545,19 @@ final class FileStore implements Persistence {
                 s.expires(), s.lifted(), uuids.contains(s.liftedBy()) ? null : s.liftedBy()));
         reports.removeIf(r -> uuids.contains(r.target()) || uuids.contains(r.reporter()) && !r.open());
         reports.replaceAll(r -> new Report(r.id(), uuids.contains(r.reporter()) ? null : r.reporter(), r.target(), r.reason(), r.text(),
-                r.created(), r.closed(), uuids.contains(r.closedBy()) ? null : r.closedBy(), r.note()));
+                r.created(), r.closed(), uuids.contains(r.closedBy()) ? null : r.closedBy(), r.note(), r.messages()));
         Map<String, Keyring> rings = new HashMap<>(keyrings);
         Set<String> devices = new HashSet<>();
         uuids.forEach(u -> devices.addAll(keyring(u).devices().keySet()));
         dropPackages(devices);
         if (rings.keySet().removeAll(uuids)) {
             writeKeyrings(rings);
+        }
+        Predicate<String> theirs = conv -> uuids.stream().anyMatch(u -> Conv.involves(conv, u));
+        if (groups.keySet().removeIf(theirs) | entries.values().removeIf(e -> theirs.test(e.conv()))) {
+            deliveries.keySet().removeAll(devices);
+            deliveries.values().forEach(l -> l.retainAll(entries.keySet()));
+            writeChats();
         }
         names.keySet().removeAll(uuids);
         deletions.keySet().removeAll(uuids);
@@ -450,7 +604,13 @@ final class FileStore implements Persistence {
             }
         });
         return new Stored(new LinkedHashMap<>(names.getOrDefault(uuid, Map.of())), messages, audits,
-                reports.stream().filter(r -> uuid.equals(r.reporter())).toList());
+                reports.stream().filter(r -> uuid.equals(r.reporter())).toList(), entriesOf(keyring(uuid).devices().keySet()));
+    }
+
+    private List<ChatEntry> entriesOf(Set<String> devices) {
+        Set<Long> waiting = new HashSet<>();
+        devices.forEach(d -> waiting.addAll(deliveries.getOrDefault(d, new TreeSet<>())));
+        return entries.values().stream().filter(e -> devices.contains(e.sender()) || waiting.contains(e.n())).toList();
     }
 
     private static void each(Path f, Consumer<JsonObject> then) throws IOException {
@@ -544,8 +704,10 @@ final class FileStore implements Persistence {
             unwritten |= names.computeIfAbsent(u.uuid, k -> new LinkedHashMap<>()).putIfAbsent(u.name, System.currentTimeMillis()) == null;
         }
         Set<String> gone = new HashSet<>(deleted);
+        Write chats = chatWrite();
         return () -> {
             synchronized (this) {
+                chats.run(); // first: after a failure of the others nothing of it is lost
                 writeAtomically(dir.resolve("state.json"), json);
                 delete(gone);
                 deleted.removeAll(gone);
@@ -557,10 +719,10 @@ final class FileStore implements Persistence {
         };
     }
 
-    /** Messages are written at once. */
+    /** Messages of the old chat are written at once. */
     @Override
-    public Write prepareMessages(long nextMessageId) {
-        return Set::of;
+    public synchronized Write prepareMessages(long nextMessageId) {
+        return chatWrite();
     }
 
     @Override

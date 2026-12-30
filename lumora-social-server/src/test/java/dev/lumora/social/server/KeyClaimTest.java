@@ -47,6 +47,7 @@ class KeyClaimTest extends DeviceFixture {
     void everyPackageIsGivenOutOnceAlsoIfManyAskAtOnce() throws Exception {
         start();
         TestLimits.set(api, "friends.max", 100);
+        TestLimits.set(api, "keys.packages.day.max", 50);
         TestPlayer owner = connect(MAX);
         List<TestPlayer> friends = new ArrayList<>();
         for (int i = 0; i < 10; i++) {
@@ -125,6 +126,90 @@ class KeyClaimTest extends DeviceFixture {
         assertTrue(launcher.all("keys.low").stream().allMatch(o -> Js.num(o, "count", -1) == 0), "each only about itself");
         assertEquals(List.of(), toby.all("keys.low"));
         assertEquals("50", packages(game, E2ee.GAME, a, 50), "never more than fifty");
+    }
+
+    /** Many friends together must not make a device forget the private parts of packages somebody still uses. */
+    @Test
+    void aDeviceGivesOutOnlySoManyADay() throws Exception {
+        start();
+        friends(MAX, TOBY);
+        TestPc a = computer(MAX, "A");
+        a.packages(a.hello(connect(MAX), E2ee.GAME), E2ee.GAME, 50, true);
+        TestLimits.set(api, "keys.packages.day.max", 3);
+        for (int i = 0; i < 5; i++) {
+            JsonObject p = Js.list(TestPc.ok(connect(TOBY), claim(MAX.uuid)), "packages", x -> x).get(0);
+            assertEquals(i >= 3, Js.bool(p, "lastResort", false), "number " + i);
+            crash();
+        }
+        assertEquals(47, left(a, E2ee.GAME));
+    }
+
+    /** Only for some devices, and none that belong to somebody else. */
+    @Test
+    void onlyTheDevicesAskedFor() throws Exception {
+        start();
+        friends(MAX, TOBY);
+        TestPc a = computer(MAX, "A");
+        TestPc b = computer(MAX, "B", a);
+        for (TestPc pc : List.of(a, b)) {
+            pc.packages(pc.hello(connect(MAX), E2ee.GAME), E2ee.GAME, 5, true);
+        }
+        TestPc c = computer(TOBY, "C");
+        String asked = "{'op':'keys.claim','uuid':'" + MAX.uuid + "','devices':['" + b.device(E2ee.GAME) + "','" + c.device(E2ee.GAME) + "']}";
+        List<JsonObject> p = Js.list(connect(TOBY).ok(asked), "packages", x -> x);
+        assertEquals(List.of(b.device(E2ee.GAME)), p.stream().map(x -> Js.str(x, "device", "")).toList());
+        assertEquals(5, left(a, E2ee.GAME));
+        assertEquals("device.invalid", connect(TOBY).code("{'op':'keys.claim','uuid':'" + MAX.uuid + "','devices':'x'}"));
+        // the own other devices as well
+        assertEquals(1, Js.list(connect(MAX).ok(asked), "packages", x -> x).size());
+    }
+
+    /** Whoever hides for good gives everybody the same, and an invisible player the same as one who is offline. */
+    @Test
+    void packagesDoNotTellWhoIsThere() throws Exception {
+        start();
+        friends(MAX, TOBY);
+        TestPc a = computer(MAX, "A");
+        TestPlayer max = a.hello(connect(MAX), E2ee.GAME);
+        a.packages(max, E2ee.GAME, 2, true);
+        String first = E2ee.b64(claimLast(max));
+        TestPlayer toby = connect(TOBY);
+        max.ok("{'op':'settings.set','presenceMode':'invisible'}");
+        max.wire.sync();
+        int low = max.all("keys.low").size();
+        assertEquals(2, a.packages(max, E2ee.GAME, 20, true), "as if the player had not been there");
+        assertFalse(Js.bool(Js.list(TestPc.ok(toby, claim(MAX.uuid)), "packages", x -> x).get(0), "lastResort", true));
+        assertEquals(1, left(a, E2ee.GAME));
+        assertFalse(Js.bool(Js.list(TestPc.ok(toby, claim(MAX.uuid)), "packages", x -> x).get(0), "lastResort", true));
+        assertEquals(List.of(first), data(TestPc.ok(toby, claim(MAX.uuid))), "still the old one of last resort");
+        max.wire.sync();
+        assertEquals(low, max.all("keys.low").size(), "nobody asks for new ones");
+        long keep = DeviceService.lastResortMs;
+        DeviceService.lastResortMs = 0; // as if it was three weeks old
+        try {
+            a.packages(max, E2ee.GAME, 0, true);
+        } finally {
+            DeviceService.lastResortMs = keep;
+        }
+        assertFalse(List.of(first).equals(data(TestPc.ok(toby, claim(MAX.uuid)))));
+
+        max.ok("{'op':'settings.set','presenceMode':'online'}");
+        assertEquals(20, a.packages(max, E2ee.GAME, 20, false));
+        max.ok("{'op':'privacy.set','key':'online','level':'nobody'}");
+        assertTrue(Js.bool(Js.list(TestPc.ok(toby, claim(MAX.uuid)), "packages", x -> x).get(0), "lastResort", false));
+        assertEquals(20, left(a, E2ee.GAME));
+    }
+
+    /** The last resort of the game of a player, as an own connection gets it. */
+    private byte[] claimLast(TestPlayer t) throws Exception {
+        TestLimits.set(api, "keys.packages.day.max", 1);
+        List<JsonObject> p = List.of();
+        for (int i = 0; i < 2; i++) {
+            p = Js.list(TestPc.ok(t, claim(t.profile.uuid)), "packages", x -> x);
+        }
+        TestLimits.set(api, "keys.packages.day.max", 25);
+        assertTrue(Js.bool(p.get(0), "lastResort", false));
+        return E2ee.b64(Js.str(p.get(0), "data", ""));
     }
 
     // ------------------------------------------------------------------ what may be published

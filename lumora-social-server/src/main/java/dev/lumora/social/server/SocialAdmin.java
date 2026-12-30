@@ -28,7 +28,7 @@ final class SocialAdmin implements SocialApi {
     private static final int NOTE_MAX = 500;
     private static final int REPORTS_PAGE = 50;
 
-    private final Hub hub;
+    final Hub hub;
     private final State state;
     private final Object admin;
 
@@ -84,6 +84,7 @@ final class SocialAdmin implements SocialApi {
             exportGroups(o, uuid);
             exportConversations(o, uuid, stored);
             o.put("keys", hub.devices.export(uuid, packages));
+            o.put("encryptedChats", hub.chat.export(uuid, stored.entries()));
         }
         // off the lock: this can be a lot
         return o.put("messages", Js.array(stored.messages(), m -> Js.obj().put("id", m.id).put("conversation", m.conv)
@@ -96,6 +97,7 @@ final class SocialAdmin implements SocialApi {
     /** A report as the account that made it sees it: without the moderator and what they noted. */
     private static JsonObject ownReport(Persistence.Report r) {
         return Js.obj().put("id", r.id()).put("target", r.target()).put("reason", r.reason()).put("text", r.text())
+                .put("messages", Persistence.Said.json(r.messages()))
                 .put("created", r.created()).put("status", r.open() ? "open" : "closed").json();
     }
 
@@ -152,11 +154,14 @@ final class SocialAdmin implements SocialApi {
     private void exportConversations(Js.Obj o, String uuid, Persistence.Stored stored) {
         Map<String, Long> reads = state.reads.getOrDefault(uuid, Map.of());
         Set<String> muted = state.muted.getOrDefault(uuid, Set.of());
+        Set<String> archived = state.archived.getOrDefault(uuid, Set.of());
         Set<String> convs = new TreeSet<>(reads.keySet());
         convs.addAll(muted);
+        convs.addAll(archived);
         stored.messages().forEach(m -> convs.add(m.conv));
         o.put("conversations", Js.array(new ArrayList<>(convs), conv -> {
-            Js.Obj c = Js.obj().put("id", conv).put("read", reads.getOrDefault(conv, 0L)).put("muted", muted.contains(conv));
+            Js.Obj c = Js.obj().put("id", conv).put("read", reads.getOrDefault(conv, 0L)).put("muted", muted.contains(conv))
+                    .put("archived", archived.contains(conv));
             String other = Conv.isDm(conv) ? Conv.other(conv, uuid) : null;
             if (other != null) {
                 c.put("with", hub.accounts.profile(other).json());
@@ -368,7 +373,7 @@ final class SocialAdmin implements SocialApi {
 
     private JsonObject report(Persistence.Report r) {
         return Js.obj().put("id", r.id()).put("reporter", person(r.reporter())).put("target", person(r.target())).put("reason", r.reason())
-                .put("text", r.text()).put("created", r.created()).put("status", r.open() ? "open" : "closed").put("closed", r.closed())
+                .put("text", r.text()).put("messages", Persistence.Said.json(r.messages())).put("created", r.created()).put("status", r.open() ? "open" : "closed").put("closed", r.closed())
                 .put("closedBy", person(r.closedBy())).put("note", r.note() == null ? "" : r.note()).json();
     }
 

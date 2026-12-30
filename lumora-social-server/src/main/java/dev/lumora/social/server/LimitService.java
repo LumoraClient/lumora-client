@@ -40,6 +40,13 @@ final class LimitService {
         GROUP_MEMBERS("groups.members.max", 100, 2, 500),
         GROUP_ROLES("groups.roles.max", 12, 2, 50),
         PARTY("party.max", 8, 2, 50),
+        /** 1: clients without encryption may still write direct messages everybody who runs the server can read. */
+        PLAIN_DM("chat.plain.dm", 1, 0, 1),
+        /**
+         * Of one device in 24 hours, then its last resort. A device keeps the private parts of a limited number of packages, and
+         * whoever takes many must not make it forget those that are still needed.
+         */
+        PACKAGES_DAY("keys.packages.day.max", 25, 1, 50),
         CONNECTIONS("connections.max", 6, 2, 16),
         /** Shared status lines of one connection: one for each addon that has one. */
         STATUS_KEYS("status.keys.max", 32, 1, 200),
@@ -86,7 +93,17 @@ final class LimitService {
         RATE_KEYS("rate.keys.publish", 30, 5, 1000, HOUR, "rate.changes"),
         RATE_CLAIMS("rate.keys.claims", 60, 1, 1200, MINUTE, "rate.queries"),
         /** Of one account from another one: nobody may use up somebody's packages. */
-        RATE_CLAIMS_PLAYER("rate.keys.claims.player", 20, 1, 1000, HOUR, "rate.queries");
+        RATE_CLAIMS_PLAYER("rate.keys.claims.player", 20, 1, 1000, HOUR, "rate.queries"),
+
+        /** Also reactions, marks and changes: the server cannot tell them from messages. */
+        RATE_CHAT("rate.chat.messages", 30, 1, 1000, 10_000, "rate.changes"),
+        /** New groups and commits. They are large, and clients make few. */
+        RATE_CHAT_GROUPS("rate.chat.groups", 120, 5, 2400, HOUR, "rate.changes"),
+        /** The same for the chat with one player. */
+        RATE_CHAT_GROUPS_PLAYER("rate.chat.groups.player", 20, 1, 1000, HOUR, "rate.changes"),
+        RATE_CHAT_QUERIES("rate.chat.queries", 600, 60, 4800, MINUTE, "rate.queries"),
+        /** For one player. */
+        RATE_TYPING("rate.chat.typing", 1, 1, 10, 3000, "rate.changes");
 
         final String key;
         private final long standard;

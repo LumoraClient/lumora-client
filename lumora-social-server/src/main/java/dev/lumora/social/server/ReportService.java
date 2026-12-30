@@ -1,5 +1,6 @@
 package dev.lumora.social.server;
 
+import com.google.gson.JsonElement;
 import dev.lumora.social.Js;
 import dev.lumora.social.Rules;
 
@@ -11,6 +12,7 @@ import java.util.List;
  */
 final class ReportService {
     static final long DAY = 24L * 3600 * 1000;
+    static final int MESSAGES_MAX = 20;
 
     private final Hub hub;
     private final State state;
@@ -37,6 +39,7 @@ final class ReportService {
         if (!state.users.containsKey(target)) {
             throw new Hub.Refusal("player.unknown");
         }
+        List<Persistence.Said> messages = messages(r);
         long now = System.currentTimeMillis();
         List<Persistence.Report> own = state.reports.values().stream().filter(x -> me.equals(x.reporter())).toList();
         if (own.stream().anyMatch(x -> x.open() && target.equals(x.target()))) {
@@ -48,11 +51,25 @@ final class ReportService {
             // the limit may have been lowered since: then more than one has to be a day old first
             throw new Hub.Refusal("report.too_many", String.valueOf(max)).retryAfter(today.get((int) (today.size() - max)) + DAY - now);
         }
-        Persistence.Report x = new Persistence.Report(state.nextReportId++, me, target, reason, text, now, 0, null, null);
+        Persistence.Report x = new Persistence.Report(state.nextReportId++, me, target, reason, text, now, 0, null, null, messages);
         state.reports.put(x.id(), x);
         hub.store.addReport(x);
         hub.audit(me, "report", target, reason);
         return r.ok().put("id", x.id());
+    }
+
+    /** Messages of an encrypted chat. The player saw before that the moderation gets them; the server cannot check them. */
+    private static List<Persistence.Said> messages(Hub.Request r) {
+        JsonElement a = r.body().get("messages");
+        if (a == null || a.isJsonNull()) {
+            return List.of();
+        }
+        List<Persistence.Said> l = a.isJsonArray() && a.getAsJsonArray().size() <= MESSAGES_MAX ? Persistence.Said.read(r.body()) : null;
+        if (l == null || l.size() != a.getAsJsonArray().size()) {
+            throw new Hub.Refusal("report.invalid", String.valueOf(Rules.REPORT_TEXT_MAX));
+        }
+        return l.stream().map(s -> new Persistence.Said(s.mine(), Math.max(0, s.at()), Rules.clean(s.text(), Rules.MESSAGE_MAX, true)))
+                .filter(s -> !s.text().isEmpty()).toList();
     }
 
     /** Whether this one is still needed: it is open or counts for the day. */

@@ -1,5 +1,8 @@
 package dev.lumora.social.server;
 
+import com.google.gson.JsonArray;
+import com.google.gson.JsonObject;
+import dev.lumora.social.Js;
 import dev.lumora.social.model.ChatMessage;
 
 import java.io.IOException;
@@ -134,16 +137,28 @@ interface Persistence extends AutoCloseable {
      *
      * @param reporter null if that account is gone
      * @param closed   when a moderator dealt with it, 0 while it is open
+     * @param messages what the reporter chose to show of an encrypted chat; nobody can prove that it was written like this
      */
     record Report(long id, String reporter, String target, String reason, String text, long created, long closed, String closedBy,
-                  String note) {
+                  String note, List<Said> messages) {
         boolean open() {
             return closed == 0;
         }
 
         /** The account of the reporter is gone, the report is still to be looked at. */
         Report withoutReporter() {
-            return new Report(id, null, target, reason, text, created, closed, closedBy, note);
+            return new Report(id, null, target, reason, text, created, closed, closedBy, note, messages);
+        }
+    }
+
+    /** A message in a report: written by the reporter or by the other one. */
+    record Said(boolean mine, long at, String text) {
+        static JsonArray json(List<Said> l) {
+            return Js.array(l, s -> Js.obj().put("mine", s.mine).put("at", s.at).put("text", s.text).json());
+        }
+
+        static List<Said> read(JsonObject o) {
+            return List.copyOf(Js.list(o, "messages", s -> new Said(Js.bool(s, "mine", false), Js.num(s, "at", 0), Js.str(s, "text", ""))));
         }
     }
 
@@ -197,8 +212,10 @@ interface Persistence extends AutoCloseable {
      * @param names    every name it was seen with, and since when
      * @param messages all of its own ones, also those the state does not keep
      * @param reports  those it made
+     * @param entries  those its devices sent and those that wait for them, without the encrypted content
      */
-    record Stored(Map<String, Long> names, List<ChatMessage> messages, List<Audit> audits, List<Report> reports) {
+    record Stored(Map<String, Long> names, List<ChatMessage> messages, List<Audit> audits, List<Report> reports,
+                  List<ChatEntry> entries) {
     }
 
     /** Called off the hub's lock; may take a while but never holds up saving. */
@@ -239,10 +256,11 @@ interface Persistence extends AutoCloseable {
      * New packages of a device, all of them or none: refused if one was there before. Beyond {@link #PACKAGES} the oldest go.
      *
      * @param lastResort replaces the one there is; null to keep it
+     * @param replace    only if that one was made before this time
      * @param since      older ones have ended
      * @return how many there are now, without the last resort
      */
-    default int publish(String device, List<byte[]> packages, byte[] lastResort, long now, long since) throws IOException {
+    default int publish(String device, List<byte[]> packages, byte[] lastResort, long replace, long now, long since) throws IOException {
         throw new UnsupportedOperationException();
     }
 
@@ -255,8 +273,17 @@ interface Persistence extends AutoCloseable {
     record Issued(String device, byte[] data, boolean lastResort, int left) {
     }
 
-    /** Takes one package of each device, each only once ever; the last resort stays. Stored when this returns, or not taken. */
-    default List<Issued> claim(Collection<String> devices, long now, long since) throws IOException {
+    /**
+     * Takes one package of each device, each only once ever; the last resort stays. Stored when this returns, or not taken.
+     *
+     * @param perDay only the last resort of a device that gave out so many others in 24 hours
+     */
+    default List<Issued> claim(Collection<String> devices, int perDay, long now, long since) throws IOException {
+        throw new UnsupportedOperationException();
+    }
+
+    /** Which of these devices have any package at all. */
+    default Set<String> supplied(Collection<String> devices, long since) throws IOException {
         throw new UnsupportedOperationException();
     }
 
@@ -267,6 +294,73 @@ interface Persistence extends AutoCloseable {
 
     /** Removes packages from before {@code time}, also what is left of those that were given out. */
     default void forgetPackages(long time) throws IOException {
+    }
+
+    // ------------------------------------------------------------------ encrypted chats
+
+    /**
+     * The group of a direct chat. Never changed, always replaced.
+     *
+     * @param members the devices in it; false for one that cannot read it any more and gets nothing
+     */
+    record ChatGroup(byte[] id, long epoch, Map<String, Boolean> members) {
+    }
+
+    /**
+     * What a device sent into a chat, encrypted.
+     *
+     * @param n      its place among all entries of the server
+     * @param sender the device; it gets the entry back without the data
+     * @param kind   message, commit or welcome
+     * @param id     chosen by the sender
+     */
+    record ChatEntry(long n, String conv, String sender, byte[] group, long epoch, String kind, byte[] id, long at, byte[] data) {
+    }
+
+    /** @param last the highest number any entry ever had */
+    record Chats(Map<String, ChatGroup> groups, long last) {
+    }
+
+    /** All groups; read once when the server starts. */
+    default Chats chats() throws IOException {
+        return new Chats(Map.of(), 0);
+    }
+
+    // These four are called under the hub's lock and written with the next Write, all of them together.
+
+    default void saveGroup(String conv, ChatGroup g) {
+        throw new UnsupportedOperationException();
+    }
+
+    /** One for these devices. If the store refuses it, {@link Write#run} gives back its number. */
+    default void addEntry(ChatEntry e, Collection<String> devices) {
+        throw new UnsupportedOperationException();
+    }
+
+    /** The device has everything up to this number. What all devices have is deleted. */
+    default void ackEntries(String device, long n) {
+        throw new UnsupportedOperationException();
+    }
+
+    /** The same for one chat only: the device does not need it any more. */
+    default void dropEntries(String conv, String device, long n) {
+        throw new UnsupportedOperationException();
+    }
+
+    record Page(List<ChatEntry> entries, boolean more) {
+    }
+
+    /** What is stored for a device after {@code n}, in order: at most so many and, beyond the first one, so many bytes. */
+    default Page entries(String device, long n, int max, int bytes) throws IOException {
+        throw new UnsupportedOperationException();
+    }
+
+    record Late(String conv, String device) {
+    }
+
+    /** Devices for which something waits in a chat since before {@code time}, or more than {@code max} entries. */
+    default List<Late> late(long time, int max) throws IOException {
+        return List.of();
     }
 
     @Override

@@ -1,6 +1,7 @@
 package dev.lumora.social.server;
 
 import dev.lumora.social.Conv;
+import dev.lumora.social.Js;
 import dev.lumora.social.Rules;
 import dev.lumora.social.model.ChatMessage;
 import dev.lumora.social.model.Folder;
@@ -60,7 +61,7 @@ import java.util.concurrent.TimeUnit;
 final class PgStore implements Persistence {
     /** Migrations in order; each runs once, inside a transaction. */
     private static final String[] MIGRATIONS = {"V1__init.sql", "V2__releases.sql", "V3__launcher.sql", "V4__addons.sql",
-            "V5__message_ids.sql", "V6__foundation.sql", "V7__friends_status_privacy.sql", "V8__keys.sql"};
+            "V5__message_ids.sql", "V6__foundation.sql", "V7__friends_status_privacy.sql", "V8__keys.sql", "V9__chat.sql"};
     /** Parts of a full comparison; the hub asks for one every ten seconds. */
     private static final int CHECKS = 60;
     /** Exports read a lot, each on a connection of its own. */
@@ -99,6 +100,12 @@ final class PgStore implements Persistence {
     private record NewMessage(ChatMessage message, String nonce) {
     }
 
+    private record NewEntry(ChatEntry entry, List<String> devices) {
+    }
+
+    private record Drop(String conv, String device, long n) {
+    }
+
     /** What happened since the last write; the one that is being filled is guarded by {@link #lock}. */
     private static final class Queue {
         final List<NewMessage> inserts = new ArrayList<>();
@@ -107,10 +114,15 @@ final class PgStore implements Persistence {
         final Set<String> accountDeletes = new HashSet<>();
         final List<Object[]> audits = new ArrayList<>();
         final List<Report> reports = new ArrayList<>();
+        // written in this order; what is acknowledged or dropped has a number and never means an entry that came after it
+        final Map<String, ChatGroup> groups = new LinkedHashMap<>();
+        final List<NewEntry> entries = new ArrayList<>();
+        final Map<String, Long> acks = new LinkedHashMap<>();
+        final List<Drop> drops = new ArrayList<>();
 
         boolean isEmpty() {
             return inserts.isEmpty() && updates.isEmpty() && convDeletes.isEmpty() && accountDeletes.isEmpty() && audits.isEmpty()
-                    && reports.isEmpty();
+                    && reports.isEmpty() && groups.isEmpty() && entries.isEmpty() && acks.isEmpty() && drops.isEmpty();
         }
     }
 
@@ -418,7 +430,7 @@ final class PgStore implements Persistence {
                         conversations.add(rs.getString(1));
                     }
                 }
-                try (ResultSet rs = st.executeQuery("SELECT conv, uuid, last_read, muted, shown_read FROM conversation_members")) {
+                try (ResultSet rs = st.executeQuery("SELECT conv, uuid, last_read, muted, shown_read, archived FROM conversation_members")) {
                     while (rs.next()) {
                         String conv = rs.getString(1);
                         String uuid = rs.getString(2).strip();
@@ -430,6 +442,9 @@ final class PgStore implements Persistence {
                         }
                         if (rs.getLong(5) >= 0) {
                             s.shownToAll.computeIfAbsent(uuid, k -> new HashMap<>()).put(conv, rs.getLong(5));
+                        }
+                        if (rs.getBoolean(6)) {
+                            s.archived.computeIfAbsent(uuid, k -> new HashSet<>()).add(conv);
                         }
                     }
                 }
@@ -735,12 +750,13 @@ final class PgStore implements Persistence {
         transaction(c -> update(c, "DELETE FROM deletion_jobs WHERE uuid = ?", uuid));
     }
 
-    private static final String REPORT = "id, reporter, target, reason, text, created, closed, closed_by, note";
+    private static final String REPORT = "id, reporter, target, reason, text, created, closed, closed_by, note, messages";
     private static final String REPORTS = "SELECT " + REPORT + " FROM user_reports ";
 
     private static Report report(ResultSet rs) throws SQLException {
         return new Report(rs.getLong(1), strip(rs.getString(2)), rs.getString(3).strip(), rs.getString(4), rs.getString(5), rs.getLong(6),
-                rs.getLong(7), strip(rs.getString(8)), rs.getString(9));
+                rs.getLong(7), strip(rs.getString(8)), rs.getString(9),
+                rs.getString(10) == null ? List.of() : Said.read(Js.object("{\"messages\":" + rs.getString(10) + "}")));
     }
 
     @Override
@@ -755,11 +771,12 @@ final class PgStore implements Persistence {
             return;
         }
         long next = 0;
-        try (Rows r = new Rows(c, "user_reports", "INSERT INTO user_reports (id, reporter, target, reason, text, created) "
-                + "VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (id) DO NOTHING", single)) {
+        try (Rows r = new Rows(c, "user_reports", "INSERT INTO user_reports (id, reporter, target, reason, text, created, messages) "
+                + "VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT (id) DO NOTHING", single)) {
             for (Report x : reports) {
                 int i = 1;
-                for (Object v : new Object[]{x.id(), x.reporter(), x.target(), x.reason(), x.text(), x.created()}) {
+                for (Object v : new Object[]{x.id(), x.reporter(), x.target(), x.reason(), x.text(), x.created(),
+                        x.messages().isEmpty() ? null : Said.json(x.messages()).toString()}) {
                     set(r.ps, i++, v);
                 }
                 r.add();
@@ -818,8 +835,11 @@ final class PgStore implements Persistence {
             List<Audit> audits = query(c, "SELECT at, action, target, detail FROM audit_logs WHERE actor = ? ORDER BY id",
                     rs -> new Audit(rs.getLong(1), rs.getString(2), rs.getString(3), rs.getString(4)), uuid);
             List<Report> reports = query(c, REPORTS + "WHERE reporter = ? ORDER BY id", PgStore::report, uuid);
+            List<ChatEntry> entries = query(c, "SELECT " + ENTRY + " FROM mls_entries e WHERE sender IN (SELECT id FROM user_devices "
+                    + "WHERE uuid = ?) OR n IN (SELECT n FROM mls_deliveries WHERE device IN (SELECT id FROM user_devices WHERE uuid = ?)) "
+                    + "ORDER BY n", PgStore::entry, uuid, uuid);
             c.commit();
-            return new Stored(names, messages, audits, reports);
+            return new Stored(names, messages, audits, reports, entries);
         } catch (SQLException e) {
             throw new IOException("Database: " + e.getMessage(), e);
         } finally {
@@ -947,6 +967,10 @@ final class PgStore implements Persistence {
             q.accountDeletes.addAll(queue.accountDeletes);
             q.audits.addAll(queue.audits);
             q.reports.addAll(queue.reports);
+            q.groups.putAll(queue.groups);
+            q.entries.addAll(queue.entries);
+            queue.acks.forEach((device, n) -> q.acks.merge(device, n, Math::max));
+            q.drops.addAll(queue.drops);
             if (q.audits.size() > AUDITS_MAX) {
                 q.audits.subList(0, q.audits.size() - AUDITS_MAX).clear();
             }
@@ -1171,9 +1195,9 @@ final class PgStore implements Persistence {
         upsert(c, d, single, "members", "INSERT INTO group_members (group_id, uuid, role, joined, position) VALUES (?, ?, ?, ?, ?) "
                 + "ON CONFLICT (group_id, uuid) DO UPDATE SET role = EXCLUDED.role, joined = EXCLUDED.joined, "
                 + "position = EXCLUDED.position", 2);
-        upsert(c, d, single, "convMembers", "INSERT INTO conversation_members (conv, uuid, last_read, muted, shown_read) VALUES "
-                + "(?, ?, ?, ?, ?) ON CONFLICT (conv, uuid) DO UPDATE SET last_read = EXCLUDED.last_read, muted = EXCLUDED.muted, "
-                + "shown_read = EXCLUDED.shown_read", 2);
+        upsert(c, d, single, "convMembers", "INSERT INTO conversation_members (conv, uuid, last_read, muted, shown_read, archived) VALUES "
+                + "(?, ?, ?, ?, ?, ?) ON CONFLICT (conv, uuid) DO UPDATE SET last_read = EXCLUDED.last_read, muted = EXCLUDED.muted, "
+                + "shown_read = EXCLUDED.shown_read, archived = EXCLUDED.archived", 2);
         upsert(c, d, single, "shownReads", "INSERT INTO conversation_shown_reads (conv, uuid, viewer, shown) VALUES (?, ?, ?, ?) "
                 + "ON CONFLICT (conv, uuid, viewer) DO UPDATE SET shown = EXCLUDED.shown", 3);
         upsert(c, d, single, "settings", "INSERT INTO user_settings (uuid, request_policy, presence_mode, updated, show_badge) VALUES "
@@ -1198,6 +1222,7 @@ final class PgStore implements Persistence {
                 + "shown_text = EXCLUDED.shown_text, shown_emoji = EXCLUDED.shown_emoji, shown_until = EXCLUDED.shown_until", 1);
         writeReports(c, q.reports, single);
         writeMessages(c, q, refused, single);
+        writeChats(c, q, refused, single);
         if (nextId != writtenNextId) {
             update(c, "UPDATE counters SET value = ? WHERE name = 'next_message_id'", nextId);
         }
@@ -1455,13 +1480,15 @@ final class PgStore implements Persistence {
             case READS -> {
                 Map<String, Long> reads = s.reads.getOrDefault(id, Map.of());
                 Set<String> muted = s.muted.getOrDefault(id, Set.of());
+                Set<String> archived = s.archived.getOrDefault(id, Set.of());
                 Set<String> convs = new LinkedHashSet<>(reads.keySet());
                 convs.addAll(muted);
+                convs.addAll(archived);
                 for (String conv : convs) {
                     long read = reads.getOrDefault(conv, 0L);
-                    if ((read > 0 || muted.contains(conv)) && (Conv.isDm(conv) || Conv.isGroup(conv))) {
+                    if ((read > 0 || muted.contains(conv) || archived.contains(conv)) && (Conv.isDm(conv) || Conv.isGroup(conv))) {
                         rows.put(new Row("convMembers", conv + "|" + id), List.of(read, muted.contains(conv),
-                                s.shownToAll.getOrDefault(id, Map.of()).getOrDefault(conv, -1L)));
+                                s.shownToAll.getOrDefault(id, Map.of()).getOrDefault(conv, -1L), archived.contains(conv)));
                         s.shownReads.getOrDefault(id, Map.of()).getOrDefault(conv, Map.of()).forEach((viewer, shown) -> {
                             if (s.users.containsKey(viewer)) {
                                 rows.put(new Row("shownReads", conv + "|" + id + "|" + viewer), List.of(shown));
@@ -1652,7 +1679,7 @@ final class PgStore implements Persistence {
     private static final String FREE = " FROM key_packages WHERE device = ? AND issued IS NULL AND NOT last_resort ";
 
     @Override
-    public int publish(String device, List<byte[]> packages, byte[] lastResort, long now, long since) throws IOException {
+    public int publish(String device, List<byte[]> packages, byte[] lastResort, long replace, long now, long since) throws IOException {
         return transaction(c -> {
             for (byte[] p : packages) {
                 if (update(c, ADD_PACKAGE, device, KeyFormat.sha256(p), p, false, now) != 1) {
@@ -1662,7 +1689,8 @@ final class PgStore implements Persistence {
             if (lastResort != null) {
                 byte[] hash = KeyFormat.sha256(lastResort);
                 // clients send the one they have again and again; it does not get younger by that
-                if (query(c, "SELECT 1 FROM key_packages WHERE device = ? AND last_resort AND hash = ?", rs -> 1, device, hash).isEmpty()) {
+                if (query(c, "SELECT 1 FROM key_packages WHERE device = ? AND last_resort AND (hash = ? OR created >= ?)", rs -> 1, device,
+                        hash, replace).isEmpty()) {
                     update(c, "DELETE FROM key_packages WHERE device = ? AND last_resort", device);
                     if (update(c, ADD_PACKAGE, device, hash, lastResort, true, now) != 1) {
                         throw new Hub.Refusal("keys.invalid");
@@ -1681,12 +1709,28 @@ final class PgStore implements Persistence {
     }
 
     @Override
-    public List<Issued> claim(Collection<String> devices, long now, long since) throws IOException {
+    public Set<String> supplied(Collection<String> devices, long since) throws IOException {
+        return transaction(c -> {
+            Set<String> s = new HashSet<>();
+            for (String device : devices) {
+                if (!query(c, "SELECT 1 FROM key_packages WHERE device = ? AND issued IS NULL AND created > ? LIMIT 1", rs -> 1, device, since)
+                        .isEmpty()) {
+                    s.add(device);
+                }
+            }
+            return s;
+        });
+    }
+
+    @Override
+    public List<Issued> claim(Collection<String> devices, int perDay, long now, long since) throws IOException {
         return transaction(c -> {
             List<Issued> out = new ArrayList<>();
             for (String device : devices) {
                 byte[][] data = new byte[1][];
-                List<Long> id = query(c, "SELECT id, data" + FREE + "AND created > ? ORDER BY id LIMIT 1 FOR UPDATE SKIP LOCKED", rs -> {
+                boolean enough = query(c, "SELECT COUNT(*) FROM key_packages WHERE device = ? AND issued > ?", rs -> rs.getInt(1), device,
+                        now - DeviceService.DAY).get(0) >= perDay;
+                List<Long> id = enough ? List.of() : query(c, "SELECT id, data" + FREE + "AND created > ? ORDER BY id LIMIT 1 FOR UPDATE SKIP LOCKED", rs -> {
                     data[0] = rs.getBytes(2);
                     return rs.getLong(1);
                 }, device, since);
@@ -1716,6 +1760,180 @@ final class PgStore implements Persistence {
     @Override
     public void forgetPackages(long time) throws IOException {
         transaction(c -> update(c, "DELETE FROM key_packages WHERE created <= ?", time));
+    }
+
+    // ---------------------------------------------------------------- encrypted chats
+
+    private static final String ENTRY = "e.n, e.conv, e.sender, e.group_id, e.epoch, e.kind, e.id, e.at, e.data";
+
+    private static ChatEntry entry(ResultSet rs) throws SQLException {
+        return new ChatEntry(rs.getLong(1), rs.getString(2), rs.getString(3).strip(), rs.getBytes(4), rs.getLong(5), rs.getString(6),
+                rs.getBytes(7), rs.getLong(8), rs.getBytes(9));
+    }
+
+    @Override
+    public Chats chats() throws IOException {
+        return transaction(c -> {
+            Map<String, Map<String, Boolean>> members = new HashMap<>();
+            query(c, "SELECT conv, device, lost FROM mls_members", rs -> members.computeIfAbsent(rs.getString(1), k -> new LinkedHashMap<>())
+                    .put(rs.getString(2).strip(), !rs.getBoolean(3)));
+            Map<String, ChatGroup> groups = new HashMap<>();
+            query(c, "SELECT conv, group_id, epoch FROM mls_groups", rs -> groups.put(rs.getString(1),
+                    new ChatGroup(rs.getBytes(2), rs.getLong(3), members.getOrDefault(rs.getString(1), Map.of()))));
+            return new Chats(groups, query(c, "SELECT GREATEST((SELECT COALESCE(MAX(n), 0) FROM mls_entries), "
+                    + "(SELECT value FROM counters WHERE name = 'last_entry'))", rs -> rs.getLong(1)).get(0));
+        });
+    }
+
+    @Override
+    public void saveGroup(String conv, ChatGroup g) {
+        synchronized (lock) {
+            queue.groups.put(conv, g);
+        }
+    }
+
+    @Override
+    public void addEntry(ChatEntry e, Collection<String> devices) {
+        synchronized (lock) {
+            queue.entries.add(new NewEntry(e, List.copyOf(devices)));
+        }
+    }
+
+    @Override
+    public void ackEntries(String device, long n) {
+        synchronized (lock) {
+            queue.acks.merge(device, n, Math::max);
+        }
+    }
+
+    @Override
+    public void dropEntries(String conv, String device, long n) {
+        synchronized (lock) {
+            queue.drops.add(new Drop(conv, device, n));
+        }
+    }
+
+    private static void writeChats(Connection c, Queue q, Set<Long> refused, boolean single) throws SQLException {
+        if (!q.groups.isEmpty()) {
+            writeGroups(c, q.groups, single);
+        }
+        if (!q.entries.isEmpty()) {
+            Set<Long> out = new HashSet<>();
+            try (Rows r = new Rows(c, "mls_entries", "INSERT INTO mls_entries (n, conv, sender, group_id, epoch, kind, id, at, data) "
+                    + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)", single)) {
+                for (NewEntry x : q.entries) {
+                    ChatEntry e = x.entry;
+                    r.ps.setLong(1, e.n());
+                    r.ps.setString(2, e.conv());
+                    r.ps.setString(3, e.sender());
+                    r.ps.setBytes(4, e.group());
+                    r.ps.setLong(5, e.epoch());
+                    r.ps.setString(6, e.kind());
+                    r.ps.setBytes(7, e.id());
+                    r.ps.setLong(8, e.at());
+                    r.ps.setBytes(9, e.data());
+                    if (!r.add()) {
+                        out.add(e.n());
+                    }
+                }
+                r.send();
+            }
+            try (Rows r = new Rows(c, "mls_deliveries", "INSERT INTO mls_deliveries (device, n) VALUES (?, ?)", single)) {
+                for (NewEntry x : q.entries) {
+                    if (!out.contains(x.entry.n())) {
+                        for (String device : x.devices) {
+                            r.ps.setString(1, device);
+                            r.ps.setLong(2, x.entry.n());
+                            r.add();
+                        }
+                    }
+                }
+                r.send();
+            }
+            refused.addAll(out);
+            update(c, "UPDATE counters SET value = GREATEST(value, ?) WHERE name = 'last_entry'", q.entries.get(q.entries.size() - 1).entry.n());
+        }
+        // an entry goes with the last delivery; both parts of a statement see what was there before it
+        if (!q.acks.isEmpty()) {
+            try (Rows r = new Rows(c, "mls_deliveries", "WITH gone AS (DELETE FROM mls_deliveries WHERE device = ? AND n <= ? RETURNING n) "
+                    + "DELETE FROM mls_entries e USING gone WHERE e.n = gone.n AND NOT EXISTS (SELECT 1 FROM mls_deliveries d "
+                    + "WHERE d.n = e.n AND d.device <> ?)", single)) {
+                for (Map.Entry<String, Long> e : q.acks.entrySet()) {
+                    r.ps.setString(1, e.getKey());
+                    r.ps.setLong(2, e.getValue());
+                    r.ps.setString(3, e.getKey());
+                    r.add();
+                }
+                r.send();
+            }
+        }
+        if (!q.drops.isEmpty()) {
+            try (Rows r = new Rows(c, "mls_deliveries", "WITH gone AS (DELETE FROM mls_deliveries d USING mls_entries x WHERE x.n = d.n "
+                    + "AND d.device = ? AND x.conv = ? AND d.n <= ? RETURNING d.n) DELETE FROM mls_entries e USING gone WHERE e.n = gone.n "
+                    + "AND NOT EXISTS (SELECT 1 FROM mls_deliveries d WHERE d.n = e.n AND d.device <> ?)", single)) {
+                for (Drop x : q.drops) {
+                    r.ps.setString(1, x.device);
+                    r.ps.setString(2, x.conv);
+                    r.ps.setLong(3, x.n);
+                    r.ps.setString(4, x.device);
+                    r.add();
+                }
+                r.send();
+            }
+        }
+    }
+
+    private static void writeGroups(Connection c, Map<String, ChatGroup> groups, boolean single) throws SQLException {
+        try (Rows g = new Rows(c, "mls_groups", "INSERT INTO mls_groups (conv, user_a, user_b, group_id, epoch) VALUES (?, ?, ?, ?, ?) "
+                + "ON CONFLICT (conv) DO UPDATE SET group_id = EXCLUDED.group_id, epoch = EXCLUDED.epoch", single);
+             Rows old = new Rows(c, "mls_members", "DELETE FROM mls_members WHERE conv = ?", single);
+             Rows m = new Rows(c, "mls_members", "INSERT INTO mls_members (conv, device, lost) VALUES (?, ?, ?)", single)) {
+            for (Map.Entry<String, ChatGroup> e : groups.entrySet()) {
+                String conv = e.getKey();
+                g.ps.setString(1, conv);
+                g.ps.setString(2, conv.substring(3, 35));
+                g.ps.setString(3, conv.substring(36));
+                g.ps.setBytes(4, e.getValue().id());
+                g.ps.setLong(5, e.getValue().epoch());
+                g.add();
+                old.ps.setString(1, conv);
+                old.add();
+                for (Map.Entry<String, Boolean> member : e.getValue().members().entrySet()) {
+                    m.ps.setString(1, conv);
+                    m.ps.setString(2, member.getKey());
+                    m.ps.setBoolean(3, !member.getValue());
+                    m.add();
+                }
+            }
+            g.send();
+            old.send();
+            m.send();
+        }
+    }
+
+    @Override
+    public Page entries(String device, long n, int max, int bytes) throws IOException {
+        return transaction(c -> {
+            // how much fits first, so that no page reads megabytes it does not give out
+            long[] fits = {n, 0, 0};
+            boolean[] more = {false};
+            query(c, "SELECT e.n, octet_length(e.data) FROM mls_deliveries d JOIN mls_entries e ON e.n = d.n WHERE d.device = ? AND d.n > ? "
+                    + "ORDER BY d.n LIMIT ?", rs -> {
+                fits[1]++;
+                fits[2] += rs.getInt(2);
+                more[0] |= fits[1] > max || fits[1] > 1 && fits[2] > bytes;
+                return more[0] ? 0 : (fits[0] = rs.getLong(1));
+            }, device, n, max + 1);
+            return new Page(query(c, "SELECT " + ENTRY + " FROM mls_deliveries d JOIN mls_entries e ON e.n = d.n WHERE d.device = ? "
+                    + "AND d.n > ? AND d.n <= ? ORDER BY d.n", PgStore::entry, device, n, fits[0]), more[0]);
+        });
+    }
+
+    @Override
+    public List<Late> late(long time, int max) throws IOException {
+        return transaction(c -> query(c, "SELECT e.conv, d.device FROM mls_deliveries d JOIN mls_entries e ON e.n = d.n "
+                + "GROUP BY e.conv, d.device HAVING MIN(e.at) < ? OR COUNT(*) > ?", rs -> new Late(rs.getString(1), rs.getString(2).strip()),
+                time, max));
     }
 
     /** Queued and written with the next {@link #prepare} (no database round trip inside the server lock). */

@@ -443,6 +443,7 @@ class MigrationTest {
 
     private static final List<String> KEYS = List.of("user_identities", "identity_resets", "user_devices", "device_requests",
             "key_packages", "recovery_blobs");
+    private static final List<String> CHATS = List.of("mls_groups", "mls_members", "mls_entries", "mls_deliveries");
 
     /** Makes the database one of version 7, with some of what phase 2 brought. */
     private void phase2(Connection c) throws Exception {
@@ -476,8 +477,8 @@ class MigrationTest {
         }
         new PgStore(url, TestPostgres.USER, null).close();
         try (Connection c = connect(); Statement st = c.createStatement()) {
-            assertEquals(before, dump(c, columns), "version 8 only adds");
-            assertEquals(columns.size() + 2 + KEYS.size(), columns(c).size());
+            assertEquals(before, dump(c, columns), "versions 8 and 9 only add");
+            assertEquals(columns.size() + 2 + KEYS.size() + CHATS.size(), columns(c).size());
             for (String table : KEYS) {
                 assertEquals(0, SocialServerPgTest.count(st, "SELECT COUNT(*) FROM " + table), table);
             }

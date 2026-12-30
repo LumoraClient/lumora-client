@@ -86,13 +86,13 @@ final class Hub implements WsServer.Handler {
     }
 
     /** What this server offers beyond the first version of the protocol ({@code welcome.caps}). */
-    private static final List<String> CAPS = List.of("account", "privacy", "friend.meta", "status", "report", "e2ee.keys");
+    private static final List<String> CAPS = List.of("account", "privacy", "friend.meta", "status", "report", DeviceService.CAP, ChatService.CAP);
 
     /**
      * Clients send these by themselves and without a request id. They would show the player an error nobody understands, so
      * a refusal without an id stays silent.
      */
-    private static final Set<String> SILENT = Set.of("presence", "presence.afk", "msg.read", "status.set");
+    private static final Set<String> SILENT = Set.of("presence", "presence.afk", "msg.read", "status.set", "typing", "mls.ack");
 
     private static final SecureRandom RANDOM = new SecureRandom();
     /** Messages per user in 10 seconds unless the settings say otherwise (raised by tests that page through history). */
@@ -119,6 +119,7 @@ final class Hub implements WsServer.Handler {
     final PartyService parties;
     final ReportService reports;
     final DeviceService devices;
+    final ChatService chat;
     /** For the REST service: overview, export and deletion of an account, punishments, limits. */
     final SocialAdmin admin;
 
@@ -171,17 +172,21 @@ final class Hub implements WsServer.Handler {
         parties = new PartyService(this);
         reports = new ReportService(this);
         devices = new DeviceService(this);
+        chat = new ChatService(this);
         admin = new SocialAdmin(this);
         try {
             accounts.load();
             devices.load();
+            chat.load();
         } catch (IOException e) {
-            throw new UncheckedIOException("Bans or devices cannot be read", e); // never run without knowing them
+            throw new UncheckedIOException("Bans, devices or groups cannot be read", e); // never run without knowing them
         }
         state.frozenReaders().forEach(conversations::showReads); // an older server may have changed what is shown
         reader.scheduleWithFixedDelay(accounts::refresh, rankRefreshSeconds, rankRefreshSeconds, TimeUnit.SECONDS);
         reader.scheduleWithFixedDelay(accounts::forgetOld, 1, 60, TimeUnit.MINUTES);
         reader.scheduleWithFixedDelay(devices::forgetPackages, 2, 60, TimeUnit.MINUTES);
+        reader.scheduleWithFixedDelay(chat::forgetLate, 3, 60, TimeUnit.MINUTES);
+        every(1, chat::run);
         every(1, accounts::endSanctions);
         every(1, deletions::run);
         every(1, devices::run);
@@ -468,6 +473,8 @@ final class Hub implements WsServer.Handler {
         long since;
         /** The device this connection proved to be, or null. */
         String device;
+        /** What it got of the encrypted chats; null if it did not ask, or another one of the same device did since. */
+        ChatService.Line line;
         /** What the login brought to prove that it has the identity of the account, or null. */
         private String proof;
         /** The identity this connection proved to have when it signed in, or null. */
@@ -645,6 +652,9 @@ final class Hub implements WsServer.Handler {
             JsonObject welcome = welcome(p.uuid);
             if (c.caps.contains(DeviceService.CAP)) {
                 welcome.add("e2ee", devices.welcome(c));
+            }
+            if (c.caps.contains(ChatService.CAP)) {
+                welcome.add("archived", conversations.archived(p.uuid));
             }
             c.conn.send(welcome.toString());
             c.conn.send(accounts.json(p.uuid));

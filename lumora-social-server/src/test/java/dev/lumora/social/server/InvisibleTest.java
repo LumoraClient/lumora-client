@@ -112,12 +112,18 @@ class InvisibleTest {
         QUIET.put("recovery.get", List.of("{'op':'recovery.get'}"));
         QUIET.put("keys.publish", List.of("{'op':'keys.publish'}"));
         QUIET.put("keys.claim", List.of("{'op':'keys.claim','uuid':'$friend'}"));
+        QUIET.put("mls.sync", List.of("{'op':'mls.sync'}"));
+        QUIET.put("mls.state", List.of("{'op':'mls.state','uuid':'$friend'}"));
+        QUIET.put("mls.ack", List.of("{'op':'mls.ack','n':4000000000000000}"));
+        QUIET.put("mls.lost", List.of("{'op':'mls.lost','uuid':'$friend','group':'" + "A".repeat(43) + "='}")); // ChatTest has a real one
+        QUIET.put("typing", List.of("{'op':'typing','uuid':'$friend'}"));
+        QUIET.put("conv.archive", List.of("{'op':'conv.archive','conv':'$dm','on':true}", "{'op':'conv.archive','conv':'$dm','on':false}"));
 
         String others = "says or changes something for others, which shows that the player is there";
         for (String op : List.of("friend.request", "friend.accept", "friend.decline", "friend.remove", "block", "unblock", "msg.send",
                 "msg.edit", "msg.delete", "group.create", "group.update", "group.delete", "group.add", "group.kick", "group.leave",
                 "group.role.save", "group.role.delete", "group.member.role", "party.invite", "party.accept", "party.decline", "party.leave",
-                "party.kick")) {
+                "party.kick", "mls.create", "mls.commit", "mls.send")) {
             OPEN.put(op, others);
         }
         for (String op : List.of("privacy.set", "privacy.exception", "privacy.reset")) {
@@ -134,6 +140,8 @@ class InvisibleTest {
         ASKED.put("player.card", List.of("{'op':'player.card','uuid':'$target'}"));
         ASKED.put("identity.get", List.of("{'op':'identity.get','uuid':'$target'}"));
         ASKED.put("keys.claim", List.of("{'op':'keys.claim','uuid':'$target'}"));
+        ASKED.put("mls.state", List.of("{'op':'mls.state','uuid':'$target'}"));
+        ASKED.put("typing", List.of("{'op':'typing','uuid':'$target'}"));
         ASKED.put("cosmetics.watch", List.of("{'op':'cosmetics.watch','uuids':[]}", "{'op':'cosmetics.watch','uuids':['$target']}"));
         ASKED.put("lumora.who", List.of("{'op':'lumora.who','uuids':['$target']}"));
         ASKED.put("status.get", List.of("{'op':'status.get','key':'spotify','uuids':['$target']}"));
@@ -150,6 +158,7 @@ class InvisibleTest {
         ASKED.put("msg.edit", List.of("{'op':'msg.edit','conv':'$dm','id':$message,'text':'Changed'}"));
         ASKED.put("msg.delete", List.of("{'op':'msg.delete','conv':'$dm','id':$message}"));
         ASKED.put("conv.mute", List.of("{'op':'conv.mute','conv':'$dm','muted':true}"));
+        ASKED.put("conv.archive", List.of("{'op':'conv.archive','conv':'$dm','on':true}"));
         ASKED.put("friend.meta", List.of("{'op':'friend.meta','uuid':'$target','favorite':true,'pinned':true,'color':9133302}"));
         ASKED.put("friend.order", List.of("{'op':'friend.order','uuids':['$target']}"));
         ASKED.put("privacy.exception", List.of("{'op':'privacy.exception','uuid':'$target','key':'online','allow':true}",
@@ -171,8 +180,11 @@ class InvisibleTest {
         }
         for (String op : List.of("device.hello", "device.all", "device.rename", "device.register", "device.reject", "device.list",
                 "device.revoke", "identity.create", "identity.reset", "identity.reset.cancel", "recovery.put", "recovery.get",
-                "keys.publish")) {
+                "keys.publish", "mls.sync", "mls.ack", "mls.lost")) {
             NOT_ASKED.put(op, "about the computers and keys of the one who sends it");
+        }
+        for (String op : List.of("mls.create", "mls.commit", "mls.send")) {
+            NOT_ASKED.put(op, "the answer depends on the group only, see ChatTest");
         }
         for (String op : List.of("group.create", "group.update", "group.delete", "group.leave", "group.role.save", "group.role.delete")) {
             NOT_ASKED.put(op, "about a group the viewer can see anyway");

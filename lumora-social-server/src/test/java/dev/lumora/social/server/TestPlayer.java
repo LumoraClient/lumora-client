@@ -14,9 +14,9 @@ import java.util.function.Predicate;
 /** A connection of a player that keeps everything it is told. Requests are written as in the protocol. */
 final class TestPlayer implements AutoCloseable {
     /** What the newest clients understand. */
-    static final List<String> CAPS = List.of("account", "privacy", "friend.meta", "status", "report", "e2ee.keys");
+    static final List<String> CAPS = List.of("account", "privacy", "friend.meta", "status", "report", "e2ee.keys", "e2ee.chat");
     /** These never get an answer. */
-    static final List<String> SILENT = List.of("presence", "msg.read");
+    static final List<String> SILENT = List.of("presence", "msg.read", "typing", "mls.ack");
 
     final Profile profile;
     final WireClient wire;

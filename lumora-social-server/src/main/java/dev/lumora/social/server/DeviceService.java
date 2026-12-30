@@ -39,7 +39,7 @@ import java.util.stream.Collectors;
  */
 final class DeviceService {
     static final String CAP = "e2ee.keys";
-    private static final long DAY = 24L * 3600 * 1000;
+    static final long DAY = 24L * 3600 * 1000;
     /** How long an account can refuse a new identity (this and the others are changed by tests). */
     static long resetMs = DAY;
     /** Whoever was here in this time is asked before that. */
@@ -51,6 +51,9 @@ final class DeviceService {
      */
     static long packageMs = 29 * DAY;
 
+    /** While a player does not want to be seen, the last resort of a device stays for this time. It ends after {@link #packageMs}. */
+    static long lastResortMs = 21 * DAY;
+
     static final int NAME_MAX = 32;
     static final int PACKAGE_MAX = 4096;
     /** With fewer packages a device is asked for new ones. */
@@ -61,7 +64,7 @@ final class DeviceService {
     private static final int LANE_MAX = 32;
 
     /** Something that takes longer; never called under the lock. */
-    private interface Work {
+    interface Work {
         void run() throws IOException;
     }
 
@@ -175,7 +178,7 @@ final class DeviceService {
     }
 
     /** The work answers the request itself, or refuses it. */
-    private Js.Obj later(Hub.Request r, Work work) {
+    Js.Obj later(Hub.Request r, Work work) {
         enqueue(r.me(), () -> {
             synchronized (hub) {
                 if (r.client().closed) {
@@ -338,6 +341,8 @@ final class DeviceService {
         if (before.reset() != after.reset()) {
             hub.sendTo(uuid, CAP, reset(Js.op("identity.reset"), after.reset()).toString());
         }
+        List<String> gone = before.devices().keySet().stream().filter(id -> before.active(id) && !after.active(id)).toList();
+        hub.chat.revoked(uuid, gone);
         for (Hub.Client c : List.copyOf(hub.sessions(uuid))) {
             if (c.device != null && !after.active(c.device)) {
                 hub.end(c, true, "device.unknown"); // the account may come back, but no more as this device
@@ -347,6 +352,7 @@ final class DeviceService {
             Set<String> friends = untold.computeIfAbsent(uuid, k -> new HashSet<>());
             hub.friends.of(uuid).stream().filter(hub::online).forEach(friends::add);
             tell(uuid);
+            hub.chat.changed(uuid);
         }
     }
 
@@ -500,6 +506,21 @@ final class DeviceService {
         Keyring k = ring(uuid);
         return c.device != null || c.identity != null && k.identity() != null
                 && Arrays.equals(c.identity, k.identity().list().identity());
+    }
+
+    /** The devices of a player that count now. The caller holds the lock. */
+    List<String> valid(String uuid) {
+        return active(ring(uuid));
+    }
+
+    boolean valid(String uuid, String device) {
+        Keyring k = ring(uuid);
+        return k.active(device) && k.listed(k.devices().get(device));
+    }
+
+    /** Also one that does not count any more. */
+    boolean owns(String uuid, String device) {
+        return uuid.equals(owners.get(device));
     }
 
     /** What a client learns when it signs in. */
@@ -814,7 +835,11 @@ final class DeviceService {
             }
             try {
                 int left = hub.store.packages(List.of(id), System.currentTimeMillis() - packageMs).get(id);
-                if (left < PACKAGES_LOW) {
+                boolean invisible;
+                synchronized (hub) {
+                    invisible = hub.privacy.invisible(r.me());
+                }
+                if (left < PACKAGES_LOW && !invisible) {
                     r.client().conn.send(low(left));
                 }
                 active(r.me(), id);
@@ -1026,21 +1051,45 @@ final class DeviceService {
             throw new Hub.Refusal("device.unknown");
         }
         long now = System.currentTimeMillis();
-        int count = hub.store.publish(device, packages, lastResort, now, now - packageMs);
+        boolean withdrawn;
+        synchronized (hub) {
+            withdrawn = hub.privacy.withdrawn(r.me());
+            if (hub.privacy.invisible(r.me())) {
+                packages.clear(); // whoever is offline brings none, and in each is the day it was made
+            }
+        }
+        boolean first = hub.store.supplied(List.of(device), now - packageMs).isEmpty();
+        // a new last resort is given to everybody who asks and would tell that the player was there
+        int count = hub.store.publish(device, packages, lastResort, withdrawn ? now - lastResortMs : Long.MAX_VALUE, now, now - packageMs);
         answer(r, r.ok().put("count", count));
+        if (first) {
+            synchronized (hub) {
+                hub.chat.changed(r.me());
+            }
+        }
     }
 
-    /** One package of each device of a player. It is stored that they are gone before anybody gets them. */
+    /**
+     * One package of each device of a player, or only of those asked for. It is stored that they are gone before anybody gets
+     * them. Whom the player does not show that they are there always gets the last resort: how fast the others are replaced would
+     * tell. For an invisible player nothing is different from one who is offline.
+     */
     private Js.Obj claim(Hub.Request r) {
         String player = Hub.uuidArg(r.body());
         hub.limits.take(r.me(), player, Limit.RATE_CLAIMS_PLAYER);
-        List<String> devices = active(seen(r.me(), player));
+        JsonElement only = r.body().get("devices");
+        if (only != null && !only.isJsonNull() && !only.isJsonArray()) {
+            throw invalid();
+        }
+        List<String> devices = active(seen(r.me(), player)).stream()
+                .filter(d -> only == null || only.isJsonNull() || only.getAsJsonArray().contains(Js.prim(d))).toList();
+        int perDay = hub.privacy.showsOnline(player, r.me()) ? hub.limits.size(Limit.PACKAGES_DAY) : 0;
         if (devices.isEmpty()) {
             return r.ok().put("packages", new JsonArray());
         }
         return later(r, () -> {
             long now = System.currentTimeMillis();
-            List<Persistence.Issued> issued = hub.store.claim(devices, now, now - packageMs);
+            List<Persistence.Issued> issued = hub.store.claim(devices, perDay, now, now - packageMs);
             Map<String, JsonObject> packages = new LinkedHashMap<>();
             issued.stream().filter(i -> i.data() != null).forEach(i -> packages.put(i.device(), Js.obj().put("device", i.device())
                     .put("data", KeyFormat.text(i.data())).put("lastResort", i.lastResort()).json()));
@@ -1048,7 +1097,7 @@ final class DeviceService {
                 packages.keySet().retainAll(active(seen(r.me(), player))); // one may have gone meanwhile
                 answer(r, r.ok().put("packages", Js.array(List.copyOf(packages.values()), x -> x)));
                 for (Persistence.Issued i : issued) {
-                    if (i.left() < PACKAGES_LOW) {
+                    if (i.left() < PACKAGES_LOW && !hub.privacy.invisible(player)) {
                         hub.sessions(player).stream().filter(c -> i.device().equals(c.device)).forEach(c -> c.conn.send(low(i.left())));
                     }
                 }

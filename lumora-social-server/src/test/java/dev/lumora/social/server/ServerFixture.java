@@ -223,15 +223,59 @@ abstract class ServerFixture {
         }
 
         @Override
-        public int publish(String device, List<byte[]> packages, byte[] lastResort, long now, long since) throws IOException {
+        public int publish(String device, List<byte[]> packages, byte[] lastResort, long replace, long now, long since)
+                throws IOException {
             check();
-            return to.publish(device, packages, lastResort, now, since);
+            return to.publish(device, packages, lastResort, replace, now, since);
         }
 
         @Override
-        public List<Issued> claim(Collection<String> devices, long now, long since) throws IOException {
+        public List<Issued> claim(Collection<String> devices, int perDay, long now, long since) throws IOException {
             check();
-            return to.claim(devices, now, since);
+            return to.claim(devices, perDay, now, since);
+        }
+
+        @Override
+        public java.util.Set<String> supplied(Collection<String> devices, long since) throws IOException {
+            check();
+            return to.supplied(devices, since);
+        }
+
+        @Override
+        public Chats chats() throws IOException {
+            return to.chats();
+        }
+
+        @Override
+        public void saveGroup(String conv, ChatGroup g) {
+            to.saveGroup(conv, g);
+        }
+
+        @Override
+        public void addEntry(ChatEntry e, Collection<String> devices) {
+            to.addEntry(e, devices);
+        }
+
+        @Override
+        public void ackEntries(String device, long n) {
+            to.ackEntries(device, n);
+        }
+
+        @Override
+        public void dropEntries(String conv, String device, long n) {
+            to.dropEntries(conv, device, n);
+        }
+
+        @Override
+        public Page entries(String device, long n, int max, int bytes) throws IOException {
+            check();
+            return to.entries(device, n, max, bytes);
+        }
+
+        @Override
+        public List<Late> late(long time, int max) throws IOException {
+            check();
+            return to.late(time, max);
         }
 
         @Override

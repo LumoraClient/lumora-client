@@ -170,7 +170,8 @@ impl World {
 
     /// Everything that waits on a device goes out and arrives at all others.
     pub fn flush(&mut self, i: usize) {
-        loop {
+        // only while there is something: nobody changes a group without it
+        while !self.store(i).queued().unwrap().is_empty() {
             if let Some(change) = self.prepare(i) {
                 assert!(self.submit(i, &change));
                 self.receive_all();

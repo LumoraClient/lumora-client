@@ -82,6 +82,11 @@ final class PrivacyService {
         return invisible(uuid) || state.level(uuid, Key.ONLINE) == Privacy.Level.NOBODY;
     }
 
+    /** Whether the player lets the viewer see them online. That they are invisible or not there right now does not change the answer. */
+    boolean showsOnline(String player, String viewer) {
+        return viewer.equals(player) || permitted(viewer, player, Key.ONLINE);
+    }
+
     /**
      * Whether {@code player} looks offline to {@code viewer} whatever is really the case. That a stranger does not see the
      * online state is the standard and no secret to the badge in the game; "nobody" and a rule against the viewer are meant.

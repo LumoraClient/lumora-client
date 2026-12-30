@@ -90,13 +90,16 @@ Regeln des Servers:
 - `mls.send` und `mls.commit` nur von Mitgliedern, sonst `chat.not_member`. Mitglieder sind nur gültige Geräte beider Spieler.
 - Ist ein Mitglied nicht mehr gültig, bekommt es sofort nichts mehr, und `mls.send` wird mit `chat.rekey` abgelehnt, bis ein Commit es entfernt hat.
 - Senden darf nur, wer nach den Regeln des alten Chats schreiben darf: befreundet, nicht blockiert, nicht stumm, Privatsphäre.
+- Ein Gerät hat nur eine Verbindung, über die der Chat läuft: die, die zuletzt `mls.sync` geschickt hat. Auf jeder anderen gibt es `chat.sync_first`. Was über eine alte Verbindung noch
+  unterwegs war, ist damit beim Abgleich entweder dabei oder kommt nie an.
 - `mls.sync` macht die Verbindung zur einzigen des Geräts, liefert ältere Einträge seitenweise und danach neue von selbst.
 - Holt ein Gerät 30 Tage nichts ab oder warten mehr als 5000 Einträge eines Gesprächs, verfallen sie, und es ist kein Mitglied mehr.
 - `typing` wird nur weitergegeben, wenn der andere den Online-Status sehen darf, höchstens alle 3 Sekunden, und nie gespeichert.
 - Größen: Nachricht 4 KB, Commit und Welcome je 32 KB.
 
-**Pakete:** Wer den Online-Status eines Spielers nicht sehen darf, bekommt immer das Notfall-Paket. Solange ein Spieler sich verbirgt, ersetzt der Server sein Notfall-Paket nur, wenn es älter
-als 21 Tage ist, und meldet anderen kein fehlendes Gerät. Von einem Gerät gibt es höchstens 25 normale Pakete in 24 Stunden, danach das Notfall-Paket: So bleiben die privaten Teile unter der Grenze
+**Pakete:** Wem ein Spieler seinen Online-Status nicht zeigt, der bekommt immer das Notfall-Paket. Ein unsichtbarer Spieler darf sich nicht von einem unterscheiden, der offline ist: Seine
+neuen Pakete nimmt der Server nicht an, er fragt auch nicht danach, und das Notfall-Paket ersetzt er nur, wenn es älter als 21 Tage ist (sonst wäre es bald abgelaufen). In jedem Paket steht der
+Tag, an dem es entstand. `mls.lost` zählt erst, wenn der Spieler wieder sichtbar ist. Von einem Gerät gibt es höchstens 25 normale Pakete in 24 Stunden, danach das Notfall-Paket: So bleiben die privaten Teile unter der Grenze
 von 1000.
 
 ## Auf dem Gerät
@@ -116,7 +119,7 @@ selbst eine neue Gruppe. Die Nachrichten dazwischen kann es nicht lesen.
 
 Unterhaltungen ohne Verschlüsselung bleiben für Clients bis 0.4.6 wie sie sind. Neue Clients zeigen sie nur zum Lesen, gekennzeichnet als „Nicht verschlüsselt“, und schreiben dort nie.
 Hat der andere noch kein Gerät mit Schlüsseln, wird nicht gesendet, und die Oberfläche sagt warum. Die Einstellung `chat.plain.dm` (Standard 1) schaltet das Schreiben im alten Direktchat für
-alle ab: Der Server antwortet dann `update_required`. Alte Nachrichten löscht niemand ohne ausdrückliche Freigabe.
+alle ab: Der Server antwortet dann `chat.plain_off` mit einem Text, der zum Aktualisieren auffordert. Alte Nachrichten löscht niemand ohne ausdrückliche Freigabe.
 
 ## Melden
 
@@ -129,4 +132,6 @@ Melder angegeben, nicht beweisbar“ gespeichert und angezeigt und lösen nie vo
 - Wer die Sicherheitsnummer nicht vergleicht, vertraut darauf, dass der Server beim ersten Mal die richtige Identität gezeigt hat.
 - Der andere Spieler kann alles weitergeben, was er lesen kann. „Gelöscht“ ist eine Bitte an seinen Client.
 - Spiel und Launcher auf einem PC sind zwei Geräte mit eigenem Verlauf. Sind Lesebestätigungen aus, weiß das eine nicht, was auf dem anderen gelesen wurde.
+- Wer unsichtbar ist und trotzdem regelmäßig da ist, dessen Notfall-Paket ist nie älter als 21 Tage, und seine Geräte fallen nach 30 Tagen nicht aus den Gruppen. Wer genau hinsieht, erkennt
+  daran nach Wochen, dass das Konto noch benutzt wird.
 - Bei „Unsichtbar“ verrät eine eigene Nachricht natürlich, dass man da ist.

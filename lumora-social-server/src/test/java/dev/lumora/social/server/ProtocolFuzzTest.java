@@ -107,7 +107,7 @@ class ProtocolFuzzTest {
             "{'op':'privacy.set','key':'online','level':'friends_of_friends'}",
             "{'op':'privacy.exception','uuid':'$mate','key':'server','allow':false}",
             "{'op':'privacy.reset'}",
-            "{'op':'report','uuid':'$mate','reason':'spam','text':'Zu viel'}",
+            "{'op':'report','uuid':'$mate','reason':'spam','text':'Zu viel','messages':[{'mine':true,'at':1,'text':'Hallo'}]}",
             "{'op':'device.hello','device':'$device','sig':'$hello'}",
             "{'op':'device.all'}",
             "{'op':'device.register','pc':'$newpc','name':'Neuer PC','identity':'$identity','nonce':'$random','devices':$proofs}",
@@ -122,7 +122,17 @@ class ProtocolFuzzTest {
             "{'op':'recovery.put','data':'$backup','sig':'$sigBackup'}",
             "{'op':'recovery.get'}",
             "{'op':'keys.publish','packages':['$package'],'lastResort':null}",
-            "{'op':'keys.claim','uuid':'$mate'}");
+            "{'op':'keys.claim','uuid':'$mate','devices':$members}",
+            "{'op':'mls.sync'}",
+            "{'op':'mls.state','uuid':'$mate'}",
+            "{'op':'mls.create','uuid':'$mate','id':'$mlsid','group':'$mlsnew','replaces':null,'welcome':'$random','members':$members}",
+            "{'op':'mls.create','uuid':'$mate','id':'$mlsid','group':'$random','replaces':'$mlsnew','welcome':'$random','members':$members}",
+            "{'op':'mls.commit','uuid':'$mate','id':'$mlsid','group':'$mlsnew','epoch':1,'commit':'$random','add':[],'remove':[]}",
+            "{'op':'mls.send','uuid':'$mate','id':'$mlsid','group':'$mlsnew','epoch':1,'data':'$random'}",
+            "{'op':'mls.ack','n':1}",
+            "{'op':'mls.lost','uuid':'$mate','group':'$mlsnew'}",
+            "{'op':'typing','uuid':'$mate'}",
+            "{'op':'conv.archive','conv':'$dm','on':true}");
 
     @TempDir
     Path data;
@@ -175,6 +185,8 @@ class ProtocolFuzzTest {
             keys.put("$device", pc.device(E2ee.GAME));
             keys.put("$hello", E2ee.b64(pc.game.sign("DeviceHello", E2ee.hello(self.uuid, pc.device(E2ee.GAME), challenge))));
             keys.put("$identity", E2ee.b64(pc.pinned));
+            keys.put("$mlsid", E2ee.b64(E2ee.random(16)));
+            keys.put("$mlsnew", E2ee.b64(new byte[32]));
             keys.put("$random", E2ee.b64(E2ee.random(32)));
             keys.put("$proofs", fresh.proofs(challenge).toString());
             JsonObject list = TestPc.signed("device.list", pc.list.next(2, pc.list.devices()), pc.identity);
@@ -210,6 +222,7 @@ class ProtocolFuzzTest {
             if (request.contains("$package")) {
                 request = request.replace("$package", E2ee.b64(MlsPackage.create(self.uuid, pc.game, false)));
             }
+            request = request.replace("$members", "['" + pc.device(E2ee.GAME) + "','" + mate.pc.device(E2ee.GAME) + "']");
             return request.replace('\'', '"').replace("$mate", mate.self.uuid).replace("$victim", stranger.uuid).replace("$group", group)
                     .replace("$role", role).replace("$dm", Conv.dm(self.uuid, mate.self.uuid)).replace("$message", Long.toString(message))
                     .replace("$folder", Long.toString(folder)).replace("$nonce", "f" + ++nonces);
@@ -236,7 +249,7 @@ class ProtocolFuzzTest {
             }
             String text = ascii(o);
             try {
-                if (strange || op.equals("presence") || op.equals("msg.read")) {
+                if (strange || TestPlayer.SILENT.contains(op)) {
                     wire.send(text); // these say nothing back
                     wire.sync();
                     return;
@@ -288,7 +301,7 @@ class ProtocolFuzzTest {
         start(() -> new FileStore(data));
         TreeSet<String> ops = new TreeSet<>();
         for (String r : REQUESTS) {
-            ops.add(Js.str(Js.object(r.replace('\'', '"').replaceAll("\\$(message|folder|proofs)", "1")), "op", ""));
+            ops.add(Js.str(Js.object(r.replace('\'', '"').replaceAll("\\$(message|folder|proofs|members)", "1")), "op", ""));
         }
         assertEquals(new TreeSet<>(server.ops()), ops, "add new operations to REQUESTS");
     }
