@@ -173,7 +173,7 @@ impl End {
 /// What the connection has to do after a message.
 enum Next {
     Nothing,
-    Join { server_id: String, dev: bool },
+    Join { server_id: String, dev: bool, challenge: Option<[u8; 32]> },
     End(End),
     Online,
 }
@@ -400,8 +400,12 @@ impl Client {
                     }
                 }
                 Some(joined) = joins.next(), if !joins.is_empty() => match joined {
-                    Ok(()) => {
-                        self.send(json!({"op": "login"}));
+                    Ok(proof) => {
+                        let mut login = json!({"op": "login"});
+                        if let Some(proof) = proof {
+                            login["e2eeSig"] = Value::String(proof);
+                        }
+                        self.send(login);
                     }
                     Err(end) => return end,
                 },
@@ -410,10 +414,15 @@ impl Client {
                     match message {
                         Some(Ok(Message::Text(t))) => match self.handle(t.as_str()) {
                             Next::Nothing => {}
-                            Next::Join { dev: true, .. } => {
-                                self.send(json!({"op": "login"}));
+                            Next::Join { server_id, dev, challenge } => {
+                                let join = (!dev).then(|| (self.join)(server_id));
+                                joins.push(async move {
+                                    if let Some(join) = join {
+                                        join.await?;
+                                    }
+                                    Ok::<Option<String>, End>(self.devices.login(challenge).await)
+                                });
                             }
-                            Next::Join { server_id, .. } => joins.push((self.join)(server_id)),
                             Next::End(end) => return end,
                             Next::Online => log::info!("Lumora Social: online"),
                         },
@@ -501,7 +510,7 @@ impl Client {
                     log::warn!("Lumora Social: the server asked for an unsafe sign-in");
                     return Next::End(End::Lost(error("social.error.bad_challenge")));
                 }
-                return Next::Join { server_id: id.to_string(), dev: flag(&o, "dev") };
+                return Next::Join { server_id: id.to_string(), dev: flag(&o, "dev"), challenge: devices::blob(&o, "e2ee") };
             }
             "welcome" => {
                 self.welcome(&o);

@@ -95,6 +95,9 @@ class E2eeCasesTest {
         for (JsonObject c : objects(proofs, "resetCancel")) {
             proof(c, new E2ee.Key(bytes(c, "seed")), E2ee.resetCancel(text(c, "account"), bytes(c, "key"), bytes(c, "challenge")));
         }
+        for (JsonObject c : objects(proofs, "login")) {
+            proof(c, new E2ee.Key(bytes(c, "seed")), E2ee.login(text(c, "account"), bytes(c, "key"), bytes(c, "challenge")));
+        }
     }
 
     private static void proof(JsonObject c, E2ee.Key key, byte[] content) {

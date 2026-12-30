@@ -95,8 +95,14 @@ pub async fn social_devices_give_up(state: State<'_, AppState>, me: String) -> R
 }
 
 #[tauri::command]
-pub async fn social_devices_approve(state: State<'_, AppState>, me: String, code: String) -> Result<()> {
-    devices::approve(&state.social.of(&me)?, code).await
+pub async fn social_devices_dropped(state: State<'_, AppState>, me: String) -> Result<Vec<Pc>> {
+    devices::dropped(&state.social.of(&me)?).await
+}
+
+/// `dropped`: the blocked PCs the player was shown; if another one is blocked by now, nothing is signed.
+#[tauri::command]
+pub async fn social_devices_approve(state: State<'_, AppState>, me: String, code: String, dropped: Vec<String>) -> Result<()> {
+    devices::approve(&state.social.of(&me)?, code, &dropped).await
 }
 
 #[tauri::command]
@@ -123,6 +129,11 @@ pub async fn social_identity_new(state: State<'_, AppState>, me: String, name: S
 #[tauri::command]
 pub async fn social_identity_refuse(state: State<'_, AppState>, me: String) -> Result<()> {
     devices::refuse_identity(&state.social.of(&me)?).await
+}
+
+#[tauri::command]
+pub async fn social_identity_keep(state: State<'_, AppState>, me: String) -> Result<()> {
+    devices::keep_identity(&state.social.of(&me)?).await
 }
 
 /// The only way a recovery key reaches the page, and only once: to be written down.
@@ -167,7 +178,7 @@ pub async fn social_safety(state: State<'_, AppState>, me: String, uuid: String)
     devices::safety(&*state.social.of(&me)?, &player(&uuid)?).await
 }
 
-/// `number` is the one the page shows: only that one is compared or accepted.
+/// `number` is the one the page shows: only that one is compared, accepted or declined.
 #[tauri::command]
 pub async fn social_safety_decide(
     state: State<'_, AppState>,

@@ -136,15 +136,20 @@
     });
   }
 
-  function approve() {
+  async function approve() {
+    const who = me;
+    const dropped = await api.dropped();
+    if (who !== me) return;
+    const names = dropped.map((p) => (p.name ? p.name : t("devices.unnamed_since", longDay(p.since)))).join(", ");
     onform({
       kind: "device",
       title: t("devices.approve"),
       text: t("devices.approve.text"),
+      warning: names ? t("devices.approve.drops", names) : "",
       name: null,
       typed: { label: t("devices.approve.code"), missing: t("devices.approve.required"), max: 40 },
       action: t("devices.approve.button"),
-      run: (_, typed) => api.approve(typed),
+      run: (_, typed) => api.approve(typed, dropped.map((p) => p.pc)),
     });
   }
 
@@ -228,6 +233,18 @@
   <button class="danger fail" disabled={busy > 0} onclick={newIdentity}>{t("devices.identity.new_dots")}</button>
 {/snippet}
 
+{#snippet pendingBox()}
+  {#if pending}
+    <div class="box">
+      <p>{t("devices.pending", pending.name || t("devices.unnamed"), clock(pending.expires))}</p>
+      <div class="buttons">
+        <button class="primary" disabled={busy > 0} onclick={() => act(approve)}>{t("devices.approve_dots")}</button>
+        <button disabled={busy > 0} onclick={() => act(() => api.reject())}>{t("devices.reject")}</button>
+      </div>
+    </div>
+  {/if}
+{/snippet}
+
 <SocialPanel id="social-devices-title" title={t("devices.title")} busy={busy > 0} {toast} {onclose}>
   <div class="content">
     {#if failure}<div class="error" role="alert">{failure}</div>{/if}
@@ -236,7 +253,11 @@
     {:else}
       {#if d?.reset}
         <div class="box warn" role="status">
-          <p>{d.resetHere ? t("devices.reset.here", dateTime(d.reset)) : t("devices.reset.other", dateTime(d.reset))}</p>
+          <p>
+            {d.resetHere
+              ? t("devices.reset.here", dateTime(d.reset))
+              : t(d.resetLost ? "devices.reset.lost" : "devices.reset.other", dateTime(d.reset))}
+          </p>
           {#if !d.resetHere}<p>{t("devices.reset.advice")}</p>{/if}
           {#if d.signedIn || d.manages}
             <button class={d.resetHere ? "" : "primary"} disabled={busy > 0} onclick={() => act(() => api.refuseIdentity())}>
@@ -264,6 +285,10 @@
         <button class="primary" disabled={busy > 0} onclick={setUp}>{t("devices.set_up_dots")}</button>
       {:else if standing === "rollback"}
         <p class="warned">{t("devices.rollback")}</p>
+        {@render pendingBox()}
+      {:else if standing === "back"}
+        <p class="warned">{t("devices.back")}</p>
+        <button class="primary" disabled={busy > 0} onclick={() => act(() => api.keepIdentity())}>{t("devices.back.keep")}</button>
       {:else if standing === "invalid"}
         <p class="warned">{t("devices.invalid")}</p>
       {:else if standing === "blocked" && d?.manages}
@@ -287,6 +312,7 @@
           {#if standing === "changed"}
             <p class="warned">{t("devices.changed")}</p>
             <p>{t("devices.microsoft")}</p>
+            {@render pendingBox()}
           {:else if standing === "removed" || standing === "blocked"}
             <p>{t("devices.removed")}</p>
           {:else}
@@ -303,15 +329,7 @@
       {:else}
         <p><b>{t("devices.prepared")}</b> {t("devices.not_encrypted")}</p>
         {#if d?.waitsForGame}<p class="warned">{t("devices.waits_for_game")}</p>{/if}
-        {#if pending}
-          <div class="box">
-            <p>{t("devices.pending", pending.name || t("devices.unnamed"), clock(pending.expires))}</p>
-            <div class="buttons">
-              <button class="primary" disabled={busy > 0} onclick={approve}>{t("devices.approve_dots")}</button>
-              <button disabled={busy > 0} onclick={() => act(() => api.reject())}>{t("devices.reject")}</button>
-            </div>
-          </div>
-        {/if}
+        {@render pendingBox()}
 
         <h3>{t("devices.pcs")}</h3>
         {#if pcs}

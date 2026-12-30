@@ -1,5 +1,6 @@
 package dev.lumora.social.server;
 
+import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import dev.lumora.social.Js;
 import dev.lumora.social.model.Profile;
@@ -7,6 +8,7 @@ import dev.lumora.social.model.Profile;
 import java.io.IOException;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.function.Function;
 import java.util.function.Predicate;
 
 /** A connection of a player that keeps everything it is told. Requests are written as in the protocol. */
@@ -21,11 +23,12 @@ final class TestPlayer implements AutoCloseable {
     final JsonObject welcome;
     final List<JsonObject> told = new CopyOnWriteArrayList<>();
 
-    private TestPlayer(int port, Profile p, String kind, List<String> caps) throws IOException {
+    private TestPlayer(int port, Profile p, String kind, List<String> caps, Function<JsonObject, JsonElement> proof) throws IOException {
         profile = p;
         wire = WireClient.open(port, told::add);
         try {
-            welcome = wire.login(p, kind, caps);
+            wire.logIn(p, kind, caps, proof);
+            welcome = wire.expect("welcome");
         } catch (IOException | RuntimeException e) {
             wire.close();
             throw e;
@@ -34,11 +37,16 @@ final class TestPlayer implements AutoCloseable {
 
     /** In the game, with the newest client. */
     static TestPlayer login(int port, Profile p) throws IOException {
-        return new TestPlayer(port, p, "game", CAPS);
+        return new TestPlayer(port, p, "game", CAPS, null);
     }
 
     static TestPlayer login(int port, Profile p, String kind, List<String> caps) throws IOException {
-        return new TestPlayer(port, p, kind, caps);
+        return new TestPlayer(port, p, kind, caps, null);
+    }
+
+    /** With a proof of the identity, as the launcher with the identity does it. */
+    static TestPlayer login(int port, Profile p, String kind, Function<JsonObject, JsonElement> proof) throws IOException {
+        return new TestPlayer(port, p, kind, CAPS, proof);
     }
 
     /** Sends a request and waits until it is done; everything it told anybody directly is on its way then. */

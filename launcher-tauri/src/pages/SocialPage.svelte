@@ -78,9 +78,10 @@
   const keysNotice = $derived.by(() => {
     const d = s?.devices;
     if (!d || !social.can("e2ee.keys")) return "";
-    if (d.reset && !d.resetHere) return t("devices.reset.other", dateTime(d.reset));
+    if (d.reset && !d.resetHere) return t(d.resetLost ? "devices.reset.lost" : "devices.reset.other", dateTime(d.reset));
     if (d.standing === "blocked") return t("devices.notice.blocked");
     if (d.standing === "changed") return t("devices.notice.changed");
+    if (d.standing === "back") return t("devices.notice.back");
     if (d.pending && d.pending.expires > social.now) return t("devices.notice.pending");
     return d.standing === "active" && d.manages && !d.recovery ? t("devices.notice.recovery") : "";
   });

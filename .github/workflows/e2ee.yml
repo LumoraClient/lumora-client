@@ -56,6 +56,22 @@ jobs:
           cargo build --locked -p lumora-e2ee-jni --profile release-jni
           cargo run --locked -p lumora-e2ee --example probe -- "$RUNNER_TEMP/probe"
           mkdir out && cp target/release-jni/liblumora_e2ee_jni.so out/lumora-e2ee-test-linux.so
+      # KeyPackages of Rust for BouncyCastle and the other way round: made, read and answered, read
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: true
+          gradle-home-cache-excludes: caches/build-cache-1
+      - name: Exchange of KeyPackages with Java
+        run: |
+          exchange() { (cd launcher-tauri/src-tauri && cargo run --locked -p lumora-e2ee --example exchange -- "$1" "$RUNNER_TEMP/exchange"); }
+          exchange make
+          ./gradlew :lumora-social-server:test --tests '*E2eeExchangeTest' "-Dlumora.exchange=$RUNNER_TEMP/exchange" \
+            --configure-on-demand --no-daemon --stacktrace
+          exchange check
       - uses: actions/upload-artifact@v4
         with:
           name: lumora-e2ee-test-linux

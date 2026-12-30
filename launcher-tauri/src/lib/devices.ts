@@ -7,10 +7,11 @@ export interface DevicesView {
   /** False: this system cannot keep the keys safely. */
   available: boolean;
   /**
-   * How this PC stands to the account: confirmed but a game still runs ("waiting"), no identity yet, one without this PC, a device of it, blocked by the server,
-   * removed by the player, another identity than before, an outdated one, one that is not signed.
+   * How this PC stands to the account: confirmed but a game still runs ("waiting"), no identity yet, one without this PC,
+   * a device of it, blocked by the server, removed by the player, another identity than before, the known one again after
+   * that ("back"), an outdated one, one that is not signed.
    */
-  standing: "unknown" | "waiting" | "none" | "other" | "active" | "blocked" | "removed" | "changed" | "rollback" | "invalid";
+  standing: "unknown" | "waiting" | "none" | "other" | "active" | "blocked" | "removed" | "changed" | "back" | "rollback" | "invalid";
   error: UiError | null;
   /** This PC can approve and remove others. */
   manages: boolean;
@@ -21,6 +22,8 @@ export interface DevicesView {
   reset: number | null;
   /** It was made on this PC. */
   resetHere: boolean;
+  /** One was made on this PC, but another one took its place. */
+  resetLost: boolean;
   code: { code: string; expires: number } | null;
   /** This PC asked to be let in, also when it cannot show the code any more. */
   joining: boolean;
@@ -56,13 +59,17 @@ export interface RecoveryKey {
 }
 
 export interface Safety {
-  state: "none" | "same" | "changed" | "rollback" | "invalid";
+  /** "back": after another identity the server shows the known one again. */
+  state: "none" | "same" | "changed" | "back" | "rollback" | "invalid";
   /** 60 digits; null while the own identity is not in order. */
   number: string | null;
   verified: boolean;
   wasVerified: boolean;
   since: number;
 }
+
+/** What the player decides about a number; "kept" stays with the keys known before. */
+export type Decision = "compared" | "notCompared" | "accepted" | "kept";
 
 export const PC_NAME_MAX = 32;
 
@@ -76,20 +83,25 @@ export const devices = (me: string) => ({
   /** A blocked PC with the identity comes back. */
   reclaim: (name: string) => invoke<void>("social_devices_reclaim", { me, name }),
   giveUp: () => invoke<void>("social_devices_give_up", { me }),
-  approve: (code: string) => invoke<void>("social_devices_approve", { me, code }),
+  /** The blocked PCs that approving a new one removes for good. */
+  dropped: () => invoke<Pc[]>("social_devices_dropped", { me }),
+  /** `dropped`: the ones the player was shown. */
+  approve: (code: string, dropped: string[]) => invoke<void>("social_devices_approve", { me, code, dropped }),
   reject: () => invoke<void>("social_devices_reject", { me }),
   rename: (pc: string, name: string) => invoke<void>("social_devices_rename", { me, pc, name }),
   remove: (pc: string) => invoke<void>("social_devices_remove", { me, pc }),
   /** When it takes effect, null: at once. */
   newIdentity: (name: string) => invoke<number | null>("social_identity_new", { me, name }),
   refuseIdentity: () => invoke<void>("social_identity_refuse", { me }),
+  /** Stays with the known identity, which the server shows again. */
+  keepIdentity: () => invoke<void>("social_identity_keep", { me }),
   newRecovery: () => invoke<RecoveryKey>("social_recovery_new", { me }),
   copyRecovery: () => invoke<void>("social_recovery_copy", { me }),
   printRecovery: () => invoke<void>("social_recovery_print"),
   dropRecovery: () => invoke<void>("social_recovery_drop", { me }),
   confirmRecovery: (groups: string[]) => invoke<void>("social_recovery_confirm", { me, groups }),
   safety: (uuid: string) => invoke<Safety>("social_safety", { me, uuid }),
-  decide: (uuid: string, number: string, decision: "compared" | "notCompared" | "accepted") =>
+  decide: (uuid: string, number: string, decision: Decision) =>
     invoke<Safety>("social_safety_decide", { me, uuid, number, decision }),
   sessions: () => invoke<Session[]>("social_sessions", { me }),
   endSession: (id: string) => invoke<void>("social_session_end", { me, id }),

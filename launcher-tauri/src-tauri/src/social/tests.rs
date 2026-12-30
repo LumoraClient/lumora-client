@@ -785,6 +785,65 @@ async fn a_first_pc_sets_up_its_keys() {
     c.close();
 }
 
+/// A blocked PC that still has the identity: it proves that while signing in, and refusing a new identity gets through although
+/// the server is busy.
+#[cfg(feature = "cipher")]
+#[tokio::test]
+async fn the_identity_proves_itself_and_refuses_another() {
+    use crate::e2ee::{files::Folder, pc};
+    use base64::{engine::general_purpose::STANDARD as B64, Engine};
+    if !crate::secret::ENCRYPTS {
+        return;
+    }
+    const CHALLENGE: [u8; 32] = [1; 32];
+    let dir = tempfile::tempdir().unwrap();
+    let folder = Folder::of(dir.path(), ALEX).unwrap();
+    let list = pc::prepare_identity(&folder, None, "PC 1", &CHALLENGE).unwrap().0;
+    let data = lumora_e2ee::IdentityData { list: list.list.clone(), sig: list.sig.clone(), blocked: Vec::new() };
+    assert_eq!(pc::look(&folder, Some(&data), false).unwrap().standing, pc::Standing::Active);
+    let sig = B64.encode(pc::login(&folder, &CHALLENGE).unwrap().unwrap());
+    let blocked: Vec<String> = pc::present(&folder).unwrap().1.devices.iter().map(|d| hex::encode(d.id)).collect();
+    let refused = Arc::new(Mutex::new(0));
+    let seen = refused.clone();
+    let url = server(move |mut ws, _| {
+        let (seen, sig) = (seen.clone(), sig.clone());
+        let identity = json!({"list": B64.encode(&data.list), "sig": B64.encode(&data.sig), "blocked": blocked});
+        async move {
+            read(&mut ws).await;
+            write(&mut ws, json!({"op": "challenge", "serverId": SERVER_ID, "e2ee": B64.encode(CHALLENGE)})).await;
+            let login = read(&mut ws).await;
+            assert_eq!((login["op"].as_str(), login["e2eeSig"].as_str()), (Some("login"), Some(sig.as_str())));
+            write(&mut ws, json!({"op": "welcome", "self": {"uuid": ALEX, "name": "Alex"}, "caps": ["e2ee.keys"],
+                "e2ee": {"challenge": B64.encode(CHALLENGE), "session": "s1", "identity": identity, "pending": null,
+                    "reset": {"due": 5, "identity": B64.encode([2u8; 32])}, "recovery": false}})).await;
+            while let Some(Ok(m)) = ws.next().await {
+                let Message::Text(t) = m else { continue };
+                let m: Value = serde_json::from_str(t.as_str()).unwrap();
+                if m["op"] == "identity.reset.cancel" {
+                    assert!(m["sig"].is_string(), "it is no device any more");
+                    let n = {
+                        let mut n = seen.lock().unwrap();
+                        *n += 1;
+                        *n
+                    };
+                    let busy = json!({"op": "error", "rid": m["rid"], "code": "rate.changes", "message": "x", "retryAfter": 1});
+                    write(&mut ws, if n < 3 { busy } else { json!({"op": "ok", "rid": m["rid"]}) }).await;
+                }
+            }
+        }
+    })
+    .await;
+    let place = super::devices::Place::new(dir.path(), ALEX, Arc::new(|| false));
+    let c = Client::new(&url, Profile::new(ALEX.into(), "Alex".into()), proven(), Box::new(|_, _| {}), place);
+    tokio::spawn(c.clone().run());
+    until("blocked", || state(&c)["devices"]["standing"] == "blocked").await;
+    let d = state(&c)["devices"].clone();
+    assert_eq!((&d["manages"], &d["reset"], &d["resetHere"]), (&json!(true), &json!(5), &json!(false)));
+    super::devices::refuse_identity(&c).await.map_err(|e| e.error.key).unwrap();
+    assert!(*refused.lock().unwrap() == 3 && state(&c)["devices"]["reset"].is_null());
+    c.close();
+}
+
 /// The page shows the limits with a name; the list of them is only in the server's code.
 #[test]
 fn every_limit_of_the_server_has_a_name() {

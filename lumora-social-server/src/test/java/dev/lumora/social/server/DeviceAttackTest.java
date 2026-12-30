@@ -130,6 +130,21 @@ class DeviceAttackTest extends DeviceFixture {
         unchanged(a);
     }
 
+    /** The owner has lost every computer and waits for a new identity: somebody else puts another one in its place. */
+    @Test
+    void aRequestInPlaceOfTheOwnOneIsNoticed() throws Exception {
+        start();
+        computer(MAX, "A");
+        TestPlayer owner = connect(MAX, "launcher");
+        TestPc fresh = new TestPc(MAX.uuid, "B");
+        fresh.reset(owner);
+        owner.await("identity.reset", o -> E2ee.b64(fresh.pinned).equals(Js.str(o, "identity", "")));
+        TestPc thief = new TestPc(MAX.uuid, "Dieb");
+        thief.reset(connect(MAX));
+        owner.await("identity.reset", o -> E2ee.b64(thief.pinned).equals(Js.str(o, "identity", "")));
+        assertEquals(E2ee.b64(thief.pinned), Js.str(Js.obj(TestPc.e2ee(connect(MAX)), "reset"), "identity", ""));
+    }
+
     @Test
     void oldAndForkedListsAreRefused() throws Exception {
         start();

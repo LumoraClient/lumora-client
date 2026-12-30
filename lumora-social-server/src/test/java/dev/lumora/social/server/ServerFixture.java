@@ -18,6 +18,7 @@ import java.util.Collection;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Predicate;
@@ -40,9 +41,32 @@ abstract class ServerFixture {
         volatile CountDownLatch hold;
         /** The next change of keys is stored, but the server only sees an error. */
         volatile boolean lostAnswer;
+        /** Stops only the next one, see {@link #holdNext}. */
+        private volatile CompletableFuture<Runnable> next;
 
         Breakable(Persistence to) {
             this.to = to;
+        }
+
+        /** The next change of keys stops before it is stored, until what this gives is run. */
+        CompletableFuture<Runnable> holdNext() {
+            return next = new CompletableFuture<>();
+        }
+
+        private void stop() throws IOException {
+            CompletableFuture<Runnable> f = next;
+            next = null;
+            if (f != null) {
+                CountDownLatch go = new CountDownLatch(1);
+                f.complete(go::countDown);
+                try {
+                    if (!go.await(60, TimeUnit.SECONDS)) {
+                        throw new IOException("nobody let it go on");
+                    }
+                } catch (InterruptedException e) {
+                    throw new IOException(e);
+                }
+            }
         }
 
         private Write breakable(java.util.function.Supplier<Write> w) {
@@ -182,6 +206,7 @@ abstract class ServerFixture {
         @Override
         public void saveKeyring(String uuid, Keyring before, Keyring after) throws IOException {
             check();
+            stop();
             CountDownLatch h = hold;
             try {
                 if (h != null && !h.await(30, TimeUnit.SECONDS)) {

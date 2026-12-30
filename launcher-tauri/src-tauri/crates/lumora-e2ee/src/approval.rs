@@ -93,12 +93,16 @@ impl PendingPc {
     }
 
     /// Signs the next list with the waiting PC in it, if the player typed its code. `list` is the current one of the own
-    /// account, `blocked` devices are left out of the next. `NotTrusted`: wrong code or too many of them.
+    /// account, `blocked` devices are left out of the next: show the player first which ones. `own` is the device that
+    /// approves. The server alone says what is blocked, so it is `Invalid` if that is the PC of `own`: nobody signs
+    /// himself away. `NotTrusted`: wrong code or too many of them.
+    #[allow(clippy::too_many_arguments)]
     pub fn approve(
         &mut self,
         typed: &str,
         identity: &Identity,
         list: &DeviceList,
+        own: &DeviceId,
         blocked: &[DeviceId],
         time: u64,
     ) -> Result<(DeviceList, Vec<u8>)> {
@@ -114,7 +118,9 @@ impl PendingPc {
             game_key: self.game_key,
             nonce: self.nonce,
         };
-        if list.identity != joining.identity {
+        let here = list.device(own).map(|device| device.pc);
+        let own_blocked = blocked.iter().any(|id| id == own || here.is_some() && list.device(id).map(|device| device.pc) == here);
+        if list.identity != joining.identity || own_blocked {
             return Err(Error::Invalid);
         }
         if !matches(typed, &joining.code()) {

@@ -526,7 +526,7 @@ class ProtocolFuzzTest {
             case 9 -> new JsonPrimitive("\u202e\u200b\ufeff§kText§\ud83d\ude00\ue000\uffff");
             case 10 -> new JsonPrimitive("x".repeat(20_000));
             case 11 -> new JsonPrimitive("\ud83d\ude00 \n".repeat(1 + r.nextInt(600)));
-            case 12 -> nested(r.nextBoolean(), 150);
+            case 12 -> nested(r.nextBoolean(), 80); // three in each other are still less than the 255 the parser takes
             case 13 -> {
                 JsonArray a = new JsonArray();
                 for (int i = depth > 0 ? 3 : r.nextInt(300); i > 0; i--) {
@@ -588,6 +588,7 @@ class ProtocolFuzzTest {
         WireClient witness = login(SocialServerTest.MAX);
         List<String> texts = List.of("", "null", "42", "[]", "\"op\"", "{", "{\"op\":", "{} {}", "}", "[".repeat(5000),
                 "{\"op\":".repeat(5000),
+                "{\"op\":\"friend.request\",\"rid\":1,\"name\":" + "[".repeat(300) + "]".repeat(300) + "}", // complete, but too deep
                 "{\"op\":\"presence\"".repeat(10));
         for (int i = 0; i < texts.size(); i++) {
             try (WireClient c = WireClient.login(server.port(), attacker(i), o -> { })) {

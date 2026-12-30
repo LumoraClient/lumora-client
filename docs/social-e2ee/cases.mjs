@@ -109,9 +109,10 @@ const forged = Object.entries({
 const challenge = seed("challenge");
 const register = (d) => { const content = of(accounts.alice, d.pc, d.kind, d.key, challenge); return { label: "DeviceRegister", account: hex(accounts.alice), pc: hex(d.pc), kind: d.kind, seed: b64(d.seed), key: b64(d.key), challenge: b64(challenge), content: b64(content), signature: b64(d.sign("DeviceRegister", content)) }; };
 const hello = (d) => { const content = of(accounts.alice, d.id, challenge); return { label: "DeviceHello", account: hex(accounts.alice), device: hex(d.id), seed: b64(d.seed), key: b64(d.key), challenge: b64(challenge), content: b64(content), signature: b64(d.sign("DeviceHello", content)) }; };
-const resetCancel = (i) => {
+/** Label ResetCancel or Login */
+const byIdentity = (label, i) => {
   const content = of(accounts.alice, i.key, challenge);
-  return { label: "ResetCancel", account: hex(accounts.alice), seed: b64(i.seed), key: b64(i.key), challenge: b64(challenge), content: b64(content), signature: b64(i.sign("ResetCancel", content)) };
+  return { label, account: hex(accounts.alice), seed: b64(i.seed), key: b64(i.key), challenge: b64(challenge), content: b64(content), signature: b64(i.sign(label, content)) };
 };
 
 // --- approval code
@@ -211,7 +212,7 @@ const cases = {
   devices: [launcher1, game1, launcher2, game2].map((d) => ({ seed: b64(d.seed), key: b64(d.key), id: hex(d.id), pc: hex(d.pc), kind: d.kind, since: d.since })),
   identities: [alice, next, bob].map((i) => ({ seed: b64(i.seed), key: b64(i.key) })),
   lists: { valid: lists, malformed, forged },
-  proofs: { register: [register(launcher1), register(game1)], hello: [hello(launcher1), hello(game1)], resetCancel: [resetCancel(alice), resetCancel(next)] },
+  proofs: { register: [register(launcher1), register(game1)], hello: [hello(launcher1), hello(game1)], resetCancel: [alice, next].map((i) => byIdentity("ResetCancel", i)), login: [alice, next].map((i) => byIdentity("Login", i)) },
   approval: [approval(launcher2, game2, seed(`nonce ${approvalNonce}`)), approval(launcher1, game1, Buffer.alloc(32))],
   recovery,
   safetyNumbers: [safety(accounts.alice, alice.key, accounts.bob, bob.key), safety(accounts.bob, bob.key, accounts.alice, alice.key), safety(accounts.alice, next.key, accounts.bob, bob.key)],

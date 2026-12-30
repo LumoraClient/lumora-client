@@ -28,6 +28,8 @@ const PACKAGES: usize = lumora_e2ee::MAX_PACKAGES;
 const PART: usize = 40_000;
 /// How long a confirmed change waits before it looks again whether the game has ended.
 const GAME_WAIT: Duration = Duration::from_secs(20);
+/// How often refusing a new identity is repeated when the server is too busy with this account.
+const REPEATS: usize = 5;
 
 type Result<T> = std::result::Result<T, Failure>;
 type Playing = Arc<dyn Fn() -> bool + Send + Sync>;
@@ -60,6 +62,14 @@ struct Asking {
     expires: i64,
 }
 
+/// A new identity that waits. Another one may take its place without a word: only its key says whose it is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Reset {
+    /// When it takes effect.
+    due: i64,
+    identity: Option<PublicKey>,
+}
+
 /// What the server said on this connection.
 #[derive(Clone)]
 struct Server {
@@ -67,8 +77,7 @@ struct Server {
     session: String,
     identity: Option<IdentityData>,
     asking: Option<Asking>,
-    /// When a new identity takes effect.
-    reset: Option<i64>,
+    reset: Option<Reset>,
     /// It has a backup of the identity.
     recovery: bool,
 }
@@ -120,6 +129,8 @@ pub struct View {
     reset: Option<i64>,
     /// The new identity that waits was made on this PC.
     reset_here: bool,
+    /// One was made on this PC, but another one waits now.
+    reset_lost: bool,
     /// The code this PC shows to be let in.
     code: Option<Code>,
     /// This PC asked to be let in, also if it has no code to show any more.
@@ -172,7 +183,7 @@ fn shown<S: serde::Serializer>(groups: &[Zeroizing<String>], s: S) -> std::resul
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Safety {
-    /// `none` (no identity), `same`, `changed` (not accepted yet), `rollback`, `invalid`
+    /// `none` (no identity), `same`, `changed` (not accepted yet), `back` (the known one again after that), `rollback`, `invalid`
     state: &'static str,
     number: Option<String>,
     verified: bool,
@@ -200,7 +211,7 @@ fn now() -> i64 {
 
 // ---- reading what the server sends
 
-fn blob<const N: usize>(o: &Value, key: &str) -> Option<[u8; N]> {
+pub(super) fn blob<const N: usize>(o: &Value, key: &str) -> Option<[u8; N]> {
     B64.decode(text(o, key)).ok()?.try_into().ok()
 }
 
@@ -232,8 +243,8 @@ fn asking(v: Option<&Value>) -> Option<Asking> {
     })
 }
 
-fn due(o: Option<&Value>) -> Option<i64> {
-    o.map(|o| num(o, "due")).filter(|d| *d > 0)
+fn reset(o: Option<&Value>) -> Option<Reset> {
+    o.map(|o| Reset { due: num(o, "due"), identity: blob(o, "identity") }).filter(|r| r.due > 0)
 }
 
 impl Server {
@@ -243,7 +254,7 @@ impl Server {
             session: text(o, "session").to_string(),
             identity: identity_data(o.get("identity")),
             asking: asking(o.get("pending")),
-            reset: due(o.get("reset")),
+            reset: reset(o.get("reset")),
             recovery: flag(o, "recovery"),
         })
     }
@@ -295,7 +306,23 @@ fn merged(list: &DeviceList, own: Option<PcId>, blocked: &[DeviceId], answer: &V
     out
 }
 
+/// PCs with a device the server has blocked.
+fn shut(list: &DeviceList, blocked: &[DeviceId]) -> Vec<PcId> {
+    pcs(list).into_iter().filter(|p| list.devices.iter().any(|d| d.pc == *p && blocked.contains(&d.id))).collect()
+}
+
 impl State {
+    /// The key of the new identity that was made on this PC.
+    fn planned(&self) -> Option<&str> {
+        self.look.as_ref()?.plan.as_ref().filter(|p| p.goal == Goal::Reset).map(|p| p.identity.as_str())
+    }
+
+    /// The new identity that waits is the one from this PC.
+    fn own_reset(&self) -> bool {
+        let waits = self.server.as_ref().and_then(|s| s.reset?.identity).map(hex::encode);
+        waits.is_some_and(|key| self.planned() == Some(&key))
+    }
+
     /// This PC waits to be let in, as far as the disk says.
     fn joining(&self) -> bool {
         self.look.as_ref().and_then(|l| l.plan.as_ref()).is_some_and(|p| p.goal == Goal::Join)
@@ -343,12 +370,16 @@ impl Devices {
             Some(Standing::Blocked) => "blocked",
             Some(Standing::Removed) => "removed",
             Some(Standing::Changed { .. }) => "changed",
+            Some(Standing::Back) => "back",
             Some(Standing::Rollback) => "rollback",
             Some(Standing::Invalid) => "invalid",
         };
         let server = s.server.as_ref();
         let manages = look.is_some_and(|l| l.manages);
-        let asks = server.and_then(|x| x.asking.as_ref()).filter(|p| manages && standing == "active" && p.expires > now());
+        // also while the server shows a wrong identity: the own key decides
+        let approves = manages && matches!(standing, "active" | "changed" | "rollback");
+        let asks = server.and_then(|x| x.asking.as_ref()).filter(|p| approves && p.expires > now());
+        let reset = server.and_then(|x| x.reset);
         let request = s.request.as_ref().filter(|(_, expires)| s.joining() && *expires > now());
         View {
             available: self.place.is_some(),
@@ -357,8 +388,9 @@ impl Devices {
             manages,
             signed_in: s.signed_in,
             recovery: server.is_some_and(|x| x.recovery),
-            reset: server.and_then(|x| x.reset),
-            reset_here: look.and_then(|l| l.plan.as_ref()).is_some_and(|p| p.goal == Goal::Reset),
+            reset: reset.map(|r| r.due),
+            reset_here: s.own_reset(),
+            reset_lost: reset.is_some() && s.planned().is_some() && !s.own_reset(),
             code: request.map(|(r, expires)| Code { code: r.code(), expires: *expires }),
             joining: s.joining(),
             pending: asks.map(|p| NewPc { name: p.name.clone(), expires: p.expires }),
@@ -385,6 +417,18 @@ impl Devices {
     fn learned(&self, f: impl FnOnce(&mut Server)) {
         if let Some(s) = &mut self.state().server {
             f(s);
+        }
+    }
+
+    /// The proof for `login`. Signing in goes on without it.
+    pub async fn login(&self, challenge: Option<[u8; 32]>) -> Option<String> {
+        let challenge = challenge.filter(|_| self.offered())?;
+        match self.work(move |p| pc::login(&p.folder, &challenge)).await {
+            Ok(sig) => sig.map(|s| B64.encode(s)),
+            Err(e) => {
+                log::warn!("Lumora Social: devices: {}", e.error.key);
+                None
+            }
         }
     }
 
@@ -419,7 +463,7 @@ impl Devices {
                 false
             }
             "identity.reset" => {
-                server.reset = due(Some(o));
+                server.reset = reset(Some(o));
                 false
             }
             _ => false,
@@ -623,11 +667,10 @@ fn name(raw: &str) -> Result<String> {
     Ok(name)
 }
 
-/// A new identity made here waits for its time: other keys would take its place on the disk.
+/// A new identity made here waits for its time: other keys would take its place on the disk. If another one waits by now,
+/// nothing is lost.
 fn no_reset_waits(d: &Devices) -> Result<()> {
-    let s = d.state();
-    let here = s.look.as_ref().and_then(|l| l.plan.as_ref()).is_some_and(|p| p.goal == Goal::Reset);
-    if here && s.server.as_ref().is_some_and(|x| x.reset.is_some()) {
+    if d.state().own_reset() {
         return Err(plain("devices.error.reset_waits"));
     }
     Ok(())
@@ -762,12 +805,40 @@ pub async fn give_up(client: &Arc<Client>) -> Result<()> {
     Ok(())
 }
 
-/// Lets the new PC in if `typed` is the code it shows.
-pub async fn approve(client: &Arc<Client>, typed: String) -> Result<()> {
+/// The blocked PCs that letting a new one in removes for good: the player sees them before he signs that. The server says
+/// who is blocked, and a sign-in to the account is enough for it.
+pub async fn dropped(client: &Arc<Client>) -> Result<Vec<Pc>> {
+    let d = &client.devices;
+    let _turn = d.turn.lock().await;
+    if d.state().look.as_ref().is_none_or(|l| l.standing != Standing::Active) {
+        // maybe the server shows the right identity again
+        refresh(client).await?;
+        reconcile(client).await;
+    }
+    let (own, list) = d.work(|p| pc::present(&p.folder)).await?;
+    let blocked = d.server()?.1.blocked();
+    if shut(&list, &blocked).is_empty() {
+        return Ok(Vec::new());
+    }
+    // without an answer they are shown without their names
+    let answer = client.call(json!({"op": "device.all"})).await.unwrap_or_default();
+    Ok(merged(&list, Some(own), &blocked, &answer).into_iter().filter(|p| p.blocked).collect())
+}
+
+/// Lets the new PC in if `typed` is the code it shows. `seen`: the blocked PCs the player was shown.
+pub async fn approve(client: &Arc<Client>, typed: String, seen: &[String]) -> Result<()> {
     let d = &client.devices;
     let _turn = d.turn.lock().await;
     let (_, server) = d.server()?;
     let blocked = server.blocked();
+    let (own, list) = d.work(|p| pc::present(&p.folder)).await?;
+    let gone = shut(&list, &blocked);
+    if gone.contains(&own) {
+        return Err(plain("devices.error.approve_blocked"));
+    }
+    if gone.iter().any(|p| !seen.contains(&hex::encode(p))) {
+        return Err(plain("devices.error.approve_changed"));
+    }
     let new = server.asking.filter(|p| p.expires > now()).ok_or_else(|| plain("social.server.device.pending_expired"))?;
     let before = d.state().checked.take().filter(|(of, _)| *of == new);
     let mut waiting = before.map_or_else(|| PendingPc::new(&new.pc, &new.launcher, &new.game, &new.nonce), |(_, w)| w);
@@ -881,12 +952,13 @@ pub async fn new_identity(client: &Arc<Client>, raw: &str) -> Result<Option<i64>
     body["name"] = name.into();
     body["devices"] = proofs(&devices);
     let sent = client.call(body).await.map(|answer| {
-        let due = due(Some(&answer));
+        let due = Some(num(&answer, "due")).filter(|d| *d > 0);
         if due.is_none() {
             taken(client, &list);
         }
+        let identity = DeviceList::parse(&list.list).ok().map(|l| l.identity);
         d.learned(|s| {
-            s.reset = due;
+            s.reset = due.map(|due| Reset { due, identity });
             s.recovery &= due.is_some(); // the backup was one of the old identity
         });
         due
@@ -909,9 +981,28 @@ async fn cancel_reset(client: &Client) -> Result<()> {
         let challenge = d.server()?.1.challenge;
         body["sig"] = B64.encode(d.work(move |p| pc::refuse_reset(&p.folder, &challenge)).await?).into();
     }
-    client.call(body).await?;
+    // whoever only has a sign-in can keep the server busy for a moment: this must not get lost
+    for left in (0..=REPEATS).rev() {
+        match client.call(body.clone()).await {
+            Err(e) if left > 0 && e.error.key == "social.server.rate.changes" => {
+                tokio::time::sleep(Duration::from_millis(e.retry_after.clamp(250, 5000) as u64)).await;
+            }
+            Err(e) => return Err(e),
+            Ok(_) => break,
+        }
+    }
     d.learned(|s| s.reset = None);
     Ok(())
+}
+
+/// Stays with the identity known here, which the server shows again after another one.
+pub async fn keep_identity(client: &Arc<Client>) -> Result<()> {
+    let d = &client.devices;
+    let _turn = d.turn.lock().await;
+    let data = refresh(client).await?.ok_or_else(no_identity)?;
+    let kept = d.work(move |p| pc::keep(&p.folder, &data)).await;
+    reconcile(client).await;
+    kept
 }
 
 // ---- the recovery key
@@ -984,6 +1075,7 @@ pub async fn confirm_recovery(client: &Client, typed: Vec<Zeroizing<String>>) ->
 fn known(k: pc::Known) -> Safety {
     let state = match (&k.verdict, &k.contact) {
         (Some(Verdict::Rollback), _) => "rollback",
+        (Some(Verdict::Back), _) => "back",
         (_, Some(c)) if c.unaccepted => "changed",
         (_, Some(_)) => "same",
         (_, None) => "none",
@@ -1027,6 +1119,7 @@ pub async fn decide(client: &Client, uuid: &str, number: String, decision: Decis
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::e2ee::files::Plan;
 
     const CASES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../docs/social-e2ee/cases.json");
 
@@ -1076,8 +1169,41 @@ mod tests {
         assert!(broken.list.is_empty() && broken.blocked == [[0xcd; 16]], "unreadable is not the same as none");
         assert!(Server::read(&json!({"challenge": "AAAA"})).is_none());
         let s = Server::read(&json!({"challenge": key, "session": "s1", "reset": {"due": 5}, "recovery": true})).unwrap();
-        assert_eq!((s.session.as_str(), s.reset, s.recovery, s.identity.is_none()), ("s1", Some(5), true, true));
-        assert_eq!((due(Some(&json!({}))), due(Some(&Value::Null))), (None, None));
+        let nameless = Some(Reset { due: 5, identity: None });
+        assert_eq!((s.session.as_str(), s.reset, s.recovery, s.identity.is_none()), ("s1", nameless, true, true));
+        assert_eq!(reset(Some(&json!({"due": 5, "identity": key}))), Some(Reset { due: 5, identity: Some([1; 32]) }));
+        assert_eq!((reset(Some(&json!({}))), reset(Some(&Value::Null))), (None, None));
+    }
+
+    #[test]
+    fn a_new_identity_that_waits_is_only_the_own_one_with_the_own_key() {
+        let state = |goal, identity: Option<PublicKey>| {
+            let plan = Plan { goal, identity: hex::encode([1u8; 32]), name: "PC 1".into() };
+            let look = Look { standing: Standing::NotHere, manages: false, list: None, pc: None, plan: Some(plan), waits_for_game: false };
+            let mut server = Server::read(&json!({"challenge": B64.encode([1u8; 32])})).unwrap();
+            server.reset = Some(Reset { due: 5, identity });
+            State { look: Some(look), server: Some(server), ..Default::default() }
+        };
+        assert!(state(Goal::Reset, Some([1; 32])).own_reset());
+        for other in [state(Goal::Reset, Some([2; 32])), state(Goal::Reset, None), state(Goal::Join, Some([1; 32]))] {
+            assert!(!other.own_reset());
+        }
+        let d = Devices::new(None);
+        *d.state() = state(Goal::Reset, Some([2; 32]));
+        let v = serde_json::to_value(d.view()).unwrap();
+        assert_eq!((&v["reset"], &v["resetHere"], &v["resetLost"]), (&json!(5), &json!(false), &json!(true)));
+        assert!(no_reset_waits(&d).is_ok(), "it can be asked for again");
+        *d.state() = state(Goal::Reset, Some([1; 32]));
+        assert!(no_reset_waits(&d).is_err());
+    }
+
+    #[test]
+    fn a_pc_counts_as_blocked_with_one_device() {
+        let (_, list) = two_pcs();
+        let ids = pcs(&list);
+        let one: Vec<DeviceId> = list.devices.iter().filter(|d| d.pc == ids[1]).map(|d| d.id).take(1).collect();
+        assert_eq!(shut(&list, &one), [ids[1]]);
+        assert!(shut(&list, &[[0xee; 16]]).is_empty() && shut(&list, &[]).is_empty());
     }
 
     #[test]
