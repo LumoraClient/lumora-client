@@ -5,15 +5,21 @@ import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /** The library without the library. A list has the real form with the name of an identity as its key, signed with 64 ones. */
 final class FakeStore implements DeviceStore {
     private static final class Entry {
         String identity;
         int number;
+        /** The known one while {@link #identity} waits for a decision. */
+        String known;
+        int knownNumber;
+        final Set<String> refused = new HashSet<>();
         boolean verified;
         boolean unaccepted;
         boolean wasVerified;
@@ -114,10 +120,20 @@ final class FakeStore implements DeviceStore {
             entries.put(uuid, e);
             return Check.FIRST;
         }
+        if (e.refused.contains(identity)) {
+            return Check.ROLLBACK;
+        }
+        if (e.unaccepted && identity.equals(e.known)) {
+            return number < e.knownNumber ? Check.ROLLBACK : Check.BACK;
+        }
         if (!e.identity.equals(identity)) {
+            if (!e.unaccepted) {
+                e.known = e.identity;
+                e.knownNumber = e.number;
+                e.wasVerified = e.verified;
+            }
             e.identity = identity;
             e.number = number;
-            e.wasVerified = e.verified;
             e.verified = false;
             e.unaccepted = true;
         }
@@ -132,7 +148,27 @@ final class FakeStore implements DeviceStore {
     @Override
     public void accept(String uuid) throws E2eeException {
         enter();
-        entries.get(uuid).unaccepted = false;
+        Entry e = entries.get(uuid);
+        if (e.unaccepted) {
+            e.refused.add(e.known);
+        }
+        e.unaccepted = false;
+        e.wasVerified = false;
+    }
+
+    @Override
+    public void keep(String uuid) throws E2eeException {
+        enter();
+        Entry e = entries.get(uuid);
+        if (!e.unaccepted) {
+            throw new E2eeException("invalid");
+        }
+        e.refused.add(e.identity);
+        e.identity = e.known;
+        e.number = e.knownNumber;
+        e.verified = e.wasVerified;
+        e.wasVerified = false;
+        e.unaccepted = false;
     }
 
     @Override

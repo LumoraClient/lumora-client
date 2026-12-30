@@ -84,6 +84,24 @@ class SocialClientStateTest {
         assertEquals(1, client.logins());
     }
 
+    /** The game has no identity to sign with: what the server offers for that is left alone. */
+    @Test
+    void theLoginSaysNothingAboutKeys() throws Exception {
+        List<String> sent = new ArrayList<>();
+        WebSocket ws = (WebSocket) Proxy.newProxyInstance(getClass().getClassLoader(), new Class<?>[]{WebSocket.class}, (proxy, m, args) -> {
+            if (m.getName().equals("sendText")) {
+                sent.add(args[0].toString());
+                return CompletableFuture.completedFuture(proxy);
+            }
+            return null;
+        });
+        var chain = SocialClient.class.getDeclaredField("sendChain");
+        chain.setAccessible(true);
+        chain.set(client, CompletableFuture.completedFuture(ws));
+        receive(Js.op("challenge").put("serverId", "0" + "a".repeat(39)).put("dev", true).put("e2ee", "A".repeat(43) + "=").json());
+        assertEquals(List.of("{\"op\":\"login\"}"), sent);
+    }
+
     @Test
     void anOldServerKnowsNothingOfPhaseTwo() throws Exception {
         receive(welcome().json());

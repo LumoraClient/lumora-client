@@ -339,7 +339,10 @@ Vorbereitung für verschlüsselten Chat; heute wird noch keine Nachricht verschl
 - Eine geänderte eigene Identität meldet das Spiel nur. Annehmen kann sie allein der Launcher.
 - `identity.get` fragt das Spiel, wenn man einen Freund öffnet, und nach der Anmeldung für Freunde mit verglichener Nummer. Eine veraltete
   Liste wird nach 2 s noch einmal gefragt, bevor gewarnt wird: Ein anderes Gerät kann schneller gewesen sein.
-- „Verglichen“ und „Annehmen“ fragen nach und gelten nur für die Nummer, die gerade auf dem Bildschirm steht.
+- „Verglichen“, „Annehmen“ und „Bei der bekannten bleiben“ fragen nach und gelten nur für die Nummer, die gerade geprüft wurde.
+- Zeigt der Server bei einem Freund wieder die bekannte Identität, während eine neue noch offen ist, entscheidet der Spieler. Empfohlen ist, bei
+  der bekannten zu bleiben („verglichen“ gilt dann weiter). Die Sicherheitsnummer steht so lange nicht da, denn sie gehört zur anderen.
+- Der Client antwortet auf `challenge` mit einem `login` ohne `e2eeSig`: Im Spiel gibt es keine Identität, die unterschreiben könnte.
 - Mods und Addons laufen im selben Prozess und könnten die Schlüssel dieses Geräts lesen. Der Identitätsschlüssel ist deshalb nie im Spiel.
 
 ## 6. Schlüssel und Geräte

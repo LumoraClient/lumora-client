@@ -7,7 +7,7 @@ package dev.lumora.social.e2ee;
  */
 final class Native {
     /** The {@link #abi} this class was written for. */
-    static final int ABI = 1;
+    static final int ABI = 2;
 
     // results of trustCheck
     static final int FIRST = 0;
@@ -18,6 +18,8 @@ final class Native {
     static final int CHANGED_VERIFIED = 4;
     /** Older than what is known, or another list with the same number: never used. */
     static final int ROLLBACK = 5;
+    /** The accepted identity again, after another one that nobody has accepted: still {@link #UNACCEPTED}. */
+    static final int BACK = 6;
 
     // trustState: nothing for a player never seen, else a 1 and these flags
     static final int VERIFIED = 1;
@@ -55,13 +57,19 @@ final class Native {
 
     /**
      * Checks a signed device list and remembers it, also the one of the own account. An identity that is new for a known
-     * player stays {@link #CHANGED} until {@link #trustAccept} or {@link #trustVerified}.
+     * player stays {@link #CHANGED} until {@link #trustAccept}, {@link #trustVerified} or {@link #trustKeep}.
      *
      * @param blocked device IDs one after the other
      */
     static native int trustCheck(long handle, byte[] uuid, byte[] list, byte[] sig, byte[] blocked) throws E2eeException;
 
     static native void trustAccept(long handle, byte[] uuid) throws E2eeException;
+
+    /**
+     * Stays with the accepted identity and refuses the new one for ever; what was compared stays compared. {@code invalid}
+     * if there is no new one, {@code not_trusted} for the own account, like {@link #trustAccept}.
+     */
+    static native void trustKeep(long handle, byte[] uuid) throws E2eeException;
 
     static native void trustVerified(long handle, byte[] uuid, boolean verified) throws E2eeException;
 

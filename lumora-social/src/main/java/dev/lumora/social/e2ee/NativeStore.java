@@ -97,6 +97,7 @@ final class NativeStore implements DeviceStore {
             case Native.NEW_DEVICES -> Check.NEW_DEVICES;
             case Native.CHANGED, Native.CHANGED_VERIFIED -> Check.CHANGED;
             case Native.ROLLBACK -> Check.ROLLBACK;
+            case Native.BACK -> Check.BACK;
             default -> throw new E2eeException("io"); // unknown is never good
         };
     }
@@ -104,6 +105,11 @@ final class NativeStore implements DeviceStore {
     @Override
     public void accept(String uuid) throws E2eeException {
         Native.trustAccept(open(), id(uuid));
+    }
+
+    @Override
+    public void keep(String uuid) throws E2eeException {
+        Native.trustKeep(open(), id(uuid));
     }
 
     @Override
