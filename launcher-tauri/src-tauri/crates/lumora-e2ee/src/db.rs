@@ -10,9 +10,6 @@ use zeroize::Zeroizing;
 
 use crate::{DbKey, Error, Result};
 
-/// `user_version` of the databases of this build. OpenMLS keeps the version of its own tables itself.
-pub(crate) const VERSION: i64 = 1;
-
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Access {
     /// One process, until it closes the database.
@@ -30,7 +27,7 @@ pub(crate) fn check_cipher() -> Result<()> {
 }
 
 /// Makes a database with everything in it, or none at all: the file gets its name when it is complete.
-pub(crate) fn create(path: &Path, key: &DbKey, fill: impl FnOnce(&mut Connection) -> Result<()>) -> Result<()> {
+pub(crate) fn create(path: &Path, key: &DbKey, version: i64, fill: impl FnOnce(&mut Connection) -> Result<()>) -> Result<()> {
     check_cipher()?;
     if path.try_exists()? {
         return Err(Error::Invalid);
@@ -45,7 +42,7 @@ pub(crate) fn create(path: &Path, key: &DbKey, fill: impl FnOnce(&mut Connection
     }
     let mut db = connect(&new, key, Access::Exclusive, true)?;
     fill(&mut db)?;
-    db.pragma_update(None, "user_version", VERSION)?;
+    db.pragma_update(None, "user_version", version)?;
     db.close().map_err(|_| Error::Io)?;
     std::fs::rename(&new, path)?;
     #[cfg(unix)]
@@ -55,14 +52,30 @@ pub(crate) fn create(path: &Path, key: &DbKey, fill: impl FnOnce(&mut Connection
     Ok(())
 }
 
-pub(crate) fn open(path: &Path, key: &DbKey, access: Access) -> Result<Connection> {
+/// `steps` has the SQL that leads from version 1 to 2, from 2 to 3 and so on up to the one of this build. OpenMLS keeps the
+/// version of its own tables itself.
+pub(crate) fn open(path: &Path, key: &DbKey, access: Access, steps: &[&str]) -> Result<Connection> {
     check_cipher()?;
-    let db = connect(path, key, access, false)?;
-    match db.query_row("PRAGMA user_version", [], |row| row.get::<_, i64>(0))? {
-        VERSION => Ok(db),
-        newer if newer > VERSION => Err(Error::Newer),
-        _ => Err(Error::Corrupt),
+    let mut db = connect(path, key, access, false)?;
+    let version = |db: &Connection| db.query_row("PRAGMA user_version", [], |row| row.get::<_, i64>(0));
+    let newest = steps.len() as i64 + 1;
+    let found = version(&db)?;
+    if found > newest {
+        return Err(Error::Newer);
     }
+    if found < 1 {
+        return Err(Error::Corrupt);
+    }
+    if found < newest {
+        let tx = begin(&mut db)?;
+        // another process may have been faster
+        for step in &steps[version(&tx)? as usize - 1..] {
+            tx.execute_batch(step)?;
+        }
+        tx.pragma_update(None, "user_version", newest)?;
+        tx.commit()?;
+    }
+    Ok(db)
 }
 
 /// Writes at once: a transaction that began reading could fail later, when another process writes.

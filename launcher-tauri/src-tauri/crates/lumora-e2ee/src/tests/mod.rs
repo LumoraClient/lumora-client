@@ -1,5 +1,8 @@
 mod cases;
 #[cfg(feature = "cipher")]
+mod chat;
+mod content;
+#[cfg(feature = "cipher")]
 mod crash;
 #[cfg(feature = "cipher")]
 mod leftovers;

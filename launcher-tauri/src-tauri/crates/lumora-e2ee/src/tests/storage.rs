@@ -4,6 +4,7 @@ use rusqlite::Connection;
 
 use super::*;
 use crate::db::{self, Access};
+use crate::store::STEPS;
 use crate::wire::now_ms;
 
 const DAY: u64 = 24 * 60 * 60 * 1000;
@@ -28,7 +29,7 @@ pub fn dump(db: &Connection) -> Result<Vec<String>> {
 }
 
 pub fn open(path: &Path) -> Result<Connection> {
-    db::open(path, &db_key(), Access::Exclusive)
+    db::open(path, &db_key(), Access::Exclusive, &STEPS)
 }
 
 #[test]
@@ -169,7 +170,7 @@ fn wrong_files_and_keys() {
 #[test]
 fn databases_of_a_newer_build_stay_closed() {
     let dir = tempfile::tempdir().unwrap();
-    for (version, error) in [(db::VERSION + 1, Error::Newer), (0, Error::Corrupt)] {
+    for (version, error) in [(STEPS.len() as i64 + 2, Error::Newer), (0, Error::Corrupt)] {
         let (path, trust) = (dir.path().join(format!("{version}.db")), dir.path().join(format!("trust{version}.db")));
         drop(Store::create(&path, &db_key(), &ALICE).unwrap());
         drop(Trust::create(&trust, &db_key(), &ALICE).unwrap());

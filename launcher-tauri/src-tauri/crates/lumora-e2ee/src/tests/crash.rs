@@ -24,6 +24,7 @@ const KILL_AT: &str = "LUMORA_E2EE_TEST_KILL_AT";
 const TORN: &str = "LUMORA_E2EE_TEST_TORN";
 
 const STORE: [&str; 4] = ["create", "packages", "last resort", "expire"];
+const CHAT: [&str; 7] = ["chat write", "chat seal", "chat receive", "chat sent", "chat commit", "chat committed", "chat refused"];
 const TRUST: [&str; 7] =
     ["trust create", "trust first", "trust change", "trust accept", "trust keep", "trust verify", "trust restore"];
 
@@ -38,6 +39,18 @@ fn operation(name: &str, dir: &Path) -> Result<()> {
         "last resort" => drop(open_store()?.last_resort()?),
         // prepared: all of them were already expired 31 days before
         "expire" => drop(open_store()?.drop_expired(now_ms() + 71 * 24 * 60 * 60 * 1000)?),
+        "chat write" => drop(open_store()?.write(&BOB, words())?),
+        "chat seal" => drop(with_lists(dir, |lists| open_store()?.seal(&BOB, lists))?),
+        "chat receive" | "chat sent" | "chat commit" | "chat committed" => {
+            let (kind, id) = (if name.contains("commit") { EntryKind::Commit } else { EntryKind::Message }, read_id(dir));
+            let data = std::fs::read(dir.join("entry.bin")).ok();
+            let entry = Entry { n: 100, partner: BOB, group: group(&open(&store)?), kind, id, at: 5, data };
+            let out = with_lists(dir, |lists| open_store()?.receive(&[entry], &|account| {
+                Some(if *account == ALICE { lists.mine } else { lists.partner }.clone())
+            }))?;
+            assert!(out.ack == 100 && out.lost.is_empty() && out.unknown.is_empty());
+        }
+        "chat refused" => open_store()?.refused(&BOB, &read_id(dir))?,
         "trust create" => drop(Trust::create(&dir.join("new.db"), &db_key(), &ALICE)?),
         "trust first" => drop(open_trust()?.check(&[3; 16], &data([3; 16], &identity(3), 1, 1, &[3]))?),
         "trust change" => drop(open_trust()?.check(&BOB, &data(BOB, &identity(4), 2, 1, &[4]))?),
@@ -62,11 +75,104 @@ fn operation(name: &str, dir: &Path) -> Result<()> {
     Ok(())
 }
 
+fn words() -> Content {
+    Content::Text { text: "Hallo".into(), quote: None, forwarded: false }
+}
+
+fn read_id(dir: &Path) -> MessageId {
+    std::fs::read(dir.join("id.bin")).unwrap().try_into().unwrap()
+}
+
+fn group(db: &rusqlite::Connection) -> GroupId {
+    db.query_row("SELECT group_id FROM lumora_chats", [], |row| row.get(0)).unwrap()
+}
+
+/// The device lists of ALICE and BOB, whose stores are in this folder.
+fn with_lists<T>(dir: &Path, run: impl FnOnce(Lists) -> T) -> T {
+    let list = |account: Account| {
+        let key = std::fs::read(dir.join(format!("{:x}.key", account[0]))).unwrap().try_into().unwrap();
+        DeviceList::first(account, 1, identity(1).public(), 1, vec![Device::new([1; 16], DeviceKind::Game, key, 1)]).unwrap()
+    };
+    run(Lists { mine: &list(ALICE), partner: &list(BOB) })
+}
+
+/// A chat of ALICE with BOB in the middle of what the operation is about.
+fn prepare_chat(name: &str, dir: &Path, alice: &mut Store) {
+    let mut bob = Store::create(&dir.join("bob.db"), &db_key(), &BOB).unwrap();
+    for store in [&*alice, &bob] {
+        std::fs::write(dir.join(format!("{:x}.key", store.device().account[0])), store.device().public).unwrap();
+    }
+    let ids = [alice.device().id, bob.device().id];
+    with_lists(dir, |lists| {
+        let both = |account: &Account| Some(if *account == ALICE { lists.mine } else { lists.partner }.clone());
+        let turned = Lists { mine: lists.partner, partner: lists.mine };
+        let missing = ServerGroup { missing: vec![ids[1]], ..ServerGroup::default() };
+        let package = bob.key_packages(1).unwrap();
+        let new = alice.chat_change(&BOB, lists, &missing, &package).unwrap().unwrap();
+        let entry = |partner, kind, id, n, data| Entry { n, partner, group: new.group, kind, id, at: 1, data };
+        alice.receive(&[entry(BOB, EntryKind::Welcome, new.id, 1, None)], &both).unwrap();
+        bob.receive(&[entry(ALICE, EntryKind::Welcome, new.id, 1, new.welcome.clone())], &both).unwrap();
+        // a reason for a commit: the server lost the own device, or so it says
+        let renew = |path: &Path| open(path).unwrap().execute("UPDATE lumora_chats SET sent = 100", []).unwrap();
+        let server = ServerGroup { group: Some(new.group), epoch: 1, members: ids.to_vec(), missing: vec![] };
+        let keep = |id: MessageId, data: Option<Vec<u8>>| {
+            std::fs::write(dir.join("id.bin"), id).unwrap();
+            if let Some(data) = data {
+                std::fs::write(dir.join("entry.bin"), data).unwrap();
+            }
+        };
+        match name {
+            "chat seal" => drop(alice.write(&BOB, words()).unwrap()),
+            "chat sent" => {
+                keep(alice.write(&BOB, words()).unwrap(), None);
+                alice.seal(&BOB, lists).unwrap().unwrap();
+            }
+            "chat receive" => {
+                bob.write(&ALICE, words()).unwrap();
+                let sealed = bob.seal(&ALICE, turned).unwrap().unwrap();
+                keep(sealed.id, Some(sealed.data));
+            }
+            "chat commit" => {
+                drop(bob);
+                renew(&dir.join("bob.db"));
+                let mut bob = Store::open(&dir.join("bob.db"), &db_key(), &BOB).unwrap();
+                let change = bob.chat_change(&ALICE, turned, &server, &[]).unwrap().unwrap();
+                keep(change.id, change.commit);
+            }
+            _ => {}
+        }
+    });
+}
+
+/// These need an own commit that waits for its answer.
+fn prepare_commit(dir: &Path) {
+    let path = dir.join("store.db");
+    let group = {
+        let db = open(&path).unwrap();
+        db.execute("UPDATE lumora_chats SET sent = 100", []).unwrap();
+        group(&db)
+    };
+    let mut alice = Store::open(&path, &db_key(), &ALICE).unwrap();
+    with_lists(dir, |lists| {
+        let members = vec![lists.mine.devices[0].id, lists.partner.devices[0].id];
+        let server = ServerGroup { group: Some(group), epoch: 1, members, missing: vec![] };
+        let change = alice.chat_change(&BOB, lists, &server, &[]).unwrap().unwrap();
+        std::fs::write(dir.join("id.bin"), change.id).unwrap();
+    });
+}
+
 fn prepare(name: &str, dir: &Path) {
     let mut store = Store::create(&dir.join("store.db"), &db_key(), &ALICE).unwrap();
     store.key_packages(3).unwrap();
     if name == "expire" {
         assert_eq!(store.drop_expired(now_ms() + 40 * 24 * 60 * 60 * 1000), Ok(0));
+    }
+    if name.starts_with("chat") {
+        prepare_chat(name, dir, &mut store);
+    }
+    drop(store);
+    if matches!(name, "chat committed" | "chat refused") {
+        prepare_commit(dir);
     }
     let mut trust = Trust::create(&dir.join("trust.db"), &db_key(), &ALICE).unwrap();
     trust.check(&ALICE, &data(ALICE, &identity(1), 1, 1, &[1])).unwrap();
@@ -103,6 +209,24 @@ fn state(dir: &Path) -> String {
             0
         };
         out += &format!("{} packages, {last} for emergencies; ", count("lumora_packages"));
+        if count("lumora_device") == 1 {
+            // what a chat looks like and whether its group belongs to it, without anything random
+            for sql in [
+                "SELECT count(*) || ' messages ' || coalesce(sum(state * 100 + (n >= 1 << 60)), 0) FROM lumora_messages",
+                "SELECT count(*) || ' waiting ' || count(data) FROM lumora_outbox",
+                "SELECT count(*) || ' chats ' || count(group_id) || count(next_id) || count(pending) || coalesce(sum(sent), 0) FROM lumora_chats",
+                "SELECT 'up to ' || last FROM lumora_sync",
+            ] {
+                out += &format!("{}; ", db.query_row(sql, [], |row| row.get::<_, String>(0)).unwrap());
+            }
+            let groups = "SELECT count(DISTINCT group_id) FROM openmls_group_data";
+            assert_eq!(db.query_row(groups, [], |row| row.get::<_, i64>(0)).unwrap() as usize, count("lumora_chats"));
+            let epoch = "SELECT hex(group_data) FROM openmls_group_data WHERE data_type = 'context'";
+            if let Ok(context) = db.query_row(epoch, [], |row| row.get::<_, String>(0)) {
+                let old = context.contains(&hex::encode_upper(b"\"epoch\":1,"));
+                out += &format!("first epoch {old}; ");
+            }
+        }
     }
     let trust = Trust::open(&dir.join("trust.db"), &db_key(), &ALICE).unwrap();
     for account in [ALICE, BOB, [3; 16]] {
@@ -181,6 +305,11 @@ fn everywhere(name: &str) {
 #[test]
 fn stores_survive_the_end_of_the_process() {
     STORE.into_iter().for_each(everywhere);
+}
+
+#[test]
+fn chats_survive_the_end_of_the_process() {
+    CHAT.into_iter().for_each(everywhere);
 }
 
 #[test]

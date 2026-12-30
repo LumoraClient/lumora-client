@@ -28,6 +28,11 @@ pub(crate) fn credential(account: &Account, device: &DeviceId) -> Vec<u8> {
 /// Checks a KeyPackage from the server: form, both signatures, suite, lifetime, and that its key is the one of a device
 /// in this list. The list has to come from [`Trust`](crate::Trust); `blocked` devices count as not there.
 pub fn verify_key_package(bytes: &[u8], list: &DeviceList, blocked: &[DeviceId]) -> Result<KeyPackageInfo> {
+    Ok(key_package(bytes, list, blocked)?.1)
+}
+
+/// The same with the package itself, to put it into a group.
+pub(crate) fn key_package(bytes: &[u8], list: &DeviceList, blocked: &[DeviceId]) -> Result<(KeyPackage, KeyPackageInfo)> {
     // before parsing: nothing deep or long ever reaches the parser
     if bytes.len() > MAX_KEY_PACKAGE {
         return Err(Error::Invalid);
@@ -47,5 +52,7 @@ pub fn verify_key_package(bytes: &[u8], list: &DeviceList, blocked: &[DeviceId])
     {
         return Err(Error::Invalid);
     }
-    Ok(KeyPackageInfo { device: device.clone(), last_resort: package.last_resort(), expires: lifetime.not_after().saturating_mul(1000) })
+    let expires = lifetime.not_after().saturating_mul(1000);
+    let info = KeyPackageInfo { device: device.clone(), last_resort: package.last_resort(), expires };
+    Ok((package, info))
 }

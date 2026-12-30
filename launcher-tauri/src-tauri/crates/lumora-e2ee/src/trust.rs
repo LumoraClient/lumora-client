@@ -96,7 +96,7 @@ impl Row {
 
 impl Trust {
     pub fn create(path: &Path, key: &DbKey, account: &Account) -> Result<Self> {
-        db::create(path, key, |db| {
+        db::create(path, key, 1, |db| {
             let tx = db::begin(db)?;
             tx.execute_batch(TABLES)?;
             tx.execute("INSERT INTO trust_owner (id, account) VALUES (1, ?1)", [account.as_slice()])?;
@@ -107,7 +107,7 @@ impl Trust {
 
     /// Never makes a missing file: that would silently forget everyone.
     pub fn open(path: &Path, key: &DbKey, account: &Account) -> Result<Self> {
-        let db = db::open(path, key, Access::Shared)?;
+        let db = db::open(path, key, Access::Shared, &[])?;
         let owner: Vec<u8> = db.query_row("SELECT account FROM trust_owner WHERE id = 1", [], |row| row.get(0))?;
         if owner != account { Err(Error::Invalid) } else { Ok(Self { db, account: *account }) }
     }

@@ -10,12 +10,13 @@ use rusqlite::types::Value;
 use rusqlite::Connection;
 use serde_json::Value as Json;
 
+use super::chat::World;
 use super::storage::open;
 use super::{db_key, ALICE, BOB};
 use crate::package::{credential, SUITE};
 use crate::store::{capabilities, signer, Provider};
 use crate::wire::now_ms;
-use crate::{db, DeviceInfo, Store};
+use crate::{db, Content, DeviceInfo, Store};
 
 /// Every private key in the tables, in the form OpenMLS writes it: `1,2,3…`
 fn private_keys(db: &Connection) -> BTreeSet<String> {
@@ -102,7 +103,7 @@ fn member(path: &Path, account: &crate::Account) -> (DeviceInfo, Vec<u8>) {
     (store.device().clone(), store.key_packages(1).unwrap().remove(0))
 }
 
-/// Groups come in phase 4, but the promise behind them depends on OpenMLS: what a commit replaces is deleted. The same
+/// The promise behind the groups depends on OpenMLS: what a commit replaces is deleted. The same
 /// for the package that was used to join.
 #[test]
 fn old_keys_of_a_group_leave_nothing() {
@@ -180,4 +181,67 @@ fn old_keys_of_a_group_leave_nothing() {
     assert_eq!(left, 0);
     drop(db);
     assert_eq!(Store::open(&bob_path, &db_key(), &BOB).unwrap().package_count(), Ok(0));
+}
+
+/// Everything of 16 or 32 bytes that OpenMLS keeps about the secrets of the epoch a group is in.
+fn epoch_secrets(db: &Connection) -> BTreeSet<String> {
+    fn collect(json: &Json, out: &mut BTreeSet<String>) {
+        match json {
+            Json::Object(fields) => fields.values().for_each(|value| collect(value, out)),
+            Json::Array(items) if matches!(items.len(), 16 | 32) && items.iter().all(Json::is_u64) => {
+                out.insert(items.iter().map(Json::to_string).collect::<Vec<_>>().join(","));
+            }
+            Json::Array(items) => items.iter().for_each(|item| collect(item, out)),
+            _ => {}
+        }
+    }
+    let mut out = BTreeSet::new();
+    let sql = "SELECT group_data FROM openmls_group_data WHERE data_type IN ('message_secrets', 'group_epoch_secrets', 'resumption_psk_store')";
+    let mut rows = db.prepare(sql).unwrap();
+    for bytes in rows.query_map([], |row| row.get::<_, Vec<u8>>(0)).unwrap() {
+        collect(&serde_json::from_slice(&bytes.unwrap()).unwrap(), &mut out);
+    }
+    out
+}
+
+fn with_db<T>(world: &mut World, i: usize, run: impl FnOnce(&mut Connection) -> T) -> T {
+    world.machines[i].store = None;
+    let out = run(&mut open(&world.machines[i].path).unwrap());
+    world.reopen(i);
+    out
+}
+
+/// Whoever gets the database of today cannot read what was sent before: neither the keys of old messages nor the secrets of
+/// old epochs are there any more. The same for texts the player deleted.
+#[test]
+fn old_secrets_of_a_chat_leave_nothing() {
+    let mut world = World::new(&[ALICE, BOB]);
+    let secret = world.say(0, "ein sehr geheimer Text");
+    let mut before = [BTreeSet::new(), BTreeSet::new()];
+    for round in 0..3 {
+        // a key of every message, then new ones for the whole group
+        world.say(round % 2, "Hallo");
+        if round > 0 {
+            world.add([ALICE, BOB][round % 2]);
+            world.say(1 - round % 2, "ein neues Gerät");
+        }
+        for (i, before) in before.iter_mut().enumerate() {
+            let now = with_db(&mut world, i, |db| {
+                let now = epoch_secrets(db);
+                assert!(now.len() > 5, "the search does not find anything");
+                let gone: BTreeSet<String> = before.difference(&now).cloned().collect();
+                assert!(round == 0 || !gone.is_empty(), "nothing has changed");
+                assert_gone(db, &gone);
+                now
+            });
+            before.extend(now);
+        }
+    }
+    let there = |world: &mut World, i: usize| {
+        with_db(world, i, |db| db.serialize("main").unwrap().windows(14).any(|part| part == b"sehr geheimer "))
+    };
+    assert!(there(&mut world, 0) && there(&mut world, 1));
+    world.write(0, Content::Delete { target: secret });
+    world.flush(0);
+    assert!(!there(&mut world, 0) && !there(&mut world, 1));
 }

@@ -1,0 +1,443 @@
+//! The messages on this device: what was written and received, and what still has to be sent. Everything here works inside
+//! the transaction of the caller.
+
+use rusqlite::{Connection, OptionalExtension, Row};
+use serde::{Serialize, Serializer};
+
+use crate::content::{Content, MessageId, REACTIONS};
+use crate::{Account, Error, Result};
+
+/// Messages on one page.
+pub const MAX_PAGE: usize = 100;
+pub const MAX_PINS: i64 = 20;
+/// What waits for the player to accept new keys; beyond that the oldest go.
+const MAX_HELD: i64 = 500;
+/// Messages that are not sent yet come after all others. Numbers of the server are smaller.
+pub(crate) const WAITING: i64 = 1 << 60;
+
+pub(crate) const TABLES: &str = "
+CREATE TABLE lumora_chats (
+    partner BLOB PRIMARY KEY,
+    group_id BLOB,
+    -- a new group that the server has not accepted yet
+    next_id BLOB,
+    -- the commit or the new group that waits for the server
+    pending BLOB,
+    -- messages of this device since it has new keys, and when that was
+    sent INTEGER NOT NULL DEFAULT 0,
+    renewed INTEGER NOT NULL DEFAULT 0,
+    -- how far this player has read, how far the partner was told so, and how far the partner has read
+    read_to INTEGER NOT NULL DEFAULT 0,
+    told_to INTEGER NOT NULL DEFAULT 0,
+    seen_to INTEGER NOT NULL DEFAULT 0
+) WITHOUT ROWID;
+CREATE TABLE lumora_messages (
+    -- the number the server gave it, so the order is the same on every device
+    n INTEGER PRIMARY KEY,
+    partner BLOB NOT NULL,
+    id BLOB NOT NULL,
+    mine INTEGER NOT NULL,
+    at INTEGER NOT NULL,
+    kind INTEGER NOT NULL,
+    state INTEGER NOT NULL,
+    text TEXT,
+    search TEXT,
+    quote BLOB,
+    forwarded INTEGER NOT NULL DEFAULT 0,
+    edited INTEGER NOT NULL DEFAULT 0,
+    pinned INTEGER,
+    UNIQUE (partner, id)
+);
+CREATE INDEX lumora_messages_order ON lumora_messages (partner, n);
+CREATE INDEX lumora_messages_pinned ON lumora_messages (partner, pinned) WHERE pinned IS NOT NULL;
+CREATE TABLE lumora_reactions (
+    partner BLOB NOT NULL,
+    id BLOB NOT NULL,
+    mine INTEGER NOT NULL,
+    code INTEGER NOT NULL,
+    PRIMARY KEY (partner, id, mine)
+) WITHOUT ROWID;
+CREATE TABLE lumora_outbox (
+    n INTEGER PRIMARY KEY AUTOINCREMENT,
+    partner BLOB NOT NULL,
+    id BLOB NOT NULL UNIQUE,
+    receipt INTEGER NOT NULL,
+    content BLOB NOT NULL,
+    -- how it was encrypted last
+    group_id BLOB,
+    epoch INTEGER,
+    data BLOB
+);
+CREATE INDEX lumora_outbox_order ON lumora_outbox (partner, n);
+-- from devices that are in no accepted list; shown once they are
+CREATE TABLE lumora_held (
+    n INTEGER PRIMARY KEY,
+    partner BLOB NOT NULL,
+    account BLOB NOT NULL,
+    public_key BLOB NOT NULL,
+    at INTEGER NOT NULL,
+    content BLOB NOT NULL
+);
+CREATE INDEX lumora_held_order ON lumora_held (partner, n);
+CREATE TABLE lumora_sync (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    -- the last entry of the server that was dealt with
+    last INTEGER NOT NULL
+);
+INSERT INTO lumora_sync (id, last) VALUES (1, 0);";
+
+#[derive(Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Kind {
+    Text,
+    Newer,
+    Unreadable,
+    Deleted,
+}
+
+const KINDS: [Kind; 4] = [Kind::Text, Kind::Newer, Kind::Unreadable, Kind::Deleted];
+
+#[derive(Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Delivery {
+    Waiting,
+    Sent,
+    Failed,
+}
+
+const DELIVERIES: [Delivery; 3] = [Delivery::Waiting, Delivery::Sent, Delivery::Failed];
+
+fn hex<S: Serializer>(bytes: &[u8; 16], out: S) -> std::result::Result<S::Ok, S::Error> {
+    out.collect_str(&Hex(bytes))
+}
+
+struct Hex<'a>(&'a [u8; 16]);
+
+impl std::fmt::Display for Hex<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        self.0.iter().try_for_each(|byte| write!(f, "{byte:02x}"))
+    }
+}
+
+/// A message as the player sees it. No `Debug`: it must not get into a log.
+#[derive(Clone, PartialEq, Eq, Serialize)]
+pub struct Message {
+    /// Its place in the order, to ask for older ones.
+    pub n: i64,
+    #[serde(serialize_with = "hex")]
+    pub id: MessageId,
+    /// The other player of the chat.
+    #[serde(serialize_with = "hex")]
+    pub uuid: Account,
+    pub mine: bool,
+    /// Milliseconds since 1970, by the clock of the server
+    pub at: i64,
+    pub kind: Kind,
+    pub state: Delivery,
+    /// The partner has read it.
+    pub read: bool,
+    pub text: Option<String>,
+    pub quote: Option<Quote>,
+    pub forwarded: bool,
+    pub edited: bool,
+    pub pinned: bool,
+    /// Reaction of this player and of the partner, 0 for none
+    pub reactions: [u8; 2],
+}
+
+#[derive(Clone, PartialEq, Eq, Serialize)]
+pub struct Quote {
+    #[serde(serialize_with = "hex")]
+    pub id: MessageId,
+    pub mine: bool,
+    /// The beginning; none if the message is deleted or not on this device.
+    pub text: Option<String>,
+}
+
+#[derive(Clone, PartialEq, Eq, Serialize)]
+pub struct ChatInfo {
+    #[serde(serialize_with = "hex")]
+    pub uuid: Account,
+    pub last: Option<Message>,
+    pub unread: i64,
+    /// Messages of devices this player has not accepted.
+    pub held: i64,
+}
+
+pub(crate) struct Author {
+    pub mine: bool,
+}
+
+/// The row of a chat has to be there before anything else.
+pub(crate) fn chat(db: &Connection, partner: &Account) -> Result<()> {
+    db.execute("INSERT INTO lumora_chats (partner) VALUES (?1) ON CONFLICT DO NOTHING", [partner.as_slice()])?;
+    Ok(())
+}
+
+/// Something that was written here or received. What refers to a message that is not here is passed over.
+pub(crate) fn apply(
+    db: &Connection,
+    partner: &Account,
+    author: Author,
+    n: i64,
+    at: i64,
+    id: &MessageId,
+    content: &Content,
+    state: Delivery,
+) -> Result<()> {
+    let (partner_key, mine) = (partner.as_slice(), author.mine);
+    match content {
+        Content::Text { text, quote, forwarded } => {
+            db.execute(
+                "INSERT INTO lumora_messages (n, partner, id, mine, at, kind, state, text, search, quote, forwarded)
+                 VALUES (?1, ?2, ?3, ?4, ?5, 0, ?6, ?7, ?8, ?9, ?10) ON CONFLICT DO NOTHING",
+                (n, partner_key, id.as_slice(), mine, at, state as i64, text, text.to_lowercase(), quote.as_ref().map(|q| q.as_slice()), forwarded),
+            )?;
+            // whoever answers has read what came before, also on another device
+            if mine && state == Delivery::Sent {
+                db.execute("UPDATE lumora_chats SET read_to = max(read_to, ?2) WHERE partner = ?1", (partner_key, n))?;
+            }
+        }
+        Content::Edit { target, text } => {
+            db.execute(
+                "UPDATE lumora_messages SET text = ?4, search = ?5, edited = 1 WHERE partner = ?1 AND id = ?2 AND mine = ?3 AND kind = 0",
+                (partner_key, target.as_slice(), mine, text, text.to_lowercase()),
+            )?;
+        }
+        Content::Delete { target } => {
+            let deleted = db.execute(
+                "UPDATE lumora_messages SET kind = 3, text = NULL, search = NULL, quote = NULL, pinned = NULL, edited = 0, forwarded = 0
+                 WHERE partner = ?1 AND id = ?2 AND mine = ?3 AND kind IN (0, 1)",
+                (partner_key, target.as_slice(), mine),
+            )?;
+            if deleted > 0 {
+                db.execute("DELETE FROM lumora_reactions WHERE partner = ?1 AND id = ?2", (partner_key, target.as_slice()))?;
+            }
+        }
+        Content::Reaction { target, code: 0 } => {
+            db.execute("DELETE FROM lumora_reactions WHERE partner = ?1 AND id = ?2 AND mine = ?3", (partner_key, target.as_slice(), mine))?;
+        }
+        Content::Reaction { target, code } => {
+            db.execute(
+                "INSERT INTO lumora_reactions (partner, id, mine, code)
+                 SELECT partner, id, ?3, ?4 FROM lumora_messages WHERE partner = ?1 AND id = ?2 AND kind = 0
+                 ON CONFLICT (partner, id, mine) DO UPDATE SET code = excluded.code",
+                (partner_key, target.as_slice(), mine, code),
+            )?;
+        }
+        Content::Pin { target, on: true } => {
+            db.execute(
+                "UPDATE lumora_messages SET pinned = ?3 WHERE partner = ?1 AND id = ?2 AND kind = 0 AND pinned IS NULL
+                 AND (SELECT count(*) FROM lumora_messages WHERE partner = ?1 AND pinned IS NOT NULL) < ?4",
+                (partner_key, target.as_slice(), n, MAX_PINS),
+            )?;
+        }
+        Content::Pin { target, on: false } => {
+            db.execute("UPDATE lumora_messages SET pinned = NULL WHERE partner = ?1 AND id = ?2", (partner_key, target.as_slice()))?;
+        }
+        Content::Read { target } => {
+            // of the partner: own messages. From another device of this player: those of the partner
+            let column = if mine { "read_to" } else { "seen_to" };
+            db.execute(
+                &format!(
+                    "UPDATE lumora_chats SET {column} = max({column}, coalesce(
+                         (SELECT n FROM lumora_messages WHERE partner = ?1 AND id = ?2 AND mine = ?3 AND n < ?4), 0)) WHERE partner = ?1"
+                ),
+                (partner_key, target.as_slice(), !mine, WAITING),
+            )?;
+        }
+    }
+    Ok(())
+}
+
+/// A place in the history for something that cannot be shown; several in a row are one.
+pub(crate) fn note(db: &Connection, partner: &Account, n: i64, at: i64, id: &MessageId, mine: bool, kind: Kind) -> Result<()> {
+    let last: Option<i64> = db
+        .query_row(
+            "SELECT kind FROM lumora_messages WHERE partner = ?1 AND n < ?2 ORDER BY n DESC LIMIT 1",
+            (partner.as_slice(), WAITING),
+            |row| row.get(0),
+        )
+        .optional()?;
+    if last != Some(kind as i64) {
+        db.execute(
+            "INSERT INTO lumora_messages (n, partner, id, mine, at, kind, state) VALUES (?1, ?2, ?3, ?4, ?5, ?6, 1) ON CONFLICT DO NOTHING",
+            (n, partner.as_slice(), id.as_slice(), mine, at, kind as i64),
+        )?;
+    }
+    Ok(())
+}
+
+pub(crate) struct Held {
+    pub n: i64,
+    pub partner: Account,
+    pub account: Account,
+    pub key: Vec<u8>,
+    pub at: i64,
+    pub content: Vec<u8>,
+}
+
+pub(crate) fn hold(db: &Connection, held: &Held) -> Result<()> {
+    db.execute(
+        "INSERT INTO lumora_held (n, partner, account, public_key, at, content) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+        (held.n, held.partner.as_slice(), held.account.as_slice(), &held.key, held.at, &held.content),
+    )?;
+    db.execute(
+        "DELETE FROM lumora_held WHERE partner = ?1 AND n <= (SELECT n FROM lumora_held WHERE partner = ?1 ORDER BY n DESC LIMIT 1 OFFSET ?2)",
+        (held.partner.as_slice(), MAX_HELD),
+    )?;
+    Ok(())
+}
+
+pub(crate) fn held(db: &Connection) -> Result<Vec<Held>> {
+    Ok(db
+        .prepare("SELECT n, partner, account, public_key, at, content FROM lumora_held ORDER BY n")?
+        .query_map([], |row| {
+            Ok(Held { n: row.get(0)?, partner: row.get(1)?, account: row.get(2)?, key: row.get(3)?, at: row.get(4)?, content: row.get(5)? })
+        })?
+        .collect::<rusqlite::Result<_>>()?)
+}
+
+pub(crate) fn release(db: &Connection, n: i64) -> Result<()> {
+    db.execute("DELETE FROM lumora_held WHERE n = ?1", [n])?;
+    Ok(())
+}
+
+/// Checks that a message is there and that the player may do this with it, before anything goes out.
+pub(crate) fn check_target(db: &Connection, partner: &Account, content: &Content) -> Result<()> {
+    let (target, own) = match content {
+        Content::Text { quote: None, .. } => return Ok(()),
+        Content::Text { quote: Some(target), .. } | Content::Reaction { target, .. } | Content::Pin { target, .. } => (target, false),
+        Content::Edit { target, .. } | Content::Delete { target } => (target, true),
+        Content::Read { .. } => return Err(Error::Invalid),
+    };
+    let (mine, kind, sent): (bool, i64, bool) = db
+        .query_row(
+            "SELECT mine, kind, state = 1 FROM lumora_messages WHERE partner = ?1 AND id = ?2",
+            (partner.as_slice(), target.as_slice()),
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+        )
+        .optional()?
+        .ok_or(Error::Invalid)?;
+    if !sent || own && !mine || kind != Kind::Text as i64 {
+        return Err(Error::Invalid);
+    }
+    if matches!(content, Content::Pin { on: true, .. }) && pins(db, partner)?.len() as i64 >= MAX_PINS {
+        return Err(Error::Invalid);
+    }
+    Ok(())
+}
+
+const SELECT: &str = "SELECT m.n, m.id, m.partner, m.mine, m.at, m.kind, m.state, m.text, m.forwarded, m.edited, m.pinned IS NOT NULL,
+    m.mine AND m.state = 1 AND m.n <= c.seen_to,
+    coalesce((SELECT code FROM lumora_reactions r WHERE r.partner = m.partner AND r.id = m.id AND r.mine = 1), 0),
+    coalesce((SELECT code FROM lumora_reactions r WHERE r.partner = m.partner AND r.id = m.id AND r.mine = 0), 0),
+    m.quote, coalesce(q.mine, 0), substr(q.text, 1, 160)
+    FROM lumora_messages m JOIN lumora_chats c ON c.partner = m.partner
+    LEFT JOIN lumora_messages q ON q.partner = m.partner AND q.id = m.quote ";
+
+fn message(row: &Row) -> rusqlite::Result<Message> {
+    let pick = |i: usize, max: usize| -> rusqlite::Result<usize> {
+        let value: i64 = row.get(i)?;
+        usize::try_from(value).ok().filter(|v| *v < max).ok_or(rusqlite::Error::IntegralValueOutOfRange(i, value))
+    };
+    let quote: Option<MessageId> = row.get(14)?;
+    Ok(Message {
+        n: row.get(0)?,
+        id: row.get(1)?,
+        uuid: row.get(2)?,
+        mine: row.get(3)?,
+        at: row.get(4)?,
+        kind: KINDS[pick(5, KINDS.len())?],
+        state: DELIVERIES[pick(6, DELIVERIES.len())?],
+        text: row.get(7)?,
+        forwarded: row.get(8)?,
+        edited: row.get(9)?,
+        pinned: row.get(10)?,
+        read: row.get(11)?,
+        reactions: [pick(12, usize::from(REACTIONS) + 1)? as u8, pick(13, usize::from(REACTIONS) + 1)? as u8],
+        quote: match quote {
+            None => None,
+            Some(id) => Some(Quote { id, mine: row.get(15)?, text: row.get(16)? }),
+        },
+    })
+}
+
+fn messages(db: &Connection, rest: &str, args: impl rusqlite::Params) -> Result<Vec<Message>> {
+    Ok(db.prepare_cached(&format!("{SELECT}{rest}"))?.query_map(args, message)?.collect::<rusqlite::Result<_>>()?)
+}
+
+/// The newest ones before `before`, the oldest of them first.
+pub(crate) fn page(db: &Connection, partner: &Account, before: i64, max: usize) -> Result<Vec<Message>> {
+    let mut page = messages(
+        db,
+        "WHERE m.partner = ?1 AND m.n < ?2 ORDER BY m.n DESC LIMIT ?3",
+        (partner.as_slice(), before, max.min(MAX_PAGE) as i64),
+    )?;
+    page.reverse();
+    Ok(page)
+}
+
+pub(crate) fn one(db: &Connection, partner: &Account, id: &MessageId) -> Result<Option<Message>> {
+    Ok(messages(db, "WHERE m.partner = ?1 AND m.id = ?2", (partner.as_slice(), id.as_slice()))?.pop())
+}
+
+/// The last pinned first.
+pub(crate) fn pins(db: &Connection, partner: &Account) -> Result<Vec<Message>> {
+    messages(db, "WHERE m.partner = ?1 AND m.pinned IS NOT NULL ORDER BY m.pinned DESC", [partner.as_slice()])
+}
+
+/// The newest first; in all chats without `partner`.
+pub(crate) fn search(db: &Connection, partner: Option<&Account>, text: &str, before: i64, max: usize) -> Result<Vec<Message>> {
+    let text = text.trim().to_lowercase();
+    if text.is_empty() {
+        return Ok(vec![]);
+    }
+    messages(
+        db,
+        "WHERE (?1 IS NULL OR m.partner = ?1) AND m.kind = 0 AND m.n < ?2 AND instr(m.search, ?3) > 0 ORDER BY m.n DESC LIMIT ?4",
+        (partner.map(|p| p.as_slice()), before, text, max.min(MAX_PAGE) as i64),
+    )
+}
+
+/// Every chat with something in it, the newest first.
+pub(crate) fn chats(db: &Connection) -> Result<Vec<ChatInfo>> {
+    let mut out: Vec<ChatInfo> = db
+        .prepare_cached(
+            "SELECT partner,
+                 (SELECT count(*) FROM lumora_messages m WHERE m.partner = c.partner AND m.n > c.read_to AND m.mine = 0 AND m.kind IN (0, 1)),
+                 (SELECT count(*) FROM lumora_held h WHERE h.partner = c.partner)
+             FROM lumora_chats c",
+        )?
+        .query_map([], |row| Ok(ChatInfo { uuid: row.get(0)?, last: None, unread: row.get(1)?, held: row.get(2)? }))?
+        .collect::<rusqlite::Result<_>>()?;
+    for chat in &mut out {
+        chat.last = page(db, &chat.uuid, i64::MAX, 1)?.pop();
+    }
+    out.retain(|chat| chat.last.is_some() || chat.held > 0);
+    out.sort_by_key(|chat| std::cmp::Reverse(chat.last.as_ref().map_or(0, |last| last.at)));
+    Ok(out)
+}
+
+/// The newest message of the partner, if the partner was not told yet that it is read.
+pub(crate) fn read(db: &Connection, partner: &Account, tell: bool) -> Result<Option<MessageId>> {
+    let newest: Option<(i64, MessageId)> = db
+        .query_row(
+            "SELECT n, id FROM lumora_messages WHERE partner = ?1 AND mine = 0 AND kind IN (0, 1, 3) ORDER BY n DESC LIMIT 1",
+            [partner.as_slice()],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .optional()?;
+    let Some((n, id)) = newest else { return Ok(None) };
+    db.execute("UPDATE lumora_chats SET read_to = max(read_to, ?2) WHERE partner = ?1", (partner.as_slice(), n))?;
+    let new = tell && db.execute("UPDATE lumora_chats SET told_to = ?2 WHERE partner = ?1 AND told_to < ?2", (partner.as_slice(), n))? > 0;
+    Ok(new.then_some(id))
+}
+
+/// Everything of a chat on this device, without what still has to be sent.
+pub(crate) fn clear(db: &Connection, partner: &Account) -> Result<()> {
+    for table in ["lumora_reactions", "lumora_held", "lumora_outbox", "lumora_messages"] {
+        db.execute(&format!("DELETE FROM {table} WHERE partner = ?1"), [partner.as_slice()])?;
+    }
+    Ok(())
+}

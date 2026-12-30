@@ -11,7 +11,7 @@ use rusqlite::{Connection, OptionalExtension};
 use crate::db::{self, Access};
 use crate::package::{credential, DAY, LIFETIME, MARGIN, MAX_KEY_PACKAGE, SUITE};
 use crate::wire::{labeled, now_ms};
-use crate::{device_id, Account, Challenge, DbKey, DeviceId, DeviceKind, Error, PcId, PublicKey, Result};
+use crate::{history, device_id, Account, Challenge, DbKey, DeviceId, DeviceKind, Error, PcId, PublicKey, Result};
 
 /// KeyPackages that can be made at once, and the most the server keeps for a device.
 pub const MAX_PACKAGES: usize = 50;
@@ -35,6 +35,9 @@ CREATE TABLE lumora_packages (
     late INTEGER
 );";
 
+/// What came after the first version.
+pub(crate) const STEPS: [&str; 1] = [history::TABLES];
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct DeviceInfo {
     pub id: DeviceId,
@@ -47,18 +50,19 @@ pub struct DeviceInfo {
 /// Every operation is one transaction and reads what it needs again: after an error nothing half done remains, neither
 /// on the disk nor here.
 pub struct Store {
-    db: Connection,
-    crypto: RustCrypto,
-    device: DeviceInfo,
+    pub(crate) db: Connection,
+    pub(crate) crypto: RustCrypto,
+    pub(crate) device: DeviceInfo,
 }
 
 impl Store {
     /// Makes the database with a new device key. Refuses if the file is already there.
     pub fn create(path: &Path, key: &DbKey, account: &Account) -> Result<Self> {
-        db::create(path, key, |db| {
+        db::create(path, key, STEPS.len() as i64 + 1, |db| {
             SqliteStorageProvider::<Json, _>::new(&mut *db).run_migrations().map_err(|_| Error::Io)?;
             let tx = db::begin(db)?;
             tx.execute_batch(TABLES)?;
+            STEPS.iter().try_for_each(|step| tx.execute_batch(step))?;
             let signer = SignatureKeyPair::new(SUITE.signature_algorithm()).map_err(|_| Error::Unavailable)?;
             signer.store(&SqliteStorageProvider::<Json, _>::new(&*tx))?;
             tx.execute("INSERT INTO lumora_device (id, account, public_key) VALUES (1, ?1, ?2)", (account.as_slice(), signer.public()))?;
@@ -69,7 +73,7 @@ impl Store {
 
     /// Opens it for this process alone, until it is dropped.
     pub fn open(path: &Path, key: &DbKey, account: &Account) -> Result<Self> {
-        let db = db::open(path, key, Access::Exclusive)?;
+        let db = db::open(path, key, Access::Exclusive, &STEPS)?;
         let (owner, public): (Vec<u8>, Vec<u8>) =
             db.query_row("SELECT account, public_key FROM lumora_device WHERE id = 1", [], |row| Ok((row.get(0)?, row.get(1)?)))?;
         if owner != account {
