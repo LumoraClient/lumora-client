@@ -89,6 +89,9 @@ Der Client prüft Form und Signatur selbst. Ob es die richtige Identität ist, w
 | `DeviceRegister` | `Konto · PC-ID · u8 Art · Schlüssel · Challenge` | Gerät | Besitz beim Anmelden eines Geräts |
 | `DeviceHello` | `Konto · Geräte-ID · Challenge` | Gerät | die Verbindung gehört diesem Gerät |
 | `Recovery` | `Konto · u32 Generation · SHA-256(Sicherung) · Challenge` | Identität | Sicherung hochladen |
+| `ResetCancel` | `Konto · aktuelle Identität · Challenge` | aktuelle Identität | eine beantragte neue Identität ablehnen |
+
+`ResetCancel` braucht kein angemeldetes Gerät: Wer den Identitätsschlüssel hat, kann eine gestohlene Anmeldung auch von einem gesperrten PC aus abwehren.
 
 ## Freigabe eines neuen PCs
 
