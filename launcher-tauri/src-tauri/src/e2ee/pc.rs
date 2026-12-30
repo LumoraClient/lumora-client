@@ -198,7 +198,11 @@ pub fn look(folder: &Folder, server: Option<&IdentityData>, playing: bool) -> Re
         }
     }
     look.standing = match standing(folder, data, &list, &mut look) {
-        Err(Error::Corrupt) => Standing::Unreadable,
+        Err(Error::Corrupt) => {
+            // the trust may have been readable, but a part that is needed is not
+            look.manages = false;
+            Standing::Unreadable
+        }
         r => r?,
     };
     if outdated {
@@ -986,7 +990,7 @@ mod tests {
                 std::fs::write(f.file(broken), vec![7u8; 8192]).unwrap();
             }
             let seen = look(&f, Some(&data), false).unwrap();
-            assert!(seen.standing == Standing::Unreadable && seen.own_key, "{broken}");
+            assert!(seen.standing == Standing::Unreadable && seen.own_key && !seen.manages, "{broken}");
             prepare_join(&f, &data, "PC 1", &CHALLENGE).unwrap();
             let back = shown(&admit_itself(&f, &data).unwrap().unwrap());
             assert_eq!(standing_of(&f, &back), (Standing::Active, true), "{broken}");
