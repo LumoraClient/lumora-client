@@ -117,6 +117,10 @@ eigenes Gerät freigegeben. So müsste er genau einen vorgegebenen Code treffen:
 
 Ändert sich die Identität, während der PC wartet, beginnt er mit neuem Zufall von vorn. Eine Anfrage gilt 10 Minuten.
 
+**Bis der Code auf dem alten PC angenommen ist, kann der neue PC nicht prüfen, ob die Identität echt ist, die ihm der Server zeigt.** Ein gekaperter Server könnte ihm eine
+fremde zeigen und dazu selbst eine Liste signieren. Der Code passt dann auf dem alten PC nicht. Der neue PC darf deshalb nur als fertig gelten, wenn der Code dort
+angenommen wurde, und seine Anzeige muss das sagen.
+
 Ein so freigegebener PC hat die Identität **nicht**. Er kann keine Geräte freigeben, bis dort der Wiederherstellungsschlüssel eingegeben wird.
 
 ## Wiederherstellung
@@ -230,6 +234,8 @@ Eine Panic in der Bibliothek wird abgefangen (`unavailable`), die Sitzung ist da
   Identität ist deshalb nie im Spiel.
 - SQLCipher löscht und sperrt seinen Arbeitsspeicher (`cipher_memory_security`). OpenMLS liest und schreibt private Schlüssel aber über gewöhnliche Puffer, die niemand
   löscht. Wer den Speicher des Prozesses oder ein Speicherabbild lesen kann, findet sie dort möglicherweise.
+- Der Wiederherstellungsschlüssel läuft beim Anzeigen und Eintippen als gewöhnlicher Text durch die Oberfläche des Launchers (WebView) und ihre Verbindung zu Rust. Dort lässt
+  er sich nicht sicher löschen.
 - Ein Freund kann erkennen, dass ein Gerät nach „nur noch das Notfall-Paket“ wieder normale Pakete hat, also gerade da war, auch bei „Unsichtbar“.
 - „Gelöscht“ gilt in der Datenbank. SSDs und Sicherungen des Systems können alte, verschlüsselte Blöcke behalten.
 - Der Server kann eine neue Liste zurückhalten. Der Kontakt merkt das nicht.
@@ -241,6 +247,8 @@ Eine Panic in der Bibliothek wird abgefangen (`unavailable`), die Sitzung ist da
   war, kann es dann nicht mehr öffnen. Vorschlag: Die einladende Seite lädt neu ein. Schlüssel länger aufzuheben, würde alte Nachrichten schlechter schützen.
 - **Unsichtbar und KeyPackages:** Pakete, die während „Unsichtbar“ hochgeladen werden, bekommen Spieler ohne Recht auf den Online-Status erst nach dem Sichtbarwerden, bis dahin
   das Notfall-Paket. Das muss vor dem verschlüsselten Chat fertig sein.
+- **Grenze für private Teile:** Spiel und Launcher heben je Gerät höchstens 1000 auf und füllen danach nicht mehr nach. Ein Freund, der ständig Pakete holt (20 je Stunde), erreicht
+  das nach gut zwei Tagen. Bis alte ablaufen, gibt es dann nur noch das Notfall-Paket. Das ist vor dem verschlüsselten Chat neu zu bedenken.
 - Berechtigungsnachweise müssen auch beim Beitritt und bei jedem Commit gegen die Geräteliste geprüft werden, OpenMLS tut das nicht.
 - Externe Commits und SelfRemove werden abgelehnt.
 
