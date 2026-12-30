@@ -109,6 +109,11 @@ fn proofs() {
         check_proof(case, &[account.as_slice(), &own.public(), &bytes(&case["challenge"])].concat());
         assert_eq!(own.sign_reset_cancel(&account, &fixed(&case["challenge"])), bytes(&case["signature"]));
     }
+    for case in each(&all["proofs"]["login"]) {
+        let (own, account) = (identity(&case["seed"]), id(&case["account"]));
+        check_proof(case, &[account.as_slice(), &own.public(), &bytes(&case["challenge"])].concat());
+        assert_eq!(own.sign_login(&account, &fixed(&case["challenge"])), bytes(&case["signature"]));
+    }
 }
 
 fn check_proof(case: &Value, content: &[u8]) {
@@ -157,35 +162,45 @@ fn a_new_pc_joins_with_its_code() {
     let all = cases();
     let own = identity(&all["identities"][0]["seed"]);
     let list = DeviceList::parse(&bytes(&all["lists"]["valid"][0]["bytes"])).unwrap();
+    let here = list.devices[0].id;
     let (pc, launcher, game) = ([9; 16], [1; 32], [2; 32]);
     let request = ApprovalRequest::new(&list.account, &own.public(), &pc, &launcher, &game).unwrap();
     let pending = |game_key| PendingPc::new(&pc, &launcher, game_key, request.nonce());
 
-    let (next, sig) = pending(&game).approve(&request.code(), &own, &list, &[], 5).unwrap();
+    let (next, sig) = pending(&game).approve(&request.code(), &own, &list, &here, &[], 5).unwrap();
     assert_eq!((next.number, next.devices.len()), (list.number + 1, 4));
     assert_eq!(request.accept(&next.bytes(), &sig).unwrap(), next);
     // blocked devices are gone in the next list
-    let (without, _) = pending(&game).approve(&request.code(), &own, &list, &[list.devices[0].id], 5).unwrap();
-    assert_eq!(without.devices.len(), 3);
+    let two = DeviceList::parse(&bytes(&all["lists"]["valid"][1]["bytes"])).unwrap();
+    let away = two.devices.iter().find(|device| device.pc != two.device(&here).unwrap().pc).unwrap().id;
+    let (without, _) = pending(&game).approve(&request.code(), &own, &two, &here, &[away, [0; 16]], 5).unwrap();
+    assert_eq!(without.devices.len(), 5);
+    assert!(without.device(&away).is_none());
+    // but nobody signs his own PC away, and it does not cost a try
+    let mut waiting = pending(&game);
+    for device in &list.devices {
+        assert_eq!(waiting.approve(&request.code(), &own, &two, &here, &[away, device.id], 5), Err(Error::Invalid));
+    }
+    assert_eq!(waiting.attempts_left(), 5);
 
     // a list without this PC, or from another identity
     assert_eq!(request.accept(&list.bytes(), &own.sign_list(&list).unwrap()), Err(Error::NotTrusted));
     let other = identity(&all["identities"][1]["seed"]);
     let foreign = DeviceList { identity: other.public(), ..next.clone() };
     assert_eq!(request.accept(&foreign.bytes(), &other.sign_list(&foreign).unwrap()), Err(Error::NotTrusted));
-    assert_eq!(pending(&game).approve(&request.code(), &other, &list, &[], 5), Err(Error::Invalid));
+    assert_eq!(pending(&game).approve(&request.code(), &other, &list, &here, &[], 5), Err(Error::Invalid));
 
     // a server that puts in its own key: the real code does not fit, and after five tries nothing does
     let mut attacked = pending(&[3; 32]);
     for left in (0..5).rev() {
-        assert_eq!(attacked.approve(&request.code(), &own, &list, &[], 5), Err(Error::NotTrusted));
+        assert_eq!(attacked.approve(&request.code(), &own, &list, &here, &[], 5), Err(Error::NotTrusted));
         assert_eq!(attacked.attempts_left(), left);
     }
     let mut dead = pending(&game);
     for _ in 0..5 {
-        assert_eq!(dead.approve("0000-0000-0000-0000", &own, &list, &[], 5), Err(Error::NotTrusted));
+        assert_eq!(dead.approve("0000-0000-0000-0000", &own, &list, &here, &[], 5), Err(Error::NotTrusted));
     }
-    assert_eq!(dead.approve(&request.code(), &own, &list, &[], 5), Err(Error::NotTrusted));
+    assert_eq!(dead.approve(&request.code(), &own, &list, &here, &[], 5), Err(Error::NotTrusted));
 }
 
 #[test]

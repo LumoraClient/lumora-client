@@ -9,13 +9,15 @@ use openmls_traits::storage::StorageProvider;
 use rusqlite::{Connection, OptionalExtension};
 
 use crate::db::{self, Access};
-use crate::package::{credential, LIFETIME, MARGIN, MAX_KEY_PACKAGE, SUITE};
+use crate::package::{credential, DAY, LIFETIME, MARGIN, MAX_KEY_PACKAGE, SUITE};
 use crate::wire::{labeled, now_ms};
 use crate::{device_id, Account, Challenge, DbKey, DeviceId, DeviceKind, Error, PcId, PublicKey, Result};
 
 /// KeyPackages that can be made at once, and the most the server keeps for a device.
 pub const MAX_PACKAGES: usize = 50;
-const WEEK_MS: i64 = 7 * 24 * 60 * 60 * 1000;
+const WEEK_MS: i64 = 7 * DAY as i64 * 1000;
+/// Longer than the server hands out a package, which is 29 days.
+const LATE_MS: i64 = LIFETIME as i64 * 1000;
 
 const TABLES: &str = "
 CREATE TABLE lumora_device (
@@ -28,7 +30,9 @@ CREATE TABLE lumora_packages (
     ref BLOB PRIMARY KEY,
     created INTEGER NOT NULL,
     expires INTEGER NOT NULL,
-    last_resort BLOB
+    last_resort BLOB,
+    -- when all packages were expired at once: maybe only the clock is wrong
+    late INTEGER
 );";
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -143,19 +147,29 @@ impl Store {
     }
 
     /// Deletes the private parts of everything that expired before `now` (milliseconds) and says how many there were.
+    ///
+    /// Are all of them expired at once, this device was away for long or its clock is far ahead. Then they stay for another
+    /// 30 days of this clock: after that the server has none of them any more either.
     pub fn drop_expired(&mut self, now: u64) -> Result<usize> {
         let now = i64::try_from(now).map_err(|_| Error::Invalid)?;
         let tx = db::begin(&mut self.db)?;
+        // the clock was put right
+        tx.execute("UPDATE lumora_packages SET late = NULL WHERE expires > ?1 OR late > ?1", [now])?;
+        tx.execute(
+            "UPDATE lumora_packages SET late = ?1 WHERE late IS NULL AND (SELECT max(expires) FROM lumora_packages) <= ?1",
+            [now],
+        )?;
+        let gone = "expires <= ?1 AND (late IS NULL OR late <= ?1 - ?2)";
         let refs: Vec<Vec<u8>> = tx
-            .prepare("SELECT ref FROM lumora_packages WHERE expires <= ?1")?
-            .query_map([now], |row| row.get(0))?
+            .prepare(&format!("SELECT ref FROM lumora_packages WHERE {gone}"))?
+            .query_map([now, LATE_MS], |row| row.get(0))?
             .collect::<rusqlite::Result<_>>()?;
         let storage = SqliteStorageProvider::<Json, _>::new(&*tx);
         for bytes in &refs {
             let package: KeyPackageRef = Json::from_slice(bytes).map_err(|_| Error::Corrupt)?;
             storage.delete_key_package(&package)?;
         }
-        tx.execute("DELETE FROM lumora_packages WHERE expires <= ?1", [now])?;
+        tx.execute(&format!("DELETE FROM lumora_packages WHERE {gone}"), [now, LATE_MS])?;
         tx.commit()?;
         Ok(refs.len())
     }
@@ -169,10 +183,11 @@ pub(crate) fn signer(db: &Connection, device: &DeviceInfo) -> Result<SignatureKe
 
 fn package(db: &Connection, crypto: &RustCrypto, device: &DeviceInfo, now: u64, last_resort: bool) -> Result<Vec<u8>> {
     let signer = signer(db, device)?;
-    let seconds = now / 1000;
-    let expires = seconds + LIFETIME;
+    // whole days: everyone who gets the package can read this, and it must not say when the player was here
+    let day = now / 1000 / DAY * DAY;
+    let expires = day + LIFETIME;
     let mut builder = KeyPackage::builder()
-        .key_package_lifetime(Lifetime::init(seconds.saturating_sub(MARGIN), expires))
+        .key_package_lifetime(Lifetime::init(day.saturating_sub(MARGIN), expires))
         .leaf_node_capabilities(capabilities());
     if last_resort {
         builder = builder.mark_as_last_resort();

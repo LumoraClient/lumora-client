@@ -49,6 +49,11 @@ impl Identity {
         self.sign("ResetCancel", &[account.as_slice(), &self.public(), challenge].concat())
     }
 
+    /// Proof for `login`: whoever has the identity gets a place, also when all connections of the account are taken.
+    pub fn sign_login(&self, account: &Account, challenge: &Challenge) -> Vec<u8> {
+        self.sign("Login", &[account.as_slice(), &self.public(), challenge].concat())
+    }
+
     fn sign(&self, label: &str, content: &[u8]) -> Vec<u8> {
         self.0.sign(&labeled(label, content)).to_bytes().to_vec()
     }

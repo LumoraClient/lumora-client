@@ -1,6 +1,7 @@
 package dev.lumora.social.server;
 
 import com.google.gson.JsonArray;
+import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import dev.lumora.social.Js;
 
@@ -225,6 +226,11 @@ final class TestPc {
     JsonObject cancel(TestPlayer on) {
         return Js.op("identity.reset.cancel").put("sig", E2ee.b64(identity.sign("ResetCancel",
                 E2ee.resetCancel(account, identity.pub, challenge(on))))).json();
+    }
+
+    /** For a login: the proof that this is a computer with the identity, from the challenge the server sent. */
+    JsonElement login(JsonObject challenge) {
+        return Js.prim(E2ee.b64(identity.sign("Login", E2ee.login(account, identity.pub, E2ee.b64(Js.str(challenge, "e2ee", ""))))));
     }
 
     // ------------------------------------------------------------------ as a device

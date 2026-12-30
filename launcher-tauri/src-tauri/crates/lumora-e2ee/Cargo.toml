@@ -46,3 +46,7 @@ tempfile = "3.27.0"
 [[example]]
 name = "probe"
 required-features = ["identity"]
+
+[[example]]
+name = "exchange"
+required-features = ["identity"]

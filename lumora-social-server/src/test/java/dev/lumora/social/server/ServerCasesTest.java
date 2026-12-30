@@ -75,11 +75,12 @@ class ServerCasesTest extends DeviceFixture {
         List<JsonObject> cases = new ArrayList<>(objects(proofs, "register"));
         cases.addAll(objects(proofs, "hello"));
         cases.addAll(objects(proofs, "resetCancel"));
+        cases.addAll(objects(proofs, "login"));
         for (JsonObject c : cases) {
             assertTrue(KeyFormat.signed(bytes(c, "key"), text(c, "label"), bytes(c, "content"), bytes(c, "signature")));
-            String other = text(c, "label").equals("DeviceHello") ? "DeviceRegister" : "DeviceHello";
-            for (String label : List.of("DeviceList", "Recovery", other)) {
-                assertFalse(KeyFormat.signed(bytes(c, "key"), label, bytes(c, "content"), bytes(c, "signature")), label);
+            for (String label : List.of("DeviceList", "Recovery", "DeviceRegister", "DeviceHello", "ResetCancel", "Login")) {
+                assertEquals(label.equals(text(c, "label")),
+                        KeyFormat.signed(bytes(c, "key"), label, bytes(c, "content"), bytes(c, "signature")), label);
             }
         }
     }

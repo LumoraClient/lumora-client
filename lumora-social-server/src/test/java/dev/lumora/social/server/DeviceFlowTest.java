@@ -249,9 +249,13 @@ class DeviceFlowTest extends DeviceFixture {
         long before = System.currentTimeMillis();
         long due = Js.num(thief.reset(stolen), "due", 0);
         assertTrue(due >= before + 23 * 3_600_000L && due <= System.currentTimeMillis() + 25 * 3_600_000L, "due " + due);
-        assertEquals(due, Js.num(old.on().await("identity.reset", o -> true), "due", 0));
+        JsonObject told = old.on().await("identity.reset", o -> true);
+        assertEquals(due, Js.num(told, "due", 0));
+        assertEquals(E2ee.b64(thief.pinned), Js.str(told, "identity", ""), "whose it is");
         step();
-        assertEquals(due, Js.num(Js.obj(TestPc.e2ee(old.again()), "reset"), "due", 0));
+        JsonObject waiting = Js.obj(TestPc.e2ee(old.again()), "reset");
+        assertEquals(due, Js.num(waiting, "due", 0));
+        assertEquals(E2ee.b64(thief.pinned), Js.str(waiting, "identity", ""));
         assertArrayEquals(a.list.bytes(), TestPc.read(TestPc.identityOf(connect(TOBY), MAX.uuid), MAX.uuid).bytes(), "nothing yet");
         stolen = connect(MAX, "launcher");
         assertEquals("device.unknown", TestPc.code(stolen, thief.greeting(stolen, E2ee.LAUNCHER)));
@@ -328,7 +332,7 @@ class DeviceFlowTest extends DeviceFixture {
         TestPc fresh = new TestPc(MAX.uuid, "B").recover(t, written);
         assertNotEquals(0, Js.num(Js.obj(TestPc.e2ee(connect(MAX)), "reset"), "due", 0), "a list alone does not refuse it");
         TestPc.ok(t, fresh.cancel(t));
-        stolen.await("identity.reset", o -> !o.has("due"));
+        stolen.await("identity.reset", o -> !o.has("due") && !o.has("identity"));
         assertNull(Js.obj(TestPc.e2ee(connect(MAX)), "reset"));
         fresh.hello(t, E2ee.LAUNCHER);
     }

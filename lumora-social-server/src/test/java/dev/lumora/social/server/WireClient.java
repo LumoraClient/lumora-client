@@ -1,5 +1,6 @@
 package dev.lumora.social.server;
 
+import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import dev.lumora.social.Js;
 import dev.lumora.social.Rules;
@@ -30,6 +31,7 @@ import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.locks.LockSupport;
 import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.Consumer;
+import java.util.function.Function;
 
 /**
  * A client on a bare socket with one virtual thread, light enough to open a thousand of them. It sends exactly the text a
@@ -109,11 +111,18 @@ final class WireClient implements AutoCloseable {
 
     /** @param caps what the client understands beyond the first version of the protocol; empty as in 0.4.6 */
     JsonObject login(Profile p, String kind, List<String> caps) throws IOException {
+        logIn(p, kind, caps, null);
+        return expect("welcome");
+    }
+
+    /** @param proof makes what proves the identity from the challenge of the server; null for a login without. Gives the challenge */
+    JsonObject logIn(Profile p, String kind, List<String> caps, Function<JsonObject, JsonElement> proof) throws IOException {
         Js.Obj hello = Js.op("hello").put("v", Rules.PROTOCOL).put("profile", p.json()).put("client", kind).put("version", "test");
         send((caps.isEmpty() ? hello : hello.put("caps", Js.array(caps, Js::prim))).toString());
-        expect("challenge");
-        send("{\"op\":\"login\"}");
-        return expect("welcome");
+        JsonObject challenge = expect("challenge");
+        Js.Obj login = Js.op("login");
+        send((proof == null ? login : login.put("e2eeSig", proof.apply(challenge))).toString());
+        return challenge;
     }
 
     /** The next message of the login, which has to be this one. */
