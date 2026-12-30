@@ -24,6 +24,8 @@ const NAME_MAX: usize = 32;
 /// Groups of the recovery key the player has to type to show that it is written down.
 const ASKED: usize = 3;
 const PACKAGES: usize = lumora_e2ee::MAX_PACKAGES;
+/// Characters of packages in one message.
+const PART: usize = 40_000;
 /// How long a confirmed change waits before it looks again whether the game has ended.
 const GAME_WAIT: Duration = Duration::from_secs(20);
 
@@ -516,8 +518,26 @@ async fn sign_in(client: &Arc<Client>, conn: u64, server: &Server) -> Result<()>
 
 async fn publish(client: &Client, n: usize) -> Result<()> {
     let (new, last) = client.devices.work(move |p| pc::packages(&p.folder, n)).await?;
-    let new: Vec<String> = new.iter().map(|k| B64.encode(k)).collect();
-    client.call(json!({"op": "keys.publish", "packages": new, "lastResort": B64.encode(last)})).await.map(|_| ())
+    let mut last = Some(B64.encode(last));
+    for part in parts(&new) {
+        client.call(json!({"op": "keys.publish", "packages": part, "lastResort": last.take()})).await?;
+    }
+    Ok(())
+}
+
+/// The server takes no message above 64 KB. At least one part, for the emergency package.
+fn parts(packages: &[Vec<u8>]) -> Vec<Vec<String>> {
+    let mut out = vec![Vec::new()];
+    let mut size = 0;
+    for p in packages.iter().map(|k| B64.encode(k)) {
+        if size + p.len() > PART && size > 0 {
+            out.push(Vec::new());
+            size = 0;
+        }
+        size += p.len();
+        out.last_mut().expect("never empty").push(p);
+    }
+    out
 }
 
 /// `keys.low`: the server has only `count` packages of this device left.
@@ -1001,4 +1021,90 @@ pub async fn decide(client: &Client, uuid: &str, number: String, decision: Decis
         r => r.and_then(|()| pc::player(&p.folder, &account, None)).map(Some),
     });
     done.await?.map(known).ok_or_else(|| plain("devices.error.number_changed"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const CASES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../docs/social-e2ee/cases.json");
+
+    /// The shared case with two PCs: its list, and the ids of both.
+    fn two_pcs() -> (Value, DeviceList) {
+        let cases: Value = serde_json::from_str(&std::fs::read_to_string(CASES).unwrap()).unwrap();
+        let case = cases["lists"]["valid"][1].clone();
+        let list = DeviceList::parse(&B64.decode(text(&case, "bytes")).unwrap()).unwrap();
+        (case, list)
+    }
+
+    #[test]
+    fn only_the_signed_list_says_which_pcs_there_are() {
+        let (_, list) = two_pcs();
+        let ids = pcs(&list);
+        assert_eq!(ids.len(), 2);
+        let (own, other) = (hex::encode(ids[0]), hex::encode(ids[1]));
+        let answer = json!({"pcs": [
+            {"pc": own, "name": "PC\u{202e} 1", "state": "active", "devices": [{"id": "x", "lastActive": 5}, {"id": "y", "lastActive": 9}]},
+            {"pc": "ff".repeat(16), "name": "nobody signed this", "state": "active", "devices": []},
+        ]});
+        let blocked: Vec<DeviceId> = list.devices.iter().filter(|d| d.pc == ids[1]).map(|d| d.id).take(1).collect();
+        let shown = merged(&list, Some(ids[0]), &blocked, &answer);
+        assert_eq!(shown.iter().map(|p| (p.pc.as_str(), p.own, p.blocked, p.last_active)).collect::<Vec<_>>(), [
+            (own.as_str(), true, false, 9),
+            (other.as_str(), false, true, 0),
+        ]);
+        assert!(!shown[0].name.contains('\u{202e}') && shown[1].name.is_empty() && shown.iter().all(|p| p.since > 0));
+        assert_eq!(merged(&list, None, &[], &Value::Null).len(), 2, "an answer nobody can read hides nothing");
+    }
+
+    #[test]
+    fn what_the_server_sends_is_read_strictly() {
+        let key = B64.encode([1u8; 32]);
+        let device = |kind: &str| json!({"key": key, "kind": kind});
+        let ask = |devices: Value| {
+            json!({"pc": "ab".repeat(16), "name": "PC 2", "identity": key, "nonce": key, "expires": 7, "devices": devices})
+        };
+        let good = asking(Some(&ask(json!([device("launcher"), device("game")])))).unwrap();
+        assert_eq!((good.pc, good.name.as_str(), good.expires), ([0xab; 16], "PC 2", 7));
+        for bad in [json!([device("launcher")]), json!([device("launcher"), device("game"), device("game")]), json!([]), json!("x")] {
+            assert!(asking(Some(&ask(bad.clone()))).is_none(), "{bad}");
+        }
+        assert!(asking(Some(&Value::Null)).is_none() && asking(None).is_none());
+        assert!(identity_data(Some(&Value::Null)).is_none() && identity_data(None).is_none());
+        let broken = identity_data(Some(&json!({"list": "%", "blocked": ["zz", "cd".repeat(16)]}))).unwrap();
+        assert!(broken.list.is_empty() && broken.blocked == [[0xcd; 16]], "unreadable is not the same as none");
+        assert!(Server::read(&json!({"challenge": "AAAA"})).is_none());
+        let s = Server::read(&json!({"challenge": key, "session": "s1", "reset": {"due": 5}, "recovery": true})).unwrap();
+        assert_eq!((s.session.as_str(), s.reset, s.recovery, s.identity.is_none()), ("s1", Some(5), true, true));
+        assert_eq!((due(Some(&json!({}))), due(Some(&Value::Null))), (None, None));
+    }
+
+    #[test]
+    fn without_a_place_for_keys_nothing_is_offered() {
+        let d = Devices::new(None);
+        assert!(!d.offered() && !d.welcome(Some(&json!({"challenge": B64.encode([1u8; 32])}))));
+        assert!(!d.told("device.changed", &json!({"identity": null})));
+        let v = serde_json::to_value(d.view()).unwrap();
+        assert_eq!((&v["available"], &v["standing"], &v["code"], &v["manages"]), (&json!(false), &json!("unknown"), &Value::Null, &json!(false)));
+    }
+
+    #[test]
+    fn large_uploads_are_split() {
+        let one = |n: usize| vec![vec![0u8; n]; 5];
+        assert_eq!(parts(&one(100)).iter().map(Vec::len).collect::<Vec<_>>(), [5]);
+        assert_eq!(parts(&one(4096 * 3)).iter().map(Vec::len).collect::<Vec<_>>(), [2, 2, 1]);
+        assert_eq!(parts(&[]).len(), 1, "the emergency package goes alone");
+    }
+
+    #[test]
+    fn sessions_name_the_pc_only_when_it_is_known() {
+        use crate::social::device_commands::sessions;
+        let data = r#"{"sessions":[{"id":"a","kind":"launcher","since":5,"device":"00"},{"id":"b","kind":"game","since":6,"device":null},{"id":""}]}"#;
+        let all = serde_json::to_value(sessions(Some(data), Some("b"), &Devices::new(None)).unwrap()).unwrap();
+        assert_eq!(all, json!([
+            {"id": "a", "kind": "launcher", "since": 5, "pc": null, "own": false},
+            {"id": "b", "kind": "game", "since": 6, "pc": null, "own": true},
+        ]));
+        assert!(sessions(Some("{}"), None, &Devices::new(None)).is_none() && sessions(None, None, &Devices::new(None)).is_none());
+    }
 }

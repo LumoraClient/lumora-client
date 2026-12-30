@@ -466,3 +466,161 @@ pub fn groups(key: &RecoveryKey) -> Vec<Zeroizing<String>> {
     let text = key.text();
     text.as_bytes().chunks(5).map(|c| Zeroizing::new(String::from_utf8_lossy(c).into_owned())).collect()
 }
+
+/// Two PCs and what the server would show them, without any network.
+#[cfg(all(test, feature = "cipher"))]
+mod tests {
+    use std::path::Path;
+
+    use super::*;
+    use crate::e2ee::files::for_game;
+
+    const ALEX: &str = "069a79f444e94726a5befca90e38aaf5";
+    const CHALLENGE: Challenge = [7; 32];
+
+    fn pc(d: &Path) -> Folder {
+        Folder::of(d, ALEX).unwrap()
+    }
+
+    fn shown(s: &Signed) -> IdentityData {
+        IdentityData { list: s.list.clone(), sig: s.sig.clone(), blocked: Vec::new() }
+    }
+
+    fn standing_of(f: &Folder, data: &IdentityData) -> (Standing, bool) {
+        let look = look(f, Some(data), false).unwrap();
+        (look.standing, look.manages)
+    }
+
+    /// The first PC of the account.
+    fn first(f: &Folder) -> IdentityData {
+        let (list, proofs) = prepare_identity(f, None, "PC 1", &CHALLENGE).unwrap();
+        assert_eq!(proofs.len(), 2);
+        let data = shown(&list);
+        assert_eq!(standing_of(f, &data), (Standing::Active, true));
+        data
+    }
+
+    fn waiting_pc(j: &Joining) -> PendingPc {
+        let key = |kind| j.proofs.iter().find(|p| p.kind == kind).unwrap().key;
+        PendingPc::new(&j.pc, &key(DeviceKind::Launcher), &key(DeviceKind::Game), j.request.nonce())
+    }
+
+    #[test]
+    fn a_lost_answer_is_made_good() {
+        if !crate::secret::ENCRYPTS {
+            return;
+        }
+        let d = tempfile::tempdir().unwrap();
+        let f = pc(d.path());
+        assert_eq!(look(&f, None, false).unwrap().standing, Standing::NoIdentity);
+        let (list, _) = prepare_identity(&f, None, "PC 1", &CHALLENGE).unwrap();
+        assert!(!f.is_set_up() && for_game(d.path(), ALEX).is_none(), "nothing counts before the server has it");
+        // the server never got it: the same keys are sent once more
+        let (again, _) = prepare_identity(&f, None, "PC 1", &CHALLENGE).unwrap();
+        let (a, b) = (DeviceList::parse(&list.list).unwrap(), DeviceList::parse(&again.list).unwrap());
+        assert_eq!((a.identity, a.devices.len()), (b.identity, 2));
+        assert_eq!(standing_of(&f, &shown(&again)), (Standing::Active, true));
+        assert!(f.plan().unwrap().is_none() && for_game(d.path(), ALEX).is_some());
+        let (id, sig) = hello(&f, &CHALLENGE).unwrap();
+        assert!(b.device(&id).is_some_and(|x| x.kind == DeviceKind::Launcher) && !sig.is_empty());
+        let (new, last) = packages(&f, 3).unwrap();
+        assert!(new.len() == 3 && !last.is_empty());
+    }
+
+    #[test]
+    fn a_second_pc_joins_with_its_code_only() {
+        if !crate::secret::ENCRYPTS {
+            return;
+        }
+        let (d1, d2) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        let (one, two) = (pc(d1.path()), pc(d2.path()));
+        let data = first(&one);
+        assert_eq!(standing_of(&two, &data), (Standing::NotHere, false));
+        let j = prepare_join(&two, &data, "PC 2", &CHALLENGE).unwrap();
+        assert_eq!((waiting(&two).unwrap(), waiting(&one).unwrap()), (Some(j.pc), None));
+        let mut asks = waiting_pc(&j);
+        assert!(approve(&one, &mut asks, "0000-0000-0000-0000", &[]).unwrap().is_none());
+        assert_eq!(asks.attempts_left(), 4);
+        assert!(matches!(approve(&two, &mut asks, &j.request.code(), &[]), Err(Error::NotTrusted) | Ok(None)), "it cannot approve itself");
+        let list = approve(&one, &mut asks, &j.request.code(), &[]).unwrap().unwrap();
+        let data = shown(&list);
+        assert_eq!(standing_of(&two, &data), (Standing::Active, false));
+        assert_eq!(standing_of(&one, &data), (Standing::Active, true));
+        assert!(shorter_list(&two, &j.pc).is_err(), "without the identity it signs nothing");
+        // the first one removes it again
+        let shorter = shown(&shorter_list(&one, &j.pc).unwrap());
+        assert_eq!(standing_of(&two, &shorter), (Standing::Removed, false));
+        assert!(for_game(d2.path(), ALEX).is_none(), "no keys for a removed PC");
+        assert_eq!(standing_of(&one, &shorter), (Standing::Active, true));
+        assert_eq!(standing_of(&one, &data).0, Standing::Rollback);
+    }
+
+    #[test]
+    fn a_blocked_pc_with_the_identity_comes_back() {
+        if !crate::secret::ENCRYPTS {
+            return;
+        }
+        let d = tempfile::tempdir().unwrap();
+        let f = pc(d.path());
+        let mut data = first(&f);
+        let old = DeviceList::parse(&data.list).unwrap();
+        data.blocked = old.devices.iter().map(|x| x.id).collect();
+        assert_eq!(standing_of(&f, &data), (Standing::Blocked, true));
+        assert_eq!(refuse_reset(&f, &CHALLENGE).unwrap().len(), 64);
+        let j = prepare_join(&f, &data, "PC 1", &CHALLENGE).unwrap();
+        let list = admit_itself(&f, &data).unwrap().unwrap();
+        let new = DeviceList::parse(&list.list).unwrap();
+        assert!(new.devices.len() == 2 && new.devices.iter().all(|x| x.pc == j.pc && old.device(&x.id).is_none()));
+        let data = IdentityData { blocked: data.blocked, ..shown(&list) };
+        // a game still has the old files
+        let waits = look(&f, Some(&data), true).unwrap();
+        assert!(waits.waits_for_game && waits.standing != Standing::Active);
+        assert_eq!(f.keys().unwrap().unwrap().pc, old.devices[0].pc);
+    }
+
+    #[test]
+    fn a_new_identity_is_never_taken_over_by_itself() {
+        if !crate::secret::ENCRYPTS {
+            return;
+        }
+        let (d1, d2) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        let (one, two) = (pc(d1.path()), pc(d2.path()));
+        let data = first(&one);
+        let old = DeviceList::parse(&data.list).unwrap();
+        let (list, _) = prepare_identity(&two, Some(&old), "PC 2", &CHALLENGE).unwrap();
+        assert_eq!(standing_of(&two, &data), (Standing::NotHere, false), "it still waits");
+        assert!(two.plan().unwrap().is_some());
+        let new = shown(&list);
+        assert_eq!(standing_of(&two, &new), (Standing::Active, true));
+        for _ in 0..2 {
+            assert_eq!(standing_of(&one, &new), (Standing::Changed { was_verified: false }, false));
+        }
+        assert!(refuse_reset(&one, &CHALLENGE).is_err() || standing_of(&one, &new).0 != Standing::Active);
+        let broken = IdentityData { sig: vec![0; 64], ..shown(&list) };
+        assert_eq!(standing_of(&two, &broken).0, Standing::Invalid);
+    }
+
+    #[test]
+    fn the_recovery_key_brings_the_identity_back() {
+        if !crate::secret::ENCRYPTS {
+            return;
+        }
+        let (d1, d2) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        let (one, two) = (pc(d1.path()), pc(d2.path()));
+        let data = first(&one);
+        let key = RecoveryKey::create().unwrap();
+        let shown_key = groups(&key);
+        assert_eq!(shown_key.len(), 13);
+        let typed: Vec<&str> = shown_key.iter().map(|g| g.as_str()).collect();
+        let typed = RecoveryKey::parse(&typed.join(" ")).unwrap();
+        let (backup, _) = seal(&one, &key, &CHALLENGE).unwrap();
+        prepare_join(&two, &data, "PC 2", &CHALLENGE).unwrap();
+        assert!(admit_itself(&two, &data).unwrap().is_none(), "nothing without the key");
+        assert!(matches!(restore(&two, &RecoveryKey::create().unwrap(), &backup, &data), Err(Error::Invalid)));
+        restore(&two, &typed, &backup, &data).unwrap();
+        let list = shown(&admit_itself(&two, &data).unwrap().unwrap());
+        assert_eq!(standing_of(&two, &list), (Standing::Active, true));
+        assert_eq!(standing_of(&one, &list), (Standing::Active, true));
+        assert_eq!(DeviceList::parse(&list.list).unwrap().devices.len(), 4);
+    }
+}

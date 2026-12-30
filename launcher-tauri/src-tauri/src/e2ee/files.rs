@@ -269,12 +269,17 @@ pub fn for_game(data: &Path, uuid: &str) -> Option<ForGame> {
     if folder.is_removed() || !folder.file(GAME_DB).is_file() || !folder.file(TRUST_DB).is_file() {
         return None;
     }
+    let input = input(&folder.account, &keys.game, &keys.trust);
+    Some(ForGame { dir: folder.dir, input, _lock: lock })
+}
+
+fn input(account: &Id, game: &Key, trust: &Key) -> Zeroizing<Vec<u8>> {
     let mut input = Zeroizing::new(Vec::with_capacity(85));
     input.extend_from_slice(b"LE2K\x01");
-    input.extend_from_slice(&folder.account);
-    input.extend_from_slice(&keys.game[..]);
-    input.extend_from_slice(&keys.trust[..]);
-    Some(ForGame { dir: folder.dir, input, _lock: lock })
+    input.extend_from_slice(account);
+    input.extend_from_slice(&game[..]);
+    input.extend_from_slice(&trust[..]);
+    input
 }
 
 #[cfg(test)]
@@ -363,6 +368,18 @@ mod tests {
         assert!(!f.fresh_next().unwrap().file(KEYS).exists());
         f.drop_next().unwrap();
         f.drop_next().unwrap();
+    }
+
+    /// The game checks the same bytes against the same case.
+    #[test]
+    fn the_input_of_a_game_is_the_shared_case() {
+        use base64::{engine::general_purpose::STANDARD as B64, Engine};
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/social-e2ee/cases.json");
+        let cases: serde_json::Value = serde_json::from_slice(&fs::read(path).unwrap()).unwrap();
+        let field = |name: &str| cases["gameKeys"][name].as_str().unwrap();
+        let key = |name: &str| Zeroizing::new(<[u8; 32]>::try_from(B64.decode(field(name)).unwrap()).unwrap());
+        let made = input(&id(field("account")).unwrap(), &key("game"), &key("trust"));
+        assert_eq!((made.len(), B64.encode(&*made).as_str()), (85, field("stdin")));
     }
 
     #[test]
