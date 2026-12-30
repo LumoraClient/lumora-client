@@ -1111,7 +1111,6 @@ async fn a_message_leaves_this_pc_only_encrypted() {
         }
     });
     assert!(back.await.is_ok(), "does not start again: {:#?}", steps.lock().unwrap());
-    println!("{:#?}", steps.lock().unwrap());
     c.close();
 
     let sent = asked.lock().unwrap().clone();

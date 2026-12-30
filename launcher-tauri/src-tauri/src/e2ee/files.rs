@@ -109,7 +109,7 @@ pub struct Familiar {
     pub lost: bool,
 }
 
-#[derive(Clone)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct Folder {
     dir: PathBuf,
     account: Id,

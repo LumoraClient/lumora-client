@@ -729,7 +729,7 @@ pub fn player(folder: &Folder, uuid: &[u8; 16], data: Option<&IdentityData>) -> 
 
 /// The databases of the chats of one account.
 pub struct Open {
-    account: files::Id,
+    folder: Folder,
     store: Store,
     trust: Trust,
 }
@@ -738,12 +738,12 @@ pub struct Open {
 pub fn chat<T>(folder: &Folder, work: impl FnOnce(&mut Store, &Trust) -> Result<T>) -> Result<T> {
     ready()?;
     let mut kept = files::lock_open();
-    let mut open = match kept.take().filter(|open| open.account == folder.account()) {
+    let mut open = match kept.take().filter(|open| open.folder == *folder) {
         Some(open) => open,
         None => {
             let keys = keys(folder)?;
             let store = Store::open(&folder.file(LAUNCHER_DB), &keys.launcher, &folder.account())?;
-            Open { account: folder.account(), store, trust: trust(folder, &keys)? }
+            Open { folder: folder.clone(), store, trust: trust(folder, &keys)? }
         }
     };
     let done = work(&mut open.store, &open.trust);

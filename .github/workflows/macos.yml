@@ -99,10 +99,6 @@ jobs:
       - name: Unit tests
         working-directory: launcher-tauri/src-tauri
         run: cargo test --locked --workspace
-      - name: How long a first message takes
-        if: always()
-        working-directory: launcher-tauri/src-tauri
-        run: for i in 1 2 3 4 5; do cargo test --locked -p lumora-launcher --lib a_message_leaves -- --nocapture || exit 1; done
 
   package:
     name: Unit tests, app and disk image (Apple Silicon)
