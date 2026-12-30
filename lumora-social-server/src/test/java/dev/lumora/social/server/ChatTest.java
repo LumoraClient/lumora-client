@@ -428,6 +428,7 @@ class ChatTest extends DeviceFixture {
         launcher.on.ok("{'op':'device.revoke','pc':'" + second.id + "'}");
         game.on.await("mls.changed", o -> TOBY.uuid.equals(Js.str(o, "uuid", "")));
         toby.on.await("mls.changed", o -> MAX.uuid.equals(Js.str(o, "uuid", "")));
+        ((SocialAdmin) api).hub.flush(); // it is out at once, what waited for it is deleted with the next write
         assertEquals(List.of(), store.entries(stolen.id, 0, 100, 1 << 20).entries());
         assertEquals("chat.rekey", toby.send(group, 2, "secret"));
         assertEquals("chat.rekey", game.send(group, 2, "secret"));

@@ -14,13 +14,13 @@ use jni::objects::{JByteArray, JClass, JString};
 use jni::strings::JNIStr;
 use jni::sys::{jint, jlong};
 use jni::{jni_str, Env, EnvUnowned};
-use lumora_e2ee::{Account, Error, IdentityData, Store, Trust, Verdict, MAX_LIST, MAX_PACKAGES};
+use lumora_e2ee::{Account, Courier, Error, IdentityData, Store, Trust, Verdict, MAX_COMMAND, MAX_LIST, MAX_PACKAGES};
 
 #[cfg(all(not(feature = "cipher"), not(debug_assertions)))]
 compile_error!("A release needs the feature `cipher`: without it no database can be opened");
 
 /// Changes with every function or format of `Native`.
-const ABI: jint = 2;
+const ABI: jint = 3;
 /// More IDs than a list has devices make no sense, a few old ones may be there.
 const MAX_BLOCKED: usize = 64 * 16;
 const MAX_PATH: usize = 4096;
@@ -31,6 +31,7 @@ struct Session {
     account: Account,
     store: Store,
     trust: Trust,
+    courier: Courier,
     /// The safety numbers this game has shown: only what the player saw can be "compared".
     shown: HashMap<Account, String>,
 }
@@ -168,7 +169,7 @@ pub extern "system" fn Java_dev_lumora_social_e2ee_Native_open<'l>(mut env: EnvU
         let store = patient(PATIENCE, || Store::open(&dir.join("game.db"), &keys.game, &keys.account))?;
         let trust = Trust::open(&dir.join("trust.db"), &keys.trust, &keys.account)?;
         let handle = NEXT.fetch_add(1, Ordering::Relaxed);
-        let session = Session { account: keys.account, store, trust, shown: HashMap::new() };
+        let session = Session { account: keys.account, store, trust, courier: Courier::new(), shown: HashMap::new() };
         SESSIONS.lock().map_err(|_| Error::Unavailable)?.insert(handle, Arc::new(Mutex::new(session)));
         Ok(handle)
     })
@@ -409,6 +410,31 @@ pub extern "system" fn Java_dev_lumora_social_e2ee_Native_safetyNumber<'l>(
         Ok(env.new_string(number)?)
     })
     .resolve::<Throw>()
+}
+
+/// Everything about the chats, see `lumora_e2ee::run`: JSON in UTF-8 on both sides.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_dev_lumora_social_e2ee_Native_chat<'l>(
+    mut env: EnvUnowned<'l>,
+    _class: JClass<'l>,
+    handle: jlong,
+    command: JByteArray<'l>,
+) -> JByteArray<'l> {
+    env.with_env(|env| -> Result<_> {
+        let command = serde_json::from_slice(&bytes(env, &command, MAX_COMMAND)?).map_err(|_| Error::Invalid)?;
+        let answer = with(handle, |session| {
+            let Session { store, trust, courier, .. } = session;
+            Ok(lumora_e2ee::run(courier, store, trust, &command, uptime_ms())?)
+        })?;
+        Ok(env.byte_array_from_slice(&serde_json::to_vec(&answer).map_err(|_| Error::Io)?)?)
+    })
+    .resolve::<Throw>()
+}
+
+/// Not the clock of the computer, which the player can change.
+fn uptime_ms() -> u64 {
+    static START: LazyLock<Instant> = LazyLock::new(Instant::now);
+    START.elapsed().as_millis() as u64
 }
 
 fn now_ms() -> u64 {

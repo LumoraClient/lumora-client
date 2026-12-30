@@ -1,6 +1,7 @@
 package dev.lumora.social;
 
 import com.google.gson.JsonObject;
+import dev.lumora.social.e2ee.Chats;
 import dev.lumora.social.e2ee.DeviceKeys;
 import dev.lumora.social.model.ChatMessage;
 import dev.lumora.social.model.ConversationInfo;
@@ -102,7 +103,14 @@ public final class SocialClient implements AutoCloseable {
     /** What this client understands beyond the first version of the protocol ({@code hello.caps}). */
     private static final List<String> CAPS = List.of("account", "privacy", "friend.meta", "status", "report");
     /** Additionally with keys for this account. */
-    private static final List<String> CAPS_KEYS = List.of("account", "privacy", "friend.meta", "status", "report", DeviceKeys.CAP);
+    private static final List<String> CAPS_KEYS = List.of("account", "privacy", "friend.meta", "status", "report", DeviceKeys.CAP,
+            Chats.CAP);
+    /** The server passes on that somebody is typing at most this often. */
+    private static final long TYPING_EVERY_MS = 3_000;
+    /** So long after the last sign somebody counts as typing. */
+    private static final long TYPING_SHOWN_MS = 6_000;
+    /** Messages one report can carry. */
+    public static final int REPORT_MESSAGES_MAX = 20;
     /** So long a connection waits for the library with the keys, before the server is contacted. */
     private static final long KEYS_WAIT_MS = 10_000;
 
@@ -112,6 +120,8 @@ public final class SocialClient implements AutoCloseable {
     private final String clientVersion;
     /** Null without keys (the launcher has its own client). */
     private final DeviceKeys keys;
+    /** Direct messages are never sent without encryption, whatever the server says it knows and even if the keys are missing. */
+    private final boolean encryptedOnly;
     /** This connection told the server that it knows keys. */
     private volatile boolean keysOffered;
     private final List<Consumer<SocialEvent>> listeners = new CopyOnWriteArrayList<>();
@@ -172,6 +182,12 @@ public final class SocialClient implements AutoCloseable {
     private String cosmeticsScope = "all";
     private volatile CosmeticsListener cosmeticsListener;
     private String focused;
+    /** Conversations the player put away; they come back with a new message. */
+    private final Set<String> archived = new HashSet<>();
+    /** Who is typing to this player, with the time of the last sign. */
+    private final Map<String, Long> typing = new ConcurrentHashMap<>();
+    private String typingTo;
+    private long typingAt;
 
     // connection
     private volatile WebSocket ws;
@@ -189,11 +205,21 @@ public final class SocialClient implements AutoCloseable {
      * @param clientKind "launcher" or "game" (shown nowhere, for server statistics and debugging)
      */
     public SocialClient(URI uri, Identity identity, String clientKind, String clientVersion, Presence initial) {
-        this(uri, identity, clientKind, clientVersion, initial, null);
+        this(uri, identity, clientKind, clientVersion, initial, null, false);
     }
 
-    /** @param keys the keys of this device, or null; started and closed together with this client */
+    /**
+     * A client that writes direct messages only encrypted.
+     *
+     * @param keys the keys of this device, or null; started and closed together with this client
+     */
     public SocialClient(URI uri, Identity identity, String clientKind, String clientVersion, Presence initial, DeviceKeys keys) {
+        this(uri, identity, clientKind, clientVersion, initial, keys, true);
+    }
+
+    private SocialClient(URI uri, Identity identity, String clientKind, String clientVersion, Presence initial, DeviceKeys keys,
+            boolean encryptedOnly) {
+        this.encryptedOnly = encryptedOnly;
         this.keys = keys;
         this.uri = uri;
         this.identity = identity;
@@ -202,7 +228,60 @@ public final class SocialClient implements AutoCloseable {
         this.presence = initial;
         if (keys != null) {
             keys.attach(new KeysLink());
+            keys.chats().attach(new ChatsLink());
         }
+    }
+
+    /** What the encrypted chats need of the connection. */
+    private final class ChatsLink implements Chats.Link {
+        @Override
+        public CompletableFuture<JsonObject> call(JsonObject body) {
+            return SocialClient.this.call(Js.obj().putAll(body));
+        }
+
+        @Override
+        public void send(JsonObject body) {
+            sendRaw(body.toString());
+        }
+
+        @Override
+        public void changed(String uuid) {
+            later(() -> fire(new SocialEvent(SocialEvent.Kind.CONVERSATION, conv(uuid), null, null)));
+        }
+
+        @Override
+        public void message(Chats.Line m) {
+            typing.remove(m.uuid());
+            later(() -> fire(new SocialEvent(SocialEvent.Kind.MESSAGE, conv(m.uuid()),
+                    new ChatMessage(m.n(), conv(m.uuid()), m.uuid(), m.text(), m.at()), null)));
+        }
+
+        @Override
+        public void failed(String uuid, String code) {
+            later(() -> fire(new SocialEvent(SocialEvent.Kind.ERROR, null, null, new SocialText(code, List.of(), code))));
+        }
+
+        @Override
+        public boolean tellsRead(String uuid) {
+            return showsOnline(uuid);
+        }
+
+        private String conv(String uuid) {
+            return Conv.dm(identity.profile().uuid, uuid);
+        }
+    }
+
+    /** Whether a friend may see that this player is there; as long as the server has not told the settings, it is a no. */
+    private synchronized boolean showsOnline(String uuid) {
+        if (privacy == null || presenceMode.equals("invisible") || !friends.containsKey(uuid)) {
+            return false;
+        }
+        for (Privacy.Rule r : privacy.exceptions) {
+            if (r.key() == Privacy.Key.ONLINE && r.profile().uuid.equals(uuid)) {
+                return r.allow();
+            }
+        }
+        return privacy.level(Privacy.Key.ONLINE) != Privacy.Level.NOBODY;
     }
 
     /** What the keys need of the connection. */
@@ -242,6 +321,11 @@ public final class SocialClient implements AutoCloseable {
     /** The keys of this device, or null. */
     public DeviceKeys keys() {
         return keys;
+    }
+
+    /** The encrypted direct chats of this device, or null without keys. */
+    public Chats chats() {
+        return keys == null ? null : keys.chats();
     }
 
     public URI uri() {
@@ -552,6 +636,28 @@ public final class SocialClient implements AutoCloseable {
                     keys.low(Js.num(o, "count", 0));
                 }
             }
+            case "mls.entry", "mls.changed" -> {
+                if (keysOffered) {
+                    keys.chats().pushed(o);
+                }
+            }
+            case "typing" -> {
+                String uuid = Rules.uuid(Js.str(o, "uuid", null));
+                if (uuid != null && friend(uuid) != null) {
+                    typing.put(uuid, System.currentTimeMillis());
+                }
+            }
+            case "conv.archived" -> {
+                String conv = Js.str(o, "conv", "");
+                synchronized (this) {
+                    if (Js.bool(o, "on", false)) {
+                        archived.add(conv);
+                    } else {
+                        archived.remove(conv);
+                    }
+                }
+                fire(new SocialEvent(SocialEvent.Kind.CONVERSATION, conv, null, null));
+            }
             case "account" -> {
                 JsonObject deletion = Js.obj(o, "deletion");
                 synchronized (this) {
@@ -700,7 +806,7 @@ public final class SocialClient implements AutoCloseable {
                 if (call == null) {
                     fire(new SocialEvent(SocialEvent.Kind.ERROR, null, null, error));
                 } else {
-                    call.completeExceptionally(new SocialException(error));
+                    call.completeExceptionally(new SocialException(error, Js.num(o, "retryAfter", 0)));
                 }
             }
             default -> {
@@ -785,6 +891,16 @@ public final class SocialClient implements AutoCloseable {
                 convs.put(c.conv, c);
             }
             lumoraPlayers.clear();
+            typing.clear();
+            archived.clear();
+            com.google.gson.JsonElement put = o.get("archived");
+            if (put != null && put.isJsonArray()) {
+                for (com.google.gson.JsonElement e : put.getAsJsonArray()) {
+                    if (e.isJsonPrimitive()) {
+                        archived.add(e.getAsString());
+                    }
+                }
+            }
             // history may have changed while offline: reloaded when a conversation is shown
             messages.clear();
             historyComplete.clear();
@@ -815,7 +931,8 @@ public final class SocialClient implements AutoCloseable {
         fire(SocialEvent.of(SocialEvent.Kind.SETTINGS));
         fire(SocialEvent.of(SocialEvent.Kind.PARTY));
         if (keysOffered) {
-            keys.connected(can(DeviceKeys.CAP) ? Js.obj(o, "e2ee") : null, self().uuid, fl.stream().map(f -> f.profile.uuid).toList());
+            keys.connected(can(DeviceKeys.CAP) ? Js.obj(o, "e2ee") : null, self().uuid, fl.stream().map(f -> f.profile.uuid).toList(),
+                    can(Chats.CAP));
         }
         if (focus != null) {
             loadHistory(focus);
@@ -1031,6 +1148,47 @@ public final class SocialClient implements AutoCloseable {
     public CompletableFuture<Long> report(String uuid, String reason, String text) {
         return call(Js.op("report").put("uuid", uuid).put("reason", reason).put("text", Rules.clean(text, Rules.REPORT_TEXT_MAX, true)))
                 .thenApply(r -> Js.num(r, "id", 0));
+    }
+
+    /**
+     * Reports a player together with messages of an encrypted chat. This is the only way the server ever learns what they say,
+     * so the player has to have chosen them and seen this text.
+     */
+    public CompletableFuture<Long> report(String uuid, String reason, String text, List<Chats.Line> messages) {
+        com.google.gson.JsonArray said = new com.google.gson.JsonArray();
+        messages.stream().filter(m -> m.uuid().equals(uuid) && m.kind() == Chats.Kind.TEXT).limit(REPORT_MESSAGES_MAX)
+                .forEach(m -> said.add(Js.obj().put("mine", m.mine()).put("at", m.at()).put("text", m.text()).json()));
+        return call(Js.op("report").put("uuid", uuid).put("reason", reason).put("text", Rules.clean(text, Rules.REPORT_TEXT_MAX, true))
+                .put("messages", said)).thenApply(r -> Js.num(r, "id", 0));
+    }
+
+    /** Puts a conversation away or brings it back; on all devices of the player. */
+    public CompletableFuture<Void> archive(String conv, boolean on) {
+        return action(Js.op("conv.archive").put("conv", conv).put("on", on));
+    }
+
+    public synchronized boolean archived(String conv) {
+        return archived.contains(conv);
+    }
+
+    /** The player changed the text for {@code uuid}; may be called with every key. */
+    public void typing(String uuid) {
+        long now = System.currentTimeMillis();
+        synchronized (this) {
+            if (status != Status.ONLINE || !serverCaps.contains(Chats.CAP) || !showsOnline(uuid)
+                    || uuid.equals(typingTo) && now - typingAt < TYPING_EVERY_MS) {
+                return;
+            }
+            typingTo = uuid;
+            typingAt = now;
+        }
+        sendRaw(Js.op("typing").put("uuid", uuid).toString());
+    }
+
+    /** Whether {@code uuid} is writing to this player right now; cheap enough for every frame. */
+    public boolean isTyping(String uuid) {
+        Long at = typing.get(uuid);
+        return at != null && System.currentTimeMillis() - at < TYPING_SHOWN_MS;
     }
 
     public CompletableFuture<Void> addFriend(String name) {
@@ -1380,8 +1538,14 @@ public final class SocialClient implements AutoCloseable {
         return action(Js.op("conv.mute").put("conv", conv).put("muted", muted));
     }
 
-    /** Sends a message; it shows as pending until the server confirms it (also across a reconnect). */
+    /**
+     * Sends a message that the server can read; it shows as pending until the server confirms it (also across a reconnect).
+     * Direct messages go through {@link #chats()}.
+     */
     public void send(String conv, String text) {
+        if (encryptedOnly && Conv.isDm(conv)) {
+            throw new IllegalArgumentException("a direct message without encryption");
+        }
         String t = Rules.clean(text, limits().message, true);
         if (t.isEmpty()) {
             return;
@@ -1499,6 +1663,10 @@ public final class SocialClient implements AutoCloseable {
     public void setFocused(String conv) {
         synchronized (this) {
             focused = conv;
+        }
+        Chats chats = chats();
+        if (chats != null) {
+            chats.focus(conv != null && Conv.isDm(conv) ? Conv.other(conv, identity.profile().uuid) : null);
         }
         if (conv != null) {
             ensureHistory(conv);
@@ -1681,12 +1849,21 @@ public final class SocialClient implements AutoCloseable {
                 n += c.unread;
             }
         }
+        if (keys != null) {
+            for (Chats.Chat c : keys.chats().all()) {
+                ConversationInfo info = c.unread() == 0 ? null : convs.get(Conv.dm(identity.profile().uuid, c.uuid()));
+                if (info == null || !info.muted) {
+                    n += c.unread();
+                }
+            }
+        }
         return n;
     }
 
     public synchronized int unread(String conv) {
         ConversationInfo c = convs.get(conv);
-        return c == null ? 0 : c.unread;
+        int encrypted = keys != null && Conv.isDm(conv) ? keys.chats().unread(Conv.other(conv, identity.profile().uuid)) : 0;
+        return encrypted + (c == null ? 0 : c.unread);
     }
 
     public synchronized int incomingRequests() {
@@ -1791,10 +1968,23 @@ public final class SocialClient implements AutoCloseable {
         private static final long serialVersionUID = 1L;
 
         public final transient SocialText text;
+        /** So many milliseconds the server wants to be left alone, 0 if it did not say. */
+        private final long retryAfter;
 
         public SocialException(SocialText text) {
+            this(text, 0);
+        }
+
+        SocialException(SocialText text, long retryAfter) {
             super(text.fallback, null, false, false);
             this.text = text;
+            this.retryAfter = Math.max(0, retryAfter);
+        }
+
+        /** How long to wait before trying the failed call again, 0 if the server did not say. */
+        public static long retryAfter(Throwable e) {
+            Throwable c = e instanceof java.util.concurrent.CompletionException && e.getCause() != null ? e.getCause() : e;
+            return c instanceof SocialException s ? s.retryAfter : 0;
         }
 
         /** What a failed call of this client has to say, or null if it failed for another reason (e.g. a timeout). */

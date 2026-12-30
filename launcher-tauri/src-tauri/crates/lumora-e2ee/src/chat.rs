@@ -427,6 +427,28 @@ impl Store {
         Ok(tx.commit()?)
     }
 
+    /// The same for everything that waits in a chat: the player may not write there. Whether anything but receipts did.
+    pub(crate) fn fail_all(&mut self, partner: &Account) -> Result<bool> {
+        let tx = db::begin(&mut self.db)?;
+        let written = tx.query_row("SELECT count(*) > 0 FROM lumora_outbox WHERE partner = ?1 AND receipt = 0", [partner.as_slice()], |row| {
+            row.get(0)
+        })?;
+        tx.execute("UPDATE lumora_messages SET state = 2 WHERE partner = ?1 AND mine = 1 AND state = 0", [partner.as_slice()])?;
+        tx.execute("DELETE FROM lumora_outbox WHERE partner = ?1", [partner.as_slice()])?;
+        tx.commit()?;
+        Ok(written)
+    }
+
+    /// The next message needs a new group.
+    pub(crate) fn abandon(&mut self, partner: &Account) -> Result<()> {
+        let tx = db::begin(&mut self.db)?;
+        let provider = Provider { crypto: &self.crypto, storage: SqliteStorageProvider::new(&*tx) };
+        take_back(&tx, &provider, partner)?;
+        drop_group(&provider, row(&tx, partner)?.group)?;
+        tx.execute("UPDATE lumora_chats SET group_id = NULL WHERE partner = ?1", [partner.as_slice()])?;
+        Ok(tx.commit()?)
+    }
+
     /// Works through what the server handed over: all of it is stored when this returns, or nothing. `lists` gives the
     /// accepted devices of a player.
     pub fn receive(&mut self, entries: &[Entry], lists: &dyn Fn(&Account) -> Option<DeviceList>) -> Result<Received> {
@@ -661,6 +683,12 @@ impl Work<'_> {
     fn useless(&mut self, entry: &Entry) -> Result<()> {
         history::chat(self.db, &entry.partner)?;
         if entry.kind == EntryKind::Message {
+            // the server counts this device as a member of a group it does not have. It may have heard that before: it does
+            // not take it from an invisible player
+            let lost = (entry.partner, entry.group);
+            if row(self.db, &entry.partner)?.group != Some(entry.group) && !self.out.lost.contains(&lost) {
+                self.out.lost.push(lost);
+            }
             return history::note(self.db, &entry.partner, entry.n as i64, entry.at as i64, &entry.id, false, Kind::Unreadable);
         }
         // without this step nothing after it can be read

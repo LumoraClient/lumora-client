@@ -1,6 +1,10 @@
 package dev.lumora.social.e2ee;
 
+import com.google.gson.JsonObject;
+import dev.lumora.social.Js;
+
 import java.nio.ByteBuffer;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.HexFormat;
 import java.util.List;
@@ -140,6 +144,15 @@ final class NativeStore implements DeviceStore {
             throw new E2eeException("io");
         }
         return s;
+    }
+
+    @Override
+    public JsonObject chat(JsonObject command) throws E2eeException {
+        byte[] answer = Native.chat(open(), command.toString().getBytes(StandardCharsets.UTF_8));
+        if (answer == null) {
+            throw new E2eeException("io");
+        }
+        return Js.object(new String(answer, StandardCharsets.UTF_8));
     }
 
     @Override

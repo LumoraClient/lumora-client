@@ -120,7 +120,7 @@ class DeviceKeysTest {
 
     private void signIn() throws InterruptedException {
         load();
-        keys.connected(welcome(identity("me 1", 1)), ME, List.of());
+        keys.connected(welcome(identity("me 1", 1)), ME, List.of(), false);
         call("device.hello", 0).answer.complete(new JsonObject());
         state(DeviceKeys.State.READY);
     }
@@ -129,7 +129,7 @@ class DeviceKeysTest {
     void theDeviceSignsInAndPublishesThePackageForEmergencies() throws Exception {
         load();
         assertEquals(DeviceKeys.State.OFFLINE, keys.status().state());
-        keys.connected(welcome(identity("me 1", 1)), ME, List.of());
+        keys.connected(welcome(identity("me 1", 1)), ME, List.of(), false);
         Call hello = call("device.hello", 0);
         assertEquals("d".repeat(32), Js.str(hello.body, "device", ""));
         assertEquals(64, Base64.getDecoder().decode(Js.str(hello.body, "sig", "")).length);
@@ -175,7 +175,7 @@ class DeviceKeysTest {
     @Test
     void aRemovedDeviceStaysOutUntilItIsApproved() throws Exception {
         load();
-        keys.connected(welcome(identity("me 1", 1)), ME, List.of());
+        keys.connected(welcome(identity("me 1", 1)), ME, List.of(), false);
         call("device.hello", 0).answer.completeExceptionally(error("device.unknown"));
         state(DeviceKeys.State.NOT_APPROVED);
         keys.low(0);
@@ -188,7 +188,7 @@ class DeviceKeysTest {
                 identity(FakeStore.list("me 3", "a".repeat(32)), 1))) {
             keys.disconnected();
             state(DeviceKeys.State.OFFLINE);
-            keys.connected(welcome(without), ME, List.of());
+            keys.connected(welcome(without), ME, List.of(), false);
             state(DeviceKeys.State.NOT_APPROVED);
         }
         assertEquals(2, link.calls.stream().filter(c -> c.op().equals("device.hello")).count());
@@ -197,10 +197,10 @@ class DeviceKeysTest {
     @Test
     void anAnswerOfAnOlderConnectionCountsForNothing() throws Exception {
         load();
-        keys.connected(welcome(identity("me 1", 1)), ME, List.of());
+        keys.connected(welcome(identity("me 1", 1)), ME, List.of(), false);
         Call old = call("device.hello", 0);
         keys.disconnected();
-        keys.connected(welcome(null), ME, List.of());
+        keys.connected(welcome(null), ME, List.of(), false);
         old.answer.complete(new JsonObject());
         state(DeviceKeys.State.CHANGED);
         Thread.sleep(50);
@@ -211,13 +211,13 @@ class DeviceKeysTest {
     @Test
     void aHiddenOwnIdentityIsNotAMissingOne() throws Exception {
         load();
-        keys.connected(welcome(null), ME, List.of());
+        keys.connected(welcome(null), ME, List.of(), false);
         state(DeviceKeys.State.NO_IDENTITY);
         keys.ownChanged(identity("me 1", 1));
         call("device.hello", 0).answer.complete(new JsonObject());
         state(DeviceKeys.State.READY);
         keys.disconnected();
-        keys.connected(welcome(null), ME, List.of());
+        keys.connected(welcome(null), ME, List.of(), false);
         state(DeviceKeys.State.CHANGED);
         assertEquals(1, link.calls.stream().filter(c -> c.op().equals("device.hello")).count());
         keys.ownChanged(identity("me 1", 1));
@@ -259,13 +259,13 @@ class DeviceKeysTest {
         signIn();
         keys.disconnected();
         for (JsonObject other : List.of(identity("somebody 1", 1), identity("me 2", 0), new JsonObject())) {
-            keys.connected(welcome(other), ME, List.of());
+            keys.connected(welcome(other), ME, List.of(), false);
             state(DeviceKeys.State.CHANGED);
             keys.disconnected();
             state(DeviceKeys.State.OFFLINE);
         }
         assertEquals(1, link.calls.stream().filter(c -> c.op().equals("device.hello")).count());
-        keys.connected(welcome(identity("somebody 1", 1)), ME, List.of());
+        keys.connected(welcome(identity("somebody 1", 1)), ME, List.of(), false);
         state(DeviceKeys.State.CHANGED);
         var number = FakeStore.number("somebody");
         assertThrows(CompletionException.class, () -> keys.accept(ME, number).join());
@@ -281,7 +281,7 @@ class DeviceKeysTest {
     @Test
     void noKeysWithoutTheServerOrForAnotherAccount() throws Exception {
         load();
-        keys.connected(null, ME, List.of());
+        keys.connected(null, ME, List.of(), false);
         state(DeviceKeys.State.OLD_SERVER);
         assertFalse(keys.ready(ALEX, 0));
         assertEquals(new DeviceKeys.Status(DeviceKeys.State.OFF, Library.Reason.ACCOUNT, 0), keys.status());
@@ -402,7 +402,7 @@ class DeviceKeysTest {
         }
         keys.verify(TOBY, FakeStore.number("friend"), true).get(10, TimeUnit.SECONDS);
         keys.disconnected();
-        keys.connected(welcome(identity("me 1", 1)), ME, List.of(ALEX, TOBY));
+        keys.connected(welcome(identity("me 1", 1)), ME, List.of(ALEX, TOBY), false);
         Call asked = call("identity.get", 0);
         assertEquals(TOBY, Js.str(asked.body, "uuid", ""));
         asked.answer.complete(Js.obj().put("identity", identity("new 1", 1)).json());
@@ -428,11 +428,11 @@ class DeviceKeysTest {
     void anErrorOfTheLibraryEndsNothingElse() throws Exception {
         load();
         store.broken = true;
-        keys.connected(welcome(identity("me 1", 1)), ME, List.of(ALEX));
+        keys.connected(welcome(identity("me 1", 1)), ME, List.of(ALEX), false);
         state(DeviceKeys.State.FAILED);
         store.broken = false;
         keys.disconnected();
-        keys.connected(welcome(identity("me 1", 1)), ME, List.of());
+        keys.connected(welcome(identity("me 1", 1)), ME, List.of(), false);
         call("device.hello", 0).answer.complete(new JsonObject());
         state(DeviceKeys.State.READY);
     }

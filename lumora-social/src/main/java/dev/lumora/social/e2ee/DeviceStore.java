@@ -1,5 +1,7 @@
 package dev.lumora.social.e2ee;
 
+import com.google.gson.JsonObject;
+
 import java.util.List;
 
 /**
@@ -53,6 +55,11 @@ public interface DeviceStore extends AutoCloseable {
 
     /** 60 digits. */
     String safetyNumber(String uuid) throws E2eeException;
+
+    /** A command for the encrypted chats and its answer, see {@link Chats}. */
+    default JsonObject chat(JsonObject command) throws E2eeException {
+        throw new E2eeException("unavailable");
+    }
 
     @Override
     void close();

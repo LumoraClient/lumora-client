@@ -22,7 +22,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 
 /**
  * The keys of this device for a {@link SocialClient}: signs the device in, keeps enough key packages on the server and
- * watches whether friends still have the identity that is remembered. There is no encrypted chat yet; this prepares it.
+ * watches whether friends still have the identity that is remembered. The encrypted chats of this device are {@link #chats()}.
  * <p>
  * The library is only called on the thread of this class. {@link #status()} and {@link #contact} are ready values for
  * views. The own identity is managed by the launcher alone: the game reports a change and never accepts it.
@@ -120,6 +120,9 @@ public final class DeviceKeys implements AutoCloseable {
     }
 
     private final Source source;
+    private final Chats chats = new Chats(this);
+    /** The server of this connection knows encrypted chats. */
+    private boolean chatting;
     private final ScheduledThreadPoolExecutor thread;
     private final CountDownLatch loaded = new CountDownLatch(1);
     private final Map<String, Contact> contacts = new ConcurrentHashMap<>();
@@ -163,6 +166,10 @@ public final class DeviceKeys implements AutoCloseable {
         link = l;
     }
 
+    public Chats chats() {
+        return chats;
+    }
+
     /** Loads the library in the background; once. */
     public synchronized void start() {
         if (started) {
@@ -176,6 +183,7 @@ public final class DeviceKeys implements AutoCloseable {
         try {
             store = source.open();
             set(State.OFFLINE);
+            chats.loaded();
         } catch (Library.Unavailable e) {
             off(e.reason);
         } catch (RuntimeException | LinkageError e) {
@@ -206,11 +214,13 @@ public final class DeviceKeys implements AutoCloseable {
      *
      * @param e2ee    what {@code welcome} says about keys, null from a server that knows none
      * @param friends whose remembered identities are looked at
+     * @param chat    the server knows encrypted chats
      */
-    public void connected(JsonObject e2ee, String account, List<String> friends) {
+    public void connected(JsonObject e2ee, String account, List<String> friends, boolean chat) {
         int s = session.incrementAndGet();
         later(() -> {
             if (s == session.get()) {
+                chatting = chat;
                 welcome(e2ee, account, friends, s);
             }
         });
@@ -221,6 +231,7 @@ public final class DeviceKeys implements AutoCloseable {
         later(() -> {
             watch.clear();
             challenge = null;
+            chats.disconnected();
             if (store != null && status.state != State.OFF) {
                 status(new Status(State.OFFLINE, null, 0));
             }
@@ -343,6 +354,7 @@ public final class DeviceKeys implements AutoCloseable {
                     case BACK -> newest ? Trust.ROLLBACK : Trust.KNOWN;
                     default -> c.trust;
                 });
+                chats.trusted(uuid);
                 done.complete(null);
             } catch (E2eeException e) {
                 boolean other = e.code.equals("not_trusted");
@@ -366,16 +378,32 @@ public final class DeviceKeys implements AutoCloseable {
 
     // ------------------------------------------------------------------ on the thread
 
-    private boolean later(Runnable r) {
+    boolean later(Runnable r) {
         return later(r, 0);
     }
 
-    private boolean later(Runnable r, long millis) {
+    boolean later(Runnable r, long millis) {
         try {
             thread.schedule(r, millis, TimeUnit.MILLISECONDS);
             return true;
         } catch (RejectedExecutionException e) {
             return false; // closed
+        }
+    }
+
+    /** Only on the thread. */
+    DeviceStore store() throws E2eeException {
+        DeviceStore s = store;
+        if (s == null || closed) {
+            throw new E2eeException("unavailable");
+        }
+        return s;
+    }
+
+    /** The newest list of a player is needed, on the thread. */
+    void check(String uuid) {
+        if (self != null && !uuid.equals(self)) {
+            ask(uuid, session.get(), true);
         }
     }
 
@@ -407,6 +435,7 @@ public final class DeviceKeys implements AutoCloseable {
         self = null;
         challenge = null;
         lowBefore = -1;
+        chats.disconnected();
         if (store == null) {
             return;
         }
@@ -472,7 +501,10 @@ public final class DeviceKeys implements AutoCloseable {
         }
         if (!d.admits(store.device())) {
             set(State.NOT_APPROVED); // removed or not approved yet; the server would refuse it
-        } else if (status.state != State.READY) {
+            return;
+        }
+        chats.trusted(self);
+        if (status.state != State.READY) {
             hello(s);
         }
     }
@@ -497,6 +529,9 @@ public final class DeviceKeys implements AutoCloseable {
             if (e == null) {
                 set(State.READY);
                 emergency(l);
+                if (chatting) {
+                    chats.connected();
+                }
                 if (lowBefore >= 0) {
                     refill(lowBefore, s);
                     lowBefore = -1;
@@ -662,6 +697,7 @@ public final class DeviceKeys implements AutoCloseable {
         }
         Contact before = contacts.get(uuid);
         show(uuid, t);
+        chats.trusted(uuid);
         Link l = link;
         if (t.warns() && (before == null || before.trust != t) && l != null) {
             l.warn(uuid, t);

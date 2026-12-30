@@ -9,7 +9,9 @@
 mod approval;
 mod chat;
 mod check;
+mod commands;
 mod content;
+mod courier;
 mod db;
 mod error;
 mod history;
@@ -32,7 +34,9 @@ pub use chat::{
     Change, Entry, EntryKind, GroupId, Lists, Queued, Received, Sealed, ServerGroup, Step, MAX_HANDSHAKE, MAX_MEMBERS, MAX_MESSAGE,
 };
 pub use check::self_test;
+pub use commands::{run, MAX_COMMAND};
 pub use content::{Content, MessageId, MAX_TEXT, REACTIONS};
+pub use courier::{Courier, Output, Problem, Refusal, Request};
 pub use error::{Error, Result};
 #[cfg(feature = "identity")]
 pub use identity::Identity;

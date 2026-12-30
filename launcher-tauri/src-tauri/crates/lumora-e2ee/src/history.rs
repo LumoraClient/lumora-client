@@ -111,7 +111,7 @@ fn hex<S: Serializer>(bytes: &[u8; 16], out: S) -> std::result::Result<S::Ok, S:
     out.collect_str(&Hex(bytes))
 }
 
-struct Hex<'a>(&'a [u8; 16]);
+pub(crate) struct Hex<'a>(pub &'a [u8; 16]);
 
 impl std::fmt::Display for Hex<'_> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {

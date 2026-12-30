@@ -171,8 +171,8 @@ class KeyClaimTest extends DeviceFixture {
         friends(MAX, TOBY);
         TestPc a = computer(MAX, "A");
         TestPlayer max = a.hello(connect(MAX), E2ee.GAME);
-        a.packages(max, E2ee.GAME, 2, true);
-        String first = E2ee.b64(claimLast(max));
+        a.packages(max, E2ee.GAME, 3, true);
+        String first = E2ee.b64(claimLast(max)); // takes one of the others too
         TestPlayer toby = connect(TOBY);
         max.ok("{'op':'settings.set','presenceMode':'invisible'}");
         max.wire.sync();

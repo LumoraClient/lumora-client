@@ -7,7 +7,7 @@ package dev.lumora.social.e2ee;
  */
 final class Native {
     /** The {@link #abi} this class was written for. */
-    static final int ABI = 2;
+    static final int ABI = 3;
 
     // results of trustCheck
     static final int FIRST = 0;
@@ -80,4 +80,7 @@ final class Native {
 
     /** 60 digits for the newest identity known; needs a list of the own account that was checked. */
     static native String safetyNumber(long handle, byte[] uuid) throws E2eeException;
+
+    /** Everything about the encrypted chats: a command and its answer, both JSON in UTF-8. {@link Chats} knows what is in them. */
+    static native byte[] chat(long handle, byte[] command) throws E2eeException;
 }

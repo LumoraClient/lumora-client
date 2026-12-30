@@ -9,6 +9,9 @@ import org.junit.jupiter.api.io.TempDir;
 
 import java.io.IOException;
 import java.nio.file.Path;
+import java.sql.Connection;
+import java.sql.DriverManager;
+import java.sql.Statement;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
@@ -22,8 +25,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 /** The process of the server is ended while many ask for KeyPackages: whoever got one is the only one who ever does. */
 class KeyCrashTest {
     private static final int FRIENDS = 5;
-    /** Within what one may ask of another one in an hour. */
-    private static final int ASKED = 8;
+    /** Together as many as one device gives away in a day. */
+    private static final int ASKED = 5;
     private static final int KILLS = 3;
 
     @TempDir
@@ -61,6 +64,9 @@ class KeyCrashTest {
                     got++;
                 }
                 assertTrue(got > 0);
+                try (Connection c = DriverManager.getConnection(url, TestPostgres.USER, null); Statement st = c.createStatement()) {
+                    st.execute("UPDATE key_packages SET issued = issued - 172800000"); // the next round is two days later
+                }
             }
         }
     }

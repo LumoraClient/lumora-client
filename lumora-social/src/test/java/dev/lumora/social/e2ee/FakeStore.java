@@ -1,5 +1,7 @@
 package dev.lumora.social.e2ee;
 
+import com.google.gson.JsonObject;
+
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
@@ -32,6 +34,9 @@ final class FakeStore implements DeviceStore {
     volatile int made;
     volatile boolean broken;
     volatile boolean closed;
+
+    /** Answers the commands of the chats; without one there are none. */
+    volatile java.util.function.Function<JsonObject, JsonObject> chat;
 
     FakeStore(String account) {
         this.account = account;
@@ -193,6 +198,15 @@ final class FakeStore implements DeviceStore {
 
     static String number(String identity) {
         return String.format("%060d", identity.hashCode() & 0xFFFFL);
+    }
+
+    @Override
+    public JsonObject chat(JsonObject command) throws E2eeException {
+        enter();
+        if (chat == null) {
+            throw new E2eeException("unavailable");
+        }
+        return chat.apply(command);
     }
 
     @Override
