@@ -184,6 +184,51 @@ class RestHubTest {
         assertEquals(401, send(null, "GET me", null).statusCode());
     }
 
+    /** For somebody whose session was stolen: sees what is open and blocked, from the website or the launcher. */
+    @Test
+    void computersAndConnectionsAreShownAndEnded() throws Exception {
+        TestPlayer game = login(TOBY);
+        TestPc pc = new TestPc(TOBY.uuid, "Tobys PC").create(game);
+        pc.hello(game, E2ee.GAME);
+        TestPlayer other = login(TOBY);
+        TestPlayer sarah = login(SARAH);
+        List<JsonObject> pcs = Js.list(data(TOBY, "GET me/devices"), "pcs", x -> x);
+        assertEquals(List.of("Tobys PC"), pcs.stream().map(p -> Js.str(p, "name", "")).toList());
+        assertEquals("active", Js.str(pcs.get(0), "state", ""));
+        for (JsonObject d : Js.list(pcs.get(0), "devices", x -> x)) {
+            assertEquals(0, Js.num(d, "lastActive", -1) % (24 * 3_600_000), "nothing more precise than the day");
+        }
+        Map<String, String> open = new HashMap<>();
+        Js.list(data(TOBY, "GET me/sessions"), "sessions", x -> x).forEach(s -> open.put(Js.str(s, "id", ""), Js.str(s, "device", "")));
+        String mine = Js.str(TestPc.e2ee(game), "session", "");
+        String theirs = Js.str(TestPc.e2ee(other), "session", "");
+        assertEquals(Map.of(mine, pc.device(E2ee.GAME), theirs, ""), open);
+        assertEquals("{\"pcs\":[]}", data(SARAH, "GET me/devices").toString(), "only the own ones");
+
+        // neither without a session nor those of somebody else
+        for (String route : List.of("GET me/devices", "GET me/sessions", "DELETE me/devices/" + pc.id, "DELETE me/sessions/" + mine)) {
+            assertEquals(401, send(null, route, null).statusCode(), route);
+        }
+        refused(404, "not_found", SARAH, "DELETE me/devices/" + pc.id, null);
+        refused(404, "not_found", SARAH, "DELETE me/sessions/" + mine, null);
+        for (String wrong : List.of("x", "0".repeat(32))) {
+            refused(404, "not_found", TOBY, "DELETE me/devices/" + wrong, null);
+            refused(404, "not_found", TOBY, "DELETE me/sessions/" + wrong, null);
+        }
+        sarah.wire.sync();
+        assertFalse(game.wire.isClosed() || other.wire.isClosed());
+
+        data(TOBY, "DELETE me/sessions/" + theirs);
+        assertEquals("account.session_ended", Js.str(other.wire.expect("rejected"), "code", ""));
+        other.wire.awaitClosed();
+        data(TOBY, "DELETE me/devices/" + pc.id);
+        assertEquals("device.unknown", Js.str(game.wire.expect("rejected"), "code", ""));
+        game.wire.awaitClosed();
+        assertEquals(2, TestPc.blocked(TestPc.identityOf(login(TOBY), TOBY.uuid)).size());
+        assertEquals("blocked", Js.str(Js.list(data(TOBY, "GET me/devices"), "pcs", x -> x).get(0), "state", ""));
+        assertFalse(sarah.wire.isClosed());
+    }
+
     @Test
     void aDeletionIsToldAndTakenBackAndCarriedOut() throws Exception {
         TestPlayer toby = login(TOBY);

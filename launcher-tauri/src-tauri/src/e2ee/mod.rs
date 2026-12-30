@@ -2,3 +2,4 @@
 //! crate `lumora-e2ee`: not to the game, not to the page, not to a log.
 
 pub mod files;
+pub mod pc;

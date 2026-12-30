@@ -18,6 +18,7 @@ Spielerdaten löscht er nie, und was noch läuft, bleibt bis zu einem späteren 
 | Datenverzeichnis | `%APPDATA%\LumoraClient`, Override `LUMORA_HOME` | `src-tauri/src/paths.rs` |
 | Konten | `auth/accounts.json` und `auth/accounts/<uuid>.bin` | Index-JSON plus DPAPI-Hülle `LMD1` |
 | Eigene Geheimnisse | z. B. CurseForge-Schlüssel | DPAPI-Hülle `LMS1` |
+| Schlüssel für die Verschlüsselung | `e2ee/<uuid>/` | [docs/SOCIAL_LAUNCHER.md](../docs/SOCIAL_LAUNCHER.md) |
 | Sprachtexte | `resources/lang/*.json` | Schlüssel mit Platzhaltern `{0}` |
 
 Die Microsoft-Anmeldung nutzt eine öffentliche Client-ID mit PKCE, ohne Client-Secret. Tokens werden nie geloggt.
@@ -31,6 +32,8 @@ cd launcher-tauri
 npm install
 npm run tauri dev
 ```
+
+Ohne Perl: `npm run tauri dev -- -- --no-default-features`, siehe [docs/BUILD.md](../docs/BUILD.md).
 
 Zum Testen mit einem eigenen Datenverzeichnis wird `LUMORA_HOME` gesetzt. Der Ordner `bundled` (Lumora Client und Loader mit `bundled-mods.json`) liegt im fertigen Launcher neben der exe; beim Entwickeln zeigt `LUMORA_BUNDLED_DIR` auf die Ausgabe des Gradle-Builds (`launcher-tauri/build/bundled`).
 

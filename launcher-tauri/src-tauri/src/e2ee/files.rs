@@ -104,6 +104,7 @@ impl Folder {
         self.account
     }
 
+    #[cfg(test)]
     pub fn dir(&self) -> &Path {
         &self.dir
     }
@@ -124,10 +125,6 @@ impl Folder {
     /// This PC has its own devices.
     pub fn is_set_up(&self) -> bool {
         self.file(KEYS).is_file()
-    }
-
-    pub fn manages(&self) -> bool {
-        self.file(IDENTITY).is_file()
     }
 
     pub fn is_removed(&self) -> bool {
@@ -272,12 +269,17 @@ pub fn for_game(data: &Path, uuid: &str) -> Option<ForGame> {
     if folder.is_removed() || !folder.file(GAME_DB).is_file() || !folder.file(TRUST_DB).is_file() {
         return None;
     }
+    let input = input(&folder.account, &keys.game, &keys.trust);
+    Some(ForGame { dir: folder.dir, input, _lock: lock })
+}
+
+fn input(account: &Id, game: &Key, trust: &Key) -> Zeroizing<Vec<u8>> {
     let mut input = Zeroizing::new(Vec::with_capacity(85));
     input.extend_from_slice(b"LE2K\x01");
-    input.extend_from_slice(&folder.account);
-    input.extend_from_slice(&keys.game[..]);
-    input.extend_from_slice(&keys.trust[..]);
-    Some(ForGame { dir: folder.dir, input, _lock: lock })
+    input.extend_from_slice(account);
+    input.extend_from_slice(&game[..]);
+    input.extend_from_slice(&trust[..]);
+    input
 }
 
 #[cfg(test)]
@@ -368,6 +370,18 @@ mod tests {
         f.drop_next().unwrap();
     }
 
+    /// The game checks the same bytes against the same case.
+    #[test]
+    fn the_input_of_a_game_is_the_shared_case() {
+        use base64::{engine::general_purpose::STANDARD as B64, Engine};
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/social-e2ee/cases.json");
+        let cases: serde_json::Value = serde_json::from_slice(&fs::read(path).unwrap()).unwrap();
+        let field = |name: &str| cases["gameKeys"][name].as_str().unwrap();
+        let key = |name: &str| Zeroizing::new(<[u8; 32]>::try_from(B64.decode(field(name)).unwrap()).unwrap());
+        let made = input(&id(field("account")).unwrap(), &key("game"), &key("trust"));
+        assert_eq!((made.len(), B64.encode(&*made).as_str()), (85, field("stdin")));
+    }
+
     #[test]
     fn a_game_gets_the_keys_of_its_account_only() {
         let d = tempfile::tempdir().unwrap();
@@ -391,6 +405,6 @@ mod tests {
         }
         assert!(for_game(d.path(), &"1".repeat(32)).is_none());
         f.removed().unwrap();
-        assert!(for_game(d.path(), ALEX).is_none() && !f.manages());
+        assert!(for_game(d.path(), ALEX).is_none() && !f.file(IDENTITY).is_file());
     }
 }

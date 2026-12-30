@@ -50,6 +50,46 @@ teilen sich die Datei nach den Regeln in [social-notes/README.md](social-notes/R
   Launcher nicht kennt, zeigt er als „Niemand“.
 - **Melden:** im Menü eines Freundes oder Gruppenmitglieds. Der Gemeldete erfährt nichts.
 
+## Geräte und Schlüssel
+
+Einstellungen neben dem eigenen Namen → „Geräte und Schlüssel“. Bereitet die Verschlüsselung vor, der Chat ist **noch nicht verschlüsselt**.
+Freiwillig: Ohne Einrichtung ändert sich nichts. Formate: [social-e2ee/README.md](social-e2ee/README.md), Protokoll: Abschnitt 6 in
+[SOCIAL.md](SOCIAL.md).
+
+- **Einrichten:** Dieser PC bekommt eine Identität und zwei Geräte (Launcher, Spiel), danach zeigt der Launcher einen Wiederherstellungsschlüssel und
+  fragt drei Teile davon ab. Mit „Später“ bleibt ein Hinweis stehen.
+- **Weiterer PC:** mit einem Code, den man auf einem PC mit der Identität eintippt, oder mit dem Wiederherstellungsschlüssel. Ein per Code freigegebener PC
+  kann selbst niemanden freigeben. Nach einem Neustart des Launchers lässt sich ein Code nicht noch einmal zeigen, man holt sich einen neuen.
+- **Entfernen:** Der Server sperrt den PC sofort, ein PC mit der Identität nimmt ihn dann aus der signierten Liste. Beim gestohlenen PC sagt der
+  Launcher dazu, dass erst das Ende der Microsoft-Sitzung ihn sicher aussperrt.
+- **Dieser PC wurde gesperrt:** Zum Sperren reicht eine Anmeldung. Hat der PC noch die Identität, fragt der Launcher „Warst du das?“. Er kann eine wartende neue
+  Identität ablehnen und sich mit neuen Geräteschlüsseln zurückholen.
+- **Neue Identität:** sofort oder nach 24 Stunden. Eine, die nicht auf diesem PC entstand, übernimmt der Launcher nie von selbst.
+- **Freunde:** Sicherheitsnummer in der Infospalte. Geänderte Schlüssel gelten erst, wenn der Spieler sie annimmt. Veraltete oder falsch signierte
+  lassen sich nicht annehmen.
+- **Offene Verbindungen** kommen über die REST-API und lassen sich einzeln beenden.
+
+**Dateien** in `<Launcher-Ordner>/e2ee/<uuid>/`:
+
+| Datei | Inhalt |
+|---|---|
+| `identity.bin` | privater Schlüssel der Identität, nur auf PCs, die andere freigeben dürfen |
+| `keys.bin` | ID des PCs und die Schlüssel der drei Datenbanken |
+| `launcher.db`, `game.db`, `trust.db` | Gerät des Launchers, Gerät des Spiels, bekannte Identitäten (SQLCipher) |
+| `next/`, `apply/` | vorbereitete und gerade übernommene Dateien |
+| `removed` | Dieser PC gehört nicht mehr zum Konto |
+
+- Die `.bin`-Dateien schützt unter Windows DPAPI, unter macOS der Schlüsselbund. Unter **Linux** gibt es beides nicht, dort speichert der Launcher nichts und zeigt
+  den Bereich als nicht verfügbar.
+- **Erst auf die Platte, dann zum Server.** Neues entsteht in `next/`. Übernommen wird es erst, wenn der Server es zeigt. Nach jeder Anmeldung vergleicht
+  `pc::look` beides, so schadet weder ein Absturz noch eine verlorene Antwort.
+- Läuft noch ein Spiel, wartet die Übernahme, bis es zu ist.
+- Private Schlüssel verlassen Rust nicht. Nur ein neuer Wiederherstellungsschlüssel geht einmal an die Oberfläche. Kopieren und Drucken nur auf Klick, die
+  Zwischenablage wird nach einer Minute und beim Beenden geleert, wenn er noch darin ist. Im Verlauf der Zwischenablage von Windows landet er nicht.
+- **Spiel:** Der Launcher legt die Bibliothek nach `<Launcher-Ordner>/native/` und nennt sie mit `-Dlumora.e2ee.library` und `-Dlumora.e2ee.sha256`, den Ordner
+  mit `-Dlumora.e2ee.dir`. Die Schlüssel von `game.db` und `trust.db` gehen als 85 Bytes über die Standardeingabe (`-Dlumora.e2ee.keys=stdin`),
+  nie über Befehlszeile, Umgebung oder Log. Der Schlüssel der Identität geht nie ans Spiel.
+
 ## Moderation
 
 Der Bereich erscheint nur, wenn das Konto einen Team-Rang hat und die Anmeldung das Recht nennt: `lumora.social.moderate` für Meldungen,
@@ -65,6 +105,10 @@ Limits heißen `social.limit.<Schlüssel>` in den Sprachdateien. Ein Limit ohne 
 | Notizdatei | `src/social/notes.rs` |
 | Moderation | `crates/lumora-builds/src/admin.rs`, `src/social/moderation.rs`, `components/social/SocialModeration.svelte` |
 | Privatsphäre | `components/social/SocialPrivacy.svelte` |
+| Schlüsseldateien, Schritte darauf | `src/e2ee/files.rs`, `src/e2ee/pc.rs` |
+| Geräte und Schlüssel über das Protokoll | `src/social/devices.rs`, Befehle in `src/social/device_commands.rs` |
+| Kryptografie | `crates/lumora-e2ee`, für das Spiel `crates/lumora-e2ee-jni` |
+| Oberfläche dazu | `lib/devices.ts`, `components/social/SocialDevices.svelte`, `SocialRecovery.svelte`, `SocialSafety.svelte` |
 | Anfragen an `/api/v1/me` | `crates/lumora-builds/src/own.rs` (`ReleaseApi::own`) |
 | Anmeldung, einmal neu nach 401 | `src/builds.rs` (`own_account`), dieselbe Sitzung wie für Builds |
 | Befehle für die Oberfläche | `src/social/account.rs` |
@@ -78,7 +122,7 @@ Limits heißen `social.limit.<Schlüssel>` in den Sprachdateien. Ein Limit ohne 
 
 ## Protokoll
 
-- `hello.caps` ist `["account", "privacy", "friend.meta", "status", "report"]`. Nennt `welcome.caps` einen dieser Namen nicht, blendet der
+- `hello.caps` ist `["account", "privacy", "friend.meta", "status", "report"]`, dazu `e2ee.keys`, wo der PC Schlüssel sicher speichern kann. Nennt `welcome.caps` einen dieser Namen nicht, blendet der
   Launcher den Bereich aus. Notizen und Suche gehen auch ohne.
 - Eine neue Reihenfolge ist sofort zu sehen und wird zurückgenommen, wenn der Server ablehnt. Verschieben ändert die Position
   eines Freundes; erst wenn zwischen zwei Nachbarn kein Platz mehr ist, gehen mit `friend.order` alle neu nummeriert hinaus.

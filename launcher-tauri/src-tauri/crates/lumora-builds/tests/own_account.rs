@@ -47,6 +47,22 @@ async fn asks_with_the_session_of_this_account_only() {
 }
 
 #[tokio::test]
+async fn an_open_connection_is_ended_by_its_id_only() {
+    let (s, api) = start().await;
+    let ok = |v: serde_json::Value| ResponseTemplate::new(200).set_body_json(json!({ "data": v }));
+    answer(&s, "GET", "me/sessions", ok(json!({"sessions": []}))).await;
+    answer(&s, "DELETE", "me/sessions/ab-12_C", ok(json!({"ended": true}))).await;
+    api.sign_in("0", ALEX).await.unwrap();
+    assert!(api.own(ALEX, Own::Sessions).await.unwrap().is_some());
+    assert!(api.own(ALEX, Own::EndSession("ab-12_C")).await.unwrap().is_some());
+    let before = s.received_requests().await.unwrap().len();
+    for bad in ["", "..", "a/b", "../export", "a?b", "a%2fb", &"a".repeat(65)] {
+        assert!(matches!(api.own(ALEX, Own::EndSession(bad)).await, Err(Error::NotFound)), "{bad}");
+    }
+    assert_eq!(s.received_requests().await.unwrap().len(), before, "nothing of that was sent");
+}
+
+#[tokio::test]
 async fn a_refused_session_has_to_be_renewed() {
     let (s, api) = start().await;
     answer(&s, "GET", "me", ResponseTemplate::new(401).set_body_json(json!({"error": "invalid_token"}))).await;

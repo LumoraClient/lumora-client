@@ -19,10 +19,21 @@ opt-level = "s"
 strip = true
 panic = "abort"
 
+# It stops on input that is too short, but only with debug assertions; a release refuses that input. The tests have to see
+# what players get.
+[profile.dev.package.tls_codec]
+debug-assertions = false
+
 # The library of the game: a panic must reach Java as an exception, "abort" would end the game.
 [profile.release-jni]
 inherits = "release"
 panic = "unwind"
+
+[features]
+default = ["cipher"]
+# The encryption of the key databases. Off only where it cannot be compiled (Windows without Perl): the launcher then says
+# that encryption is not available. A release cannot be built without it (src/lib.rs).
+cipher = ["lumora-e2ee/cipher"]
 
 [dependencies]
 base64 = "0.23.1"
@@ -31,6 +42,7 @@ futures-util = "0.3.34"
 hex = "0.4.3"
 log = "0.4.35"
 lumora-builds = { path = "crates/lumora-builds" }
+lumora-e2ee = { path = "crates/lumora-e2ee", default-features = false, features = ["identity"] }
 rand = "0.10.5"
 png = "0.18.1"
 regex = "1.13.2"
@@ -64,6 +76,9 @@ security-framework = "3.7.0"
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2.191"
+
+[target.'cfg(any(windows, target_os = "macos"))'.dependencies]
+arboard = { version = "3.7.0", default-features = false }
 
 [dev-dependencies]
 chacha20poly1305 = "0.11.0"
