@@ -154,7 +154,7 @@ final class DeviceService {
                 try {
                     job.run();
                 } catch (RuntimeException e) {
-                    Log.warn("Work on devices failed: " + where(e));
+                    Log.warn("Work on devices failed: " + Log.where(e));
                 } finally {
                     synchronized (hub) {
                         Runnable next = lanes.get(uuid).poll();
@@ -169,12 +169,6 @@ final class DeviceService {
         } catch (RejectedExecutionException e) {
             lanes.remove(uuid); // shutting down
         }
-    }
-
-    /** Without the message, which could hold what a client sent. */
-    private static String where(RuntimeException e) {
-        StackTraceElement[] at = e.getStackTrace();
-        return e.getClass().getName() + (at.length > 0 ? " at " + at[0] : "");
     }
 
     /** The work answers the request itself, or refuses it. */
@@ -196,7 +190,7 @@ final class DeviceService {
                 failed(e);
                 refusal = new Hub.Refusal("server.internal").retryAfter(1000);
             } catch (RuntimeException e) {
-                Log.warn("Request about devices failed: " + where(e));
+                Log.warn("Request about devices failed: " + Log.where(e));
                 refusal = new Hub.Refusal("server.internal");
             }
             r.client().conn.send(Hub.error(r.rid(), refusal));
@@ -1117,7 +1111,7 @@ final class DeviceService {
         } catch (IOException e) {
             failed(e);
         } catch (RuntimeException e) {
-            Log.warn("Removing old key packages failed: " + where(e));
+            Log.warn("Removing old key packages failed: " + Log.where(e));
         }
     }
 

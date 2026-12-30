@@ -51,7 +51,8 @@ Alle Zeiten sind Millisekunden seit 1970. UUIDs gehen mit und ohne Bindestriche.
 - **Strafe:** `id`, `kind`, `reason`, `by`, `issued`, `expires`, `lifted`, `liftedBy`
 - **Neue Strafe:** genau `kind` (`warning`, `mute`, `ban`), `reason` (1 bis 500 Zeichen) und `expires` (Ende in der Zukunft, `0` = dauerhaft)
 - **Meldung:** `id`, `reporter` (`{"uuid","name"}` oder `null`, wenn das Konto gelöscht ist), `target` (`{"uuid","name"}`), `reason`
-  (`spam`, `insult`, `cheating`, `name`, `skin`, `other`), `text` (kann leer sein), `created`, `status` (`open`, `closed`), `closed`
+  (`spam`, `insult`, `cheating`, `name`, `skin`, `other`), `text` (kann leer sein), `messages` (vom
+  Meldenden ausgewählt, höchstens 20: `mine` = von ihm selbst geschrieben, `at`, `text`; nicht nachweisbar), `created`, `status` (`open`, `closed`), `closed`
   (`0`, solange sie offen ist), `closedBy` (`{"uuid","name"}` oder `null`), `note`
 - **Meldungen abfragen:** `status` (`open` oder `closed`) ist Pflicht, danach auf Wunsch `&before=<id>` für die Seite mit älteren. `more`
   sagt, ob es noch welche gibt.

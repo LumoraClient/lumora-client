@@ -2,6 +2,10 @@
 
 Phase 4 des [Plans](../SOCIAL_SYSTEM_PLAN.md). Baut auf den Schlüsseln und Geräten aus [README.md](README.md) auf, dieselbe Schreibweise gilt hier.
 
+**Eine Umsetzung für beide Clients:** Alles auf dieser Seite, was ein Client tun muss, steht einmal in der Crate `lumora-e2ee`: `Courier` (was als Nächstes gesendet,
+bestätigt oder gefragt wird) und `commands::run` (JSON hinein, JSON heraus). Launcher (`src/social/chats.rs`) und Spiel (`dev.lumora.social.e2ee.Chats`) schicken nur die Anfragen
+weiter, die dabei herauskommen, und zeigen an. Jeder tut das in einem eigenen Thread, nie im Render-Thread oder in dem der Verbindung.
+
 ## Gruppe
 
 Ein Direktchat ist eine MLS-Gruppe (RFC 9420, Suite `0x0001`) aus allen Geräten beider Spieler, höchstens 16. Die Gruppen-ID sind 32 Zufallsbytes.
@@ -48,6 +52,8 @@ u8  Art
 | 5 Anheften | `16 Ziel · u8 an (0/1)` | beide Spieler, höchstens 20 |
 | 6 Gelesen | `16 Ziel` | bis einschließlich dieser Nachricht |
 
+- Die Reaktionen 1 bis 8 sind `+1`, `heart`, `joy`, `open_mouth`, `cry`, `angry`, `fire`, `tada` (gemoji-Namen), im Spiel und im Launcher dieselben.
+- Bearbeiten, löschen, anheften, zitieren und mit einer Reaktion versehen lässt sich nur eine Nachricht, die beim Server angekommen ist.
 - Text hat 1 bis 500 Zeichen (Codepoints). Steuer- und Formatzeichen außer Zeilenumbruch und `§` werden beim Senden **und** beim Empfangen entfernt.
 - Unbekannte Version oder Art unter 128: Der Client zeigt „Nachricht aus einer neueren Version“. Arten ab 128 werden still übergangen.
 - Reaktionen, Lesebestätigungen und kurze Texte sind außen gleich groß. Der Server sieht nur: Konto, Gerät, Uhrzeit, Größe.
@@ -57,7 +63,7 @@ u8  Art
 
 ## Protokoll
 
-Fähigkeit `e2ee.chat`. Alle Befehle brauchen eine Verbindung, die ihr Gerät mit `device.hello` bewiesen hat, sonst `device.unknown`. Bytes in Base64.
+Fähigkeit `e2ee.chat`. Alle Befehle brauchen eine Verbindung, die ihr Gerät mit `device.hello` bewiesen hat, sonst `device.not_signed_in`. Bytes in Base64.
 
 Der Server führt je Gespräch eine Reihe aus **Einträgen**. Ihre Nummer `n` wächst über den ganzen Server. Ein Eintrag wartet für jedes Zielgerät, bis es ihn bestätigt, höchstens
 30 Tage. Hat ihn jedes Gerät bestätigt, wird er gelöscht.
@@ -81,6 +87,8 @@ Commit als angenommen. Damit übersteht jeder Vorgang einen Verbindungsabbruch o
 | `typing` | `uuid` | keine |
 | `conv.archive` | `conv, on` | – |
 
+`welcome.archived` nennt die archivierten Unterhaltungen des Kontos. `keys.claim` kennt `devices`: Pakete nur für diese Geräte.
+
 Vom Server: `mls.entry` (ein Eintrag), `mls.changed {uuid}` (Mitglieder oder fehlende Geräte sind andere, neu fragen), `typing {uuid}`, `conv.archived {conv, on}`.
 
 Regeln des Servers:
@@ -95,7 +103,9 @@ Regeln des Servers:
 - `mls.sync` macht die Verbindung zur einzigen des Geräts, liefert ältere Einträge seitenweise und danach neue von selbst.
 - Holt ein Gerät 30 Tage nichts ab oder warten mehr als 5000 Einträge eines Gesprächs, verfallen sie, und es ist kein Mitglied mehr.
 - `typing` wird nur weitergegeben, wenn der andere den Online-Status sehen darf, höchstens alle 3 Sekunden, und nie gespeichert.
-- Größen: Nachricht 4 KB, Commit und Welcome je 32 KB.
+- Größen: Nachricht 4 KB, Commit und Welcome je 32 KB. Eine Seite von `mls.sync` hat höchstens 200 Einträge und 256 KB.
+- Limits (ab Werk, änderbar): 30 Nachrichten in 10 Sekunden, 120 neue Gruppen und Commits je Stunde und Konto, davon 20 je Partner, 600 Abfragen je Minute.
+- Ein Gerät ohne passende Gruppe meldet `mls.lost` für jede Nachricht wieder, die es nicht zuordnen kann. Der Server zählt nur die erste.
 
 **Pakete:** Wem ein Spieler seinen Online-Status nicht zeigt, der bekommt immer das Notfall-Paket. Ein unsichtbarer Spieler darf sich nicht von einem unterscheiden, der offline ist: Seine
 neuen Pakete nimmt der Server nicht an, er fragt auch nicht danach, und das Notfall-Paket ersetzt er nur, wenn es älter als 21 Tage ist (sonst wäre es bald abgelaufen). In jedem Paket steht der
@@ -112,6 +122,11 @@ Ausgang ist, war nie angekommen. Stimmen Gruppe und Epoche, gehen dieselben Byte
 
 Lässt sich eine Nachricht nicht lesen, steht an ihrer Stelle ein Hinweis. Lässt sich ein Commit oder ein Welcome nicht verarbeiten, meldet das Gerät `mls.lost`.
 
+Archivierte Unterhaltungen erscheinen wieder oben, solange etwas darin ungelesen ist. „Löschen“ des Verlaufs und „Nur hier entfernen“ gelten für das eine Gerät.
+
+**Hinweise von Windows und macOS** nennen nur den Namen des Freundes und „Neue Nachricht“, nie den Text: Das System hebt Hinweise unverschlüsselt auf der Platte auf. Die Hinweise im Spiel
+zeichnet Lumora selbst, sie zeigen den Text.
+
 **Lange liegende Einladungen:** Ist der private Teil des Pakets abgelaufen, bis ein Gerät sein Welcome abholt, meldet es ebenfalls `mls.lost`. Wer als Nächstes schreibt, lädt es neu ein, oder es macht
 selbst eine neue Gruppe. Die Nachrichten dazwischen kann es nicht lesen.
 
@@ -126,8 +141,22 @@ alle ab: Der Server antwortet dann `chat.plain_off` mit einem Text, der zum Aktu
 Der Spieler wählt bis zu 20 Nachrichten aus und sieht vorher genau, was die Moderation bekommt. Der Client schickt sie im Klartext mit `report` (Feld `messages`: `mine`, `at`, `text`). Sie werden als „vom
 Melder angegeben, nicht beweisbar“ gespeichert und angezeigt und lösen nie von selbst eine Strafe aus. Das ist die einzige Stelle, an der der Server den Text einer Nachricht erfährt.
 
+## Nachweis: kein Klartext beim Server
+
+`E2eeTalkTest` und `E2eeTalkPgTest` (in `e2ee.yml`): Zwei Geräte mit der echten Bibliothek, jedes in einem eigenen Prozess, schreiben sich über den echten Server, auch während das andere offline ist.
+Danach wird nach dem Geschriebenen gesucht, als Text, UTF-16, Base64 und Hex:
+
+- in allen Dateien des Servers, bei PostgreSQL in **allen Dateien der Datenbank** samt Änderungsprotokoll (WAL), in dem auch Gelöschtes noch steht
+- im Log des Servers
+- in jeder Anfrage, die ein Gerät abschickt
+- in den Dateien der Geräte
+
+Gefunden werden darf nur ein Text, der absichtlich gemeldet wurde: Er zeigt, dass die Suche etwas findet, wenn es da ist. Ein Backup ist ein Dump derselben Tabellen; `ChatPgTest` durchsucht zusätzlich
+jede Spalte. Im Launcher prüft `a_message_leaves_this_pc_only_encrypted` dasselbe für den ganzen Weg von der Eingabe bis zur Verbindung.
+
 ## Grenzen
 
+- Im Spiel lässt sich kein Text kopieren, weil die Minecraft-Schnittstelle von Lumora die Zwischenablage nur lesen kann. Im Launcher geht es.
 - Der Server sieht, wer wem wann wie viel schreibt, und kann Einträge zurückhalten, verwerfen oder umordnen. Fälschen oder lesen kann er sie nicht.
 - Wer die Sicherheitsnummer nicht vergleicht, vertraut darauf, dass der Server beim ersten Mal die richtige Identität gezeigt hat.
 - Der andere Spieler kann alles weitergeben, was er lesen kann. „Gelöscht“ ist eine Bitte an seinen Client.

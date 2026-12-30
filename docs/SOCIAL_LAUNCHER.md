@@ -50,10 +50,25 @@ teilen sich die Datei nach den Regeln in [social-notes/README.md](social-notes/R
   Launcher nicht kennt, zeigt er als „Niemand“.
 - **Melden:** im Menü eines Freundes oder Gruppenmitglieds. Der Gemeldete erfährt nichts.
 
+## Direktchat
+
+Verschlüsselt, Regeln und Protokoll: [social-e2ee/CHAT.md](social-e2ee/CHAT.md).
+
+- **Eine Nachricht:** Reaktion, Antworten und „⋯“ erscheinen beim Darüberfahren, dasselbe Menü beim Rechtsklick. Bearbeiten und Löschen für beide nur bei eigenen. Ein Klick auf ein
+  Zitat springt zur Nachricht.
+- **Der Chat („⋯“ oben):** Suche auf diesem PC, Angeheftetes, Nachrichten melden, archivieren, Verlauf auf diesem PC löschen.
+- **Melden:** bis zu 20 Nachrichten auswählen. Der Dialog zeigt genau das, was das Team bekommt.
+- **Archiv:** Archivierte Freunde bleiben in der Freundesliste. Gruppen, archivierte Chats und solche mit früheren Freunden stehen in „Archiv und frühere Chats“.
+- **Unverschlüsselte Nachrichten** von Freunden mit altem Client meldet eine Leiste über dem Chat. Sie zählen erst als gelesen, wenn man sie dort öffnet. Antworten geht nur verschlüsselt.
+- **Hinweise des Systems** nennen nur den Namen, nie den Text.
+- Angezeigt werden höchstens 2000 Nachrichten, ältere findet die Suche. Geladen werden sie in Teilen zu 50.
+- Die Seite kann nur, was ein Spieler kann (`Write` in `src/social/chats.rs`): Was der Server gesagt haben soll, kann sie dem Kern nicht unterschieben.
+- Die Datenbanken bleiben zwischen zwei Schritten offen. Braucht ein anderer Schritt die Dateien (Spielstart, neue Identität), schließt er sie vorher (`files::lock`).
+
 ## Geräte und Schlüssel
 
-Einstellungen neben dem eigenen Namen → „Geräte und Schlüssel“. Bereitet die Verschlüsselung vor, der Chat ist **noch nicht verschlüsselt**.
-Freiwillig: Ohne Einrichtung ändert sich nichts. Formate: [social-e2ee/README.md](social-e2ee/README.md), Protokoll: Abschnitt 6 in
+Einstellungen neben dem eigenen Namen → „Geräte und Schlüssel“. Freiwillig, aber ohne sie gibt es keine neuen
+Direktnachrichten. Formate: [social-e2ee/README.md](social-e2ee/README.md), Protokoll: Abschnitt 6 in
 [SOCIAL.md](SOCIAL.md).
 
 - **Einrichten:** Dieser PC bekommt eine Identität und zwei Geräte (Launcher, Spiel), danach zeigt der Launcher einen Wiederherstellungsschlüssel und
@@ -125,6 +140,7 @@ Freiwillig: Ohne Einrichtung ändert sich nichts. Formate: [social-e2ee/README.m
 
 Der Bereich erscheint nur, wenn das Konto einen Team-Rang hat und die Anmeldung das Recht nennt: `lumora.social.moderate` für Meldungen,
 Verwarnung, Stummschaltung, Sperre und Aufheben, `lumora.social.settings` für die Limits. Der Server prüft jede Anfrage erneut.
+Eine Meldung zeigt die Nachrichten, die der Meldende ausgewählt hat, mit dem Hinweis, dass sie sich nicht nachweisen lassen.
 Limits heißen `social.limit.<Schlüssel>` in den Sprachdateien. Ein Limit ohne Namen, etwa von einem neueren Server, zeigt seinen Schlüssel.
 
 ## Technik
@@ -138,6 +154,7 @@ Limits heißen `social.limit.<Schlüssel>` in den Sprachdateien. Ein Limit ohne 
 | Privatsphäre | `components/social/SocialPrivacy.svelte` |
 | Schlüsseldateien, Schritte darauf | `src/e2ee/files.rs`, `src/e2ee/pc.rs` |
 | Geräte und Schlüssel über das Protokoll | `src/social/devices.rs`, Befehle in `src/social/device_commands.rs` |
+| Direktchat | `src/social/chats.rs`, `components/social/DirectChat.svelte`, `styles/chat.css` (auch für Gruppen) |
 | Kryptografie | `crates/lumora-e2ee`, für das Spiel `crates/lumora-e2ee-jni` |
 | Oberfläche dazu | `lib/devices.ts`, `components/social/SocialDevices.svelte`, `SocialRecovery.svelte`, `SocialSafety.svelte` |
 | Anfragen an `/api/v1/me` | `crates/lumora-builds/src/own.rs` (`ReleaseApi::own`) |
@@ -153,7 +170,7 @@ Limits heißen `social.limit.<Schlüssel>` in den Sprachdateien. Ein Limit ohne 
 
 ## Protokoll
 
-- `hello.caps` ist `["account", "privacy", "friend.meta", "status", "report"]`, dazu `e2ee.keys`, wo der PC Schlüssel sicher speichern kann. Nennt `welcome.caps` einen dieser Namen nicht, blendet der
+- `hello.caps` ist `["account", "privacy", "friend.meta", "status", "report"]`, dazu `e2ee.keys` und `e2ee.chat`, wo der PC Schlüssel sicher speichern kann. Nennt `welcome.caps` einen dieser Namen nicht, blendet der
   Launcher den Bereich aus. Notizen und Suche gehen auch ohne.
 - Eine neue Reihenfolge ist sofort zu sehen und wird zurückgenommen, wenn der Server ablehnt. Verschieben ändert die Position
   eines Freundes; erst wenn zwischen zwei Nachbarn kein Platz mehr ist, gehen mit `friend.order` alle neu nummeriert hinaus.

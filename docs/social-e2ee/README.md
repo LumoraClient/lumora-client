@@ -1,7 +1,7 @@
 # Schlüssel und Geräte: Formate und Regeln
 
-Grundlage für den verschlüsselten Chat ([Plan](../SOCIAL_SYSTEM_PLAN.md), Abschnitt 6). **Es gibt noch keinen verschlüsselten Chat**: Bisher
-werden nur Identitäten, Geräte und KeyPackages verwaltet, Gruppen und Nachrichten kommen in Phase 4.
+Grundlage für den verschlüsselten Chat ([Plan](../SOCIAL_SYSTEM_PLAN.md), Abschnitt 6): Identitäten, Geräte und KeyPackages. Gruppen, Nachrichten und
+das Protokoll des Direktchats stehen in [CHAT.md](CHAT.md). Gruppen- und Party-Chats sind noch nicht verschlüsselt.
 
 Der Kern ist die Rust-Crate `launcher-tauri/src-tauri/crates/lumora-e2ee`. Der Launcher nutzt sie direkt, das Spiel über
 `lumora-e2ee-jni` (Klasse `dev.lumora.social.e2ee.Native`). Der Server prüft dieselben Bytes in Java.
@@ -18,7 +18,7 @@ Keine eigene Kryptografie, nur gepflegte Bibliotheken:
 | Signaturen | Ed25519, streng geprüft | `ed25519-dalek` |
 | Hash, Ableitung | SHA-256, SHA-512, HKDF-SHA256 (RFC 5869) | `sha2`, `hkdf` |
 | Sicherung der Identität | XChaCha20-Poly1305 | `chacha20poly1305` |
-| KeyPackages, später Gruppen | MLS (RFC 9420), `MLS_128_DHKEMX25519_AES128GCM_SHA256_Ed25519` | OpenMLS 0.10.0 mit RustCrypto |
+| KeyPackages, Gruppen | MLS (RFC 9420), `MLS_128_DHKEMX25519_AES128GCM_SHA256_Ed25519` | OpenMLS 0.10.0 mit RustCrypto |
 | Datenbanken | SQLCipher 4 | `rusqlite`; Windows mit OpenSSL, macOS mit CommonCrypto |
 
 Eine unabhängige Prüfung gab es nur für einen älteren Stand von OpenMLS, ohne Speicher und Krypto-Anbieter. „Unabhängig geprüft“ darf deshalb
@@ -209,7 +209,7 @@ Geräteliste der angenommenen Identität steht. Vom Server gesperrte Geräte (`b
 |---|---|---|
 | `identity.bin` | Seed der Identität, versiegelt vom System | Launcher |
 | `keys.bin` | drei Schlüssel zu 32 Bytes für die Datenbanken, versiegelt | Launcher |
-| `launcher.db` | Geräteschlüssel und KeyPackages des Launchers | Launcher, allein |
+| `launcher.db` | Geräteschlüssel, KeyPackages, Gruppen und Verlauf des Launchers | Launcher, allein |
 | `game.db` | dasselbe für das Spiel | wird vom Launcher angelegt, danach das Spiel, allein |
 | `trust.db` | gesehene Identitäten | beide gleichzeitig |
 
@@ -217,7 +217,7 @@ Geräteliste der angenommenen Identität steht. Vom Server gesperrte Geräte (`b
 - Jede Datenbank ist mit SQLCipher verschlüsselt, mit fertigem 256-Bit-Schlüssel. Fehlt SQLCipher, wird **keine Datei angefasst**: Fehler `unavailable`.
 - `journal_mode=DELETE`, `synchronous=FULL`, `secure_delete=ON`, `foreign_keys=ON`. Jeder Vorgang ist eine Transaktion.
 - Beim Anlegen heißt die Datei `<name>.new`, bis sie vollständig ist. `open` legt nie eine an.
-- `user_version` ist 1. Eine höhere wird nicht geöffnet: `newer`, der Build ist zu alt.
+- `user_version` ist bei `launcher.db` und `game.db` 2 (eine 1 wird beim Öffnen erweitert), bei `trust.db` 1. Eine höhere wird nicht geöffnet: `newer`, der Build ist zu alt.
 - Der falsche Schlüssel und eine beschädigte Datei sehen gleich aus: `corrupt`.
 
 **Schlüssel ins Spiel:** Der Launcher schreibt genau 85 Bytes in die Standardeingabe des Spiels und schließt sie. Nur die native Bibliothek liest sie, einmal:
@@ -244,16 +244,14 @@ Eine Panic in der Bibliothek wird abgefangen (`unavailable`), die Sitzung ist da
 - Der Server kann eine neue Liste zurückhalten. Der Kontakt merkt das nicht.
 - Unter Linux gibt es keinen sicheren Ort für die Schlüssel. Die Bibliothek wird dort nur getestet, nicht ausgeliefert.
 
-## Offen für Phase 4
+## In Phase 4 gelöst
 
-- **Lange liegende Einladungen:** Ein Welcome darf laut Plan 30 Tage warten, der private Teil eines KeyPackages wird aber mit dessen Ablauf gelöscht. Wer länger offline
-  war, kann es dann nicht mehr öffnen. Vorschlag: Die einladende Seite lädt neu ein. Schlüssel länger aufzuheben, würde alte Nachrichten schlechter schützen.
-- **Unsichtbar und KeyPackages:** Pakete, die während „Unsichtbar“ hochgeladen werden, bekommen Spieler ohne Recht auf den Online-Status erst nach dem Sichtbarwerden, bis dahin
-  das Notfall-Paket. Das muss vor dem verschlüsselten Chat fertig sein.
-- **Grenze für private Teile:** Spiel und Launcher heben je Gerät höchstens 1000 auf und füllen danach nicht mehr nach. Ein Freund, der ständig Pakete holt (20 je Stunde), erreicht
-  das nach gut zwei Tagen. Bis alte ablaufen, gibt es dann nur noch das Notfall-Paket. Das ist vor dem verschlüsselten Chat neu zu bedenken.
-- Berechtigungsnachweise müssen auch beim Beitritt und bei jedem Commit gegen die Geräteliste geprüft werden, OpenMLS tut das nicht.
-- Externe Commits und SelfRemove werden abgelehnt.
+Einzelheiten in [CHAT.md](CHAT.md):
+
+- **Lange liegende Einladungen:** Kann ein Gerät sein Welcome nicht mehr öffnen, meldet es `mls.lost` und wird neu eingeladen. Private Teile werden nicht länger aufgehoben.
+- **Unsichtbar und KeyPackages:** Der Server nimmt von einem Unsichtbaren keine neuen Pakete an. Wer seinen Online-Status nicht sehen darf, bekommt immer das Notfall-Paket.
+- **Grenze für private Teile:** höchstens 25 normale Pakete eines Geräts in 24 Stunden, danach das Notfall-Paket. So bleiben es weniger als 1000.
+- **Mitglieder:** Jedes Blatt wird beim Beitritt und bei jedem Commit gegen die angenommene Geräteliste geprüft. Externe Commits und `SelfRemove` werden abgelehnt.
 
 ## Prüfungen
 
@@ -265,4 +263,5 @@ Eine Panic in der Bibliothek wird abgefangen (`unavailable`), die Sitzung ist da
 
 Die Tests der Crate (`src/tests/`) decken jede Regel oben ab, dazu zufällige Eingaben für alle Formate. `crash.rs` beendet einen eigenen Prozess vor jedem einzelnen
 Schreibvorgang der Datenbank und prüft, dass danach der alte oder der neue Stand da ist. `leftovers.rs` sucht in der entsperrten Datenbank nach
-privaten Schlüsseln, die weg sein müssen, auch nach einem Schlüsselwechsel in einer Gruppe.
+privaten Schlüsseln, die weg sein müssen, auch nach einem Schlüsselwechsel in einer Gruppe. `courier.rs` lässt mehrere Geräte über einen nachgestellten Server reden, dessen
+Verbindungen an jeder Stelle abreißen.

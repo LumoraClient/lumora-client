@@ -17,6 +17,12 @@ final class Log {
         }
     }
 
+    /** For a bug: which one and where. Its message is left out, it could name a part of the request. */
+    static String where(RuntimeException e) {
+        StackTraceElement[] at = e.getStackTrace();
+        return e.getClass().getName() + (at.length > 0 ? " at " + at[0] : "");
+    }
+
     static void warn(String msg) {
         System.err.println("[" + LocalDateTime.now().format(TIME) + "] WARN " + msg);
     }

@@ -14,6 +14,8 @@ export interface Report {
   target: Who;
   reason: string;
   text: string;
+  /** What the reporter chose to show; `mine`: written by the reporter. Not proven. */
+  messages: { mine: boolean; at: number; text: string }[];
   created: number;
 }
 

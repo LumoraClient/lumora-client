@@ -226,7 +226,7 @@ final class Hub implements WsServer.Handler {
                     r.run();
                 }
             } catch (RuntimeException e) {
-                Log.warn("Regular task failed: " + e);
+                Log.warn("Regular task failed: " + Log.where(e));
             }
         }, seconds, seconds, TimeUnit.SECONDS);
     }
@@ -366,7 +366,7 @@ final class Hub implements WsServer.Handler {
                 try {
                     (refused.contains(w.message) ? w.refused : w.stored).run();
                 } catch (RuntimeException e) {
-                    Log.warn("Answer after saving failed: " + e);
+                    Log.warn("Answer after saving failed: " + Log.where(e));
                 }
             }
         }
@@ -519,7 +519,7 @@ final class Hub implements WsServer.Handler {
                     conn.send(error(rid, r));
                 }
             } catch (RuntimeException e) {
-                Log.warn("Request " + op + " of " + profile.name + " failed: " + e);
+                Log.warn("Request " + op + " of " + profile.name + " failed: " + Log.where(e));
                 conn.send(error(rid, new Refusal("server.internal")));
             }
         }

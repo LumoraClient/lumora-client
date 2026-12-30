@@ -678,11 +678,14 @@ fn reports_punishments_and_limits_are_read_tolerantly() {
     let r = json!({"id": 3, "reporter": null, "target": STEVE, "targetName": "Steve", "reason": "of_a_newer_server",
         "text": "§cx\u{202e}\n\n\ny", "created": 5});
     let steve = json!({"uuid": STEVE, "name": "Steve"});
-    let shown = json!({"id": 3, "reporter": null, "target": steve, "reason": "other", "text": "x\n\ny", "created": 5});
+    let shown = json!({"id": 3, "reporter": null, "target": steve, "reason": "other", "text": "x\n\ny", "messages": [], "created": 5});
     assert_eq!(read(r), Some(shown));
     let (alex, wrong) = (json!({"uuid": ALEX, "name": "Alex"}), json!({"uuid": STEVE, "name": "<b>"}));
     let profile = read(json!({"id": 3, "reporter": alex, "target": wrong, "reason": "spam"})).unwrap();
     assert_eq!((&profile["reporter"]["name"], &profile["target"]["name"]), (&json!("Alex"), &json!("")));
+    let said = json!([{"mine": true, "at": 7, "text": "§chi\u{202e}"}, {"text": 5}, "x"]);
+    let said = read(json!({"id": 3, "target": STEVE, "messages": said})).unwrap();
+    assert_eq!(said["messages"][0], json!({"mine": true, "at": 7, "text": "hi"}), "what a player wrote is cleaned here too");
     assert!(read(json!({"id": 3, "target": "x"})).is_none() && read(json!({"target": STEVE})).is_none());
     let e = json!({"id": 1, "kind": "mute", "reason": "x", "by": ALEX, "issued": 2, "expires": 3, "lifted": null, "liftedBy": null});
     let e = serde_json::to_value(Entry::read(&e).unwrap()).unwrap();

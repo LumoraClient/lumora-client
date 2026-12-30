@@ -58,7 +58,10 @@ Die Ansicht (Taste **U**) hat vier Bereiche: Freunde, Nachrichten, Party und Sta
   fragen nach. NPCs haben die Kategorie nicht.
 - **Sicherheitsnummer:** Wer im Launcher Schlüssel eingerichtet hat, sieht sie in den Einzelheiten eines Freundes und kann sie als verglichen merken.
   Ändert sich die Identität eines Freundes, steht dort eine Warnung, und es kommt ein Hinweis. Unter „Status“ steht, wie es um die
-  Schlüssel auf diesem PC steht. Der Chat selbst ist noch nicht verschlüsselt.
+  Schlüssel auf diesem PC steht.
+- **Direktchat, verschlüsselt:** Schreiben geht, sobald beide im Launcher „Geräte und Schlüssel“ eingerichtet haben; sonst steht dort, was fehlt, und es wird nichts gesendet. Ein Klick auf eine
+  Nachricht zeigt acht Reaktionen und das Menü: antworten, bearbeiten, anheften, weiterleiten, löschen (für beide oder nur hier). Über „⋯“ oben: Suche, Angeheftetes, archivieren, Nachrichten melden,
+  Verlauf löschen. Ein neues Gerät beginnt mit leerem Verlauf. Alte, unverschlüsselte Nachrichten bleiben lesbar und sind so gekennzeichnet.
 - **Tasten** (ab Werk ohne Belegung): Lumora-Chat öffnen, Spieler im Fadenkreuz in die Lumora-Party einladen.
 
 ## 3. Anmeldung, Sicherheit und Privatsphäre
@@ -80,8 +83,9 @@ Die Ansicht (Taste **U**) hat vier Bereiche: Freunde, Nachrichten, Party und Sta
   ohne Namen), Meldungen an das Team, Gruppen mit Rollen, Lesepositionen, Nachrichten
   (bearbeitete mit Zeitpunkt, gelöschte ohne Text), Schlüssel und Geräte (Abschnitt 6) und ein Protokoll sicherheitsrelevanter Aktionen (Anmeldung,
   Blockieren, Meldungen, Strafen; keine Änderungen an Einstellungen und Privatsphäre).
-  IP-Adressen speichert und protokolliert der Server nicht. Nachrichten liegen **im Klartext** in der Datenbank: Lumora Social ist kein
-  Ende-zu-Ende-verschlüsselter Messenger. Cosmetics, Emotes und Statuszeilen hält der Server nur, solange die
+  IP-Adressen speichert und protokolliert der Server nicht. Gruppennachrichten und alte Direktnachrichten liegen **im Klartext** in der Datenbank. Neue
+  Direktnachrichten verlassen den PC nur verschlüsselt, der Server hält sie, bis jedes Gerät sie abgeholt hat, höchstens 30 Tage
+  ([social-e2ee/CHAT.md](social-e2ee/CHAT.md)). Er sieht, wer wem wann wie viel schreibt. Unabhängig geprüft ist das noch nicht. Cosmetics, Emotes und Statuszeilen hält der Server nur, solange die
   Verbindung besteht.
 - **Status:** Freunde sehen, ob du im Launcher, im Hauptmenü, im Einzelspieler oder auf einem Server bist, dazu
   „Beschäftigt“ oder „Abwesend“, wenn du das wählst. „Unsichtbar“ wendet der Server selbst an: Freunde sehen dich
@@ -283,7 +287,7 @@ Protokoll (JSON-Textnachrichten, Feld `op`; Anfragen mit `rid` werden mit `ok`/`
 `lumora-social-server/src/main/resources/lang/de_de.json` und ist nur für ältere Clients und unbekannte Codes da.
 `rejected` mit `retry` heißt: nur gerade nicht möglich, später selbst neu verbinden.
 `caps` nennt, was eine Seite über die erste Fassung des Protokolls hinaus kann (`account`, `privacy`, `friend.meta`, `status`,
-`report`, `e2ee.keys`); Unbekanntes überlesen beide.
+`report`, `e2ee.keys`, `e2ee.chat`); Unbekanntes überlesen beide.
 `privacy` und `friend.meta` bekommen nur Clients, die es genannt haben. Ändern sich nur Statustext, AFK oder „zuletzt online“, geht
 `presence` nur an Clients mit `status`.
 `presence`, `presence.afk`, `msg.read` und `status.set` ohne `rid` lehnt der Server still ab, wenn es zu viele sind.
@@ -307,7 +311,9 @@ Operationen und Felder der zweiten Fassung (alles Weitere ist unverändert):
 | `friend.order` | `uuids` in der neuen Reihenfolge; die Positionen haben Abstand 1024. Höchstens 10-mal je Minute: nur nötig, wenn zwischen zwei Freunden kein Platz mehr ist |
 | `friend.folder.save` | `position`, `color`, `icon`, zum Ändern `id`; Antwort `id` |
 | `friend.folder.delete` | `id` |
-| `report` | `uuid`, `reason`, `text` (höchstens 1000 Zeichen); Antwort `id` |
+| `report` | `uuid`, `reason`, `text` (höchstens 1000 Zeichen), `messages` (höchstens 20, je `mine`, `at`, `text`); Antwort `id` |
+| `conv.archive` | `conv`, `on`: nur für dieses Konto, auf allen Geräten. Push `conv.archived`, beim Anmelden `welcome.archived` |
+| `mls.*`, `typing` | der verschlüsselte Direktchat, siehe [social-e2ee/CHAT.md](social-e2ee/CHAT.md#protokoll) |
 | Push `privacy` | `levels` (alle zwölf), `exceptions` (`profile`, `key`, `allow`) |
 | Push `friend.meta` | `friends` (UUID → Angaben oder `null`), `folders` (immer die ganze Liste; fehlt sie, bleibt sie), `full` = ersetzt alles |
 | Push `presence` | `presence` mit `afk` (seit wann) und `activity` (`false`: nicht erlaubt), dazu `statusText` und `lastSeen` |
@@ -322,7 +328,7 @@ Neue Codes: `friend.cooldown` (Dauer in ms), `friend.folder_not_found`, `friend.
 
 ### Schlüssel im Spiel
 
-Vorbereitung für verschlüsselten Chat; heute wird noch keine Nachricht verschlüsselt. Alles liegt in `dev.lumora.social.e2ee`:
+Für den verschlüsselten Direktchat. Alles liegt in `dev.lumora.social.e2ee`:
 
 - `Library` lädt die native Bibliothek, höchstens einmal je Prozess: nur unter Windows und macOS, nur eine Datei unter
   `<lumora.dir>/native/` mit der angekündigten SHA-256, danach `abi()` und `selfTest()`. Der Launcher übergibt `lumora.e2ee.library`,
@@ -350,8 +356,8 @@ Vorbereitung für verschlüsselten Chat; heute wird noch keine Nachricht verschl
 
 ## 6. Schlüssel und Geräte
 
-Vorbereitung für einen verschlüsselten Chat. **Der heutige Chat ist nicht Ende-zu-Ende-verschlüsselt**, daran ändert dieser Abschnitt nichts: Der
-Server verwaltet bisher nur öffentliche Schlüssel, signierte Gerätelisten, Schlüsselpakete und eine verschlüsselte Sicherung. Formate, Labels
+Grundlage des verschlüsselten Direktchats, dessen Protokoll in [social-e2ee/CHAT.md](social-e2ee/CHAT.md) steht. Hier geht es darum, was der Server dafür verwaltet:
+öffentliche Schlüssel, signierte Gerätelisten, Schlüsselpakete und eine verschlüsselte Sicherung. Formate, Labels
 und Testwerte stehen in [social-e2ee/README.md](social-e2ee/README.md), Launcher, Spiel und Server prüfen dieselben Bytes.
 
 - **Nie auf dem Server:** private Schlüssel, der Wiederherstellungsschlüssel, der Freigabecode. Der Server prüft Signaturen (Ed25519) und Hashes
@@ -423,9 +429,8 @@ denselben Spieler.
   neue Identität beantragen. Ablehnen kann dann nur noch, wer innerhalb der 24 Stunden den Schlüssel der heutigen Identität benutzt; ein PC, der ihn
   nicht hat, kann es gesperrt nicht und kommt auch nicht hinein, wenn alle Verbindungen belegt sind. Nach dem Ablehnen kann ein neuer Antrag kommen,
   und verbrauchte Limits halten die Anmeldung eines PCs auf, bis die fremde Microsoft-Sitzung beendet ist.
-- **Schlüsselpakete können verraten, dass ein unsichtbarer Spieler da ist.** Ein Freund, der ihm schreiben darf, kann die Pakete eines Geräts
-  nach und nach aufbrauchen (höchstens 20 Abfragen je Stunde). Bekommt er nach dem Notfall-Paket wieder ein normales, hat sich das Gerät gerade
-  angemeldet. Das muss vor dem verschlüsselten Chat (Phase 4) weg: Was unsichtbar hochgeladen wird, bekommen Freunde ohne das Recht `online` erst danach.
+- **Unsichtbar:** Neue Schlüsselpakete nimmt der Server so lange nicht an, und wer den Online-Status nicht sehen darf, bekommt immer das Notfall-Paket. Was trotzdem bleibt,
+  steht unter „Grenzen“ in [CHAT.md](social-e2ee/CHAT.md#grenzen).
 - Der Server erfährt nicht, wenn jemand einen falschen Freigabecode eintippt. Die Grenze von 5 Versuchen setzt nur der Client.
 - `identity.get` nennt immer den heutigen Stand. Wer sehr oft fragt, sieht den Zeitpunkt einer Änderung, auch wenn der Spieler unsichtbar ist.
 - `identity.changed` geht nur an Verbindungen, die gerade bestehen. Nach jeder Anmeldung fragt der Client selbst nach.
@@ -457,12 +462,14 @@ denselben Spieler.
   Strafen mit Ende und nach einem Neustart, Export und Löschung (auch mit Neustart mittendrin).
 - `KeyFormatTest`, `DeviceServiceTest`: die gemeinsamen Testwerte aus `social-e2ee/cases.json`, gleichzeitige Listen und Identitäten, eine
   Datenbank, die ausfällt oder deren Antwort verloren geht, PCs und Verbindungen über die REST-Schnittstelle.
+- `ChatTest`: der verschlüsselte Direktchat aus Sicht des Servers. `E2eeTalkTest`: zwei echte Geräte über den echten Server, danach die Suche nach Klartext.
+- `ChatsTest`, `DirectChatTest`: derselbe Chat im Spiel, ohne die native Bibliothek.
 - Im Spiel: `.t/social-smoke.sh` startet einen Testserver mit Bots. Der Smoke-Test jeder Version schickt eine
   Freundschaftsanfrage, öffnet den Gruppenchat, sendet eine Nachricht und prüft Zustellung und Antwort
   (Ergebnis `social` im Smoke-Bericht).
 
 ## 8. Grenzen
 
-- Keine Ende-zu-Ende-Verschlüsselung (siehe oben). Kein Dateiversand, keine Sprachkanäle (dafür LabyVoice).
+- Verschlüsselt sind nur Direktnachrichten, Gruppen noch nicht. Kein Dateiversand, keine Sprachkanäle (dafür LabyVoice).
 - Rollen und Gruppendetails bearbeitet man im Launcher, im Spiel nur ansehen.
 - Ohne Mojang-Konto (z. B. Demo-Modus) keine Anmeldung, außer bei einem Testserver mit `--dev-auth`.

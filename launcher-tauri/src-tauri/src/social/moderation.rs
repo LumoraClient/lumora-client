@@ -8,7 +8,7 @@ use tauri::{AppHandle, State};
 
 use super::account::explain;
 use super::client::Client;
-use super::model::{list, num, text, Failure};
+use super::model::{flag, list, num, text, Failure};
 use super::rules;
 use crate::{AppState, UiError};
 
@@ -47,7 +47,16 @@ impl Who {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Serialize)]
+/// A message the reporter chose to show. Nobody can prove that it was written like this.
+#[derive(Clone, PartialEq, Serialize)]
+pub struct Said {
+    /// Written by the reporter.
+    mine: bool,
+    at: i64,
+    text: String,
+}
+
+#[derive(Clone, PartialEq, Serialize)]
 pub struct Report {
     id: i64,
     /// None if that account is gone.
@@ -55,6 +64,7 @@ pub struct Report {
     target: Who,
     reason: &'static str,
     text: String,
+    messages: Vec<Said>,
     created: i64,
 }
 
@@ -66,6 +76,13 @@ impl Report {
             target: Who::read(o, "target")?,
             reason: rules::REPORT_REASONS.iter().find(|r| **r == text(o, "reason")).copied().unwrap_or("other"),
             text: rules::clean(text(o, "text"), rules::REPORT_TEXT_MAX, true),
+            messages: list(o, "messages", |m| {
+                Some(Said {
+                    mine: flag(m, "mine"),
+                    at: num(m, "at").max(0),
+                    text: rules::clean(text(m, "text"), rules::MESSAGE_CAP, true),
+                })
+            }),
             created: num(o, "created").max(0),
         })
     }

@@ -387,13 +387,17 @@ Spiel- oder Zeichen-Thread. Ziele, jeweils gemessen: 500 Freunde und 10.000 Nach
 | **9 Anhänge und Nachweis** | Dateien, Bilder, GIFs, Emotes, Link-Vorschau, Message Franking | Kontingente halten, gefälschte Meldung wird erkannt |
 | **10 Härtung** | externe Prüfung, Lasttests, Penetrationstest, Bewertung des Schlüsselverzeichnisses | offene Befunde behoben |
 
-**Stand 30.12.2026:** Phase 0 bis 3 sind fertig. Phase 0 und 1: Tests grün (Linux und Windows, mit Last-, Absturz- und Fuzz-Test), Phase 1 unabhängig geprüft und die Befunde
+**Stand 30.12.2026:** Phase 0 bis 4 sind fertig. Phase 0 und 1: Tests grün (Linux und Windows, mit Last-, Absturz- und Fuzz-Test), Phase 1 unabhängig geprüft und die Befunde
 behoben. Für Phase 2 gilt dasselbe, dazu grün auf macOS (Intel und Apple Silicon). Noch nicht geprüft: die neue Ansicht im laufenden Spiel und die Zeit des Freunde-HUDs je Bild.
 
 **Phase 3:** Tests grün auf Windows, Linux und macOS (Intel und Apple Silicon), der Server auch mit Java 21. Die Bibliothek lädt in Java 21 und 25 auf Windows und beiden Arten von Mac. Offizielle
 Testvektoren und Gegenprobe mit BouncyCastle bestanden, ebenso Abbruchtests an jeder Schreibstelle. Zwei Sicherheitsprüfungen durch getrennte KI-Agenten und eine Gegenprüfung, alle Befunde
 behoben oder als Grenze dokumentiert ([social-e2ee/README.md](social-e2ee/README.md), [SOCIAL_LAUNCHER.md](SOCIAL_LAUNCHER.md)). Die externe Prüfung aus Phase 10 ersetzt das nicht. Noch nicht
-geprüft: das Zusammenspiel von Launcher, Spiel und Server von Hand, Drucken und Zwischenablage, das Aussehen im laufenden Spiel. Der Chat ist noch nicht verschlüsselt. Phase 4 beginnt erst nach Freigabe.
+geprüft: das Zusammenspiel von Launcher, Spiel und Server von Hand, Drucken und Zwischenablage, das Aussehen im laufenden Spiel.
+
+**Phase 4:** Direktnachrichten verlassen Spiel und Launcher nur noch verschlüsselt, alles aus der Tabelle ist umgesetzt ([social-e2ee/CHAT.md](social-e2ee/CHAT.md)). Der Nachweis läuft bei jedem Push:
+Zwei echte Geräte schreiben sich über den echten Server, danach wird in Datenbank, Änderungsprotokoll, Log und Anfragen nach dem Text gesucht. Die Sicherheitsprüfung war eine eigene Durchsicht ohne
+zweiten Prüfer. Noch nicht geprüft: Launcher, Spiel und Server zusammen von Hand und das Aussehen im laufenden Spiel. Phase 5 beginnt erst nach Freigabe.
 
 Jede Phase wird einzeln auf GitHub getestet und dokumentiert, bevor die nächste beginnt. Der Server bekommt **ein** Update nach Phase 10, mit Backup
 (Entscheidung des Betreibers vom 26.12.2026). Bis dahin bleibt alles auf dem Branch `social-system`; Snapshot und Production folgen danach, jeweils nach Freigabe. **Öffentlich mit
@@ -436,7 +440,7 @@ Gebaut und getestet wird auf GitHub unter Linux, Windows und macOS. Ohne bestand
    - PostgreSQL 12 bekommt keine Updates mehr und muss erneuert werden. Ubuntu 22.04 wird noch bis 2027 versorgt, 24.04 ist sinnvoll.
    - Backups liegen nur auf derselben Platte. Eine verschlüsselte Kopie muss woanders hin.
    - Dateianhänge brauchen Platz: Bei 84 GB frei ist die Ablage zunächst auf 40 GB begrenzt.
-7. **Vor dem ersten verschlüsselten Chat im Code nötig** (Einzelheiten: [social-e2ee/README.md](social-e2ee/README.md#offen-für-phase-4)):
+7. **Vor dem ersten verschlüsselten Chat im Code nötig**, seit Phase 4 erledigt (Einzelheiten: [social-e2ee/README.md](social-e2ee/README.md#in-phase-4-gelöst)):
    - Pakete, die während „Unsichtbar“ nachgefüllt werden, dürfen niemandem ohne Recht auf den Online-Status auffallen.
    - Einladungen, die länger liegen als ein KeyPackage gilt, brauchen einen Weg.
    - Die Grenze von 1000 privaten Teilen je Gerät darf ein Freund nicht durch dauerndes Abholen erreichen.

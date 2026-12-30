@@ -192,6 +192,18 @@
           <div>{t("social.moderation.about", called(r.target))}</div>
           <div class="muted">{r.reporter ? t("social.moderation.from", called(r.reporter)) : t("social.moderation.from_deleted")}</div>
           {#if r.text}<div class="text">{r.text}</div>{/if}
+          {#if r.messages.length}
+            <div class="caption">{t("social.moderation.messages")}</div>
+            <div class="said">
+              {#each r.messages as m, i (i)}
+                <div>
+                  <b>{m.mine ? (r.reporter ? called(r.reporter) : t("social.moderation.reporter")) : called(r.target)}</b>
+                  <span class="muted">{dateTime(m.at)}</span>
+                  <div class="words">{m.text}</div>
+                </div>
+              {/each}
+            </div>
+          {/if}
           <div class="act">
             <input
               bind:value={notes[r.id]}
@@ -317,6 +329,28 @@
   }
   .text {
     margin-top: 6px;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    user-select: text;
+  }
+  .caption {
+    margin-top: 10px;
+    font-size: 12.5px;
+  }
+  .said {
+    max-height: 240px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    margin-top: 6px;
+    padding: 10px 12px;
+    overflow-y: auto;
+    font-size: 13px;
+    line-height: 1.4;
+    background: var(--surface-2);
+    border-radius: 7px;
+  }
+  .words {
     white-space: pre-wrap;
     overflow-wrap: anywhere;
     user-select: text;
