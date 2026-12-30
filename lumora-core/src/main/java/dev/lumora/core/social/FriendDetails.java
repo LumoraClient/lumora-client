@@ -6,6 +6,7 @@ import dev.lumora.social.Conv;
 import dev.lumora.social.LocalNotes;
 import dev.lumora.social.Rules;
 import dev.lumora.social.SocialClient;
+import dev.lumora.social.e2ee.DeviceKeys;
 import dev.lumora.social.model.ConversationInfo;
 import dev.lumora.social.model.Folder;
 import dev.lumora.social.model.Friend;
@@ -50,9 +51,16 @@ final class FriendDetails {
         List<Named> folders;
         boolean blocked;
         PlayerCard.Request request;
+        /** What is known about his keys, null for nothing to say. */
+        DeviceKeys.Contact contact;
+        /** The safety number in groups of five. */
+        String number;
+        String warning;
         // what the second click of a button is asked about
         String removing;
         String blocking;
+        String comparing;
+        String accepting;
     }
 
     private record Named(String name, int color) {
@@ -123,6 +131,9 @@ final class FriendDetails {
         asking = true;
         failed = false;
         String player = uuid;
+        if (c.keys() != null && c.friend(player) != null) {
+            c.keys().look(player);
+        }
         c.playerCard(player).whenComplete((got, e) -> {
             if (!player.equals(uuid)) {
                 return;
@@ -189,6 +200,14 @@ final class FriendDetails {
         if (f == null) {
             return s;
         }
+        s.contact = c.keys() == null ? null : c.keys().contact(player);
+        if (s.contact != null) {
+            s.number = groups(s.contact.number());
+            // another number is another question
+            s.comparing = "compare:" + player + s.number;
+            s.accepting = "accept:" + player + s.number;
+            s.warning = warning(s.contact, f.profile.name);
+        }
         s.meta = c.metas().of(player);
         s.note = ui.notes.friend(player);
         s.conv = Conv.dm(c.self().uuid, player);
@@ -204,6 +223,24 @@ final class FriendDetails {
             }
         }
         return s;
+    }
+
+    /** Three lines of four groups, as both players read them to each other. */
+    static String groups(String number) {
+        StringBuilder s = new StringBuilder();
+        for (int i = 0; i < number.length(); i += 5) {
+            s.append(i == 0 ? "" : i % 20 == 0 ? "\n" : " ").append(number, i, Math.min(number.length(), i + 5));
+        }
+        return s.toString();
+    }
+
+    private String warning(DeviceKeys.Contact k, String name) {
+        return switch (k.trust()) {
+            case CHANGED -> ui.t("friend.keys.changed", name) + (k.wasVerified() ? " " + ui.t("friend.keys.changed.verified") : "");
+            case ROLLBACK -> ui.t("friend.keys.rollback", name);
+            case INVALID -> ui.t("friend.keys.invalid", name);
+            default -> null;
+        };
     }
 
     void render(HudGraphics g, SocialClient c, int x, int y, int w, int h, boolean chatButton) {
@@ -285,6 +322,9 @@ final class FriendDetails {
         if (chatButton || party) {
             yy += 18;
         }
+        if (d.warning != null) { // nobody has to scroll to a warning
+            yy = keys(g, c, d, x, yy, w);
+        }
         if (c.can("friend.meta")) {
             yy = sorting(g, c, d, x, yy, w);
         }
@@ -310,7 +350,39 @@ final class FriendDetails {
                 yy += 17;
             }
         }
-        return yy;
+        return d.contact != null && d.warning == null ? keys(g, c, d, x, yy, w) : yy;
+    }
+
+    /** The safety number, whether it was compared, and what is wrong with the keys of the friend. */
+    private int keys(HudGraphics g, SocialClient c, Shown d, int x, int yy, int w) {
+        String player = uuid;
+        DeviceKeys.Contact k = d.contact;
+        yy = SocialUi.section(g, ui.t("friend.keys"), x, yy);
+        if (d.warning != null) {
+            yy = ui.paragraph(g, d.warning, x + 6, yy, w - 12, SocialUi.WARN) + 3;
+        }
+        if (d.number.isEmpty()) {
+            return d.warning != null ? yy : ui.paragraph(g, k.trust() == DeviceKeys.Trust.NONE ? ui.t("friend.keys.none")
+                    : ui.t("friend.keys.own_missing"), x + 6, yy, w - 12, SocialUi.MUTED) + 2;
+        }
+        yy = ui.paragraph(g, d.number, x + 6, yy, w - 12, SocialUi.TEXT) + 3;
+        if (k.verified()) {
+            yy = ui.paragraph(g, ui.t("friend.keys.verified"), x + 6, yy, w - 12, SocialUi.OK) + 3;
+            ui.button(g, x + 6, yy, w - 12, 13, ui.t("friend.keys.forget"), SocialUi.SURFACE_2, SocialUi.TEXT,
+                    () -> ui.run(c.keys().verify(player, k.number(), false), null));
+            yy += 16;
+        } else if (k.trust() == DeviceKeys.Trust.KNOWN || k.trust() == DeviceKeys.Trust.CHANGED) {
+            yy = ui.paragraph(g, ui.t("friend.keys.hint"), x + 6, yy, w - 12, SocialUi.MUTED) + 3;
+            ui.sure(g, x + 6, yy, w - 12, 13, d.comparing, ui.t("friend.keys.compare"), ui.t("friend.keys.compare.sure"),
+                    () -> ui.run(c.keys().verify(player, k.number(), true), ui.t("friend.keys.compared")));
+            yy += 16;
+            if (k.trust() == DeviceKeys.Trust.CHANGED) {
+                ui.sure(g, x + 6, yy, w - 12, 13, d.accepting, ui.t("friend.keys.accept"), ui.t("friend.keys.accept.sure"),
+                        () -> ui.run(c.keys().accept(player, k.number()), null));
+                yy += 16;
+            }
+        }
+        return ui.paragraph(g, ui.t("friend.keys.chat"), x + 6, yy, w - 12, SocialUi.DIM) + 2;
     }
 
     /** Favorite, pinned, color and folders. */

@@ -75,6 +75,32 @@ class RestApiTest {
         }
 
         @Override
+        public JsonObject devices(String uuid) {
+            calls.add("devices " + uuid);
+            return obj("pcs", "none");
+        }
+
+        @Override
+        public void revokeDevice(String uuid, String pc) throws IOException {
+            asked("revoke " + uuid + " " + pc);
+            if (pc.equals(uuid(50))) {
+                throw new Hub.Refusal("device.unknown");
+            }
+        }
+
+        @Override
+        public JsonObject sessions(String uuid) {
+            calls.add("sessions " + uuid);
+            return obj("sessions", "none");
+        }
+
+        @Override
+        public boolean endSession(String uuid, String id) {
+            calls.add("end " + uuid + " " + id);
+            return id.equals(uuid(1));
+        }
+
+        @Override
         public long requestDeletion(String uuid) throws IOException {
             asked("delete " + uuid);
             pending = true;
@@ -289,6 +315,23 @@ class RestApiTest {
             refused(send(route, stranger), 404, "not_found");
         }
         assertEquals(4, social.calls.size());
+    }
+
+    @Test
+    void theOwnPcsAndConnections() throws Exception {
+        String one = account(1, "user");
+        assertEquals("none", data(send("GET me/devices", one)).get("pcs").getAsString());
+        assertEquals("none", data(send("GET me/sessions", one)).get("sessions").getAsString());
+        assertTrue(data(send("DELETE me/devices/" + uuid(7), one)).get("revoked").getAsBoolean());
+        refused(send("DELETE me/devices/" + uuid(50), one), 404, "not_found");
+        assertTrue(data(send("DELETE me/sessions/" + uuid(1), one)).get("ended").getAsBoolean());
+        refused(send("DELETE me/sessions/" + uuid(2), one), 404, "not_found");
+        assertEquals(List.of("devices " + uuid(1), "sessions " + uuid(1), "revoke " + uuid(1) + " " + uuid(7),
+                "revoke " + uuid(1) + " " + uuid(50), "end " + uuid(1) + " " + uuid(1), "end " + uuid(1) + " " + uuid(2)), social.calls);
+        for (String route : List.of("DELETE me/devices", "DELETE me/sessions", "GET me/devices/" + uuid(7), "POST me/devices",
+                "DELETE me/devices/" + uuid(7) + "/x", "DELETE me/other/" + uuid(7))) {
+            refused(send(route, one), 404, "not_found");
+        }
     }
 
     @Test

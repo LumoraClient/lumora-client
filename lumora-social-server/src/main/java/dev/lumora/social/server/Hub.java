@@ -14,6 +14,7 @@ import java.io.UncheckedIOException;
 import java.security.SecureRandom;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HexFormat;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -79,12 +80,13 @@ final class Hub implements WsServer.Handler {
     /**
      * @param rate  how often an account may send it, null if there is no limit or the handler counts it itself
      * @param muted whether muted accounts may send it
+     * @param cap   what the client has to understand; for others there is no such operation. Null if it does not matter
      */
-    private record Op(LimitService.Limit rate, boolean muted, Handler handler) {
+    private record Op(LimitService.Limit rate, boolean muted, String cap, Handler handler) {
     }
 
     /** What this server offers beyond the first version of the protocol ({@code welcome.caps}). */
-    private static final List<String> CAPS = List.of("account", "privacy", "friend.meta", "status", "report");
+    private static final List<String> CAPS = List.of("account", "privacy", "friend.meta", "status", "report", "e2ee.keys");
 
     /**
      * Clients send these by themselves and without a request id. They would show the player an error nobody understands, so
@@ -116,6 +118,7 @@ final class Hub implements WsServer.Handler {
     final GroupService groups;
     final PartyService parties;
     final ReportService reports;
+    final DeviceService devices;
     /** For the REST service: overview, export and deletion of an account, punishments, limits. */
     final SocialAdmin admin;
 
@@ -167,17 +170,22 @@ final class Hub implements WsServer.Handler {
         groups = new GroupService(this);
         parties = new PartyService(this);
         reports = new ReportService(this);
+        devices = new DeviceService(this);
         admin = new SocialAdmin(this);
         try {
             accounts.load();
+            devices.load();
         } catch (IOException e) {
-            throw new UncheckedIOException("Ranks and bans cannot be read", e); // never run without knowing the bans
+            throw new UncheckedIOException("Bans or devices cannot be read", e); // never run without knowing them
         }
         state.frozenReaders().forEach(conversations::showReads); // an older server may have changed what is shown
         reader.scheduleWithFixedDelay(accounts::refresh, rankRefreshSeconds, rankRefreshSeconds, TimeUnit.SECONDS);
         reader.scheduleWithFixedDelay(accounts::forgetOld, 1, 60, TimeUnit.MINUTES);
+        reader.scheduleWithFixedDelay(devices::forgetPackages, 2, 60, TimeUnit.MINUTES);
         every(1, accounts::endSanctions);
         every(1, deletions::run);
+        every(1, devices::run);
+        every(1800, devices::seenToday);
         every(1, this::saveChanges);
         every(10, () -> writeAll |= store.checkNext(state));
         every(600, limits::prune);
@@ -220,12 +228,17 @@ final class Hub implements WsServer.Handler {
 
     /** Registers an operation of the protocol. */
     void on(String op, LimitService.Limit rate, Handler h) {
-        register(op, new Op(rate, true, h));
+        register(op, new Op(rate, true, null, h));
+    }
+
+    /** One that exists only for clients that said they know it. */
+    void onFor(String op, String cap, LimitService.Limit rate, Handler h) {
+        register(op, new Op(rate, true, cap, h));
     }
 
     /** The same for one that reaches others with something new: refused while the account is muted. */
     void onUnlessMuted(String op, LimitService.Limit rate, Handler h) {
-        register(op, new Op(rate, false, h));
+        register(op, new Op(rate, false, null, h));
     }
 
     private void register(String op, Op o) {
@@ -358,6 +371,7 @@ final class Hub implements WsServer.Handler {
         timer.shutdownNow();
         reader.shutdownNow();
         verifyPool.shutdownNow();
+        devices.close();
         endConnections();
         saver.shutdown();
         try {
@@ -441,6 +455,14 @@ final class Hub implements WsServer.Handler {
         Set<String> caps = Set.of();
         /** The connection is gone (guarded by the hub's lock): a login that is still being checked must not count. */
         boolean closed;
+        /** Known to the account itself only: names the connection in the REST API. */
+        final String id = HexFormat.of().formatHex(random(16));
+        /** What this connection has to sign, never the same for two. */
+        final byte[] challenge = random(KeyFormat.RANDOM);
+        /** Since when the player is signed in here. */
+        long since;
+        /** The device this connection proved to be, or null. */
+        String device;
 
         Client(WsServer.Conn conn) {
             this.conn = conn;
@@ -576,10 +598,13 @@ final class Hub implements WsServer.Handler {
 
     /** Ends all connections of an account. They count as gone at once, whatever the clients do. Under the lock. */
     void end(String uuid, String code) {
-        for (Client c : List.copyOf(sessions(uuid))) {
-            c.reject(false, code);
-            c.gone();
-        }
+        List.copyOf(sessions(uuid)).forEach(c -> end(c, false, code));
+    }
+
+    /** The same for one connection; {@code retry}: its client may sign in again by itself. */
+    void end(Client c, boolean retry, String code) {
+        c.reject(retry, code);
+        c.gone();
     }
 
     private void login(Client c, Profile p) {
@@ -587,10 +612,15 @@ final class Hub implements WsServer.Handler {
         presence.change(p.uuid, () -> {
             c.presence = c.idle();
             c.profile = p;
+            c.since = System.currentTimeMillis();
             online.computeIfAbsent(p.uuid, k -> new ArrayList<>()).add(c);
             Log.info("Login " + p.name + " (" + c.kind + ")");
             audit(p.uuid, "login", c.kind, renamed ? "renamed to " + p.name : null);
-            c.conn.send(welcome(p.uuid).toString());
+            JsonObject welcome = welcome(p.uuid);
+            if (c.caps.contains(DeviceService.CAP)) {
+                welcome.add("e2ee", devices.welcome(c));
+            }
+            c.conn.send(welcome.toString());
             c.conn.send(accounts.json(p.uuid));
             privacySettings.welcome(c);
             sorting.welcome(c);
@@ -632,7 +662,7 @@ final class Hub implements WsServer.Handler {
 
     private void handle(String name, Request r) {
         Op op = ops.get(name);
-        if (op == null) {
+        if (op == null || op.cap != null && !r.client.caps.contains(op.cap)) {
             throw new Refusal("request.unknown", Rules.clean(name, 32, false));
         }
         if (!op.muted) {
@@ -662,6 +692,12 @@ final class Hub implements WsServer.Handler {
 
     private static JsonArray args(String... args) {
         return Js.array(List.of(args), Js::prim);
+    }
+
+    static byte[] random(int len) {
+        byte[] b = new byte[len];
+        RANDOM.nextBytes(b);
+        return b;
     }
 
     static String randomId(int len) {

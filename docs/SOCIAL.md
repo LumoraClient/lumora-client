@@ -56,6 +56,9 @@ Die Ansicht (Taste **U**) hat vier Bereiche: Freunde, Nachrichten, Party und Sta
   ob du da bist.
 - **Spielermenü** (mittlere Maustaste), Kategorie „Lumora“: Profil, Lumora-Party, Blockieren, Melden, Freund entfernen. Blockieren und Entfernen
   fragen nach. NPCs haben die Kategorie nicht.
+- **Sicherheitsnummer:** Wer im Launcher Schlüssel eingerichtet hat, sieht sie in den Einzelheiten eines Freundes und kann sie als verglichen merken.
+  Ändert sich die Identität eines Freundes, steht dort eine Warnung, und es kommt ein Hinweis. Unter „Status“ steht, wie es um die
+  Schlüssel auf diesem PC steht. Der Chat selbst ist noch nicht verschlüsselt.
 - **Tasten** (ab Werk ohne Belegung): Lumora-Chat öffnen, Spieler im Fadenkreuz in die Lumora-Party einladen.
 
 ## 3. Anmeldung, Sicherheit und Privatsphäre
@@ -75,7 +78,7 @@ Die Ansicht (Taste **U**) hat vier Bereiche: Freunde, Nachrichten, Party und Sta
   online sehen konnten, Freundschaften und Anfragen, nach einer Ablehnung die Wartezeit, Blockierungen, Einstellungen (Status, Anfragen,
   Badge), die Privatsphäre mit Ausnahmen, den Statustext, wie jemand seine Freunde sortiert (Favorit, angeheftet, Position, Farbe, Ordner
   ohne Namen), Meldungen an das Team, Gruppen mit Rollen, Lesepositionen, Nachrichten
-  (bearbeitete mit Zeitpunkt, gelöschte ohne Text) und ein Protokoll sicherheitsrelevanter Aktionen (Anmeldung,
+  (bearbeitete mit Zeitpunkt, gelöschte ohne Text), Schlüssel und Geräte (Abschnitt 6) und ein Protokoll sicherheitsrelevanter Aktionen (Anmeldung,
   Blockieren, Meldungen, Strafen; keine Änderungen an Einstellungen und Privatsphäre).
   IP-Adressen speichert und protokolliert der Server nicht. Nachrichten liegen **im Klartext** in der Datenbank: Lumora Social ist kein
   Ende-zu-Ende-verschlüsselter Messenger. Cosmetics, Emotes und Statuszeilen hält der Server nur, solange die
@@ -231,7 +234,7 @@ kein anderer Server gestartet ist. `--set-role`, `--ban` und `--release-token` g
   ob sie mit einer Stummschaltung erlaubt ist, und gehört einem Dienst: `FriendService`, `ConversationService`,
   `GroupService`, `PartyService`, `PresenceService`, `CosmeticsService`, `AccountService` (Namen, Einstellungen, Ränge,
   Strafen), `PrivacySettingsService`, `SortingService` (Reihenfolge und Ordner der
-  Freunde), `ReportService`, `DeletionService`. Alle teilen eine Sperre. Wer was sehen und tun darf, steht nur in `PrivacyService`. Die
+  Freunde), `ReportService`, `DeletionService`, `DeviceService` (Abschnitt 6). Alle teilen eine Sperre. Wer was sehen und tun darf, steht nur in `PrivacyService`. Die
   HTTPS-Anfragen kommen über `SocialAdmin` (Schnittstelle `SocialApi`): erst speichern, dann wirken lassen.
 - Was andere sehen, ändert sich nur über `PresenceService.change`: Es vergleicht je Empfänger das Bild davor und danach und schickt nur,
   was für ihn anders ist. Unsichtbar werden und die Verbindung trennen laufen durch denselben Code und ergeben dieselben Nachrichten in
@@ -280,7 +283,7 @@ Protokoll (JSON-Textnachrichten, Feld `op`; Anfragen mit `rid` werden mit `ok`/`
 `lumora-social-server/src/main/resources/lang/de_de.json` und ist nur für ältere Clients und unbekannte Codes da.
 `rejected` mit `retry` heißt: nur gerade nicht möglich, später selbst neu verbinden.
 `caps` nennt, was eine Seite über die erste Fassung des Protokolls hinaus kann (`account`, `privacy`, `friend.meta`, `status`,
-`report`); Unbekanntes überlesen beide.
+`report`, `e2ee.keys`); Unbekanntes überlesen beide.
 `privacy` und `friend.meta` bekommen nur Clients, die es genannt haben. Ändern sich nur Statustext, AFK oder „zuletzt online“, geht
 `presence` nur an Clients mit `status`.
 `presence`, `presence.afk`, `msg.read` und `status.set` ohne `rid` lehnt der Server still ab, wenn es zu viele sind.
@@ -317,9 +320,109 @@ Neue Codes: `friend.cooldown` (Dauer in ms), `friend.folder_not_found`, `friend.
 `msg.not_accepting`, `privacy.invalid`, `privacy.too_many_exceptions`, `report.already_open`, `report.invalid`, `report.self`,
 `report.too_many`, `status.text_invalid`. In den Servertexten steht `{0:time}` für einen Zeitpunkt und `{0:duration}` für eine Dauer.
 
-## 6. Tests
+### Schlüssel im Spiel
+
+Vorbereitung für verschlüsselten Chat; heute wird noch keine Nachricht verschlüsselt. Alles liegt in `dev.lumora.social.e2ee`:
+
+- `Library` lädt die native Bibliothek, höchstens einmal je Prozess: nur unter Windows und macOS, nur eine Datei unter
+  `<lumora.dir>/native/` mit der angekündigten SHA-256, danach `abi()` und `selfTest()`. Der Launcher übergibt `lumora.e2ee.library`,
+  `lumora.e2ee.sha256`, `lumora.e2ee.dir` und `lumora.e2ee.keys=stdin`. Die Schlüssel der Datenbanken liest die Bibliothek selbst von der
+  Standardeingabe, sie kommen nie nach Java. Zwischen Prüfen und Laden könnte ein anderes Programm desselben Benutzers die Datei noch tauschen.
+- Fehlt etwas, gibt es einen Grund (`Library.Reason`), einen Text in den Einstellungen und keinen zweiten Versuch. Alles andere läuft
+  weiter, und nichts tritt an die Stelle der Verschlüsselung.
+- `Native` hat nur die Funktionen der Bibliothek, `DeviceStore` ist die Schnittstelle davor (Tests haben eine eigene). `DeviceKeys` ruft
+  sie nur in einem eigenen Thread auf und hält für die Ansichten fertige Werte bereit.
+- Ablauf: Die Verbindung wartet höchstens 10 s auf die Bibliothek und nennt `e2ee.keys` nur, wenn sie da ist und zum Konto passt. Nach
+  `welcome` prüft `DeviceKeys` die eigene Geräteliste, antwortet mit `device.hello` (nicht, wenn dieses
+  Gerät fehlt oder gesperrt ist), schickt das Notfall-Paket und füllt nach jedem
+  `keys.low` auf 50 Pakete auf (höchstens einmal je Minute, höchstens 1000 auf der Platte).
+- Eine geänderte eigene Identität meldet das Spiel nur. Annehmen kann sie allein der Launcher.
+- `identity.get` fragt das Spiel, wenn man einen Freund öffnet, und nach der Anmeldung für Freunde mit verglichener Nummer. Eine veraltete
+  Liste wird nach 2 s noch einmal gefragt, bevor gewarnt wird: Ein anderes Gerät kann schneller gewesen sein.
+- „Verglichen“ und „Annehmen“ fragen nach und gelten nur für die Nummer, die gerade auf dem Bildschirm steht.
+- Mods und Addons laufen im selben Prozess und könnten die Schlüssel dieses Geräts lesen. Der Identitätsschlüssel ist deshalb nie im Spiel.
+
+## 6. Schlüssel und Geräte
+
+Vorbereitung für einen verschlüsselten Chat. **Der heutige Chat ist nicht Ende-zu-Ende-verschlüsselt**, daran ändert dieser Abschnitt nichts: Der
+Server verwaltet bisher nur öffentliche Schlüssel, signierte Gerätelisten, Schlüsselpakete und eine verschlüsselte Sicherung. Formate, Labels
+und Testwerte stehen in [social-e2ee/README.md](social-e2ee/README.md), Launcher, Spiel und Server prüfen dieselben Bytes.
+
+- **Nie auf dem Server:** private Schlüssel, der Wiederherstellungsschlüssel, der Freigabecode. Der Server prüft Signaturen (Ed25519) und Hashes
+  (SHA-256) nur mit dem JDK. Was er durchlässt, prüfen die Clients noch einmal selbst.
+- **Nur für Clients mit `e2ee.keys` in `caps`.** Alle anderen bekommen weder Felder noch Nachrichten davon.
+- `DeviceService` hält je Konto einen unveränderlichen `Keyring` im Speicher. Signaturen und Datenbank laufen nie unter der Sperre des Servers,
+  sondern auf eigenen Threads, je Konto eins nach dem anderen. Jede Änderung wird erst gespeichert, dann gilt sie, dann folgen Antwort und
+  Nachrichten. Von zwei Listen mit derselben Nummer zählt so genau eine. Geht die Antwort der Datenbank verloren, zählt, was wirklich
+  gespeichert ist.
+- **Neue Geräte** kommen nur mit einer Liste dazu, die die Identität signiert hat, und nur die des PCs, der gerade wartet (10 Minuten, auch über einen
+  Neustart). Entfernte Geräte kommen nie zurück. Ihre Verbindungen enden mit `rejected` (`device.unknown`, `retry`).
+- **Sperren** (`device.revoke`) wirkt sofort und ohne Signatur: Das Gerät steht dann in `blocked`, bis eine neue Liste es weglässt.
+- **Neue Identität** (`identity.reset`): sofort, wenn kein anderes Gerät der alten Liste in den letzten 30 Tagen da war, sonst nach 24 Stunden.
+  So lange kann jedes freigegebene Gerät sie ablehnen. Auch gesperrte Geräte zählen als „da gewesen“. Ist das Konto beim Ablauf gesperrt,
+  verfällt der Antrag.
+- **Schlüsselpakete:** Jedes wird genau einmal ausgegeben. Bevor es jemand bekommt, ist gespeichert, dass es weg ist, danach bleibt nur sein
+  Hash. Nach einem Absturz geht höchstens eines verloren. Nur das Notfall-Paket (`lastResort`) kommt mehrmals. Pakete verfallen nach 30 Tagen.
+- **Privatsphäre:** Identität und Pakete bekommt, wer dem Spieler schreiben darf. Für alle anderen sieht es aus, als hätte er keine. Freunde, die
+  ihn gerade nicht online sehen dürfen, erfahren von neuen Schlüsseln (`identity.changed`) erst, wenn sie es wieder dürfen. PC-Namen,
+  letzte Tage und Verbindungen sieht nur das eigene Konto.
+- **Gespeichert** (`V8__keys.sql`): Identität mit Liste und Signatur, Geräte (PC, Name, öffentlicher Schlüssel, letzter Tag, gesperrt seit), der
+  wartende PC, ein Antrag auf eine neue Identität, die Sicherung (89 Bytes, für den Server unlesbar) und Pakete. Alles steht im Export und geht mit
+  dem Konto. Dateien statt Datenbank: `keyrings.json`, `packages.json`.
+
+IDs sind hex, alles andere Base64. `sig` ist immer die Signatur zum Feld daneben.
+
+| Anfrage | Inhalt | Antwort |
+|---|---|---|
+| `identity.create` | `list`, `sig`, `name` des PCs, `devices`: genau Launcher und Spiel, je `key`, `kind` (`launcher`, `game`), `sig` | |
+| `identity.get` | `uuid`, auch die eigene | `identity`: `list`, `sig`, `blocked` (IDs) oder `null` |
+| `identity.reset` | wie `identity.create`, Generation + 1 | `due`, wenn es eine Wartezeit gibt |
+| `identity.reset.cancel` | nur mit `device.hello` | |
+| `device.hello` | `device`, `sig` | |
+| `device.all` | | `pcs`: `pc`, `name`, `state` (`active`, `blocked`, `pending`), `since`, `devices` (`id`, `kind`, `lastActive`) |
+| `device.register` | `pc`, `name`, `identity`, `nonce`, `devices` | `expires` |
+| `device.list` | `list`, `sig`: die nächste Liste | |
+| `device.reject`, `device.revoke` | `pc` | |
+| `device.rename` | `pc`, `name` (1 bis 32 Zeichen) | |
+| `recovery.put` | `data`, `sig` | |
+| `recovery.get` | | `data` oder `null` |
+| `keys.publish` | `packages` (0 bis 50, je höchstens 4096 Bytes), `lastResort`; nur mit `device.hello`, alles oder nichts | `count` |
+| `keys.claim` | `uuid` | `packages`: je Gerät höchstens eins mit `device`, `data`, `lastResort` |
+
+| Nachricht | Inhalt |
+|---|---|
+| `welcome.e2ee` | `challenge`, `session`, `identity`, `pending`, `reset` (`due`) oder `null`, `recovery` (ob es eine Sicherung gibt) |
+| `device.changed` | `identity`: die eigene |
+| `device.pending` | `pending`: `pc`, `name`, `identity`, `devices` (`key`, `kind`), `nonce`, `expires` oder `null` |
+| `identity.reset` | `due`; fehlt es, wartet nichts mehr |
+| `identity.changed` | `uuid`, `identity` |
+| `keys.low` | `count`: weniger als 25 Pakete, auch gleich nach `device.hello` |
+
+Codes: `device.invalid` (Form, Signatur, fremdes Gerät), `device.list_outdated` (Nummer oder Identität ist nicht die nächste), `device.not_signed_in`,
+`device.pending_expired`, `device.too_many` (mehr als 4 PCs), `device.unknown`, `identity.exists`, `identity.missing`, `keys.invalid`,
+`account.session_ended`. Limits je Konto: 5 neue Anmeldungen eines PCs und 60 Änderungen je Stunde, 20 neue PCs und Identitäten am Tag,
+10 falsche Signaturen je Stunde, 10 Abrufe der Sicherung am Tag, 30 Uploads je Stunde, 60 Paketabfragen je Minute und 20 je Stunde für
+denselben Spieler.
+
+**Bekannte Grenzen**
+
+- Sperren und der Antrag auf eine neue Identität brauchen nur eine Anmeldung. Wer die Minecraft-Sitzung stiehlt, kann alle PCs sperren und eine
+  neue Identität beantragen; gesperrte Geräte können dann nicht ablehnen. Es bleiben die 24 Stunden, die Meldung an alle Verbindungen des
+  Kontos und die Warnung bei den Kontakten.
+- Der Server erfährt nicht, wenn jemand einen falschen Freigabecode eintippt. Die Grenze von 5 Versuchen setzt nur der Client.
+- `identity.get` nennt immer den heutigen Stand. Wer sehr oft fragt, sieht den Zeitpunkt einer Änderung, auch wenn der Spieler unsichtbar ist.
+- `identity.changed` geht nur an Verbindungen, die gerade bestehen. Nach jeder Anmeldung fragt der Client selbst nach.
+- Der Server kann eine neue Liste oder Sperre verschweigen. Eine gefälschte erkennen die Clients.
+- Den Inhalt der Pakete liest der Server nicht. Ein unbrauchbares fällt erst dem auf, der es bekommt.
+- Eine Nachricht hat höchstens 64 KB je Frame: Große Pakete schickt der Client in mehreren Anfragen.
+- Limits zählen im Speicher und beginnen nach einem Neustart neu. Nach der Löschung eines Kontos beginnt die Generation wieder bei 1.
+- Nichts davon hat jemand Unabhängiges geprüft.
+
+## 7. Tests
 
 - `lumora-social`: Textbereinigung, Adressen (TLS-Pflicht außerhalb des LAN), Konversations-IDs, JSON-Rundreise.
+- `DeviceKeysTest`, `LibraryTest`, `KeysViewTest`: Anmelden und Entfernen des Geräts, Nachfüllen, Warnungen, welche Datei geladen werden darf und die
+  Texte im Spiel. Sie laufen ohne die native Bibliothek.
 - `lumora-social-server`: echter Server und echte Clients über WebSocket, jeder Test zweimal: mit Dateispeicher und
   mit echtem PostgreSQL (`SocialServerPgTest`, eingebettetes PostgreSQL 17). Freunde, Status, Direktnachrichten mit
   Lesebestätigung, Gruppen, Rollen und Rechte, 60 Nachrichten mit Nachladen, Stummschalten, Owner-Übergabe,
@@ -335,11 +438,13 @@ Neue Codes: `friend.cooldown` (Dauer in ms), `friend.folder_not_found`, `friend.
   ein neuer Name, solange man unsichtbar ist, und wer welche Meldungen sieht.
 - `PrivacyTest`, `LimitsTest`, `SanctionTest`, `AccountTest`: wer was sehen und tun darf in allen Kombinationen, geänderte Limits,
   Strafen mit Ende und nach einem Neustart, Export und Löschung (auch mit Neustart mittendrin).
+- `KeyFormatTest`, `DeviceServiceTest`: die gemeinsamen Testwerte aus `social-e2ee/cases.json`, gleichzeitige Listen und Identitäten, eine
+  Datenbank, die ausfällt oder deren Antwort verloren geht, PCs und Verbindungen über die REST-Schnittstelle.
 - Im Spiel: `.t/social-smoke.sh` startet einen Testserver mit Bots. Der Smoke-Test jeder Version schickt eine
   Freundschaftsanfrage, öffnet den Gruppenchat, sendet eine Nachricht und prüft Zustellung und Antwort
   (Ergebnis `social` im Smoke-Bericht).
 
-## 7. Grenzen
+## 8. Grenzen
 
 - Keine Ende-zu-Ende-Verschlüsselung (siehe oben). Kein Dateiversand, keine Sprachkanäle (dafür LabyVoice).
 - Rollen und Gruppendetails bearbeitet man im Launcher, im Spiel nur ansehen.
