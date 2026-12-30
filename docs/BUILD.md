@@ -64,7 +64,7 @@ node launcher-tauri/scripts/builds.mjs natives   # lädt sie aus dem grünen Lau
 gradlew :launcher:stageBundled
 ```
 `natives` prüft die `SHA256SUMS.txt` und legt beide nach `launcher-tauri/build/native`. Fehlen sie, warnt `stageBundled` nur, Setup, `publish` und `promote`
-brechen ab.
+brechen ab. Daneben steht in `COMMIT.txt`, von welchem Commit sie sind: `publish` nimmt nur die von `HEAD`, und nur, wenn `stageBundled` genau sie eingesammelt hat.
 
 ## macOS (in Arbeit)
 

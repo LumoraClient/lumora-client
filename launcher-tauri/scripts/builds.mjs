@@ -22,7 +22,7 @@
 //   key    LUMORA_BUILD_KEY (base64) or --key <file>; production defaults to ~/.lumora-signing/release-ed25519.key
 import { execFileSync } from "node:child_process";
 import { createHash, createPrivateKey, createPublicKey, randomInt, sign, verify } from "node:crypto";
-import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -103,6 +103,21 @@ function trusted(channel) {
 /** The encryption library (crates/lumora-e2ee-jni) for each system, as the launcher asks for it (lumora-builds, PLATFORM). */
 const NATIVES = { "lumora-e2ee-windows-x64.dll": "windows-x64", "lumora-e2ee-macos.dylib": "macos" };
 
+/** Next to the libraries: the commit they were built from. */
+const NATIVES_COMMIT = "COMMIT.txt";
+
+/** The library of an earlier commit would go out unnoticed otherwise: `natives` was run before, or stageBundled was not after it. */
+function nativesOfCommit(list) {
+  const dir = join(app, "build", "native");
+  const marked = join(dir, NATIVES_COMMIT);
+  const commit = existsSync(marked) ? readFileSync(marked, "utf8").trim() : "an unknown commit";
+  if (commit !== git("rev-parse", "HEAD")) fail(`The encryption library is from ${commit}: run builds.mjs natives and :launcher:stageBundled again`);
+  for (const f of list.filter((f) => NATIVES[f.path])) {
+    const hash = createHash("sha256").update(readFileSync(join(dir, f.path))).digest("hex");
+    if (hash !== f.sha256) fail(`${f.path} is not the staged one: run :launcher:stageBundled again`);
+  }
+}
+
 /** A build without the library would leave its players without encryption, unnoticed. */
 function withNatives(list) {
   for (const [name, platform] of Object.entries(NATIVES)) {
@@ -176,7 +191,7 @@ async function publish() {
   if (git("status", "--porcelain", "--untracked-files=no") && !options["allow-dirty"]) fail("There are uncommitted changes: a build has to match its commit");
   if (git("rev-parse", "--is-shallow-repository") === "true") fail("The whole history is needed for the build number");
   const list = files();
-  withNatives(list.map((f) => f.entry));
+  nativesOfCommit(withNatives(list.map((f) => f.entry)));
   const number = Number(git("rev-list", "--count", "HEAD"));
   const m = manifest(channel, channel === "production" ? property("lumora.version") : await snapshotId(), number, list.map((f) => f.entry));
   signed(m); // a missing key ends this before anything is uploaded
@@ -251,6 +266,7 @@ function natives() {
   }
   const other = readdirSync(fresh).filter((f) => !NATIVES[f] && f !== "SHA256SUMS.txt");
   if (other.length) fail(`Unexpected files: ${other.join(", ")}`);
+  writeFileSync(join(fresh, NATIVES_COMMIT), `${commit}\n`);
   rmSync(dir, { recursive: true, force: true });
   renameSync(fresh, dir);
   console.log(`${Object.keys(NATIVES).join(", ")} from run ${run.id} in ${dir}`);
