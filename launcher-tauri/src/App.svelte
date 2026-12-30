@@ -10,6 +10,7 @@
   import { api, type AccountList, type QuickPlay, type QuickPlayServer } from "./lib/api";
   import { applyAppearance } from "./lib/theme";
   import { play } from "./lib/play.svelte";
+  import FriendsSidebar from "./components/social/FriendsSidebar.svelte";
   import NavRail, { type NavEntry } from "./components/NavRail.svelte";
   import PlayBar from "./components/PlayBar.svelte";
   import LoginDialog from "./components/LoginDialog.svelte";
@@ -50,12 +51,11 @@
     { kind: "separator" },
     { kind: "item", id: "social", label: t("nav.social"), icon: "users" },
     { kind: "glue" },
-    { kind: "item", id: "news", label: t("nav.news"), icon: "bell" },
     { kind: "item", id: "crashes", label: t("nav.crashes"), icon: "alert" },
   ];
   /** Pages that are a tab of another one: that page and its tab. */
   const TABS: Record<string, [string, string]> = { performance: ["settings", "performance"], builds: ["settings", "builds"], servers: ["browser", "servers"] };
-  // logs and diagnostics are not on the rail: the settings page and the play bar open them
+  // not on the rail: logs and diagnostics (the settings page and the play bar open them) and news (the start page does)
   const READY = new Set(["home", "library", "performance", "builds", "news", "social", "servers", "instances", "browser", "account", "settings", "crashes", "logs", "diagnostics"]);
 
   /** Items of the ported pages; a separator only when both of its groups have an item. */
@@ -70,12 +70,12 @@
     });
   }
   const shown = visible();
-  /** The entries with their marks: unread messages or friends online, unread Lumora news. */
+  /** The entries with their marks: unread messages or friends online, unread Lumora news (below the start page's banner). */
   const entries = $derived(
     shown.map((e): NavEntry => {
       if (e.kind !== "item") return e;
       if (e.id === "social") return { ...e, badge: social.badge.count, online: social.badge.quiet };
-      if (e.id === "news") return { ...e, dot: news.unseen };
+      if (e.id === "home") return { ...e, dot: news.unseen };
       return e;
     }),
   );
@@ -91,9 +91,25 @@
 
   function show(id: string) {
     news.close();
-    if (id === "news") news.markSeen();
     [page, tab] = TABS[id] ?? [id, null];
     fade++;
+  }
+
+  $effect(() => {
+    if (news.unseen && (page === "home" || page === "news")) news.markSeen();
+  });
+
+  /** null until the settings are read: the friends then appear in their width right away. */
+  let friendsCollapsed = $state<boolean | null>(null);
+
+  function toggleFriends() {
+    friendsCollapsed = !friendsCollapsed;
+    settingsApi.set("friendsCollapsed", friendsCollapsed).catch(() => {}); // only for the next start
+  }
+
+  function openChat(conv: string) {
+    social.select(conv);
+    show("social");
   }
 
   async function checkSession() {
@@ -164,13 +180,6 @@
       return;
     }
     play.start(false, q);
-  }
-
-  /** "Weiterspielen" on the start page: the instance of the last session, into its world. */
-  async function playRecent(instance: string, q: QuickPlay | null, repair: boolean) {
-    if (instance !== play.instanceId) await play.choose(instance);
-    if (q) quickStart(q);
-    else startPlay(repair);
   }
 
   function quickPlay(s: QuickPlayServer) {
@@ -346,8 +355,9 @@
     unlistenQuit = await listen("quit-requested", () => (quitting = true));
     // Einstellungen › Darstellung › Startseite (pages not ported yet open the start page)
     try {
-      const { startPage: start, unreadBadge, checkForUpdates } = (await settingsApi.get()).values;
+      const { startPage: start, unreadBadge, checkForUpdates, friendsCollapsed: folded } = (await settingsApi.get()).values;
       social.unreadBadge = unreadBadge;
+      friendsCollapsed = folded;
       if (READY.has(start)) show(start);
       if (checkForUpdates) {
         launcherUpdate.check(false);
@@ -356,6 +366,7 @@
       }
     } catch {
       // the start page stays
+      friendsCollapsed ??= false;
     }
     unlistenDrop = await getCurrentWebview().onDragDropEvent((e) => {
       const p = e.payload;
@@ -375,55 +386,66 @@
 <div class="window">
   <NavRail
     {entries}
-    selected={page}
+    selected={page === "news" ? "home" : page}
     onselect={(id) => {
       if (id === "browser") discover = null;
       show(id);
     }} />
   <div class="main">
-    <div class="page">
-      {#key fade}
-        <div class="fade">
-          {#if page === "home"}
-            <HomePage
-              {servers}
-              onplay={() => startPlay()}
-              onpicker={(a) => togglePicker(a, false)}
-              onquickplay={quickPlay}
-              onrecent={playRecent}
-              onnavigate={(p) => READY.has(p) && show(p)} />
-          {:else if page === "instances"}
-            <InstancesPage
-              bind:open={openInstance}
-              onplay={(i) => playInstance(i)}
-              onrepair={(i) => playInstance(i, true)}
-              oncreate={() => (creating = true)}
-              ondiscover={showDiscover} />
-          {:else if page === "browser"}
-            <DiscoverPage request={discover} servers={tab === "servers"} onjoin={joinListed} />
-          {:else if page === "account"}
-            <AccountPage {accounts} onchange={accountsChanged} onsignin={() => (signingIn = true)} onjoin={joinServer} />
-          {:else if page === "settings"}
-            <SettingsPage category={tab ?? undefined} onplay={() => startPlay()} onnavigate={(p) => READY.has(p) && show(p)} onchanged={settingChanged} />
-          {:else if page === "library"}
-            <LibraryPage onquickplay={quickStart} />
-          {:else if page === "news"}
-            <NewsPage />
-          {:else if page === "social"}
-            <SocialPage onsignin={() => (signingIn = true)} onjoin={joinFriend} />
-          {:else if page === "crashes"}
-            <CrashesPage
-              onplay={playCrashed}
-              onsignin={() => (signingIn = true)}
-              onlibrary={(key) => (READY.has("library") ? show("library") : showInstance(key))}
-              onchanged={settingChanged} />
-          {:else if page === "diagnostics"}
-            <DiagnosticsPage onrepair={() => startPlay(true)} />
-          {:else if page === "logs"}
-            <LogsPage />
-          {/if}
-        </div>
-      {/key}
+    <div class="middle">
+      <div class="page" class:home={page === "home"}>
+        {#key fade}
+          <div class="fade">
+            {#if page === "home"}
+              <HomePage
+                uuid={accounts.active}
+                {servers}
+                onplay={() => startPlay()}
+                onpicker={(a) => togglePicker(a, false)}
+                onquickplay={quickPlay}
+                onnavigate={(p) => READY.has(p) && show(p)} />
+            {:else if page === "instances"}
+              <InstancesPage
+                bind:open={openInstance}
+                onplay={(i) => playInstance(i)}
+                onrepair={(i) => playInstance(i, true)}
+                oncreate={() => (creating = true)}
+                ondiscover={showDiscover} />
+            {:else if page === "browser"}
+              <DiscoverPage request={discover} servers={tab === "servers"} onjoin={joinListed} />
+            {:else if page === "account"}
+              <AccountPage {accounts} onchange={accountsChanged} onsignin={() => (signingIn = true)} onjoin={joinServer} />
+            {:else if page === "settings"}
+              <SettingsPage category={tab ?? undefined} onplay={() => startPlay()} onnavigate={(p) => READY.has(p) && show(p)} onchanged={settingChanged} />
+            {:else if page === "library"}
+              <LibraryPage onquickplay={quickStart} />
+            {:else if page === "news"}
+              <NewsPage />
+            {:else if page === "social"}
+              <SocialPage onsignin={() => (signingIn = true)} onjoin={joinFriend} />
+            {:else if page === "crashes"}
+              <CrashesPage
+                onplay={playCrashed}
+                onsignin={() => (signingIn = true)}
+                onlibrary={(key) => (READY.has("library") ? show("library") : showInstance(key))}
+                onchanged={settingChanged} />
+            {:else if page === "diagnostics"}
+              <DiagnosticsPage onrepair={() => startPlay(true)} />
+            {:else if page === "logs"}
+              <LogsPage />
+            {/if}
+          </div>
+        {/key}
+      </div>
+      {#if page === "home" && friendsCollapsed !== null}
+        <FriendsSidebar
+          collapsed={friendsCollapsed}
+          ontoggle={toggleFriends}
+          onchat={openChat}
+          onopen={() => show("social")}
+          onjoin={joinFriend}
+          onsignin={() => (signingIn = true)} />
+      {/if}
     </div>
     <PlayBar
       {accounts}
@@ -551,11 +573,23 @@
     flex-direction: column;
   }
 
+  .middle {
+    flex: 1;
+    display: flex;
+    min-height: 0;
+  }
+
   .page {
     flex: 1;
-    min-height: 0;
+    min-width: 0;
     overflow: auto;
     padding: 20px 26px 16px;
+  }
+
+  /* the banner reaches up to the title bar */
+  .page.home {
+    padding-top: 0;
+    padding-bottom: 0;
   }
 
   .fade {

@@ -4,8 +4,9 @@
   import { onMount } from "svelte";
   import { t } from "../lib/i18n";
   import { settings } from "../lib/settings";
-  import { dayText, newest, news, sourceLabel, type Change, type NewsItem } from "../lib/news.svelte";
+  import { dayText, meta, newest, news, sourceLabel, type Change, type NewsItem } from "../lib/news.svelte";
   import Icon from "../components/Icon.svelte";
+  import NewsCard from "../components/NewsCard.svelte";
   import NewsPicture from "../components/NewsPicture.svelte";
   import TabBar from "../components/TabBar.svelte";
 
@@ -36,8 +37,6 @@
     if (!empty) return null;
     return news.filter === "minecraft" && news.minecraft?.items.length === 0 ? t("news.unreachable") : t("news.empty");
   });
-
-  const meta = (i: NewsItem) => [i.date && dayText(i.date), i.author].filter(Boolean).join("  ·  ");
 
   function open(entry: NewsItem | Change) {
     news.open(entry).catch(() => {});
@@ -80,15 +79,7 @@
         </button>
         <div class="grid">
           {#each items.slice(1) as i (i.source + i.id)}
-            <button class="news stepped" onclick={() => open(i)}>
-              <span class="cover"><NewsPicture image={i.image} source={i.source} /></span>
-              <span class="chip source {i.source}">{sourceLabel(i.source)}</span>
-              <span class="news-text">
-                <span class="meta">{meta(i)}</span>
-                <span class="title clamp">{i.title}</span>
-                <span class="teaser clamp">{i.text}</span>
-              </span>
-            </button>
+            <NewsCard item={i} />
           {/each}
         </div>
       {/if}
@@ -160,7 +151,6 @@
   }
 
   .hero,
-  .news,
   .change {
     display: block;
     width: 100%;
@@ -257,46 +247,10 @@
     gap: 14px;
   }
 
-  .news {
-    position: relative;
-    display: flex;
-    flex-direction: column;
-    overflow: hidden;
-    background: var(--surface);
-    border-radius: 16px;
-  }
-
-  .news:hover:not(:disabled) {
-    background: var(--surface-2);
-    border-color: var(--accent);
-  }
-
-  .cover {
-    flex: none;
-    width: 100%;
-    overflow: hidden;
-    aspect-ratio: 2;
-  }
-
-  .news-text {
-    display: flex;
-    flex-direction: column;
-    gap: 6px;
-    padding: 13px 16px 14px;
-  }
-
   .title {
     font-size: 16px;
     font-weight: 700;
     line-height: 21px;
-  }
-
-  .teaser {
-    font-size: 13px;
-    line-height: 18px;
-    color: var(--muted);
-    -webkit-line-clamp: 3;
-    line-clamp: 3;
   }
 
   .change {

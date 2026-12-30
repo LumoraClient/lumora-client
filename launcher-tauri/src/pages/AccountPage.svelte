@@ -4,7 +4,7 @@
   // Mojang, with the account's fresh token that never leaves Rust) and the local skin library.
   import { t, te, tn } from "../lib/i18n";
   import { api, type AccountList } from "../lib/api";
-  import { account, type PlayerSkin, type SavedSkin, type SkinProfile } from "../lib/account";
+  import { account, defaultSkin, type PlayerSkin, type SavedSkin, type SkinProfile } from "../lib/account";
   import { ago } from "../lib/instanceUi";
   import { social } from "../lib/social.svelte";
   import Avatar from "../components/Avatar.svelte";
@@ -42,12 +42,6 @@
   let skinHint = $state("");
   let lookup = $state("");
   let generation = 0;
-  const defaults = new Map<boolean, Promise<string | null>>();
-
-  function defaultSkin(slim: boolean): Promise<string | null> {
-    if (!defaults.has(slim)) defaults.set(slim, account.skinDefault(slim).catch(() => null));
-    return defaults.get(slim)!;
-  }
 
   async function apply(s: PlayerSkin, label: string, gen: number) {
     const png = s.png ?? (await defaultSkin(s.slim));

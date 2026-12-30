@@ -42,6 +42,7 @@ const BOOLS: &[(&str, bool)] = &[
     ("socialShareServer", true),
     ("connectionHistory", true),
     ("unreadBadge", true),
+    ("friendsCollapsed", false),
     ("discordShowServer", true),
     ("anonymousStats", false),
     ("heapDumpOnOom", false),
@@ -459,8 +460,8 @@ pub fn settings_restore_instances(state: State<'_, AppState>) -> CmdResult<Vec<S
 pub fn settings_reset_defaults(app: AppHandle, state: State<'_, AppState>) -> CmdResult<Settings> {
     let (mut config, _) = state.game.config();
     for (k, d) in BOOLS {
-        // as the Java page: the advanced mode, statistics and Discord stay as they are
-        if !["advancedSettings", "anonymousStats", "discordShowServer"].contains(k) {
+        // as the Java page: the advanced mode, statistics, Discord and the folded friends stay as they are
+        if !["advancedSettings", "anonymousStats", "discordShowServer", "friendsCollapsed"].contains(k) {
             config.set(k, *d);
         }
     }
@@ -565,6 +566,9 @@ mod tests {
         assert!(apply(&mut c, &p, "quickPlay", &json!(false)).is_ok());
         assert!(!c.bool_or("quickPlay", true));
         assert!(apply(&mut c, &p, "quickPlay", &json!("no")).is_err());
+        assert_eq!(values(&c)["friendsCollapsed"], json!(false));
+        assert!(apply(&mut c, &p, "friendsCollapsed", &json!(true)).is_ok());
+        assert_eq!(values(&c)["friendsCollapsed"], json!(true));
         assert!(apply(&mut c, &p, "installDir", &json!("C:/x")).is_err());
         assert!(apply(&mut c, &p, "afterLaunch", &json!("explode")).is_err());
         assert!(apply(&mut c, &p, "parallelDownloads", &json!(17)).is_err());

@@ -7,6 +7,7 @@ export type IconKind =
   | "copy" | "archive" | "users" | "user_plus" | "news" | "chat" | "send" | "info" | "bell" | "bell_off" | "more" | "x"
   | "trash" | "edit" | "logout" | "home" | "gear" | "bolt" | "palette" | "bug" | "chevron_down" | "chart" | "discord"
   | "broom" | "harddrive" | "rocket" | "shirt" | "download" | "calendar" | "timer" | "compass" | "flame"
+  | "folder_open" | "flask" | "cloud_download" | "power" | "minimize" | "gears"
   | "r_circle" | "r_crown" | "r_shield" | "r_sword" | "r_star" | "r_bow" | "r_pickaxe" | "r_heart" | "r_flame"
   | "r_bolt" | "r_gem" | "r_flag";
 
@@ -73,7 +74,31 @@ function rotated(deg: number, inner: string): string {
 const BELL =
   "M6 16.5L6 11Q6 5 12 5Q18 5 18 11L18 16.5L19.5 17.5L4.5 17.5Z";
 
+const CLOUD = "M7 19C4.2 19 2.5 17.1 2.5 14.7C2.5 12.6 3.9 11 5.9 10.6C6.2 7.3 8.8 5 12 5C14.8 5 17 6.8 17.8 9.4C20 9.7 21.5 11.5 21.5 14C21.5 16.8 19.5 19 17 19Z";
+const FLASK = "M9.5 4L9.5 9.5L4.8 18Q4 20.5 6.5 20.5L17.5 20.5Q20 20.5 19.2 18L14.5 9.5L14.5 4";
+const FOLDER_BACK = "M3.5 17.5L3.5 7Q3.5 5.5 5 5.5L9.5 5.5L11.5 8L17 8Q18.5 8 18.5 9.5L18.5 11";
+const FOLDER_FRONT = "M3.5 19L6.5 11.5L22 11.5L19 19Z";
+
+/** Gear with 8 teeth around (x, y); the hole is left out by the caller. */
+function cog(x: number, y: number, r: number): string {
+  let d = "";
+  for (let i = 0; i < 16; i++) {
+    const a = (Math.PI / 8) * (i - 0.5);
+    const b = (Math.PI / 8) * (i + 0.5);
+    const k = i % 2 ? r * 0.74 : r;
+    d += `${d ? "L" : "M"}${n(x + Math.cos(a) * k)} ${n(y + Math.sin(a) * k)}L${n(x + Math.cos(b) * k)} ${n(y + Math.sin(b) * k)}`;
+  }
+  return `${d}Z${el(x - r * 0.34, y - r * 0.34, r * 0.68, r * 0.68)}`;
+}
+
 const OUTLINE: Record<IconKind, () => string> = {
+  // ---- settings
+  folder_open: () => s(FOLDER_BACK) + s(FOLDER_FRONT),
+  flask: () => s(FLASK) + s(line(8, 4, 16, 4)) + s(line(7.5, 15, 16.5, 15)),
+  cloud_download: () => s(CLOUD) + s(line(12, 9.5, 12, 15.5)) + s("M9.5 13L12 15.5L14.5 13"),
+  power: () => s(line(12, 3, 12, 11)) + s(arc(4, 4.5, 16, 16, 125, 290)),
+  minimize: () => s(line(20.5, 3.5, 14, 10)) + s("M14 4.5L14 10L19.5 10") + s(line(3.5, 20.5, 10, 14)) + s("M10 19.5L10 14L4.5 14"),
+  gears: () => f(cog(8.5, 9, 7), ' fill-rule="evenodd"') + f(cog(17.5, 17, 5.2), ' fill-rule="evenodd"'),
   // ---- social icons
   users: () =>
     s(el(5.5, 4.5, 7, 7)) + s(arc(2.5, 13.5, 13, 11, 0, 180)) + s(arc(13, 5, 6, 6, -90, 220)) + s(arc(14, 14, 8, 8, 0, 150)),
@@ -193,6 +218,16 @@ const FILLED: Partial<Record<IconKind, () => string>> = {
     `<path d="${rr(9.8, 14, 4.4, 7.5, 1.5)}" fill="#000" stroke="none"/></mask>` +
     `<g mask="url(#lm-i-home)">${sf(poly(3.5, 11, 12, 4, 20.5, 11, 20.5, 20, 3.5, 20))}</g>`,
   compass: () => OUTLINE.compass(),
+  folder_open: () => sf("M3.5 16L3.5 7Q3.5 5.5 5 5.5L9.5 5.5L11.5 8L17 8Q18.5 8 18.5 8.8L5.8 8.8Z") + sf("M4 19L6.8 12L21.5 12L18.5 19Z"),
+  globe: () =>
+    `<mask id="lm-i-globe" maskUnits="userSpaceOnUse" x="0" y="0" width="24" height="24"><rect x="0" y="0" width="24" height="24" fill="#fff"/>` +
+    `<path d="${el(8, 2, 8, 20)}M2 9L22 9M2 15L22 15" fill="none" stroke="#000" stroke-width="1.4"/></mask>` +
+    `<g mask="url(#lm-i-globe)">${f(el(2.5, 2.5, 19, 19))}</g>`,
+  flask: () => sf("M7.6 14L4.8 18Q4 20.5 6.5 20.5L17.5 20.5Q20 20.5 19.2 18L16.6 14Z") + s(FLASK) + s(line(8, 4, 16, 4)),
+  cloud_download: () =>
+    `<mask id="lm-i-cloud" maskUnits="userSpaceOnUse" x="0" y="0" width="24" height="24"><rect x="0" y="0" width="24" height="24" fill="#fff"/>` +
+    `<path d="M12 9.5L12 15.5M9.3 13L12 15.7L14.7 13" fill="none" stroke="#000"/></mask><g mask="url(#lm-i-cloud)">${sf(CLOUD)}</g>`,
+  minimize: () => s(line(20.5, 3.5, 15.5, 8.5)) + sf("M13.5 5L13.5 10.5L19 10.5Z") + s(line(3.5, 20.5, 8.5, 15.5)) + sf("M10.5 19L10.5 13.5L5 13.5Z"),
   chart: () => sf(rr(4.5, 12, 3.5, 8, 1)) + sf(rr(10.25, 7, 3.5, 13, 1)) + sf(rr(16, 4, 3.5, 16, 1)),
   puzzle: () =>
     `<mask id="lm-i-puzzle" maskUnits="userSpaceOnUse" x="0" y="0" width="24" height="24"><rect x="0" y="0" width="24" height="24" fill="#fff"/>` +

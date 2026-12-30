@@ -23,6 +23,14 @@
   --button-pressed: #194172;
   --card-hover: #6a7896;
   --nav-label: #9eabc5;
+  /* settings: cards, fields and buttons with a dark outline and a lighter line inside */
+  --opt: #1a1f2b;
+  --opt-line: #323847;
+  --opt-edge: #04060b;
+  --opt-field: #05070d;
+  --opt-field-line: #20242f;
+  --opt-button: #282d3c;
+  --opt-button-light: #535763;
   --ok: #3dd68c;
   --warn: #f5b342;
   --fail: #f2555a;
@@ -326,4 +334,222 @@ progress::-webkit-progress-value {
   background: var(--accent);
   border-color: var(--accent);
   color: var(--on-accent);
+}
+
+/* ---- settings (.opts around the cards): every card, field and button has a dark outline; the pixel design cuts its
+   corners in 2 px steps and draws a second, lighter line inside */
+.opts .card {
+  position: relative;
+  isolation: isolate;
+  background: var(--opt);
+  border: 1px solid var(--opt-line);
+  border-radius: 14px;
+}
+
+.opts .card.selected {
+  --opt-line: var(--accent);
+}
+
+:root.pixel .opts .card {
+  background: var(--opt-edge);
+  border: 2px solid var(--opt-edge);
+  border-radius: 0;
+  clip-path: var(--px-clip-1);
+}
+
+:root.pixel .opts .card::before,
+:root.pixel .opts .card::after {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  background: var(--opt-line);
+  clip-path: var(--px-clip-1);
+}
+
+:root.pixel .opts .card::after {
+  inset: 2px;
+  background: var(--opt);
+}
+
+/* "Erweitert" and the marks of builds and profiles */
+.opts .chip {
+  flex: none;
+  border: 1px solid var(--opt-line);
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--opt) 88%, #ffffff);
+}
+
+:root.pixel .opts .chip {
+  border: 2px solid var(--opt-edge);
+  border-radius: 0;
+  padding: 3px 10px;
+}
+
+.opts button:not(.switch, .plain, .tile) {
+  background: var(--opt-button);
+  border-color: var(--opt-line);
+  font-weight: 700;
+}
+
+.opts button:not(.switch, .plain, .tile):hover:not(:disabled) {
+  background: color-mix(in srgb, var(--opt-button) 88%, #ffffff);
+}
+
+.opts button.primary:not(.switch) {
+  background: var(--accent);
+  border-color: var(--accent);
+}
+
+.opts button.primary:not(.switch):hover:not(:disabled) {
+  background: var(--accent-hover);
+}
+
+:root.pixel .opts button:not(.switch, .plain, .tile) {
+  border: 2px solid var(--opt-edge);
+  border-bottom-width: 4px;
+  box-shadow: inset 0 2px 0 var(--opt-button-light);
+  clip-path: var(--px-clip-1);
+}
+
+:root.pixel .opts button:not(.switch, .plain, .tile):active:not(:disabled) {
+  border-top-width: 4px;
+  border-bottom-width: 2px;
+}
+
+:root.pixel .opts button.primary:not(.switch) {
+  box-shadow: inset 0 2px 0 color-mix(in srgb, var(--accent) 78%, #ffffff);
+}
+
+.opts input:not([type="range"], [type="color"]),
+.opts select {
+  background-color: var(--opt-field);
+  border-color: var(--opt-line);
+  font-weight: 600;
+}
+
+.opts input::placeholder {
+  font-weight: 400;
+  color: var(--muted);
+}
+
+:root.pixel .opts input:not([type="range"], [type="color"]),
+:root.pixel .opts select {
+  border: 2px solid var(--opt-edge);
+  box-shadow: inset 0 0 0 2px var(--opt-field-line);
+  clip-path: var(--px-clip-1);
+}
+
+:root.pixel .opts input:not([type="range"], [type="color"]):focus,
+:root.pixel .opts select:focus {
+  box-shadow: inset 0 0 0 2px var(--accent);
+}
+
+.opts select {
+  appearance: none;
+  padding-right: 34px;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' fill='none' stroke='%23e8eefa' stroke-width='2'%3E%3Cpath d='M3 6l5 5 5-5'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 11px center;
+  cursor: pointer;
+}
+
+.opts select option {
+  background: var(--opt);
+}
+
+.opts input[type="number"]::-webkit-inner-spin-button {
+  height: 24px;
+  opacity: 1;
+}
+
+/* the choices lie in one dark box, the chosen one is filled */
+.opts .segmented {
+  align-self: flex-start;
+  gap: 2px;
+  padding: 4px;
+  background: var(--opt-field);
+  border: 1px solid var(--opt-line);
+  border-radius: 12px;
+}
+
+:root.pixel .opts .segmented {
+  border: 2px solid var(--opt-edge);
+  border-radius: 0;
+  box-shadow: inset 0 0 0 2px var(--opt-field-line);
+  clip-path: var(--px-clip-1);
+}
+
+:root.pixel .opts .segmented button:not(.switch, .plain, .tile) {
+  border: none;
+  box-shadow: none;
+}
+
+.opts .segmented button:not(.switch, .plain, .tile) {
+  height: 32px;
+  min-height: 0;
+  color: var(--muted);
+  background: transparent;
+  border: none;
+  box-shadow: none;
+}
+
+.opts .segmented button:not(.switch, .plain, .tile):hover:not(:disabled) {
+  color: var(--text);
+  background: color-mix(in srgb, var(--text) 8%, transparent);
+}
+
+.opts .segmented button.on:not(.switch, .plain, .tile),
+.opts .segmented button.on:not(.switch, .plain, .tile):hover:not(:disabled) {
+  color: var(--on-accent);
+  background: var(--accent);
+}
+
+:root.pixel .opts .segmented button.on:not(.switch, .plain, .tile) {
+  box-shadow: inset 0 2px 0 color-mix(in srgb, var(--accent) 78%, #ffffff), inset 0 -2px 0 color-mix(in srgb, var(--accent) 50%, #000000);
+}
+
+/* slider: `--fill` is the part left of the knob */
+.opts input[type="range"] {
+  appearance: none;
+  height: 26px;
+  min-height: 0;
+  padding: 0;
+  background: transparent;
+  border: none;
+  clip-path: none !important;
+  cursor: pointer;
+}
+
+.opts input[type="range"]::-webkit-slider-runnable-track {
+  height: 10px;
+  background: linear-gradient(to right, var(--accent) var(--fill, 0%), var(--opt-field-line) var(--fill, 0%));
+  border: 2px solid var(--opt-edge);
+  border-radius: 999px;
+}
+
+.opts input[type="range"]::-webkit-slider-thumb {
+  appearance: none;
+  width: 16px;
+  height: 22px;
+  margin-top: -8px;
+  background: var(--opt-button-light);
+  border: 2px solid var(--opt-edge);
+  border-radius: 7px;
+}
+
+.opts input[type="range"]:focus-visible::-webkit-slider-thumb,
+.opts input[type="range"]:hover::-webkit-slider-thumb {
+  background: color-mix(in srgb, var(--opt-button-light) 75%, #ffffff);
+}
+
+:root.pixel .opts input[type="range"]::-webkit-slider-runnable-track,
+:root.pixel .opts input[type="range"]::-webkit-slider-thumb {
+  border-radius: 0;
+}
+
+:root.pixel .opts input[type="range"]::-webkit-slider-thumb {
+  background: linear-gradient(var(--opt-button-light) 2px, var(--opt-button) 2px);
+  border-bottom-width: 4px;
+  clip-path: var(--px-clip-1);
 }

@@ -16,6 +16,11 @@ Alles gilt für 1.8.9 bis 26.3.
 - **Partikel bei Emotes:** Herzen bei „Herz“ und „Kusshand“, Funken beim High Five.
 - **Eigene Emotes einstellen:** Alle Eigenschaften gehen auch für eigene Emotes, in einer Datei neben der Animation. Eigene Cosmetics lassen sich mit `offset` verschieben. Beides steht in der COSMETICS.md.
 
+### Launcher
+- **Freundesliste auf der Startseite:** Rechts siehst du deine Freunde mit Skin-Kopf, Statuspunkt, Namen in Rangfarbe und dem, was sie gerade machen, z. B. „spielt auf …“, „Im Launcher aktiv“ oder „abwesend“. Ein Klick öffnet den Chat, ein Rechtsklick lässt dich auf dem Server mitspielen. Eingeklappt bleiben nur Kopf und Statuspunkt, und der Launcher merkt sich das.
+- **Neue Startseite:** Im Banner steht jetzt dein eigener Skin in 3D vor einem Nachthimmel, drehbar mit der Maus. Darunter kommen alle Lumora-News, einfach nach unten scrollen. Minecraft-News und Changelog öffnest du am Ende der Liste. „Zuletzt gespielt“ und „Downloads“ gibt es dort nicht mehr. Die gewählte Version steht unten in der Startleiste.
+- **Einstellungen neu gestaltet:** Jede Einstellung ist jetzt eine eigene Karte mit Beschreibung, und Schalter, Regler und Felder stehen rechts daneben. Alles ist neu sortiert, Zusammengehöriges steht jetzt beieinander. Das gilt für alle Reiter, auch Performance, Speicher und Builds.
+
 ## 0.4.6 (2026-12-26)
 
 ### Client

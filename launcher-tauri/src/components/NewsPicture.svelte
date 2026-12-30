@@ -19,7 +19,7 @@
 </script>
 
 {#if src}
-  <img class:fit {src} alt="" draggable="false" />
+  <img class:fit {src} alt="" draggable="false" loading="lazy" />
 {:else}
   <span class="placeholder {source}" class:fit></span>
 {/if}

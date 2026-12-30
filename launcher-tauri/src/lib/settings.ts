@@ -23,6 +23,8 @@ export interface SettingsValues {
   rememberPatch: boolean;
   socialShareServer: boolean;
   unreadBadge: boolean;
+  /** The friends at the right of the start page show only their heads. */
+  friendsCollapsed: boolean;
   discordShowServer: boolean;
   anonymousStats: boolean;
   heapDumpOnOom: boolean;

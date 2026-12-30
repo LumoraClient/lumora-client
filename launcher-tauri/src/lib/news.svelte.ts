@@ -110,11 +110,6 @@ class News {
     invoke("news_mark_seen").catch(() => {});
   }
 
-  /** The newest `n` entries of Lumora and (once loaded) Minecraft for the start page. */
-  latest(n: number): NewsItem[] {
-    return newest([...this.lumora.items, ...(this.minecraft?.items.slice(0, 10) ?? [])]).slice(0, n);
-  }
-
   async open(entry: NewsItem | Change) {
     const request = ++this.#request;
     const a = await invoke<Article | null>("news_article", { change: "items" in entry, id: entry.id });
@@ -140,6 +135,9 @@ export function newest<T extends { date: string | null }>(list: T[]): T[] {
 }
 
 export const sourceLabel = (s: Source) => (s === "lumora" ? "Lumora" : "Minecraft");
+
+/** "26. Dezember 2026  ·  Lumora" above a title. */
+export const meta = (i: NewsItem) => [i.date && dayText(i.date), i.author].filter(Boolean).join("  ·  ");
 
 function local(day: string): Date {
   const [y, m, d] = day.split("-").map(Number);

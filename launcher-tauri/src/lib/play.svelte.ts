@@ -60,12 +60,12 @@ class PlayState {
     return e ? t(e[0], ...e[1]) : null;
   }
 
-  /** Overline of the banner: "MINECRAFT 1.21.11  ·  LUMORA CLIENT" for the Lumora versions, "NAME  ·  FABRIC  ·  MINECRAFT 1.21.4" for own instances. */
-  get overline(): string {
+  /** The chosen version: "Minecraft 1.21.11", "Minecraft 1.21.11  ·  Vanilla", "Name  ·  Fabric 1.21.4" for own instances. */
+  get version(): string {
     const i = this.selected;
-    if (!i) return " ";
-    if (i.builtIn) return `MINECRAFT ${i.minecraftVersion}  ·  ${i.kind === "lumora" ? "LUMORA CLIENT" : "VANILLA"}`;
-    return `${i.name.toUpperCase()}  ·  ${i.kindLabel.toUpperCase()}  ·  MINECRAFT ${i.minecraftVersion}`;
+    if (!i) return "";
+    if (i.builtIn) return `Minecraft ${i.minecraftVersion}${i.kind === "lumora" ? "" : "  ·  Vanilla"}`;
+    return `${i.name}  ·  ${i.kindLabel} ${i.minecraftVersion}`;
   }
 
   async init() {
