@@ -191,6 +191,9 @@ Geräteliste der angenommenen Identität steht. Vom Server gesperrte Geräte (`b
 - **Bei der bekannten bleiben** (`Trust::keep`, `trustKeep`): Die neue Identität ist damit für immer abgelehnt, „verglichen“ bleibt. So kann ein kurz gekaperter Server
   die echte Identität eines Kontakts nicht unbrauchbar machen. Von selbst geschieht das nie, denn auch bei `Back` kann der Server gerade der gekaperte sein. Ausnahme ist
   das eigene Konto im Launcher: Dort entscheidet, zu welcher Identität der eigene Schlüssel passt (`Trust::own_list`).
+- **Zurück zu einer eigenen Identität** (`Trust::restore`, nur im Launcher und nur für das eigene Konto): Wer den privaten Schlüssel einer ersetzten oder abgelehnten Identität
+  noch hat, kann sie wieder zur angenommenen machen. Alle anderen gelten danach als abgelehnt. Eine ältere Liste als die zuletzt bekannte wird auch hier nicht angenommen
+  (`not_trusted`). Das geschieht nie von selbst: Sie kann ersetzt worden sein, weil jemand den Schlüssel gestohlen hat.
 - Neue Geräte, die während `Back` auftauchen, werden nach dem Entscheiden einmal als `NewDevices` gemeldet.
 - Solange eine Identität nicht angenommen ist, gibt `Trust::list` keine Geräte heraus.
 - „Verglichen“ setzt nur, wer die Nummer mitschickt, die der Spieler gesehen hat. Hat sich die Identität inzwischen geändert, wird abgelehnt.
