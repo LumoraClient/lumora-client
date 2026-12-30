@@ -51,10 +51,13 @@ impl From<rusqlite::Error> for Error {
             rusqlite::Error::FromSqlConversionFailure(..)
             | rusqlite::Error::IntegralValueOutOfRange(..)
             | rusqlite::Error::InvalidColumnType(..)
-            | rusqlite::Error::QueryReturnedNoRows => Error::Corrupt,
+            | rusqlite::Error::QueryReturnedNoRows
+            // a table is missing
+            | rusqlite::Error::SqlInputError { .. } => Error::Corrupt,
             other => match other.sqlite_error_code() {
                 Some(ErrorCode::DatabaseBusy | ErrorCode::DatabaseLocked) => Error::Locked,
-                Some(ErrorCode::DatabaseCorrupt | ErrorCode::NotADatabase) => Error::Corrupt,
+                // SQLCipher reports a page that fails its check as a general error; our own SQL is always correct
+                Some(ErrorCode::DatabaseCorrupt | ErrorCode::NotADatabase | ErrorCode::Unknown) => Error::Corrupt,
                 _ => Error::Io,
             },
         }

@@ -1,0 +1,78 @@
+name: mls-vectors
+
+# The official test vectors of MLS (RFC 9420) with the version of OpenMLS that we use, on every kind of computer that players
+# have: OpenMLS itself is not tested on Intel Macs. Both sources are fetched by commit; the vectors have no licence, so
+# they are not in this repository.
+on:
+  push:
+    paths:
+      - 'launcher-tauri/src-tauri/Cargo.lock'
+      - '.github/workflows/mls-vectors.yml'
+  schedule:
+    - cron: '41 4 3 * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mls-vectors-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  CARGO_INCREMENTAL: 0
+  CARGO_PROFILE_DEV_DEBUG: 0
+  # tag openmls-v0.10.0; change both together with Cargo.toml
+  OPENMLS_VERSION: 0.10.0
+  OPENMLS_COMMIT: b6ba93c45caede1161d2397e1d346b819ba53d1c
+  VECTORS_COMMIT: 66e31c515528f7e69c4ad440fcedb733f4b0bf33
+
+jobs:
+  vectors:
+    name: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest, macos-15-intel]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - name: The version in Cargo.lock
+        run: tr -d '\r' < launcher-tauri/src-tauri/Cargo.lock | grep -A1 -x 'name = "openmls"' | grep -qx "version = \"$OPENMLS_VERSION\""
+      - name: Rust
+        run: rustup toolchain install stable --profile minimal && rustup default stable
+      - name: Sources
+        working-directory: ${{ runner.temp }}
+        run: |
+          fetch() {
+            git init -q "$1" && git -C "$1" config core.autocrlf false
+            git -C "$1" fetch -q --depth 1 "https://github.com/$2" "$3"
+            git -C "$1" checkout -q --detach "$3"
+          }
+          fetch openmls openmls/openmls "$OPENMLS_COMMIT"
+          fetch official mlswg/mls-implementations "$VECTORS_COMMIT"
+      # with the database that we use as well
+      - name: All tests of OpenMLS
+        working-directory: ${{ runner.temp }}/openmls
+        run: cargo test --locked -p openmls --lib --no-default-features -F sqlite-provider
+      # OpenMLS has its own copy, which is not the same everywhere
+      - name: Official vectors
+        working-directory: ${{ runner.temp }}/openmls
+        run: |
+          files=0
+          for file in ../official/test-vectors/*.json; do
+            name=$(basename "$file")
+            [ -f "openmls/test_vectors/$name" ] || { echo "not in OpenMLS: $name"; continue; }
+            cp "$file" "openmls/test_vectors/$name"
+            files=$((files + 1))
+          done
+          [ "$files" -ge 16 ]
+          cargo test --locked -p openmls --lib --no-default-features -F sqlite-provider -- read_test_vectors test_read_vectors | tee result.txt
+          passed=$(sed -n 's/^test result: ok\. \([0-9]*\) passed.*/\1/p' result.txt)
+          # fewer: a test has a new name and did not run
+          [ "$passed" -ge 16 ]

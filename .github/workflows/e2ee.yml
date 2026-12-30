@@ -47,7 +47,7 @@ jobs:
       - name: Tests
         working-directory: launcher-tauri/src-tauri
         run: |
-          cargo test --locked -p lumora-e2ee
+          cargo test --locked -p lumora-e2ee -p lumora-e2ee-jni
           # the unit tests of a library without `cipher`: it refuses to work instead of writing plain text
           cargo test --locked -p lumora-e2ee --no-default-features --features identity
       - name: Library and data for the load tests
@@ -91,7 +91,7 @@ jobs:
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Tests
         working-directory: launcher-tauri/src-tauri
-        run: cargo test --locked -p lumora-e2ee --target "$TARGET"
+        run: cargo test --locked -p lumora-e2ee -p lumora-e2ee-jni --target "$TARGET"
       - name: Build
         working-directory: launcher-tauri/src-tauri
         run: |
@@ -130,7 +130,7 @@ jobs:
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Tests
         working-directory: launcher-tauri/src-tauri
-        run: cargo test --locked -p lumora-e2ee
+        run: cargo test --locked -p lumora-e2ee -p lumora-e2ee-jni
       - name: Build
         working-directory: launcher-tauri/src-tauri
         run: |

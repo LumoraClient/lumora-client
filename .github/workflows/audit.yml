@@ -1,0 +1,43 @@
+name: audit
+
+# Known security problems in the Rust libraries of the launcher and the encryption library. Separate from build.yml: a new
+# report turns this red the same day, but it does not hold back a build that may contain the fix for something else.
+# Accepted ones with reasons: launcher-tauri/src-tauri/.cargo/audit.toml
+on:
+  push:
+  schedule:
+    - cron: '17 5 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: audit-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  audit:
+    name: Rust libraries
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      VERSION: 0.23.0
+      SHA256: 4f01c74ed84b2dffd0b1d37012a62cdf2a92c96e25bdf8eec7fcc0d4d3eb7811
+    steps:
+      - uses: actions/checkout@v4
+      - name: cargo-audit
+        working-directory: ${{ runner.temp }}
+        run: |
+          name="cargo-audit-x86_64-unknown-linux-musl-v$VERSION"
+          curl -fsSL --retry 5 -o audit.tgz "https://github.com/rustsec/rustsec/releases/download/cargo-audit%2Fv$VERSION/$name.tgz"
+          echo "$SHA256  audit.tgz" | sha256sum -c
+          mkdir audit && tar -xzf audit.tgz -C audit --strip-components=1
+      # reads .cargo/audit.toml; libraries without a maintainer are only a warning
+      - name: Check Cargo.lock
+        working-directory: launcher-tauri/src-tauri
+        run: '"$RUNNER_TEMP/audit/cargo-audit" audit'
