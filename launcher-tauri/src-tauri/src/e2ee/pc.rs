@@ -25,6 +25,9 @@ fn now() -> u64 {
     crate::game::stats::now_millis() as u64
 }
 
+/// Private parts of key packages that are kept at most: a friend, or the server, can use up packages as fast as they like.
+const PACKAGES_KEPT: usize = 1000;
+
 /// Encryption works on this computer.
 fn ready() -> Result<()> {
     static WORKS: OnceLock<bool> = OnceLock::new();
@@ -40,13 +43,17 @@ fn ready() -> Result<()> {
 pub enum Standing {
     /// The account has no identity yet.
     NoIdentity,
+    /// The server knows none, but this PC does: the account was deleted, or the server hides it.
+    Missing,
+    /// The files on this PC are damaged, or the key that seals them is gone.
+    Unreadable,
     /// The account has one, but this PC is none of its devices.
     NotHere,
     Active,
     /// The server says that this PC is removed; the signed list does not say so. It takes no more than a sign-in to the
     /// account to do that, so it may have been somebody else.
     Blocked,
-    /// The owner removed this PC.
+    /// The signed list does not have this PC any more: whoever did that has the identity.
     Removed,
     /// Another identity than the one known here, and nothing on this PC made it.
     Changed { was_verified: bool },
@@ -70,6 +77,31 @@ pub struct Look {
     pub plan: Option<Plan>,
     /// Confirmed, but a game still has the old files open.
     pub waits_for_game: bool,
+    /// This PC has the private key of the identity the server shows,
+    pub own_key: bool,
+    /// or an old identity here is that one.
+    pub old_key: bool,
+    /// Old identities are kept here.
+    pub old: bool,
+    /// Let in with a code; the player has not said yet that he typed it on the other PC.
+    pub joined: bool,
+}
+
+impl Look {
+    pub fn new(standing: Standing, plan: Option<Plan>) -> Self {
+        Self {
+            standing,
+            manages: false,
+            list: None,
+            pc: None,
+            plan,
+            waits_for_game: false,
+            own_key: false,
+            old_key: false,
+            old: false,
+            joined: false,
+        }
+    }
 }
 
 fn parse(folder: &Folder, data: &IdentityData) -> Result<DeviceList> {
@@ -120,9 +152,14 @@ pub fn look(folder: &Folder, server: Option<&IdentityData>, playing: bool) -> Re
     ready()?;
     let _lock = files::lock();
     folder.recover().map_err(failed)?;
-    let mut look =
-        Look { standing: Standing::NoIdentity, manages: false, list: None, pc: None, plan: folder.plan().map_err(failed)?, waits_for_game: false };
-    let Some(data) = server else { return Ok(look) };
+    let mut look = Look::new(Standing::NoIdentity, folder.plan().map_err(failed)?);
+    look.old = folder.has_old();
+    let Some(data) = server else {
+        if folder.is_set_up() {
+            look.standing = Standing::Missing;
+        }
+        return Ok(look);
+    };
     let Ok(list) = parse(folder, data) else {
         look.standing = Standing::Invalid;
         return Ok(look);
@@ -137,25 +174,42 @@ pub fn look(folder: &Folder, server: Option<&IdentityData>, playing: bool) -> Re
         if confirmed {
             if folder.is_set_up() && (playing || in_use(folder)) {
                 look.waits_for_game = true;
-            } else if take_over(folder, data)? {
+            } else if take_over(folder, data, plan.goal)? {
                 look.plan = None;
             } else {
                 look.standing = Standing::Rollback;
                 return Ok(look);
             }
-        } else if !same && plan.goal != Goal::Reset {
-            // somebody else was first, or the code on the screen belongs to another identity: nothing of it counts
+        } else if !same && plan.goal == Goal::Join {
+            // the code on the screen belongs to another identity. A new identity made here stays: its answer may have been
+            // lost, and what the server shows may be wrong
             folder.drop_next().map_err(failed)?;
             look.plan = None;
         }
     }
-    look.standing = standing(folder, data, &list, &mut look.manages)?;
+    look.standing = match standing(folder, data, &list, &mut look.manages) {
+        Err(Error::Corrupt) => Standing::Unreadable,
+        r => r?,
+    };
     if folder.is_set_up() {
-        look.pc = folder.keys().ok().flatten().map(|k| k.pc);
+        look.pc = own_pc(folder);
     }
-    let known = !matches!(look.standing, Standing::Changed { .. } | Standing::Back | Standing::Rollback);
+    look.own_key = identity(folder).ok().flatten().is_some_and(|i| i.public() == list.identity);
+    look.old = folder.has_old();
+    look.old_key = !look.own_key && old_key(folder, &list.identity)?.is_some();
+    look.joined = look.standing == Standing::Active && folder.is_joined();
+    let known = !matches!(look.standing, Standing::Changed { .. } | Standing::Back | Standing::Rollback | Standing::Unreadable);
     look.list = known.then_some(list);
     Ok(look)
+}
+
+fn own_pc(folder: &Folder) -> Option<PcId> {
+    folder.keys().ok().flatten().map(|k| k.pc)
+}
+
+fn old_key(folder: &Folder, public: &PublicKey) -> Result<Option<Identity>> {
+    let all = folder.old_identities().map_err(failed)?;
+    Ok(all.iter().map(|seed| Identity::from_seed(seed)).find(|i| i.public() == *public))
 }
 
 fn standing(folder: &Folder, data: &IdentityData, list: &DeviceList, manages: &mut bool) -> Result<Standing> {
@@ -163,6 +217,9 @@ fn standing(folder: &Folder, data: &IdentityData, list: &DeviceList, manages: &m
         return Ok(Standing::NotHere);
     }
     let keys = keys(folder)?;
+    if [LAUNCHER_DB, GAME_DB, TRUST_DB].iter().any(|name| !folder.file(name).is_file()) {
+        return Err(Error::Corrupt);
+    }
     let own = folder.account();
     let mine = identity(folder)?;
     let mut trust = trust(folder, &keys)?;
@@ -194,7 +251,7 @@ fn standing(folder: &Folder, data: &IdentityData, list: &DeviceList, manages: &m
     }
     let me = Store::open(&folder.file(LAUNCHER_DB), &keys.launcher, &folder.account())?.device().id;
     if list.device(&me).is_none_or(|d| d.pc != keys.pc) {
-        // signed by the owner, so it is certain
+        // signed, so it is certain; but the identity may be stolen, so the player says whether it was him
         folder.removed().map_err(failed)?;
         *manages = false;
         return Ok(Standing::Removed);
@@ -209,7 +266,7 @@ fn in_use(folder: &Folder) -> bool {
 }
 
 /// False: the list is older than what is known here.
-fn take_over(folder: &Folder, data: &IdentityData) -> Result<bool> {
+fn take_over(folder: &Folder, data: &IdentityData, goal: Goal) -> Result<bool> {
     let next = folder.next();
     let place = if next.file(TRUST_DB).is_file() { &next } else { folder };
     let mut trust = trust(place, &keys(&next)?)?;
@@ -221,8 +278,25 @@ fn take_over(folder: &Folder, data: &IdentityData) -> Result<bool> {
         _ => {}
     }
     drop(trust);
+    if folder.is_set_up() && readable(folder) == Err(Error::Corrupt) {
+        folder.set_aside().map_err(failed)?;
+    }
+    // without the private key it was a code: whether the owner typed it, only he knows
+    folder.set_joined(goal == Goal::Join && identity(&next)?.is_none()).map_err(failed)?;
     folder.apply().map_err(failed)?;
     Ok(true)
+}
+
+fn readable(folder: &Folder) -> Result<()> {
+    let keys = keys(folder)?;
+    identity(folder)?;
+    if folder.file(TRUST_DB).is_file() {
+        trust(folder, &keys)?;
+    }
+    if folder.file(LAUNCHER_DB).is_file() && folder.file(GAME_DB).is_file() {
+        stores(folder, &keys)?;
+    }
+    Ok(())
 }
 
 /// A device with the proof that this PC has its key.
@@ -286,11 +360,20 @@ fn proofs(folder: &Folder, challenge: &Challenge) -> Result<(PcId, Vec<Proof>)> 
 }
 
 /// The first identity of the account, or (`old`: the present list) a new one. A first one that was sent before without
-/// an answer is sent again as it is.
-pub fn prepare_identity(folder: &Folder, old: Option<&DeviceList>, name: &str, challenge: &Challenge) -> Result<(Signed, Vec<Proof>)> {
+/// an answer is sent again as it is. `replace`: the player knows that this PC already has an identity.
+pub fn prepare_identity(
+    folder: &Folder,
+    old: Option<&DeviceList>,
+    name: &str,
+    challenge: &Challenge,
+    replace: bool,
+) -> Result<(Signed, Vec<Proof>)> {
     ready()?;
     let _lock = files::lock();
     folder.recover().map_err(failed)?;
+    if old.is_none() && folder.is_set_up() && !replace {
+        return Err(Error::Invalid);
+    }
     let goal = if old.is_some() { Goal::Reset } else { Goal::Create };
     let again = goal == Goal::Create && folder.plan().map_err(failed)?.is_some_and(|p| p.goal == goal && p.name == name);
     if !again || !usable(&folder.next()) {
@@ -357,6 +440,7 @@ pub fn packages(folder: &Folder, n: usize) -> Result<(Vec<Vec<u8>>, Vec<u8>)> {
     let _lock = files::lock();
     let mut store = Store::open(&folder.file(LAUNCHER_DB), &keys(folder)?.launcher, &folder.account())?;
     store.drop_expired(now())?;
+    let n = n.min(PACKAGES_KEPT.saturating_sub(store.package_count()?));
     let new = if n > 0 { store.key_packages(n)? } else { Vec::new() };
     Ok((new, store.last_resort()?))
 }
@@ -423,8 +507,59 @@ pub fn restore(folder: &Folder, key: &RecoveryKey, backup: &[u8], data: &Identit
     place.save_identity(&identity.seed()).map_err(failed)
 }
 
-/// With the identity (from the recovery key, or still here although the PC is blocked) this PC lets itself in; None: it
-/// does not have it. `data`: the present list.
+/// The list this PC would let itself into, and its own id until now.
+pub fn shown(folder: &Folder, data: &IdentityData) -> Result<(Option<PcId>, DeviceList)> {
+    let _lock = files::lock();
+    Ok((own_pc(folder), parse(folder, data)?))
+}
+
+/// Going on with an older list than the one known here would bring back who was removed. An identity that was replaced
+/// counts again: the player typed its recovery key or chose to go back to it.
+fn check_newest(folder: &Folder, identity: &Identity, data: &IdentityData) -> Result<()> {
+    let mut trust = match keys(folder).and_then(|k| trust(folder, &k)) {
+        Ok(trust) => trust,
+        // nothing is known here, or it cannot be read
+        Err(Error::NotTrusted | Error::Corrupt) => return Ok(()),
+        Err(e) => return Err(e),
+    };
+    if trust.check(&folder.account(), data)? != Verdict::Rollback {
+        return Ok(());
+    }
+    trust.restore(identity, data).map_err(|e| if e == Error::NotTrusted { Error::Invalid } else { e })
+}
+
+/// Goes back to an old identity that is kept here, for a PC that waits to join it. The player wants that.
+pub fn use_old(folder: &Folder, data: &IdentityData) -> Result<()> {
+    let _lock = files::lock();
+    let list = parse(folder, data)?;
+    if folder.plan().map_err(failed)?.is_none_or(|p| p.goal != Goal::Join || p.identity != hex::encode(list.identity)) {
+        return Err(Error::NotTrusted);
+    }
+    let old = old_key(folder, &list.identity)?.ok_or(Error::NotTrusted)?;
+    folder.next().save_identity(&old.seed()).map_err(failed)
+}
+
+/// The player does not want to go back any more.
+pub fn forget_old(folder: &Folder) -> Result<()> {
+    let _lock = files::lock();
+    folder.forget_old().map_err(failed)
+}
+
+/// The player typed the code on the other PC himself.
+pub fn confirm_joined(folder: &Folder) -> Result<()> {
+    let _lock = files::lock();
+    folder.set_joined(false).map_err(failed)
+}
+
+/// The key of the new identity that was asked for on this PC.
+pub fn planned_reset(folder: &Folder) -> Result<Option<String>> {
+    let _lock = files::lock();
+    Ok(folder.plan().map_err(failed)?.filter(|p| p.goal == Goal::Reset).map(|p| p.identity))
+}
+
+/// With the identity (from the recovery key, or still here although the PC is blocked or removed) this PC lets itself in;
+/// None: it does not have it. `data`: the present list; its `blocked` devices are gone for good then. `Invalid`: a newer
+/// one is known here.
 pub fn admit_itself(folder: &Folder, data: &IdentityData) -> Result<Option<Signed>> {
     let _lock = files::lock();
     let next = folder.next();
@@ -435,6 +570,7 @@ pub fn admit_itself(folder: &Folder, data: &IdentityData) -> Result<Option<Signe
     }
     let own = |i: &Identity| i.public() == list.identity;
     let Some(identity) = identity(&next)?.filter(own).map_or_else(|| identity(folder), |i| Ok(Some(i)))?.filter(own) else { return Ok(None) };
+    check_newest(folder, &identity, data)?;
     // the present files may be given up before these are taken over
     next.save_identity(&identity.seed()).map_err(failed)?;
     let keys = keys(&next)?;
@@ -464,7 +600,7 @@ pub fn refuse_reset(folder: &Folder, challenge: &Challenge) -> Result<Vec<u8>> {
 /// This PC is given up by its own player.
 pub fn leave(folder: &Folder) -> Result<()> {
     let _lock = files::lock();
-    folder.removed().map_err(failed)
+    folder.leave().map_err(failed)
 }
 
 /// Another player as this PC knows him.
@@ -544,7 +680,7 @@ mod tests {
 
     /// The first PC of the account.
     fn first(f: &Folder) -> IdentityData {
-        let (list, proofs) = prepare_identity(f, None, "PC 1", &CHALLENGE).unwrap();
+        let (list, proofs) = prepare_identity(f, None, "PC 1", &CHALLENGE, false).unwrap();
         assert_eq!(proofs.len(), 2);
         let data = shown(&list);
         assert_eq!(standing_of(f, &data), (Standing::Active, true));
@@ -564,14 +700,14 @@ mod tests {
         let d = tempfile::tempdir().unwrap();
         let f = pc(d.path());
         assert_eq!(look(&f, None, false).unwrap().standing, Standing::NoIdentity);
-        let (list, _) = prepare_identity(&f, None, "PC 1", &CHALLENGE).unwrap();
-        assert!(!f.is_set_up() && for_game(d.path(), ALEX).is_none(), "nothing counts before the server has it");
+        let (list, _) = prepare_identity(&f, None, "PC 1", &CHALLENGE, false).unwrap();
+        assert!(!f.is_set_up() && for_game(d.path(), ALEX, true).is_none(), "nothing counts before the server has it");
         // the server never got it: the same keys are sent once more
-        let (again, _) = prepare_identity(&f, None, "PC 1", &CHALLENGE).unwrap();
+        let (again, _) = prepare_identity(&f, None, "PC 1", &CHALLENGE, false).unwrap();
         let (a, b) = (DeviceList::parse(&list.list).unwrap(), DeviceList::parse(&again.list).unwrap());
         assert_eq!((a.identity, a.devices.len()), (b.identity, 2));
         assert_eq!(standing_of(&f, &shown(&again)), (Standing::Active, true));
-        assert!(f.plan().unwrap().is_none() && for_game(d.path(), ALEX).is_some());
+        assert!(f.plan().unwrap().is_none() && for_game(d.path(), ALEX, true).is_some());
         let (id, sig) = hello(&f, &CHALLENGE).unwrap();
         assert!(b.device(&id).is_some_and(|x| x.kind == DeviceKind::Launcher) && !sig.is_empty());
         let (new, last) = packages(&f, 3).unwrap();
@@ -596,14 +732,143 @@ mod tests {
         let list = approve(&one, &mut asks, &j.request.code(), &[]).unwrap().unwrap();
         let data = shown(&list);
         assert_eq!(standing_of(&two, &data), (Standing::Active, false));
+        assert!(look(&two, Some(&data), false).unwrap().joined, "the server could have signed that itself: the player is asked");
+        confirm_joined(&two).unwrap();
+        assert!(!look(&two, Some(&data), false).unwrap().joined);
         assert_eq!(standing_of(&one, &data), (Standing::Active, true));
         assert!(shorter_list(&two, &j.pc).is_err(), "without the identity it signs nothing");
         // the first one removes it again
         let shorter = shown(&shorter_list(&one, &j.pc).unwrap());
         assert_eq!(standing_of(&two, &shorter), (Standing::Removed, false));
-        assert!(for_game(d2.path(), ALEX).is_none(), "no keys for a removed PC");
+        assert!(for_game(d2.path(), ALEX, true).is_none(), "no keys for a removed PC");
         assert_eq!(standing_of(&one, &shorter), (Standing::Active, true));
         assert_eq!(standing_of(&one, &data).0, Standing::Rollback);
+    }
+
+    /// A server that hides the identity must not get the player to overwrite it.
+    #[test]
+    fn a_hidden_identity_is_not_a_missing_one() {
+        if !crate::secret::ENCRYPTS {
+            return;
+        }
+        let d = tempfile::tempdir().unwrap();
+        let f = pc(d.path());
+        let data = first(&f);
+        assert_eq!(look(&f, None, false).unwrap().standing, Standing::Missing);
+        assert!(matches!(prepare_identity(&f, None, "PC 1", &CHALLENGE, false), Err(Error::Invalid)));
+        assert_eq!(standing_of(&f, &data), (Standing::Active, true));
+
+        // the player says that he deleted his account; the server shows the old one again after that
+        let new = shown(&prepare_identity(&f, None, "PC 1", &CHALLENGE, true).unwrap().0);
+        assert_eq!(standing_of(&f, &new), (Standing::Active, true));
+        let seen = look(&f, Some(&data), false).unwrap();
+        assert!(seen.standing == Standing::Rollback && seen.old_key && !seen.own_key, "nothing goes back by itself");
+        assert_eq!(standing_of(&f, &new), (Standing::Active, true));
+        let j = prepare_join(&f, &data, "PC 1", &CHALLENGE).unwrap();
+        assert!(admit_itself(&f, &data).unwrap().is_none(), "nor without his decision");
+        use_old(&f, &data).unwrap();
+        let back = shown(&admit_itself(&f, &data).unwrap().unwrap());
+        assert_eq!(standing_of(&f, &back), (Standing::Active, true));
+        assert_eq!(own_pc(&f), Some(j.pc));
+        forget_old(&f).unwrap();
+        assert!(!look(&f, Some(&new), false).unwrap().old_key);
+    }
+
+    #[test]
+    fn a_first_identity_survives_another_one_from_the_server() {
+        if !crate::secret::ENCRYPTS {
+            return;
+        }
+        let (d1, d2) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        let (one, wrong) = (pc(d1.path()), pc(d2.path()));
+        // sent, but the answer got lost
+        let data = shown(&prepare_identity(&one, None, "PC 1", &CHALLENGE, false).unwrap().0);
+        let other = shown(&prepare_identity(&wrong, None, "X", &CHALLENGE, false).unwrap().0);
+        assert_eq!(standing_of(&one, &other), (Standing::NotHere, false));
+        assert_eq!(standing_of(&one, &data), (Standing::Active, true));
+    }
+
+    #[test]
+    fn a_new_identity_that_was_withdrawn_does_not_come_back() {
+        if !crate::secret::ENCRYPTS {
+            return;
+        }
+        let d = tempfile::tempdir().unwrap();
+        let f = pc(d.path());
+        let data = first(&f);
+        let old = DeviceList::parse(&data.list).unwrap();
+        let new = shown(&prepare_identity(&f, Some(&old), "PC 1", &CHALLENGE, true).unwrap().0);
+        let key = hex::encode(DeviceList::parse(&new.list).unwrap().identity);
+        assert_eq!(planned_reset(&f).unwrap(), Some(key));
+        drop_plan(&f).unwrap();
+        assert_eq!(planned_reset(&f).unwrap(), None);
+        assert_eq!(standing_of(&f, &new), (Standing::Changed { was_verified: false }, true));
+        assert!(look(&f, Some(&new), false).unwrap().old_key, "its key is only kept");
+        assert_eq!(standing_of(&f, &data), (Standing::Active, true));
+    }
+
+    /// The server calls every PC blocked, and one of them lets itself in again.
+    #[test]
+    fn a_removed_pc_keeps_its_identity_until_the_player_decides() {
+        if !crate::secret::ENCRYPTS {
+            return;
+        }
+        let (d1, d2) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        let (one, two) = (pc(d1.path()), pc(d2.path()));
+        let data = first(&one);
+        let key = RecoveryKey::create().unwrap();
+        let (backup, _) = seal(&one, &key, &CHALLENGE).unwrap();
+        prepare_join(&two, &data, "PC 2", &CHALLENGE).unwrap();
+        restore(&two, &key, &backup, &data).unwrap();
+        let both = shown(&admit_itself(&two, &data).unwrap().unwrap());
+        for f in [&one, &two] {
+            assert_eq!(standing_of(f, &both), (Standing::Active, true));
+        }
+        let all: Vec<_> = DeviceList::parse(&both.list).unwrap().devices.iter().map(|x| x.id).collect();
+        let blocked = IdentityData { blocked: all, ..both.clone() };
+        assert_eq!(standing_of(&one, &blocked), (Standing::Blocked, true));
+        prepare_join(&one, &blocked, "PC 1", &CHALLENGE).unwrap();
+        let alone = shown(&admit_itself(&one, &blocked).unwrap().unwrap());
+        assert_eq!(DeviceList::parse(&alone.list).unwrap().devices.len(), 2);
+
+        let gone = look(&two, Some(&alone), false).unwrap();
+        assert!(gone.standing == Standing::Removed && gone.own_key && !gone.manages);
+        assert!(for_game(d2.path(), ALEX, true).is_none());
+        // "that was not me": but never with the list from before
+        prepare_join(&two, &both, "PC 2", &CHALLENGE).unwrap();
+        assert!(matches!(admit_itself(&two, &both), Err(Error::Invalid)));
+        prepare_join(&two, &alone, "PC 2", &CHALLENGE).unwrap();
+        let back = shown(&admit_itself(&two, &alone).unwrap().unwrap());
+        assert_eq!(standing_of(&two, &back), (Standing::Active, true));
+        // "that was me"
+        leave(&two).unwrap();
+        assert!(!look(&two, Some(&back), false).unwrap().own_key);
+    }
+
+    #[test]
+    fn unreadable_keys_are_no_dead_end() {
+        if !crate::secret::ENCRYPTS {
+            return;
+        }
+        for broken in ["keys.bin", "identity.bin", LAUNCHER_DB, TRUST_DB] {
+            let (d1, d2) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+            let (one, two) = (pc(d1.path()), pc(d2.path()));
+            let data = first(&one);
+            let key = RecoveryKey::create().unwrap();
+            let (backup, _) = seal(&one, &key, &CHALLENGE).unwrap();
+            prepare_join(&two, &data, "PC 2", &CHALLENGE).unwrap();
+            restore(&two, &key, &backup, &data).unwrap();
+            let data = shown(&admit_itself(&two, &data).unwrap().unwrap());
+            assert_eq!(standing_of(&two, &data), (Standing::Active, true));
+
+            std::fs::write(two.file(broken), vec![7u8; 8192]).unwrap();
+            assert_eq!(standing_of(&two, &data), (Standing::Unreadable, false), "{broken}");
+            prepare_join(&two, &data, "PC 2", &CHALLENGE).unwrap();
+            restore(&two, &key, &backup, &data).unwrap();
+            let data = shown(&admit_itself(&two, &data).unwrap().unwrap());
+            assert_eq!(standing_of(&two, &data), (Standing::Active, true), "{broken}");
+            assert!(two.file("unreadable").is_dir(), "{broken}");
+        }
     }
 
     #[test]
@@ -640,7 +905,7 @@ mod tests {
         let (one, two) = (pc(d1.path()), pc(d2.path()));
         let data = first(&one);
         let old = DeviceList::parse(&data.list).unwrap();
-        let (list, _) = prepare_identity(&two, Some(&old), "PC 2", &CHALLENGE).unwrap();
+        let (list, _) = prepare_identity(&two, Some(&old), "PC 2", &CHALLENGE, false).unwrap();
         assert_eq!(standing_of(&two, &data), (Standing::NotHere, false), "it still waits");
         assert!(two.plan().unwrap().is_some());
         let new = shown(&list);
@@ -667,7 +932,7 @@ mod tests {
             assert_eq!(standing_of(f, &data).0, Standing::Active);
         }
         let old = DeviceList::parse(&data.list).unwrap();
-        let other = shown(&prepare_identity(&wrong, Some(&old), "X", &CHALLENGE).unwrap().0);
+        let other = shown(&prepare_identity(&wrong, Some(&old), "X", &CHALLENGE, false).unwrap().0);
         assert_eq!(standing_of(&one, &other), (Standing::Changed { was_verified: false }, true));
         assert_eq!(standing_of(&two, &other), (Standing::Changed { was_verified: false }, false));
 
@@ -698,7 +963,7 @@ mod tests {
         let me = pc(d[0].path());
         first(&me);
         let steve = |d: &Path, old: Option<&DeviceList>| {
-            shown(&prepare_identity(&Folder::of(d, STEVE).unwrap(), old, "PC", &CHALLENGE).unwrap().0)
+            shown(&prepare_identity(&Folder::of(d, STEVE).unwrap(), old, "PC", &CHALLENGE, false).unwrap().0)
         };
         let data = steve(d[1].path(), None);
         let list = DeviceList::parse(&data.list).unwrap();

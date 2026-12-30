@@ -4,6 +4,9 @@
 //!
 //! What the server has not confirmed yet is made in `next/` and only counts after that. The change renames `next/` to
 //! `apply/` and then moves file by file; after a crash [`Folder::recover`] finishes it, whichever step was the last.
+//!
+//! No private key of an identity disappears because of something the server says: one that loses its place stays sealed as
+//! `identity.old`, until the player deletes it or has written down the recovery key of its successor.
 
 use std::fs;
 use std::io;
@@ -23,10 +26,16 @@ pub const LAUNCHER_DB: &str = "launcher.db";
 pub const GAME_DB: &str = "game.db";
 pub const TRUST_DB: &str = "trust.db";
 const IDENTITY: &str = "identity.bin";
+/// Identities from before; a second one gets a number at the end.
+const OLD: &str = "identity.old";
+/// Folders with files that could not be read any more when new ones took their place.
+const UNREADABLE: &str = "unreadable";
 const KEYS: &str = "keys.bin";
 const PLAN: &str = "plan.json";
-/// The owner of the account removed this PC from the devices.
+/// The signed list does not have this PC any more.
 const REMOVED: &str = "removed";
+/// Let in with a code, and the player has not said yet that he typed it.
+const JOINED: &str = "joined";
 /// In this order they take their place: a game may still hold its database, then nothing has changed yet. The keys come
 /// last.
 const PARTS: [&str; 5] = [GAME_DB, LAUNCHER_DB, TRUST_DB, IDENTITY, KEYS];
@@ -131,17 +140,101 @@ impl Folder {
         self.file(REMOVED).is_file()
     }
 
-    /// A new, empty `next/`. The old one is lost: only for files that nobody needs any more.
+    pub fn is_joined(&self) -> bool {
+        self.file(JOINED).is_file()
+    }
+
+    pub fn set_joined(&self, joined: bool) -> io::Result<()> {
+        if joined { write_atomically(&self.file(JOINED), b"") } else { gone(fs::remove_file(self.file(JOINED))) }
+    }
+
+    /// A new, empty `next/`. An identity in the old one stays as an old one.
     pub fn fresh_next(&self) -> io::Result<Self> {
         let next = self.next();
-        gone(fs::remove_dir_all(&next.dir))?;
+        self.drop_next()?;
         fs::create_dir_all(&next.dir)?;
         owner_only(&self.dir)?;
         Ok(next)
     }
 
     pub fn drop_next(&self) -> io::Result<()> {
-        gone(fs::remove_dir_all(self.next().dir))
+        let next = self.next();
+        // without a plan nobody was ever told about it
+        if next.file(PLAN).is_file() {
+            self.retire(&next.file(IDENTITY))?;
+        }
+        gone(fs::remove_dir_all(next.dir))
+    }
+
+    fn numbered(&self, name: &str) -> io::Result<Vec<PathBuf>> {
+        let mut all = Vec::new();
+        let entries = match fs::read_dir(&self.dir) {
+            Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(all),
+            r => r?,
+        };
+        for e in entries {
+            let e = e?;
+            if e.file_name().to_str().and_then(|n| n.strip_prefix(name)).is_some_and(|n| n.bytes().all(|b| b.is_ascii_digit())) {
+                all.push(e.path());
+            }
+        }
+        Ok(all)
+    }
+
+    fn free(&self, name: &str) -> PathBuf {
+        let numbers = std::iter::once(String::new()).chain((2u32..).map(|n| n.to_string()));
+        numbers.map(|n| self.file(&format!("{name}{n}"))).find(|f| !f.exists()).expect("endless")
+    }
+
+    /// Keeps the identity in `file` as an old one, also when it cannot be read just now. Twice the same is not needed.
+    fn retire(&self, file: &Path) -> io::Result<()> {
+        if !file.is_file() {
+            return Ok(());
+        }
+        let known = self.seed(file).ok().flatten().is_some_and(|seed| {
+            let present = Some(self.file(IDENTITY)).filter(|f| f != file);
+            let others = self.numbered(OLD).unwrap_or_default().into_iter().chain(present);
+            others.into_iter().any(|f| self.seed(&f).ok().flatten().is_some_and(|other| other == seed))
+        });
+        if known { fs::remove_file(file) } else { fs::rename(file, self.free(OLD)) }
+    }
+
+    /// The present identity becomes an old one, unless `from` has the same.
+    fn make_room(&self, from: &Self) -> io::Result<()> {
+        let new = from.identity().ok().flatten();
+        let same = new.is_some_and(|new| self.identity().ok().flatten().is_some_and(|present| present == new));
+        if same { Ok(()) } else { self.retire(&self.file(IDENTITY)) }
+    }
+
+    /// The old identities that can be read.
+    pub fn old_identities(&self) -> io::Result<Vec<Key>> {
+        Ok(self.numbered(OLD)?.iter().filter_map(|f| self.seed(f).ok().flatten()).collect())
+    }
+
+    pub fn has_old(&self) -> bool {
+        self.numbered(OLD).is_ok_and(|all| !all.is_empty())
+    }
+
+    /// Only when the player wants it, or has the recovery key of the present identity.
+    pub fn forget_old(&self) -> io::Result<()> {
+        self.numbered(OLD)?.iter().try_for_each(|f| gone(fs::remove_file(f)))?;
+        self.numbered(UNREADABLE)?.iter().try_for_each(|d| gone(fs::remove_dir_all(d)))
+    }
+
+    /// Before `next/` takes the place of files that cannot be read: they stay under another name. `keys.bin` goes last,
+    /// after a crash the rest follows.
+    pub fn set_aside(&self) -> io::Result<()> {
+        let next = self.next();
+        if self.identity().is_err() || next.file(IDENTITY).exists() {
+            self.make_room(&next)?;
+        }
+        let to = self.free(UNREADABLE);
+        for name in PARTS.iter().filter(|n| **n != IDENTITY && next.file(n).exists() && self.file(n).exists()) {
+            fs::create_dir_all(&to)?;
+            gone(fs::rename(self.file(&format!("{name}-journal")), to.join(format!("{name}-journal"))))?;
+            fs::rename(self.file(name), to.join(name))?;
+        }
+        Ok(())
     }
 
     /// None as well for a `next/` that a crash left half made: it was never announced to the server.
@@ -179,8 +272,12 @@ impl Folder {
         Ok(Some(Keys { pc: *pc, launcher: key(launcher), game: key(game), trust: key(trust) }))
     }
 
-    /// `seed`: the private key of the identity.
+    /// `seed`: the private key of the identity. Another one that is here stays as an old one.
     pub fn save_identity(&self, seed: &Key) -> io::Result<()> {
+        if self.identity().ok().flatten().is_some_and(|present| present == *seed) {
+            return Ok(());
+        }
+        self.retire(&self.file(IDENTITY))?;
         let mut out = Zeroizing::new(Vec::with_capacity(49));
         out.push(VERSION);
         out.extend_from_slice(&self.account);
@@ -189,7 +286,11 @@ impl Folder {
     }
 
     pub fn identity(&self) -> io::Result<Option<Key>> {
-        let Some(raw) = secret::load(&self.file(IDENTITY), &E2EE_IDENTITY)? else { return Ok(None) };
+        self.seed(&self.file(IDENTITY))
+    }
+
+    fn seed(&self, file: &Path) -> io::Result<Option<Key>> {
+        let Some(raw) = secret::load(file, &E2EE_IDENTITY)? else { return Ok(None) };
         let seed = self.own(&raw)?.try_into().map_err(|_| bad("wrong length"))?;
         Ok(Some(Zeroizing::new(seed)))
     }
@@ -217,19 +318,38 @@ impl Folder {
         }
         for name in PARTS {
             if from.file(name).exists() {
+                if name == IDENTITY {
+                    self.make_room(&from)?;
+                }
                 // the journal of the old database would be played into the new one
                 gone(fs::remove_file(self.file(&format!("{name}-journal"))))?;
                 fs::rename(from.file(name), self.file(name))?;
+            }
+        }
+        // back to an old one: it is not an old one any more
+        if let Ok(Some(present)) = self.identity() {
+            for f in self.numbered(OLD)? {
+                if self.seed(&f).ok().flatten().is_some_and(|old| old == present) {
+                    gone(fs::remove_file(f))?;
+                }
             }
         }
         gone(fs::remove_file(self.file(REMOVED)))?;
         fs::remove_dir_all(from.dir)
     }
 
-    /// The owner removed this PC: it must not manage the devices any more, and a game gets no keys.
+    /// This PC is none of the devices any more: it does not manage them, and a game gets no keys. The identity stays,
+    /// since whoever signed that may have stolen it from another PC.
     pub fn removed(&self) -> io::Result<()> {
-        write_atomically(&self.file(REMOVED), b"")?;
-        gone(fs::remove_file(self.file(IDENTITY)))
+        write_atomically(&self.file(REMOVED), b"")
+    }
+
+    /// The player gives this PC up: all identities leave it.
+    pub fn leave(&self) -> io::Result<()> {
+        self.removed()?;
+        self.set_joined(false)?;
+        gone(fs::remove_file(self.file(IDENTITY)))?;
+        self.forget_old()
     }
 }
 
@@ -252,14 +372,16 @@ pub fn id(hex: &str) -> Option<Id> {
 /// What a game with this account gets.
 pub struct ForGame {
     pub dir: PathBuf,
-    /// For its standard input: `LE2K`, 1, the account, the keys of `game.db` and `trust.db`.
-    pub input: Zeroizing<Vec<u8>>,
+    /// For its standard input: `LE2K`, 1, the account, the keys of `game.db` and `trust.db`. None without the library:
+    /// nobody would take them from there but some mod.
+    pub input: Option<Zeroizing<Vec<u8>>>,
     /// Keep until the game counts as running: its files stay in place so long.
     _lock: MutexGuard<'static, ()>,
 }
 
 /// None: nothing is set up for the account here, or it cannot be read. The game then starts without encryption.
-pub fn for_game(data: &Path, uuid: &str) -> Option<ForGame> {
+/// `library`: the game gets the library that uses the keys.
+pub fn for_game(data: &Path, uuid: &str, library: bool) -> Option<ForGame> {
     let folder = Folder::of(data, uuid)?;
     let lock = lock();
     let keys = folder.recover().and_then(|()| folder.keys()).unwrap_or_else(|e| {
@@ -269,7 +391,7 @@ pub fn for_game(data: &Path, uuid: &str) -> Option<ForGame> {
     if folder.is_removed() || !folder.file(GAME_DB).is_file() || !folder.file(TRUST_DB).is_file() {
         return None;
     }
-    let input = input(&folder.account, &keys.game, &keys.trust);
+    let input = library.then(|| input(&folder.account, &keys.game, &keys.trust));
     Some(ForGame { dir: folder.dir, input, _lock: lock })
 }
 
@@ -385,7 +507,7 @@ mod tests {
     #[test]
     fn a_game_gets_the_keys_of_its_account_only() {
         let d = tempfile::tempdir().unwrap();
-        assert!(for_game(d.path(), ALEX).is_none());
+        assert!(for_game(d.path(), ALEX, true).is_none());
         if !secret::ENCRYPTS {
             return;
         }
@@ -393,18 +515,100 @@ mod tests {
         let keys = Keys::create(None);
         f.save_keys(&keys).unwrap();
         f.save_identity(&keys.launcher).unwrap();
-        assert!(for_game(d.path(), ALEX).is_none(), "no database");
+        assert!(for_game(d.path(), ALEX, true).is_none(), "no database");
         put(&f, GAME_DB, "x");
         put(&f, TRUST_DB, "x");
         {
-            let g = for_game(d.path(), ALEX).unwrap();
+            let g = for_game(d.path(), ALEX, true).unwrap();
             assert_eq!(g.dir, f.dir());
-            assert_eq!(g.input.len(), 85);
-            assert_eq!(&g.input[..21], [&b"LE2K\x01"[..], &f.account()].concat());
-            assert!(g.input[21..53] == keys.game[..] && g.input[53..] == keys.trust[..]);
+            let input = g.input.as_ref().unwrap();
+            assert_eq!(input.len(), 85);
+            assert_eq!(&input[..21], [&b"LE2K\x01"[..], &f.account()].concat());
+            assert!(input[21..53] == keys.game[..] && input[53..] == keys.trust[..]);
         }
-        assert!(for_game(d.path(), &"1".repeat(32)).is_none());
+        {
+            let g = for_game(d.path(), ALEX, false).unwrap();
+            assert!(g.input.is_none() && g.dir == f.dir(), "a build without the library: it can say why, but gets no key");
+        }
+        assert!(for_game(d.path(), &"1".repeat(32), true).is_none());
         f.removed().unwrap();
-        assert!(for_game(d.path(), ALEX).is_none() && !f.file(IDENTITY).is_file());
+        assert!(for_game(d.path(), ALEX, true).is_none() && f.file(IDENTITY).is_file(), "only the player deletes the identity");
+        f.leave().unwrap();
+        assert!(!f.file(IDENTITY).is_file());
+    }
+
+    #[test]
+    fn an_identity_that_loses_its_place_stays() {
+        if !secret::ENCRYPTS {
+            return;
+        }
+        let d = tempfile::tempdir().unwrap();
+        let f = Folder::of(d.path(), ALEX).unwrap();
+        let seed = |n: u8| Zeroizing::new([n; 32]);
+        let old = || {
+            let mut all: Vec<u8> = f.old_identities().unwrap().iter().map(|k| k[0]).collect();
+            all.sort_unstable();
+            all
+        };
+        let plan = Plan { goal: Goal::Reset, identity: "00".into(), name: "PC".into() };
+        assert!(old().is_empty() && !f.has_old());
+        f.save_identity(&seed(1)).unwrap();
+        f.save_identity(&seed(1)).unwrap();
+        assert!(!f.has_old(), "the same one");
+        // taken over
+        f.fresh_next().unwrap().save_identity(&seed(2)).unwrap();
+        f.save_plan(&plan).unwrap();
+        f.apply().unwrap();
+        assert!(*f.identity().unwrap().unwrap() == [2; 32] && old() == [1]);
+        f.fresh_next().unwrap().save_identity(&seed(2)).unwrap();
+        f.save_plan(&plan).unwrap();
+        f.apply().unwrap();
+        assert!(*f.identity().unwrap().unwrap() == [2; 32] && old() == [1], "the same one, for new devices");
+        // back and forth
+        for (n, before) in [(1, 2), (2, 1)] {
+            f.fresh_next().unwrap().save_identity(&seed(n)).unwrap();
+            f.save_plan(&plan).unwrap();
+            f.apply().unwrap();
+            assert!(*f.identity().unwrap().unwrap() == [n; 32] && old() == [before]);
+        }
+        // typed in, given up, replaced by another plan
+        f.save_identity(&seed(3)).unwrap();
+        f.fresh_next().unwrap().save_identity(&seed(4)).unwrap();
+        f.save_plan(&plan).unwrap();
+        f.drop_next().unwrap();
+        f.fresh_next().unwrap().save_identity(&seed(5)).unwrap();
+        f.save_plan(&plan).unwrap();
+        f.fresh_next().unwrap().save_identity(&seed(6)).unwrap();
+        f.drop_next().unwrap();
+        assert_eq!(old(), [1, 2, 4, 5], "6 had no plan yet: nobody ever heard of it");
+        // the same one again needs no second copy
+        f.fresh_next().unwrap().save_identity(&seed(3)).unwrap();
+        f.save_plan(&plan).unwrap();
+        f.drop_next().unwrap();
+        assert_eq!(old(), [1, 2, 4, 5]);
+        f.forget_old().unwrap();
+        assert!(!f.has_old() && f.identity().unwrap().is_some());
+    }
+
+    #[test]
+    fn unreadable_files_are_set_aside() {
+        let d = tempfile::tempdir().unwrap();
+        let f = Folder::of(d.path(), ALEX).unwrap();
+        for name in PARTS {
+            put(&f, name, "broken");
+        }
+        let next = f.fresh_next().unwrap();
+        for name in [KEYS, LAUNCHER_DB, GAME_DB] {
+            put(&next, name, "new");
+        }
+        f.set_aside().unwrap();
+        assert!(!f.is_set_up() && f.file(TRUST_DB).is_file(), "what nothing replaces stays");
+        assert_eq!(fs::read_to_string(f.file(OLD)).unwrap(), "broken");
+        for name in [KEYS, LAUNCHER_DB, GAME_DB] {
+            assert_eq!(fs::read_to_string(f.file(UNREADABLE).join(name)).unwrap(), "broken");
+        }
+        f.save_plan(&Plan { goal: Goal::Join, identity: "00".into(), name: "PC".into() }).unwrap();
+        f.apply().unwrap();
+        assert_eq!(fs::read_to_string(f.file(KEYS)).unwrap(), "new");
     }
 }

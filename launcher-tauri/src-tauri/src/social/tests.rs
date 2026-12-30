@@ -777,8 +777,8 @@ async fn a_first_pc_sets_up_its_keys() {
     let c = Client::new(&url, Profile::new(ALEX.into(), "Alex".into()), proven(), Box::new(|_, _| {}), place);
     tokio::spawn(c.clone().run());
     until("known", || state(&c)["devices"]["standing"] == "none").await;
-    assert!(super::devices::set_up(&c, "  ").await.is_err(), "a name is needed");
-    super::devices::set_up(&c, " PC 1 ").await.map_err(|e| e.error.key).unwrap();
+    assert!(super::devices::set_up(&c, "  ", false).await.is_err(), "a name is needed");
+    super::devices::set_up(&c, " PC 1 ", false).await.map_err(|e| e.error.key).unwrap();
     let d = state(&c)["devices"].clone();
     assert_eq!((&d["standing"], &d["manages"], &d["signedIn"], &d["pcs"]), (&json!("active"), &json!(true), &json!(true), &json!(1)));
     until("packages", || *packages.lock().unwrap() == 50).await;
@@ -798,7 +798,7 @@ async fn the_identity_proves_itself_and_refuses_another() {
     const CHALLENGE: [u8; 32] = [1; 32];
     let dir = tempfile::tempdir().unwrap();
     let folder = Folder::of(dir.path(), ALEX).unwrap();
-    let list = pc::prepare_identity(&folder, None, "PC 1", &CHALLENGE).unwrap().0;
+    let list = pc::prepare_identity(&folder, None, "PC 1", &CHALLENGE, false).unwrap().0;
     let data = lumora_e2ee::IdentityData { list: list.list.clone(), sig: list.sig.clone(), blocked: Vec::new() };
     assert_eq!(pc::look(&folder, Some(&data), false).unwrap().standing, pc::Standing::Active);
     let sig = B64.encode(pc::login(&folder, &CHALLENGE).unwrap().unwrap());
@@ -841,6 +841,57 @@ async fn the_identity_proves_itself_and_refuses_another() {
     assert_eq!((&d["manages"], &d["reset"], &d["resetHere"]), (&json!(true), &json!(5), &json!(false)));
     super::devices::refuse_identity(&c).await.map_err(|e| e.error.key).unwrap();
     assert!(*refused.lock().unwrap() == 3 && state(&c)["devices"]["reset"].is_null());
+    c.close();
+}
+
+/// Whoever withdraws a new identity must not get it later, just because the server shows it.
+#[cfg(feature = "cipher")]
+#[tokio::test]
+async fn a_withdrawn_identity_leaves_nothing_that_waits() {
+    use crate::e2ee::{files::Folder, pc};
+    use base64::{engine::general_purpose::STANDARD as B64, Engine};
+    if !crate::secret::ENCRYPTS {
+        return;
+    }
+    const CHALLENGE: [u8; 32] = [1; 32];
+    let dir = tempfile::tempdir().unwrap();
+    let folder = Folder::of(dir.path(), ALEX).unwrap();
+    let list = pc::prepare_identity(&folder, None, "PC 1", &CHALLENGE, false).unwrap().0;
+    let data = lumora_e2ee::IdentityData { list: list.list.clone(), sig: list.sig.clone(), blocked: Vec::new() };
+    assert_eq!(pc::look(&folder, Some(&data), false).unwrap().standing, pc::Standing::Active);
+    let url = server(move |mut ws, _| {
+        let identity = json!({"list": B64.encode(&data.list), "sig": B64.encode(&data.sig), "blocked": []});
+        async move {
+            read(&mut ws).await;
+            write(&mut ws, json!({"op": "challenge", "serverId": SERVER_ID})).await;
+            assert!(read(&mut ws).await["e2eeSig"].is_null(), "an older server asks for no proof");
+            write(&mut ws, json!({"op": "welcome", "self": {"uuid": ALEX, "name": "Alex"}, "caps": ["e2ee.keys"],
+                "e2ee": {"challenge": B64.encode(CHALLENGE), "session": "s1", "identity": identity, "pending": null, "reset": null, "recovery": false}})).await;
+            while let Some(Ok(m)) = ws.next().await {
+                let Message::Text(t) = m else { continue };
+                let m: Value = serde_json::from_str(t.as_str()).unwrap();
+                let answer = match m["op"].as_str().unwrap() {
+                    "identity.reset" => json!({"op": "ok", "rid": m["rid"], "due": 4_000_000_000_000_i64}),
+                    "identity.get" => json!({"op": "ok", "rid": m["rid"], "identity": identity}),
+                    "device.hello" | "keys.publish" | "identity.reset.cancel" => json!({"op": "ok", "rid": m["rid"]}),
+                    _ => continue,
+                };
+                write(&mut ws, answer).await;
+            }
+        }
+    })
+    .await;
+    let place = super::devices::Place::new(dir.path(), ALEX, Arc::new(|| false));
+    let c = Client::new(&url, Profile::new(ALEX.into(), "Alex".into()), proven(), Box::new(|_, _| {}), place);
+    tokio::spawn(c.clone().run());
+    until("signed in", || state(&c)["devices"]["signedIn"] == true).await;
+    assert!(super::devices::new_identity(&c, "PC 1").await.map_err(|e| e.error.key).unwrap().is_some());
+    assert_eq!(state(&c)["devices"]["resetHere"], true);
+    assert!(folder.plan().unwrap().is_some());
+    super::devices::refuse_identity(&c).await.map_err(|e| e.error.key).unwrap();
+    assert!(folder.plan().unwrap().is_none() && folder.has_old());
+    let d = state(&c)["devices"].clone();
+    assert_eq!((&d["standing"], &d["reset"], &d["old"]), (&json!("active"), &Value::Null, &json!(true)));
     c.close();
 }
 

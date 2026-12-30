@@ -3,9 +3,10 @@
 //! server hears of it, and [`start`] compares both after every sign-in, so an answer that got lost or a crash at any
 //! place is made good there. There is no encrypted chat yet: this prepares it.
 
+use std::collections::HashSet;
 use std::path::Path;
 use std::sync::{Arc, Mutex, MutexGuard};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use base64::{engine::general_purpose::STANDARD as B64, Engine};
 use lumora_e2ee::{ApprovalRequest, DeviceId, DeviceKind, DeviceList, Error, IdentityData, PcId, PendingPc, PublicKey, RecoveryKey, Verdict};
@@ -28,6 +29,8 @@ const PACKAGES: usize = lumora_e2ee::MAX_PACKAGES;
 const PART: usize = 40_000;
 /// How long a confirmed change waits before it looks again whether the game has ended.
 const GAME_WAIT: Duration = Duration::from_secs(20);
+/// The server can ask for new packages as often as it likes; each one costs time and space on the disk.
+const REFILL_GAP: Duration = Duration::from_secs(60);
 /// How often refusing a new identity is repeated when the server is too busy with this account.
 const REPEATS: usize = 5;
 
@@ -97,8 +100,40 @@ struct State {
     signed_in: bool,
     /// A look follows when the game has ended.
     waiting: bool,
+    /// A look is about to start: it also sees what comes until then.
+    queued: bool,
+    /// The server has no new identity waiting any more, maybe one from this PC is left on the disk.
+    untidy: bool,
+    refill: Refill,
+    /// Friends the player was warned about, with the text: once is enough.
+    warned: HashSet<(String, String)>,
     /// Counts up when something about the keys changed: the page then asks again.
     revision: u64,
+}
+
+/// Outlives a connection, so a server gains nothing by ending it.
+#[derive(Default)]
+struct Refill {
+    missing: usize,
+    running: bool,
+    last: Option<Instant>,
+}
+
+impl Refill {
+    /// None: one is under way and will see to it. Otherwise how long it has to wait.
+    fn wanted(&mut self, missing: usize) -> Option<Duration> {
+        self.missing = missing;
+        if missing == 0 || std::mem::replace(&mut self.running, true) {
+            return None;
+        }
+        Some(self.last.map_or(Duration::ZERO, |last| REFILL_GAP.saturating_sub(last.elapsed())))
+    }
+
+    fn begins(&mut self) -> usize {
+        self.running = false;
+        self.last = Some(Instant::now());
+        std::mem::take(&mut self.missing)
+    }
 }
 
 /// A new recovery key while the player writes it down. It is only used once he has shown that he has it.
@@ -138,6 +173,14 @@ pub struct View {
     /// A new PC that asks to be let in.
     pending: Option<NewPc>,
     waits_for_game: bool,
+    /// This PC has the private key of the identity the server shows, also when it is blocked or removed.
+    own_key: bool,
+    /// An old identity that is kept here is the one the server shows.
+    old_key: bool,
+    /// Old identities are kept here.
+    old: bool,
+    /// Let in with a code: the player has not said yet that he typed it.
+    joined: bool,
     /// PCs in the signed list.
     pcs: usize,
     revision: u64,
@@ -174,6 +217,8 @@ pub struct Recovery {
     groups: Vec<Zeroizing<String>>,
     /// Which of them are asked for, counted from 0.
     asked: Vec<usize>,
+    /// The clipboard of this system can keep it to itself.
+    copy: bool,
 }
 
 fn shown<S: serde::Serializer>(groups: &[Zeroizing<String>], s: S) -> std::result::Result<S::Ok, S::Error> {
@@ -183,7 +228,8 @@ fn shown<S: serde::Serializer>(groups: &[Zeroizing<String>], s: S) -> std::resul
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Safety {
-    /// `none` (no identity), `same`, `changed` (not accepted yet), `back` (the known one again after that), `rollback`, `invalid`
+    /// `none` (no identity), `same`, `changed` (not accepted yet), `back` (the known one again after that), `rollback`,
+    /// `invalid`, `hidden` (known, but the server shows none now)
     state: &'static str,
     number: Option<String>,
     verified: bool,
@@ -365,6 +411,8 @@ impl Devices {
             None => "unknown",
             Some(standing) if standing != Standing::Active && s.look.as_ref().is_some_and(|l| l.waits_for_game) => "waiting",
             Some(Standing::NoIdentity) => "none",
+            Some(Standing::Missing) => "missing",
+            Some(Standing::Unreadable) => "unreadable",
             Some(Standing::NotHere) => "other",
             Some(Standing::Active) => "active",
             Some(Standing::Blocked) => "blocked",
@@ -395,6 +443,10 @@ impl Devices {
             joining: s.joining(),
             pending: asks.map(|p| NewPc { name: p.name.clone(), expires: p.expires }),
             waits_for_game: look.is_some_and(|l| l.waits_for_game),
+            own_key: look.is_some_and(|l| l.own_key),
+            old_key: look.is_some_and(|l| l.old_key),
+            old: look.is_some_and(|l| l.old),
+            joined: look.is_some_and(|l| l.joined),
             pcs: look.and_then(|l| l.list.as_ref()).map_or(0, |l| pcs(l).len()),
             revision: s.revision,
         }
@@ -445,6 +497,7 @@ impl Devices {
         let mut s = self.state();
         s.conn += 1;
         s.signed_in = false;
+        s.untidy = true;
         s.server = o.filter(|_| self.place.is_some()).and_then(Server::read);
         s.server.is_some()
     }
@@ -464,7 +517,9 @@ impl Devices {
             }
             "identity.reset" => {
                 server.reset = reset(Some(o));
-                false
+                let over = server.reset.is_none();
+                s.untidy |= over;
+                over
             }
             _ => false,
         }
@@ -476,9 +531,13 @@ impl Devices {
 /// Compares the disk with the server and does what follows from it. Runs after every `welcome` and whenever the server
 /// says that the own devices changed.
 pub fn start(client: &Arc<Client>) {
+    if std::mem::replace(&mut client.devices.state().queued, true) {
+        return;
+    }
     let client = client.clone();
     tauri::async_runtime::spawn(async move {
         let _turn = client.devices.turn.lock().await;
+        client.devices.state().queued = false;
         reconcile(&client).await;
     });
 }
@@ -491,8 +550,31 @@ async fn reconcile(client: &Arc<Client>) {
     client.fire(Event::State);
 }
 
+/// A new identity made here that was withdrawn or refused must not count later, just because the server shows it: it would
+/// be taken over as the own one. Its key stays as an old one.
+async fn tidy(client: &Client) -> Result<()> {
+    let d = &client.devices;
+    {
+        let mut s = d.state();
+        if s.server.as_ref().is_none_or(|x| x.reset.is_some()) || !std::mem::take(&mut s.untidy) {
+            return Ok(());
+        }
+    }
+    let Some(planned) = d.work(|p| pc::planned_reset(&p.folder)).await? else { return Ok(()) };
+    // it may have taken effect just now
+    let shown = refresh(client).await.inspect_err(|_| d.state().untidy = true)?;
+    let shown = shown.and_then(|data| DeviceList::parse(&data.list).ok()).map(|l| hex::encode(l.identity));
+    if shown.is_some_and(|key| key != planned) {
+        d.work(|p| pc::drop_plan(&p.folder)).await?;
+    }
+    Ok(())
+}
+
 async fn compare(client: &Arc<Client>) -> Result<()> {
     let d = &client.devices;
+    if let Err(e) = tidy(client).await {
+        log::warn!("Lumora Social: devices: {}", e.error.key);
+    }
     let (conn, server) = d.server()?;
     let place = d.place.clone().ok_or(Error::Unavailable)?;
     let data = server.identity.clone();
@@ -557,12 +639,16 @@ async fn sign_in(client: &Arc<Client>, conn: u64, server: &Server) -> Result<()>
         }
         s.signed_in = true;
     }
+    check_friends(client, conn);
     // the emergency package changes every week; `keys.low` asks for the others
     publish(client, 0).await
 }
 
 async fn publish(client: &Client, n: usize) -> Result<()> {
     let (new, last) = client.devices.work(move |p| pc::packages(&p.folder, n)).await?;
+    if n > 0 && new.is_empty() {
+        return Ok(()); // as many as this PC keeps
+    }
     let mut last = Some(B64.encode(last));
     for part in parts(&new) {
         client.call(json!({"op": "keys.publish", "packages": part, "lastResort": last.take()})).await?;
@@ -587,11 +673,19 @@ fn parts(packages: &[Vec<u8>]) -> Vec<Vec<String>> {
 
 /// `keys.low`: the server has only `count` packages of this device left.
 pub fn refill(client: &Arc<Client>, count: i64) {
-    let client = client.clone();
+    let missing = PACKAGES - usize::try_from(count).unwrap_or(0).min(PACKAGES);
+    let Some(wait) = client.devices.state().refill.wanted(missing) else { return };
+    let client = Arc::downgrade(client);
     tauri::async_runtime::spawn(async move {
+        tokio::time::sleep(wait).await;
+        let Some(client) = client.upgrade() else { return };
         let _turn = client.devices.turn.lock().await;
-        let missing = PACKAGES - usize::try_from(count).unwrap_or(0).min(PACKAGES);
-        if missing == 0 || !client.devices.state().signed_in {
+        let missing = {
+            let mut s = client.devices.state();
+            let missing = s.refill.begins();
+            if s.signed_in { missing } else { 0 }
+        };
+        if missing == 0 {
             return;
         }
         if let Err(e) = publish(&client, missing).await {
@@ -603,25 +697,65 @@ pub fn refill(client: &Arc<Client>, count: i64) {
 /// `identity.changed`: only whom this PC already knows is compared; for others it is enough to look at the player.
 pub fn friend_changed(client: &Arc<Client>, o: &Value) {
     let Some(uuid) = rules::uuid(text(o, "uuid")).filter(|u| u != client.uuid()) else { return };
-    let (Some(data), Some(account)) = (identity_data(o.get("identity")), id(&uuid)) else { return };
+    let data = identity_data(o.get("identity"));
     let client = client.clone();
     tauri::async_runtime::spawn(async move {
-        let _turn = client.devices.turn.lock().await;
-        if client.devices.state().look.as_ref().is_none_or(|l| l.standing != Standing::Active) {
-            return;
+        if let Some(data) = data {
+            compare_friend(&client, &uuid, data).await;
         }
-        let compared = client.devices.work(move |p| {
-            let Some(before) = pc::player(&p.folder, &account, None)?.contact else { return Ok(None) };
-            let now = pc::player(&p.folder, &account, Some(&data))?;
-            Ok(now.verdict.filter(|_| !before.unaccepted))
-        });
-        let compared = compared.await;
         client.devices.state().revision += 1;
         client.fire(Event::State);
-        if let Ok(Some(Verdict::Changed { was_verified })) = compared {
-            let key = if was_verified { "devices.friend.changed_verified" } else { "devices.friend.changed" };
-            let args = vec![client.friend_name(&uuid).unwrap_or_else(|| uuid[..8].to_string())];
-            client.fire(Event::Notice { notice: UiError { key: key.into(), args } });
+    });
+}
+
+async fn compare_friend(client: &Arc<Client>, uuid: &str, data: IdentityData) {
+    let d = &client.devices;
+    let Some(account) = id(uuid) else { return };
+    let _turn = d.turn.lock().await;
+    if d.state().look.as_ref().is_none_or(|l| l.standing != Standing::Active) {
+        return;
+    }
+    let compared = d.work(move |p| {
+        let Some(before) = pc::player(&p.folder, &account, None)?.contact else { return Ok(None) };
+        Ok(warning(before.unaccepted, pc::player(&p.folder, &account, Some(&data)).map(|now| now.verdict)))
+    });
+    let Ok(Some(key)) = compared.await else { return };
+    if d.state().warned.insert((uuid.to_string(), key.to_string())) {
+        let args = vec![client.friend_name(uuid).unwrap_or_else(|| uuid[..8].to_string())];
+        client.fire(Event::Notice { notice: UiError { key: key.into(), args } });
+    }
+}
+
+/// The text about what the server shows for a friend who is known here.
+fn warning(unaccepted: bool, verdict: lumora_e2ee::Result<Option<Verdict>>) -> Option<&'static str> {
+    match verdict {
+        Ok(Some(Verdict::Changed { .. })) if unaccepted => None, // he knows
+        Ok(Some(Verdict::Changed { was_verified: true })) => Some("devices.friend.changed_verified"),
+        Ok(Some(Verdict::Changed { .. })) => Some("devices.friend.changed"),
+        Ok(Some(Verdict::Rollback)) => Some("devices.friend.rollback"),
+        Err(Error::Invalid) => Some("devices.friend.invalid"),
+        _ => None,
+    }
+}
+
+/// After signing in: something may have changed for the friends that were compared while this PC was off.
+fn check_friends(client: &Arc<Client>, conn: u64) {
+    let client = client.clone();
+    tauri::async_runtime::spawn(async move {
+        let d = &client.devices;
+        for uuid in client.friends() {
+            let Some(account) = id(&uuid) else { continue };
+            let known = d.work(move |p| pc::player(&p.folder, &account, None)).await.ok().and_then(|k| k.contact);
+            if !known.is_some_and(|c| c.verified || c.was_verified) {
+                continue;
+            }
+            if d.state().conn != conn {
+                return;
+            }
+            let answer = client.call(json!({"op": "identity.get", "uuid": uuid})).await;
+            if let Some(data) = answer.ok().and_then(|o| identity_data(o.get("identity"))) {
+                compare_friend(&client, &uuid, data).await;
+            }
         }
     });
 }
@@ -680,16 +814,20 @@ fn no_identity() -> Failure {
     plain("social.server.identity.missing")
 }
 
-/// The first identity of the account, with this PC as its first device.
-pub async fn set_up(client: &Arc<Client>, raw: &str) -> Result<()> {
+/// The first identity of the account, with this PC as its first device. `replace`: the player was told that this PC already
+/// knows one, which the server does not show.
+pub async fn set_up(client: &Arc<Client>, raw: &str, replace: bool) -> Result<()> {
     let (d, name) = (&client.devices, name(raw)?);
     let _turn = d.turn.lock().await;
+    if !replace && d.state().look.as_ref().is_some_and(|l| l.standing == Standing::Missing) {
+        return Err(plain("devices.error.missing"));
+    }
     let (_, server) = d.server()?;
     if server.identity.is_some() {
         return Err(plain("social.server.identity.exists"));
     }
     let (n, challenge) = (name.clone(), server.challenge);
-    let (list, devices) = d.work(move |p| pc::prepare_identity(&p.folder, None, &n, &challenge)).await?;
+    let (list, devices) = d.work(move |p| pc::prepare_identity(&p.folder, None, &n, &challenge, replace)).await?;
     let mut body = signed("identity.create", &list);
     body["name"] = name.into();
     body["devices"] = proofs(&devices);
@@ -745,17 +883,18 @@ pub async fn cancel_join(client: &Arc<Client>) -> Result<()> {
 }
 
 /// The recovery key makes this PC manage the devices; one that is none of them yet lets itself in with it.
-pub async fn restore(client: &Arc<Client>, raw: &str, typed: Zeroizing<String>) -> Result<()> {
+/// `seen`: the blocked PCs the player was shown.
+pub async fn restore(client: &Arc<Client>, raw: &str, typed: Zeroizing<String>, seen: &[String]) -> Result<()> {
     let d = &client.devices;
     let key = RecoveryKey::parse(&typed).map_err(|_| plain("devices.error.recovery_typo"))?;
     drop(typed);
     let _turn = d.turn.lock().await;
     let active = d.state().look.as_ref().is_some_and(|l| l.standing == Standing::Active);
-    let done = open_backup(client, raw, key, active).await;
+    let done = open_backup(client, raw, key, active, seen).await;
     settled(client, done).await
 }
 
-async fn open_backup(client: &Client, raw: &str, key: RecoveryKey, active: bool) -> Result<()> {
+async fn open_backup(client: &Client, raw: &str, key: RecoveryKey, active: bool, seen: &[String]) -> Result<()> {
     let d = &client.devices;
     let data = if active { refresh(client).await?.ok_or_else(no_identity)? } else { register(client, &name(raw)?).await? };
     let answer = client.call(json!({"op": "recovery.get"})).await?;
@@ -772,32 +911,88 @@ async fn open_backup(client: &Client, raw: &str, key: RecoveryKey, active: bool)
     if active {
         return Ok(());
     }
-    let list = d.work(move |p| pc::admit_itself(&p.folder, &data)).await?.ok_or(Error::NotTrusted)?;
+    admit(client, data, seen).await
+}
+
+/// This PC, registered and with the identity, signs itself into the list. `seen`: the blocked PCs the player was shown;
+/// they are gone for good then.
+async fn admit(client: &Client, data: IdentityData, seen: &[String]) -> Result<()> {
+    let d = &client.devices;
+    let of = data.clone();
+    let (own, list) = d.work(move |p| pc::shown(&p.folder, &of)).await?;
+    all_seen(shut(&list, &data.blocked).into_iter().filter(|p| own != Some(*p)), seen)?;
+    let list = d.work(move |p| match pc::admit_itself(&p.folder, &data) {
+        Err(Error::Invalid) => Ok(None),
+        r => r.and_then(|l| l.ok_or(Error::NotTrusted)).map(Some),
+    });
+    let list = list.await?.ok_or_else(|| plain("devices.error.outdated"))?;
     send_list(client, list).await
 }
 
-/// "That was not me": a blocked PC that still has the identity refuses the new one that waits, and comes back with new
-/// keys, since the old ones stay blocked for good.
-pub async fn reclaim(client: &Arc<Client>, raw: &str) -> Result<()> {
+fn all_seen(mut gone: impl Iterator<Item = PcId>, seen: &[String]) -> Result<()> {
+    if gone.any(|p| !seen.contains(&hex::encode(p))) { Err(plain("devices.error.approve_changed")) } else { Ok(()) }
+}
+
+/// "That was not me": a PC that was blocked or removed and still has the identity refuses the new one that waits, and comes
+/// back with new keys, since the old ones are gone for good.
+pub async fn reclaim(client: &Arc<Client>, raw: &str, seen: &[String]) -> Result<()> {
     let name = name(raw)?;
     let _turn = client.devices.turn.lock().await;
-    let done = come_back(client, &name).await;
+    let done = come_back(client, &name, seen).await;
     settled(client, done).await
 }
 
-async fn come_back(client: &Client, name: &str) -> Result<()> {
+async fn come_back(client: &Arc<Client>, name: &str, seen: &[String]) -> Result<()> {
     if client.devices.server()?.1.reset.is_some() {
         cancel_reset(client).await?;
+        // it may have counted already, and be the one from this PC
+        reconcile(client).await;
+        if client.devices.state().look.as_ref().is_some_and(|l| l.standing == Standing::Active) {
+            return Ok(());
+        }
     }
     let data = register(client, name).await?;
-    let list = client.devices.work(move |p| pc::admit_itself(&p.folder, &data)).await?.ok_or(Error::NotTrusted)?;
-    send_list(client, list).await
+    admit(client, data, seen).await
+}
+
+/// Back to an old identity that is kept here, because the server shows it and the player wants it.
+pub async fn use_old(client: &Arc<Client>, raw: &str, seen: &[String]) -> Result<()> {
+    let name = name(raw)?;
+    let d = &client.devices;
+    let _turn = d.turn.lock().await;
+    if !d.state().look.as_ref().is_some_and(|l| l.old_key) {
+        return Err(Error::NotTrusted.into());
+    }
+    let done = go_back(client, &name, seen).await;
+    settled(client, done).await
+}
+
+async fn go_back(client: &Client, name: &str, seen: &[String]) -> Result<()> {
+    let data = register(client, name).await?;
+    let of = data.clone();
+    client.devices.work(move |p| pc::use_old(&p.folder, &of)).await?;
+    admit(client, data, seen).await
+}
+
+pub async fn forget_old(client: &Arc<Client>) -> Result<()> {
+    let _turn = client.devices.turn.lock().await;
+    client.devices.work(|p| pc::forget_old(&p.folder)).await?;
+    reconcile(client).await;
+    Ok(())
+}
+
+/// The player typed the code of this PC himself on the other one.
+pub async fn confirm_joined(client: &Arc<Client>) -> Result<()> {
+    let _turn = client.devices.turn.lock().await;
+    client.devices.work(|p| pc::confirm_joined(&p.folder)).await?;
+    reconcile(client).await;
+    Ok(())
 }
 
 /// "That was me": the keys that manage the devices leave this PC as well.
 pub async fn give_up(client: &Arc<Client>) -> Result<()> {
     let _turn = client.devices.turn.lock().await;
-    if !client.devices.state().look.as_ref().is_some_and(|l| l.standing == Standing::Blocked) {
+    if !client.devices.state().look.as_ref().is_some_and(|l| matches!(l.standing, Standing::Blocked | Standing::Removed)) {
         return Err(Error::Invalid.into());
     }
     client.devices.work(|p| pc::leave(&p.folder)).await?;
@@ -805,11 +1000,17 @@ pub async fn give_up(client: &Arc<Client>) -> Result<()> {
     Ok(())
 }
 
-/// The blocked PCs that letting a new one in removes for good: the player sees them before he signs that. The server says
-/// who is blocked, and a sign-in to the account is enough for it.
-pub async fn dropped(client: &Arc<Client>) -> Result<Vec<Pc>> {
+/// The blocked PCs that the next list removes for good: the player sees them before he signs that. The server says who is
+/// blocked, and a sign-in to the account is enough for it. `itself`: this PC lets itself in, otherwise it approves another.
+pub async fn dropped(client: &Arc<Client>, itself: bool) -> Result<Vec<Pc>> {
     let d = &client.devices;
     let _turn = d.turn.lock().await;
+    if itself {
+        let data = refresh(client).await?.ok_or_else(no_identity)?;
+        let blocked = data.blocked.clone();
+        let (own, list) = d.work(move |p| pc::shown(&p.folder, &data)).await?;
+        return Ok(named(client, &list, own, &blocked).await.into_iter().filter(|p| !p.own).collect());
+    }
     if d.state().look.as_ref().is_none_or(|l| l.standing != Standing::Active) {
         // maybe the server shows the right identity again
         refresh(client).await?;
@@ -817,12 +1018,16 @@ pub async fn dropped(client: &Arc<Client>) -> Result<Vec<Pc>> {
     }
     let (own, list) = d.work(|p| pc::present(&p.folder)).await?;
     let blocked = d.server()?.1.blocked();
-    if shut(&list, &blocked).is_empty() {
-        return Ok(Vec::new());
+    Ok(named(client, &list, Some(own), &blocked).await)
+}
+
+async fn named(client: &Client, list: &DeviceList, own: Option<PcId>, blocked: &[DeviceId]) -> Vec<Pc> {
+    if shut(list, blocked).is_empty() {
+        return Vec::new();
     }
     // without an answer they are shown without their names
     let answer = client.call(json!({"op": "device.all"})).await.unwrap_or_default();
-    Ok(merged(&list, Some(own), &blocked, &answer).into_iter().filter(|p| p.blocked).collect())
+    merged(list, own, blocked, &answer).into_iter().filter(|p| p.blocked).collect()
 }
 
 /// Lets the new PC in if `typed` is the code it shows. `seen`: the blocked PCs the player was shown.
@@ -836,9 +1041,7 @@ pub async fn approve(client: &Arc<Client>, typed: String, seen: &[String]) -> Re
     if gone.contains(&own) {
         return Err(plain("devices.error.approve_blocked"));
     }
-    if gone.iter().any(|p| !seen.contains(&hex::encode(p))) {
-        return Err(plain("devices.error.approve_changed"));
-    }
+    all_seen(gone.into_iter(), seen)?;
     let new = server.asking.filter(|p| p.expires > now()).ok_or_else(|| plain("social.server.device.pending_expired"))?;
     let before = d.state().checked.take().filter(|(of, _)| *of == new);
     let mut waiting = before.map_or_else(|| PendingPc::new(&new.pc, &new.launcher, &new.game, &new.nonce), |(_, w)| w);
@@ -945,7 +1148,7 @@ pub async fn new_identity(client: &Arc<Client>, raw: &str) -> Result<Option<i64>
     let (n, challenge) = (name.clone(), server.challenge);
     let prepared = d.work(move |p| {
         let old = DeviceList::parse(&old.list)?;
-        pc::prepare_identity(&p.folder, Some(&old), &n, &challenge)
+        pc::prepare_identity(&p.folder, Some(&old), &n, &challenge, true)
     });
     let (list, devices) = prepared.await?;
     let mut body = signed("identity.reset", &list);
@@ -992,6 +1195,7 @@ async fn cancel_reset(client: &Client) -> Result<()> {
         }
     }
     d.learned(|s| s.reset = None);
+    d.state().untidy = true;
     Ok(())
 }
 
@@ -1025,7 +1229,7 @@ pub fn new_recovery(client: &Client) -> Result<Recovery> {
     }
     asked.sort_unstable();
     *d.fresh() = Some(Fresh { key, asked: asked.clone() });
-    Ok(Recovery { groups, asked })
+    Ok(Recovery { groups, asked, copy: crate::clipboard::KEEPS_SECRETS })
 }
 
 /// Only while the page still shows it.
@@ -1066,19 +1270,27 @@ pub async fn confirm_recovery(client: &Client, typed: Vec<Zeroizing<String>>) ->
         return sent;
     }
     d.learned(|s| s.recovery = true);
+    // the present identity is safe now: nobody needs the ones before any more
+    if let Err(e) = d.work(|p| pc::forget_old(&p.folder)).await {
+        log::warn!("Lumora Social: devices: {}", e.error.key);
+    } else if let Some(look) = &mut d.state().look {
+        (look.old, look.old_key) = (false, false);
+    }
     client.fire(Event::State);
     Ok(())
 }
 
 // ---- other players
 
-fn known(k: pc::Known) -> Safety {
+/// `shown`: the server shows an identity of the player now.
+fn known(k: pc::Known, shown: bool) -> Safety {
     let state = match (&k.verdict, &k.contact) {
+        (_, None) => "none",
+        (_, Some(_)) if !shown => "hidden",
         (Some(Verdict::Rollback), _) => "rollback",
         (Some(Verdict::Back), _) => "back",
         (_, Some(c)) if c.unaccepted => "changed",
         (_, Some(_)) => "same",
-        (_, None) => "none",
     };
     let c = k.contact.as_ref();
     Safety {
@@ -1096,13 +1308,14 @@ pub async fn safety(client: &Client, uuid: &str) -> Result<Safety> {
     let account = id(uuid).ok_or(Error::Invalid)?;
     let answer = client.call(json!({"op": "identity.get", "uuid": uuid})).await?;
     let data = identity_data(answer.get("identity"));
+    let shown = data.is_some();
     let _turn = d.turn.lock().await;
     let looked = d.work(move |p| match pc::player(&p.folder, &account, data.as_ref()) {
         Err(Error::Invalid) => Ok(None),
         r => r.map(Some),
     });
     let invalid = Safety { state: "invalid", number: None, verified: false, was_verified: false, since: 0 };
-    Ok(looked.await?.map_or(invalid, known))
+    Ok(looked.await?.map_or(invalid, |k| known(k, shown)))
 }
 
 pub async fn decide(client: &Client, uuid: &str, number: String, decision: Decision) -> Result<Safety> {
@@ -1113,7 +1326,7 @@ pub async fn decide(client: &Client, uuid: &str, number: String, decision: Decis
         Err(Error::NotTrusted) => Ok(None),
         r => r.and_then(|()| pc::player(&p.folder, &account, None)).map(Some),
     });
-    done.await?.map(known).ok_or_else(|| plain("devices.error.number_changed"))
+    done.await?.map(|k| known(k, true)).ok_or_else(|| plain("devices.error.number_changed"))
 }
 
 #[cfg(test)]
@@ -1179,7 +1392,7 @@ mod tests {
     fn a_new_identity_that_waits_is_only_the_own_one_with_the_own_key() {
         let state = |goal, identity: Option<PublicKey>| {
             let plan = Plan { goal, identity: hex::encode([1u8; 32]), name: "PC 1".into() };
-            let look = Look { standing: Standing::NotHere, manages: false, list: None, pc: None, plan: Some(plan), waits_for_game: false };
+            let look = Look::new(Standing::NotHere, Some(plan));
             let mut server = Server::read(&json!({"challenge": B64.encode([1u8; 32])})).unwrap();
             server.reset = Some(Reset { due: 5, identity });
             State { look: Some(look), server: Some(server), ..Default::default() }
@@ -1195,6 +1408,56 @@ mod tests {
         assert!(no_reset_waits(&d).is_ok(), "it can be asked for again");
         *d.state() = state(Goal::Reset, Some([1; 32]));
         assert!(no_reset_waits(&d).is_err());
+    }
+
+    #[test]
+    fn packages_are_not_made_as_often_as_the_server_likes() {
+        let mut r = Refill::default();
+        assert_eq!(r.wanted(0), None);
+        assert_eq!(r.wanted(50), Some(Duration::ZERO), "the first time at once");
+        assert_eq!(r.wanted(20), None, "one is enough");
+        assert_eq!(r.begins(), 20);
+        let wait = r.wanted(50).unwrap();
+        assert!(wait > REFILL_GAP / 2 && wait <= REFILL_GAP, "{wait:?}");
+        assert_eq!((r.wanted(50), r.begins(), r.begins()), (None, 50, 0));
+    }
+
+    #[test]
+    fn a_warning_about_a_friend_says_what_happened() {
+        assert_eq!(warning(false, Ok(Some(Verdict::Changed { was_verified: true }))), Some("devices.friend.changed_verified"));
+        assert_eq!(warning(true, Ok(Some(Verdict::Changed { was_verified: true }))), None);
+        assert_eq!(warning(false, Ok(Some(Verdict::Rollback))), Some("devices.friend.rollback"));
+        assert_eq!(warning(false, Err(Error::Invalid)), Some("devices.friend.invalid"));
+        for quiet in [Ok(None), Ok(Some(Verdict::Same)), Ok(Some(Verdict::Back)), Err(Error::Io)] {
+            assert_eq!(warning(false, quiet), None);
+        }
+    }
+
+    #[test]
+    fn a_friend_whose_keys_are_hidden_is_not_shown_as_compared() {
+        let contact = lumora_e2ee::Contact {
+            identity: [1; 32],
+            generation: 1,
+            number: 1,
+            verified: true,
+            unaccepted: false,
+            was_verified: false,
+            since: 5,
+        };
+        let of = |verdict, shown| known(pc::Known { contact: Some(contact.clone()), verdict, number: None }, shown).state;
+        assert_eq!((of(None, false), of(Some(Verdict::Same), true), of(Some(Verdict::Rollback), true)), ("hidden", "same", "rollback"));
+        assert_eq!(known(pc::Known { contact: None, verdict: None, number: None }, false).state, "none");
+    }
+
+    #[test]
+    fn only_the_pcs_the_player_saw_are_dropped() {
+        let (_, list) = two_pcs();
+        let all: Vec<DeviceId> = list.devices.iter().map(|d| d.id).collect();
+        let ids = shut(&list, &all);
+        assert_eq!(ids.len(), 2, "a server that calls every PC blocked");
+        let seen = [hex::encode(ids[0])];
+        assert_eq!(all_seen(ids.clone().into_iter(), &seen).unwrap_err().error.key, "devices.error.approve_changed");
+        assert!(all_seen(ids.into_iter().take(1), &seen).is_ok());
     }
 
     #[test]

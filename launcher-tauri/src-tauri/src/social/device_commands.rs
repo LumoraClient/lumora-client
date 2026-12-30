@@ -63,8 +63,8 @@ pub async fn social_devices(state: State<'_, AppState>, me: String) -> Result<Ve
 }
 
 #[tauri::command]
-pub async fn social_devices_set_up(state: State<'_, AppState>, me: String, name: String) -> Result<()> {
-    devices::set_up(&state.social.of(&me)?, &name).await
+pub async fn social_devices_set_up(state: State<'_, AppState>, me: String, name: String, replace: bool) -> Result<()> {
+    devices::set_up(&state.social.of(&me)?, &name, replace).await
 }
 
 #[tauri::command]
@@ -78,15 +78,38 @@ pub async fn social_devices_join_cancel(state: State<'_, AppState>, me: String) 
 }
 
 #[tauri::command]
-pub async fn social_devices_restore(state: State<'_, AppState>, me: String, name: String, key: String) -> Result<()> {
+pub async fn social_devices_restore(
+    state: State<'_, AppState>,
+    me: String,
+    name: String,
+    key: String,
+    dropped: Vec<String>,
+) -> Result<()> {
     let key = Zeroizing::new(key);
-    devices::restore(&state.social.of(&me)?, &name, key).await
+    devices::restore(&state.social.of(&me)?, &name, key, &dropped).await
 }
 
-/// This PC was blocked, and it was not the player.
+/// This PC was blocked or removed, and it was not the player.
 #[tauri::command]
-pub async fn social_devices_reclaim(state: State<'_, AppState>, me: String, name: String) -> Result<()> {
-    devices::reclaim(&state.social.of(&me)?, &name).await
+pub async fn social_devices_reclaim(state: State<'_, AppState>, me: String, name: String, dropped: Vec<String>) -> Result<()> {
+    devices::reclaim(&state.social.of(&me)?, &name, &dropped).await
+}
+
+/// The player typed the code of this PC himself.
+#[tauri::command]
+pub async fn social_devices_joined(state: State<'_, AppState>, me: String) -> Result<()> {
+    devices::confirm_joined(&state.social.of(&me)?).await
+}
+
+/// Back to an identity from before that is kept on this PC.
+#[tauri::command]
+pub async fn social_identity_old_use(state: State<'_, AppState>, me: String, name: String, dropped: Vec<String>) -> Result<()> {
+    devices::use_old(&state.social.of(&me)?, &name, &dropped).await
+}
+
+#[tauri::command]
+pub async fn social_identity_old_forget(state: State<'_, AppState>, me: String) -> Result<()> {
+    devices::forget_old(&state.social.of(&me)?).await
 }
 
 #[tauri::command]
@@ -95,8 +118,8 @@ pub async fn social_devices_give_up(state: State<'_, AppState>, me: String) -> R
 }
 
 #[tauri::command]
-pub async fn social_devices_dropped(state: State<'_, AppState>, me: String) -> Result<Vec<Pc>> {
-    devices::dropped(&state.social.of(&me)?).await
+pub async fn social_devices_dropped(state: State<'_, AppState>, me: String, itself: bool) -> Result<Vec<Pc>> {
+    devices::dropped(&state.social.of(&me)?, itself).await
 }
 
 /// `dropped`: the blocked PCs the player was shown; if another one is blocked by now, nothing is signed.

@@ -28,7 +28,8 @@
         action: string;
         run: (name: string, typed: string) => Promise<unknown>;
       }
-    | { kind: "removePc"; title: string; own: boolean; manages: boolean; action: string; run: () => Promise<unknown> }
+    /** `recover`: this PC may have the last key, and first makes a recovery key instead. */
+    | { kind: "removePc"; title: string; own: boolean; manages: boolean; recover?: () => void; action: string; run: () => Promise<unknown> }
     /** Confirmed by typing the own name. */
     | { kind: "deleteAccount"; title: string; name: string; action: string; run: (typed: string) => Promise<unknown> };
 
@@ -519,7 +520,13 @@
           <option value="stolen">{t("devices.remove.stolen")}</option>
         </select>
         <div class="text">{form.own ? t("devices.remove.own") : t("devices.remove.text")}</div>
-        {#if form.own && form.manages}<div class="text">{t("devices.remove.own_manages")}</div>{/if}
+        {#if form.recover}
+          {@const recover = form.recover}
+          <div class="text warned">{t("devices.last_key")}</div>
+          <button type="button" class="offer" onclick={() => (onclose(), recover())}>{t("devices.recovery.create")}</button>
+        {:else if form.own && form.manages}
+          <div class="text">{t("devices.remove.own_manages")}</div>
+        {/if}
         {#if !form.own && !form.manages}<div class="text">{t("devices.remove.blocks")}</div>{/if}
         {#if reason === "stolen"}
           <div class="text warned">{t("devices.remove.stolen.session")}</div>
@@ -604,6 +611,10 @@
   }
   .fail {
     color: var(--fail);
+  }
+  .offer {
+    justify-self: start;
+    margin-bottom: 10px;
   }
   .warned {
     color: var(--warn);
