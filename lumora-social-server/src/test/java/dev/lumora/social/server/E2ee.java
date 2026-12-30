@@ -1,6 +1,7 @@
 package dev.lumora.social.server;
 
 import org.bouncycastle.crypto.params.Ed25519PrivateKeyParameters;
+import org.bouncycastle.math.ec.rfc8032.Ed25519;
 
 import javax.crypto.Cipher;
 import javax.crypto.Mac;
@@ -173,7 +174,8 @@ final class E2ee {
 
     static boolean verifyRaw(byte[] pub, byte[] x, byte[] signature) {
         try {
-            if (pub.length != 32 || signature.length != 64) {
+            // BouncyCastle also refuses keys and points of a small order and any second way to write one, the JDK does not
+            if (pub.length != 32 || signature.length != 64 || !Ed25519.verify(signature, 0, pub, 0, x, 0, x.length)) {
                 return false;
             }
             Signature s = Signature.getInstance("Ed25519");
@@ -240,6 +242,7 @@ final class E2ee {
             long number = in.getLong();
             long time = in.getLong();
             int count = in.get();
+            // numbers with the highest bit set are negative here, and not allowed
             require(generation >= 1 && number >= 1 && time >= 0 && count >= 1 && count <= 8, "numbers");
             List<Device> devices = new ArrayList<>();
             Set<String> kinds = new HashSet<>();
@@ -247,7 +250,7 @@ final class E2ee {
             for (int i = 0; i < count; i++) {
                 Device d = new Device(hex(take(in, 16)), hex(take(in, 16)), in.get(), take(in, 32), in.getLong());
                 require(d.id.equals(deviceId(d.key)), "id of a device");
-                require(d.kind == LAUNCHER || d.kind == GAME, "kind");
+                require((d.kind == LAUNCHER || d.kind == GAME) && d.since >= 0, "kind or time");
                 require(i == 0 || devices.get(i - 1).id.compareTo(d.id) < 0, "order");
                 require(kinds.add(d.pc + d.kind), "two of a kind");
                 pcs.add(d.pc);
@@ -322,7 +325,7 @@ final class E2ee {
     }
 
     static byte[] recoveryKey(String text) {
-        byte[] key = fromBech32m("lumora", text);
+        byte[] key = fromBech32m("lumora", text.replaceAll("\\s", ""));
         require(key.length == 32, "recovery key");
         return key;
     }

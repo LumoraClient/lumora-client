@@ -228,8 +228,14 @@ class E2eeFormatTest {
         }
         E2ee.Device twin = E2ee.Device.of(first.pc(), first.kind(), E2ee.Key.create().pub, 1);
         all.add(new E2ee.DeviceList(l.account(), l.generation(), l.identity(), l.number(), l.time(), List.of(first, twin)).bytes());
-        all.add(new E2ee.DeviceList(l.account(), 0, l.identity(), l.number(), l.time(), sorted).bytes());
-        all.add(new E2ee.DeviceList(l.account(), l.generation(), l.identity(), 0, l.time(), sorted).bytes());
+        for (int generation : new int[]{0, Integer.MIN_VALUE, -1}) {
+            all.add(new E2ee.DeviceList(l.account(), generation, l.identity(), l.number(), l.time(), sorted).bytes());
+        }
+        for (long number : new long[]{0, Long.MIN_VALUE, -1}) {
+            all.add(new E2ee.DeviceList(l.account(), l.generation(), l.identity(), number, l.time(), sorted).bytes());
+        }
+        all.add(new E2ee.DeviceList(l.account(), l.generation(), l.identity(), l.number(), Long.MIN_VALUE, sorted).bytes());
+        all.add(l.bytes(List.of(new E2ee.Device(first.id(), first.pc(), first.kind(), first.key(), Long.MIN_VALUE))));
         return all;
     }
 
@@ -263,6 +269,12 @@ class E2eeFormatTest {
         long s = now / 1000;
         for (byte[] credential : List.of(MlsPackage.credential(OTHER, d.id()), MlsPackage.credential(ACCOUNT, PC), new byte[0])) {
             assertNull(MlsPackage.read(MlsPackage.create(device, credential, s - 1, s + 1000, false)).owner(l, List.of(), now));
+        }
+        byte[] own = MlsPackage.credential(ACCOUNT, d.id());
+        long longest = s - 5 + MlsPackage.LONGEST;
+        assertEquals(d, MlsPackage.read(MlsPackage.create(device, own, s - 5, longest, false)).owner(l, List.of(), now));
+        for (long[] time : new long[][]{{s - 5, longest + 1}, {s + 60, s + 100}, {s - 100, s - 60}, {0, -1}, {-1, s + 60}}) {
+            assertNull(MlsPackage.read(MlsPackage.create(device, own, time[0], time[1], false)).owner(l, List.of(), now), time[1] + "");
         }
     }
 }

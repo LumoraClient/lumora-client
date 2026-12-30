@@ -14,9 +14,12 @@ final class MlsPackage {
     /** MLS_128_DHKEMX25519_AES128GCM_SHA256_Ed25519. */
     static final int SUITE = 1;
     static final int LAST_RESORT = 0x000A;
+    /** In seconds: valid from a day before, for clocks that are wrong, and never longer than this. */
+    static final long BEFORE = 86_400;
+    static final long LIFETIME = 30 * 86_400;
+    static final long LONGEST = 31 * 86_400;
     private static final int BASIC = 1;
     private static final byte KEY_PACKAGE = 1;
-    private static final int WIRE_KEY_PACKAGE = 5;
 
     final byte[] initKey;
     final byte[] encryptionKey;
@@ -45,7 +48,7 @@ final class MlsPackage {
     /** A new one of this device, valid for 30 days. */
     static byte[] create(String account, E2ee.Key device, boolean lastResort) {
         long now = System.currentTimeMillis() / 1000;
-        return create(device, credential(account, E2ee.deviceId(device.pub)), now - 3600, now + 30 * 86_400, lastResort);
+        return create(device, credential(account, E2ee.deviceId(device.pub)), now - BEFORE, now + LIFETIME, lastResort);
     }
 
     static byte[] create(E2ee.Key device, byte[] credential, long notBefore, long notAfter, boolean lastResort) {
@@ -69,11 +72,6 @@ final class MlsPackage {
         try {
             E2ee.require(bytes.length <= LARGEST, "size");
             E2ee.require(in.getShort() == 1, "version");
-            if (in.getShort(2) == WIRE_KEY_PACKAGE) { // inside an MLSMessage
-                in.getShort();
-                E2ee.require(in.getShort() == 1, "version");
-            }
-            int start = in.position() - 2;
             E2ee.require(in.getShort() == SUITE, "suite");
             byte[] initKey = opaque(in);
             int leafStart = in.position();
@@ -98,7 +96,7 @@ final class MlsPackage {
                 lastResort |= e.getShort() == LAST_RESORT;
                 opaque(e);
             }
-            byte[] all = Arrays.copyOfRange(bytes, start, in.position());
+            byte[] all = Arrays.copyOf(bytes, in.position());
             E2ee.require(E2ee.verifyRaw(signatureKey, E2ee.named("MLS 1.0 KeyPackageTBS", all), opaque(in)), "signature");
             E2ee.require(!in.hasRemaining(), "end");
             E2ee.require(initKey.length == 32 && encryptionKey.length == 32 && !Arrays.equals(initKey, encryptionKey), "keys");
@@ -114,7 +112,7 @@ final class MlsPackage {
      * @param blocked ids of devices the server has blocked already
      */
     E2ee.Device owner(E2ee.DeviceList list, Collection<String> blocked, long now) {
-        if (now < notBefore * 1000 || now > notAfter * 1000) {
+        if (now / 1000 < notBefore || now / 1000 > notAfter || notBefore < 0 || notAfter - notBefore > LONGEST) {
             return null;
         }
         for (E2ee.Device d : list.devices()) {

@@ -18,6 +18,7 @@ import java.util.List;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -44,7 +45,7 @@ class E2eeBouncyCastleTest {
     static byte[] create(String account, E2ee.Key device) throws Exception {
         MlsCipherSuite suite = MlsCipherSuite.getSuite((short) MlsPackage.SUITE);
         long now = System.currentTimeMillis() / 1000;
-        LifeTime month = new LifeTime(new MLSInputStream(E2ee.bytes(now - 3600, now + 30 * 86_400)));
+        LifeTime month = new LifeTime(new MLSInputStream(E2ee.bytes(now - MlsPackage.BEFORE, now + MlsPackage.LIFETIME)));
         LeafNode leaf = new LeafNode(suite, x25519(), device.pub, Credential.forBasic(MlsPackage.credential(account,
                 E2ee.deviceId(device.pub))), new Capabilities(), month, List.of(), device.seed);
         return MLSOutputStream.encode(new KeyPackage(suite, x25519(), leaf, List.of(), device.seed));
@@ -72,8 +73,8 @@ class E2eeBouncyCastleTest {
         byte[] theirs = create(ACCOUNT, device);
         assertEquals(d, MlsPackage.read(theirs).owner(list, List.of(), System.currentTimeMillis()));
         KeyPackage k = (KeyPackage) MLSInputStream.decode(theirs, KeyPackage.class);
-        assertEquals(d, MlsPackage.read(MLSOutputStream.encode(MLSMessage.keyPackage(k))).owner(list, List.of(),
-                System.currentTimeMillis()), "inside an MLSMessage");
+        byte[] message = MLSOutputStream.encode(MLSMessage.keyPackage(k));
+        assertThrows(IllegalArgumentException.class, () -> MlsPackage.read(message), "agreed is the bare package, not an MLSMessage");
     }
 
     /** The same signature, by the form with label and length of RFC 9420. */

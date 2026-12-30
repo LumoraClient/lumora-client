@@ -35,6 +35,8 @@ tasks.test {
     for (name in listOf("lumora.load", "lumora.seed")) {
         providers.systemProperty(name).orNull?.let { systemProperty(name, it) }
     }
+    // the values shared with the Rust library (E2eeCases)
+    inputs.file(rootProject.file("docs/social-e2ee/cases.json")).withPathSensitivity(PathSensitivity.RELATIVE)
     // the measurements are what a run with a chosen size is for
     testLogging.showStandardStreams = providers.systemProperty("lumora.load").isPresent
 }
