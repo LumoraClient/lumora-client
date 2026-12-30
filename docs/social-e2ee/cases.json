@@ -506,6 +506,26 @@
     "content": "Bpp59ETpRyalvvypDjiq9eP4BngVZi4aAzQmBDkSqJZmhFAntoZXa62M+HxvZk0ZRqPsfry/9jn0uU4GznqGCQ==",
     "signature": "rz5giOoeetpdoQ8Sk4aL6WDHNrs120u3ueUIJ68D67qmmaz3KQPU/8OknupbrtixecSAanm+d1yHtPPiw0FnAw=="
    }
+  ],
+  "resetCancel": [
+   {
+    "label": "ResetCancel",
+    "account": "069a79f444e94726a5befca90e38aaf5",
+    "seed": "aty7UX7wtwHI6V/Z8havMTxnIIQfzYeSgk2Sl6L+dkk=",
+    "key": "igubMZMUJN6dDo35qEc9gHQvl+ENCIBJLny8kV6QRUs=",
+    "challenge": "ZoRQJ7aGV2utjPh8b2ZNGUaj7H68v/Y59LlOBs56hgk=",
+    "content": "Bpp59ETpRyalvvypDjiq9YoLmzGTFCTenQ6N+ahHPYB0L5fhDQiASS58vJFekEVLZoRQJ7aGV2utjPh8b2ZNGUaj7H68v/Y59LlOBs56hgk=",
+    "signature": "D59axvTZoGLDo5r8avH/Pm81KTeEYYuRi4wzWpoXGtB1LB0bGdJ3jIpKFcffL5it4oz9JY+DxUj3kQuH6xcXAQ=="
+   },
+   {
+    "label": "ResetCancel",
+    "account": "069a79f444e94726a5befca90e38aaf5",
+    "seed": "PTtBox7Q498B1OTClhZlEXr87FKfR6YM72wJU3wL9do=",
+    "key": "wdilBlKJA56RjirDgX9BlFG3tXOj8ma1hKPTELoYYuU=",
+    "challenge": "ZoRQJ7aGV2utjPh8b2ZNGUaj7H68v/Y59LlOBs56hgk=",
+    "content": "Bpp59ETpRyalvvypDjiq9cHYpQZSiQOekY4qw4F/QZRRt7Vzo/JmtYSj0xC6GGLlZoRQJ7aGV2utjPh8b2ZNGUaj7H68v/Y59LlOBs56hgk=",
+    "signature": "aLlbsmB60VcumHhHMlevMfOczoulp+Ln+oWiyudu4OORWLjwAlYuBrMpMHC1c64Xrq9D+RurvI2zvpq/r/krCw=="
+   }
   ]
  },
  "approval": [

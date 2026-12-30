@@ -23,6 +23,10 @@ Kontos wirken sofort. Tokens der Build-Pipeline haben hier keinen Zugang.
 | `GET /me/export` | eigenes Konto | 5 je Stunde | alles, was über das Konto gespeichert ist |
 | `DELETE /me` | eigenes Konto | 10 je Stunde, zusammen mit `restore` | `{"due"}`: wann gelöscht wird |
 | `POST /me/restore` | eigenes Konto | siehe `DELETE /me` | `{"restored"}`: `false`, wenn keine Löschung lief |
+| `GET /me/devices` | eigenes Konto | 60 je Minute, zusammen mit `GET /me` | `{"pcs":[…]}` |
+| `DELETE /me/devices/{pc}` | eigenes Konto | 30 je Stunde | `{"revoked":true}`: sofort gesperrt, seine Verbindungen enden |
+| `GET /me/sessions` | eigenes Konto | siehe `GET /me/devices` | `{"sessions":[…]}`: die offenen Verbindungen |
+| `DELETE /me/sessions/{id}` | eigenes Konto | siehe `DELETE /me/devices` | `{"ended":true}`; das Gerät bleibt freigegeben |
 | `GET /admin/social/users/{uuid}/sanctions` | `lumora.social.moderate` | 60 je Minute, alle `admin/social` zusammen | `{"sanctions":[…]}`, neueste zuerst |
 | `POST /admin/social/users/{uuid}/sanctions` | `lumora.social.moderate` | ebenso | die neue Strafe |
 | `DELETE /admin/social/sanctions/{id}` | `lumora.social.moderate` | ebenso | `{"lifted":true}` |
@@ -40,6 +44,10 @@ Alle Zeiten sind Millisekunden seit 1970. UUIDs gehen mit und ohne Bindestriche.
 
 - **Übersicht:** `uuid`, `name`, `rank`, `firstSeen`, `deletion` (`{"requested","due"}` oder `null`), `sanctions` (nur geltende: `kind`,
   `reason`, `issued`, `expires`)
+- **PC** ([SOCIAL.md](SOCIAL.md), Abschnitt 6): `pc`, `name`, `state` (`active`, `blocked`, `pending`), `since`, `devices` (`id`, `kind`:
+  `launcher` oder `game`, `lastActive`: nur der Tag, `0` = noch nie)
+- **Verbindung:** `id` (zufällig, dieselbe wie `welcome.e2ee.session`), `kind` (`launcher`, `game`), `since`, `device` (ID oder `null`). Ohne
+  IP-Adresse.
 - **Strafe:** `id`, `kind`, `reason`, `by`, `issued`, `expires`, `lifted`, `liftedBy`
 - **Neue Strafe:** genau `kind` (`warning`, `mute`, `ban`), `reason` (1 bis 500 Zeichen) und `expires` (Ende in der Zukunft, `0` = dauerhaft)
 - **Meldung:** `id`, `reporter` (`{"uuid","name"}` oder `null`, wenn das Konto gelöscht ist), `target` (`{"uuid","name"}`), `reason`
@@ -63,7 +71,7 @@ Ein Körper ist JSON mit höchstens 16 KB. Fehlende und unbekannte Felder werden
 | 400 | andere | der Lumora-Server lehnt ab, z. B. weil ein Limit außerhalb seiner Grenzen liegt; `args` gehören zum Text |
 | 401 | `invalid_token` | nicht angemeldet oder Sitzung abgelaufen: neu anmelden |
 | 403 | `not_allowed` | das Recht fehlt |
-| 404 | `not_found` | Route, Konto, Strafe oder offene Meldung gibt es nicht (oder die Strafe gilt nicht mehr) |
+| 404 | `not_found` | Route, Konto, PC, Verbindung, Strafe oder offene Meldung gibt es nicht (oder die Strafe gilt nicht mehr) |
 | 413 | `too_large` | Körper über 16 KB |
 | 429 | `rate_limited` | zu viele Anfragen; `args[0]` und `Retry-After` sagen, in wie vielen Sekunden es wieder geht |
 | 500 | `internal` | Fehler im Server |
