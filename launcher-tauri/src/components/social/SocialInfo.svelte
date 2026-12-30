@@ -38,6 +38,7 @@
   import type { SocialForm } from "./SocialDialog.svelte";
   import RankBadge from "./RankBadge.svelte";
   import SocialRow from "./SocialRow.svelte";
+  import SocialSafety from "./SocialSafety.svelte";
   import Symbol from "./Symbol.svelte";
 
   let {
@@ -395,6 +396,7 @@
           <Icon kind="edit" size={16} /> {t("social.note.edit_dots")}
         </button>
         {@render notifications()}
+        {#if social.can("e2ee.keys")}<SocialSafety uuid={partner} name={f.name} {onform} />{/if}
         {#if mutual.length > 0}
           <div class="section">{t("social.section.mutual", mutual.length)}</div>
           <div role="list">

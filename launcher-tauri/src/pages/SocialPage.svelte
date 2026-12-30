@@ -28,6 +28,7 @@
   import FriendList from "../components/social/FriendList.svelte";
   import PlayerFace from "../components/social/PlayerFace.svelte";
   import SocialAccount from "../components/social/SocialAccount.svelte";
+  import SocialDevices from "../components/social/SocialDevices.svelte";
   import SocialDialog, { type SocialForm } from "../components/social/SocialDialog.svelte";
   import SocialInfo from "../components/social/SocialInfo.svelte";
   import SocialModeration from "../components/social/SocialModeration.svelte";
@@ -73,6 +74,16 @@
   const draft = $derived((social.selected && social.drafts[social.selected]) || "");
   const messageMax = $derived(s?.limits.message ?? 0);
   const deletion = $derived(s?.account.deletion ?? null);
+  /** What the player should look at under "Geräte und Schlüssel"; setting it up is up to him and not asked for here. */
+  const keysNotice = $derived.by(() => {
+    const d = s?.devices;
+    if (!d || !social.can("e2ee.keys")) return "";
+    if (d.reset && !d.resetHere) return t("devices.reset.other", dateTime(d.reset));
+    if (d.standing === "blocked") return t("devices.notice.blocked");
+    if (d.standing === "changed") return t("devices.notice.changed");
+    if (d.pending && d.pending.expires > social.now) return t("devices.notice.pending");
+    return d.standing === "active" && d.manages && !d.recovery ? t("devices.notice.recovery") : "";
+  });
   const banned = $derived(s?.status === "rejected" && s.statusText?.key === "social.server.account.banned");
 
   const connection = $derived.by(() => {
@@ -297,6 +308,7 @@
       ...(s.privacy && social.can("privacy")
         ? [{ icon: "lock" as const, text: t("social.privacy.title"), action: () => social.open("privacy") }]
         : []),
+      { icon: "monitor", text: t("devices.title_dots"), action: () => social.open("devices") },
       ...(social.rights.moderate || social.rights.limits
         ? [{ icon: "r_shield" as const, text: t("social.moderation.title"), action: () => social.open("moderation") }]
         : []),
@@ -398,6 +410,13 @@
           {#if keepError}<div class="error" role="alert">{keepError}</div>{/if}
         </div>
         <button class="primary" disabled={keeping} onclick={keepAccount}>{t("social.account.keep")}</button>
+      </div>
+    {/if}
+    {#if keysNotice && social.panel !== "devices"}
+      <div class="notice card">
+        <Icon kind="lock" size={20} color="var(--warn)" />
+        <div class="grow" role="status">{keysNotice}</div>
+        <button onclick={() => social.open("devices")}>{t("devices.title")}</button>
       </div>
     {/if}
     {#key me}
@@ -519,6 +538,8 @@
           <SocialAccount {toast} onform={(f) => (form = f)} onclose={closePanel} />
         {:else if social.panel === "privacy"}
           <SocialPrivacy {toast} onform={(f) => (form = f)} onclose={closePanel} />
+        {:else if social.panel === "devices"}
+          <SocialDevices {toast} onform={(f) => (form = f)} onclose={closePanel} />
         {:else if social.panel === "moderation"}
           <SocialModeration {toast} onform={(f) => (form = f)} onclose={closePanel} />
         {:else}

@@ -6,6 +6,8 @@
 
 pub mod account;
 mod client;
+pub mod device_commands;
+mod devices;
 mod model;
 pub mod moderation;
 mod notes;
@@ -116,7 +118,10 @@ pub fn apply(app: &AppHandle) {
                 let (app, uuid) = (a.clone(), uuid.clone());
                 Box::pin(async move { prove(&app, &uuid, &server_id).await })
             });
-            let c = Client::new(&url, me, join, Box::new(move |c, e| on_event(&b, c, e)));
+            let game = app.clone();
+            let playing = Arc::new(move || game.state::<AppState>().game.is_playing());
+            let keys = devices::Place::new(state.game.config().1.root(), &me.uuid, playing);
+            let c = Client::new(&url, me, join, Box::new(move |c, e| on_event(&b, c, e)), keys);
             tauri::async_runtime::spawn(c.clone().run());
             *slot = Some(c);
         }

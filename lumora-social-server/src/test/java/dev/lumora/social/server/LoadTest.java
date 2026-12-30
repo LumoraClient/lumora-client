@@ -58,6 +58,7 @@ class LoadTest {
     private final Map<String, Queue<Long>> times = new ConcurrentHashMap<>();
     private final Queue<String> problems = new ConcurrentLinkedQueue<>();
     private final AtomicInteger retries = new AtomicInteger();
+    private final Set<String> claimed = ConcurrentHashMap.newKeySet();
     /** Below the 128 connections that may wait to be accepted; the system would refuse some of the others. */
     private final Semaphore connecting = new Semaphore(100);
     private int port;
@@ -71,6 +72,9 @@ class LoadTest {
         final List<String> confirmed = new ArrayList<>();
         volatile WireClient wire;
         JsonObject last;
+        private JsonObject welcome;
+        /** The keys of this player; clients of 0.4.6 have none. */
+        private volatile TestPc pc;
 
         Player(int n) {
             this.n = n;
@@ -102,8 +106,39 @@ class LoadTest {
                 }
             }
             wire = c;
-            c.login(self, "game", n % 4 == 0 ? List.of() : TestPlayer.CAPS); // old and new clients
+            welcome = c.login(self, "game", n % 4 == 0 ? List.of() : TestPlayer.CAPS); // old and new clients
             took(as, start);
+        }
+
+        /** What every new client does when it has connected; the first time it makes its identity. */
+        void keys() throws IOException {
+            if (n % 4 == 0) {
+                return;
+            }
+            byte[] challenge = E2ee.b64(Js.str(Js.obj(welcome, "e2ee"), "challenge", ""));
+            if (pc == null) {
+                TestPc fresh = new TestPc(self.uuid, "PC");
+                ask("identity.create", fresh.creation(challenge, "identity.create", E2ee.Key.create(), 1));
+                pc = fresh;
+            }
+            ask("device.hello", pc.greeting(challenge, E2ee.GAME));
+            List<String> packages = new ArrayList<>();
+            for (int i = 0; i < 10; i++) {
+                packages.add(E2ee.b64(MlsPackage.create(self.uuid, pc.game, false)));
+            }
+            ask("keys.publish", TestPc.packages(packages, null));
+        }
+
+        /** The keys of friends, as before a first encrypted message. */
+        void askForKeys() throws IOException {
+            for (int i = 1; i <= ASKED && n % 4 != 0; i++) {
+                ask("identity.get", Js.op("identity.get").put("uuid", other(i).self.uuid).json());
+                List<String> packages = Js.list(ask("keys.claim", Js.op("keys.claim").put("uuid", other(i).self.uuid).json()), "packages",
+                        p -> Js.str(p, "data", ""));
+                if (packages.size() != (other(i).pc == null ? 0 : 1) || !claimed.addAll(packages) && !packages.isEmpty()) {
+                    problems.add(packages.size() + " packages of " + other(i).self + ", or one was given out twice");
+                }
+            }
         }
 
         private void told(JsonObject o) {
@@ -119,12 +154,17 @@ class LoadTest {
         }
 
         void ask(String as, Js.Obj request) throws IOException {
+            ask(as, request.json());
+        }
+
+        JsonObject ask(String as, JsonObject request) throws IOException {
             long start = System.nanoTime();
-            JsonObject r = wire.call(request.json());
+            JsonObject r = wire.call(request);
             took(as, start);
             if (!"ok".equals(Js.str(r, "op", ""))) {
                 problems.add(as + " refused: " + r);
             }
+            return r;
         }
 
         private Js.Obj message(int k) {
@@ -283,7 +323,8 @@ class LoadTest {
                     p.ask("friend.accept", Js.op("friend.accept").put("uuid", p.other(-i).self.uuid));
                 }
             });
-            times.keySet().removeIf(k -> k.startsWith("friend.")); // all at once and once in a lifetime: not what is measured
+            each(Player::keys);
+            times.keySet().removeIf(k -> !k.equals("login")); // all at once and once in a lifetime: not what is measured
 
             Map<String, Queue<Long>> logins = Map.of("login", times.remove("login"));
             long playing = System.nanoTime();
@@ -304,6 +345,8 @@ class LoadTest {
             each(p -> p.connect("login again"));
             double again = CLIENTS / ((System.nanoTime() - start) / 1e9);
             each(Player::sendAgain);
+            each(Player::keys);
+            each(Player::askForKeys);
             each(Player::checkHistory);
             long used = server.memory();
             long closed = players.stream().filter(p -> p.wire.isClosed()).count();
