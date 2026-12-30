@@ -96,7 +96,8 @@ final class DeviceService {
         hub.onFor("identity.create", CAP, Limit.RATE_DEVICES_NEW, r -> later(r, () -> create(r)));
         hub.onFor("identity.get", CAP, Limit.RATE_IDENTITIES, r -> r.ok().put("identity", identity(seen(r.me(), Hub.uuidArg(r.body())))));
         hub.onFor("identity.reset", CAP, Limit.RATE_DEVICES_NEW, r -> later(r, () -> reset(r)));
-        hub.onFor("identity.reset.cancel", CAP, Limit.RATE_DEVICES, r -> later(r, () -> cancelReset(r)));
+        // without a limit: who only has a login could use it up, and then nobody could refuse that one's new identity
+        hub.onFor("identity.reset.cancel", CAP, null, r -> later(r, () -> cancelReset(r)));
         hub.onFor("recovery.put", CAP, Limit.RATE_DEVICES, r -> later(r, () -> putRecovery(r)));
         hub.onFor("recovery.get", CAP, Limit.RATE_RECOVERY, r -> r.ok().put("data", orNull(ring(r.me()).recovery())));
         hub.onFor("keys.publish", CAP, Limit.RATE_KEYS, r -> later(r, () -> publish(r)));
@@ -608,11 +609,15 @@ final class DeviceService {
             hub.limits.check(r.me(), Limit.RATE_SIGNATURES);
         }
         if (!KeyFormat.signed(key, label, content, sig)) {
-            synchronized (hub) {
-                hub.limits.take(r.me(), Limit.RATE_SIGNATURES);
-            }
-            throw invalid();
+            throw wrongSignature(r);
         }
+    }
+
+    private Hub.Refusal wrongSignature(Hub.Request r) {
+        synchronized (hub) {
+            hub.limits.take(r.me(), Limit.RATE_SIGNATURES);
+        }
+        return invalid();
     }
 
     private boolean unknown(String device) {
@@ -698,9 +703,22 @@ final class DeviceService {
         return new Keyring(new Keyring.Identity(r.list(), r.signed(), r.signature(), now), Map.copyOf(devices), null, null, null);
     }
 
+    /**
+     * By a device, or by whoever has the identity that counts now: that is worth more than a login, which is all it takes to
+     * block every PC. So the right signature also counts when there were too many wrong ones.
+     */
     private void cancelReset(Hub.Request r) throws IOException {
-        signedIn(r);
         Keyring before = read(r.me());
+        if (!r.body().has("sig")) {
+            signedIn(r);
+        } else {
+            byte[] sig = signatureArg(r.body());
+            byte[] identity = needed(before).identity().list().identity();
+            byte[] proof = new KeyFormat.Bytes().id(r.me()).add(identity).add(r.client().challenge).get();
+            if (!KeyFormat.signed(identity, "ResetCancel", proof, sig)) {
+                throw wrongSignature(r);
+            }
+        }
         if (before.reset() == null) {
             answer(r, r.ok()); // refused by another device just now, or it counts already
         } else {
