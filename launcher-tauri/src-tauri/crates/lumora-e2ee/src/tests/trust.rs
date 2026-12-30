@@ -230,3 +230,52 @@ fn the_own_identity_survives_a_false_one_too() {
         assert_eq!(trust.check(&ALICE, &data(ALICE, &identity(refused), 3, 1, &[1])), Ok(Verdict::Rollback));
     }
 }
+
+/// The server hid the real identity, the player made another one, and still has the key of the first.
+#[test]
+fn an_own_identity_comes_back_with_its_key() {
+    let (_dir, mut trust) = setup();
+    let own = |by: u8, generation, number, devices: &[u8]| data(ALICE, &identity(by), generation, number, devices);
+    trust.check(&ALICE, &own(1, 1, 3, &[1])).unwrap();
+    let number = trust.safety_number(&BOB).unwrap();
+    trust.check(&ALICE, &own(7, 2, 1, &[7])).unwrap();
+    trust.accept(&ALICE).unwrap();
+    trust.check(&ALICE, &own(8, 3, 1, &[8])).unwrap();
+    assert_eq!(trust.check(&ALICE, &own(1, 1, 3, &[1])), Ok(Verdict::Rollback));
+
+    let before = trust.state(&ALICE).unwrap();
+    let mut refused = |by: u8, data: &IdentityData, error| {
+        assert_eq!(trust.restore(&identity(by), data), Err(error));
+        assert_eq!(trust.state(&ALICE).unwrap(), before);
+        assert_eq!(trust.own_list(&identity(7)).unwrap().number, 1);
+    };
+    // not with the key of another one, not for another account, not with a broken signature
+    refused(7, &own(1, 1, 3, &[1]), Error::Invalid);
+    refused(2, &data(BOB, &identity(2), 1, 9, &[2]), Error::Invalid);
+    refused(1, &IdentityData { sig: vec![0; 64], ..own(1, 1, 3, &[1]) }, Error::Invalid);
+    // older than what was known before it was replaced
+    refused(1, &own(1, 1, 2, &[1]), Error::NotTrusted);
+    refused(1, &own(1, 1, 3, &[2]), Error::NotTrusted);
+
+    trust.restore(&identity(1), &own(1, 1, 4, &[1, 2])).unwrap();
+    assert_eq!(trust.check(&ALICE, &own(1, 1, 4, &[1, 2])), Ok(Verdict::Same));
+    assert_eq!(trust.list(&ALICE).unwrap().number, 4);
+    assert_eq!(trust.safety_number(&BOB).unwrap(), number);
+    // both others are refused now
+    assert_eq!(trust.check(&ALICE, &own(7, 9, 9, &[7])), Ok(Verdict::Rollback));
+    assert_eq!(trust.check(&ALICE, &own(8, 9, 9, &[8])), Ok(Verdict::Rollback));
+    trust.restore(&identity(7), &own(7, 2, 1, &[7])).unwrap();
+    assert_eq!(trust.check(&ALICE, &own(1, 1, 5, &[1])), Ok(Verdict::Rollback));
+    assert_eq!(trust.restore(&identity(1), &own(1, 1, 3, &[1])), Err(Error::NotTrusted));
+    assert_eq!(trust.list(&ALICE).unwrap().identity, identity(7).public());
+}
+
+#[test]
+fn restoring_the_accepted_identity_refuses_the_new_one() {
+    let (_dir, mut trust) = setup();
+    let own = data(ALICE, &identity(1), 1, 1, &[1]);
+    trust.check(&ALICE, &data(ALICE, &identity(7), 2, 1, &[7])).unwrap();
+    trust.restore(&identity(1), &own).unwrap();
+    assert_eq!(trust.check(&ALICE, &own), Ok(Verdict::Same));
+    assert_eq!(trust.check(&ALICE, &data(ALICE, &identity(7), 2, 2, &[7])), Ok(Verdict::Rollback));
+}
