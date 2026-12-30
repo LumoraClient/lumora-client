@@ -531,6 +531,8 @@
         {#if reason === "stolen"}
           <div class="text warned">{t("devices.remove.stolen.session")}</div>
           <div class="text">{t("devices.remove.stolen.identity")}</div>
+        {:else if reason === "old" && !form.own}
+          <div class="text warned">{t("devices.remove.old.text")}</div>
         {/if}
       {:else}
         <div class="text">{form.text}</div>

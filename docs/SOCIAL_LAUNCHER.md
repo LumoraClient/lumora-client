@@ -62,20 +62,31 @@ Freiwillig: Ohne Einrichtung ändert sich nichts. Formate: [social-e2ee/README.m
   kann selbst niemanden freigeben. Vor dem Freigeben nennt der Launcher die gesperrten PCs, die dabei endgültig aus der Liste fallen, und unterschreibt
   nur für genau diese. Nach einem Neustart des Launchers lässt sich ein Code nicht noch einmal zeigen, man holt sich einen neuen.
 - **Entfernen:** Der Server sperrt den PC sofort, ein PC mit der Identität nimmt ihn dann aus der signierten Liste. Beim gestohlenen PC sagt der
-  Launcher dazu, dass erst das Ende der Microsoft-Sitzung ihn sicher aussperrt.
+  Launcher dazu, dass erst das Ende der Microsoft-Sitzung ihn sicher aussperrt. Beim verkauften rät er, den PC vorher dort selbst zu entfernen, denn sonst
+  bleibt die Identität auf ihm liegen.
+- **Ein PC kommt dazu, den dieser hier nicht freigegeben hat:** Der Launcher nennt ihn auf der Hauptseite, bis der Spieler „Das war ich“ sagt. Sonst rät er zum Entfernen,
+  zu einer neuen Identität und zu einem neuen Microsoft-Passwort. Verglichen werden die Geräte, nicht die PC-IDs: Die ID eines bekannten PCs kann jeder mit der
+  Identität noch einmal vergeben. Was beim ersten Blick auf eine Identität schon da ist, gilt als bekannt. Wer aus der Liste fällt und zurückkommt, ist wieder neu.
 - **Dieser PC wurde gesperrt oder entfernt:** Zum Sperren reicht eine Anmeldung, zum Entfernen braucht man die Identität. Hat der PC sie noch, fragt der Launcher
   „Warst du das?“. Er kann eine wartende neue Identität ablehnen und sich mit neuen Geräteschlüsseln zurückholen. Erst „Das war ich“ löscht sie hier.
 - **Der Server nennt keine Identität, dieser PC kennt aber eine:** Der Launcher warnt und richtet nur nach einer deutlichen Bestätigung neu ein.
 - **Schlüssel nicht lesbar** (beschädigt, Windows-Passwort zurückgesetzt, Profil kopiert): Der PC lässt sich mit Code, Wiederherstellungsschlüssel oder neuer
-  Identität neu hinzufügen. Die alten Dateien kommen nach `unreadable`.
+  Identität neu hinzufügen. Die alten Dateien kommen nach `unreadable`. Ist `identity.bin` noch lesbar, reicht ein Klick für neue Geräteschlüssel.
+- **Der Server zeigt eine ersetzte oder veraltete Identität** (`rollback`): Lumora nimmt nichts davon von selbst an. Zu einer hier ersetzten Identität kommt der
+  Spieler zurück, wenn ihr Schlüssel noch hier liegt oder er den Wiederherstellungsschlüssel hat. Eine ältere Liste als die bekannte bleibt auch dann abgelehnt. Eine
+  neue Identität geht immer, etwa wenn die Datenbank des Servers aus einer älteren Sicherung kommt.
+  **Grenze:** Ein PC ohne den privaten Schlüssel kann nicht per Code zu einer ersetzten Identität zurück, weil der Kern dafür den Schlüssel verlangt. Er braucht den
+  Wiederherstellungsschlüssel oder eine neue Identität.
 - **Nach dem Beitritt mit einem Code** fragt der Launcher „Hast du den Code gerade auf dem anderen PC eingetippt?“. Vorher gilt der PC nicht als fertig: Ein gekaperter
-  Server könnte ihm eine fremde Identität zeigen und ihn selbst freigeben.
+  Server könnte ihm eine fremde Identität zeigen und ihn selbst freigeben. „Nein“ nimmt den PC sofort außer Betrieb, auch wenn der Server widerspricht oder es der
+  letzte PC ist, und behält alle Schlüssel: Die Identität von vorher kann die richtige sein.
 - **Neue Identität:** sofort oder nach 24 Stunden. Eine, die nicht auf diesem PC entstand, übernimmt der Launcher nie von selbst. Hat eine andere die von
   diesem PC ersetzt, warnt er: Verglichen wird der Schlüssel, den der Server beim wartenden Antrag nennt. Ablehnen wiederholt er nach `rate.changes` bis zu 5-mal.
 - **Zeigt der Server für das eigene Konto eine falsche Identität**, entscheidet der eigene Schlüssel: Ein PC mit `identity.bin` kann weiter unterschreiben und
-  lehnt die falsche von selbst ab, sobald der Server wieder die eigene zeigt. Ein PC ohne sie fragt dann den Spieler.
+  lehnt die falsche von selbst ab, sobald der Server wieder die eigene zeigt. Ein PC ohne sie fragt dann den Spieler. War die andere die neue Identität von
+  diesem PC, die noch in `next/` auf das Ende des Spiels wartet, fragt er ebenfalls.
 - **Anmelden:** Liegt die Identität hier, beweist `login` sie mit `e2eeSig`. Sind alle Verbindungen belegt, macht der Server dafür Platz.
-- **Freunde:** Sicherheitsnummer in der Infospalte. Nach dem Anmelden fragt der Launcher die Identität aller verglichenen Freunde ab und warnt. Geänderte Schlüssel gelten erst, wenn der Spieler sie annimmt. Er kann auch
+- **Freunde:** Sicherheitsnummer in der Infospalte. Nach dem Anmelden fragt der Launcher die Identität aller verglichenen Freunde ab (alle 300 ms einen) und warnt, je Identität einmal. Geänderte Schlüssel gelten erst, wenn der Spieler sie annimmt. Er kann auch
   bei den bekannten bleiben, dann gelten die anderen nie mehr. Veraltete oder falsch signierte lassen sich nicht annehmen.
 - **Offene Verbindungen** kommen über die REST-API und lassen sich einzeln beenden.
 
@@ -89,6 +100,7 @@ Freiwillig: Ohne Einrichtung ändert sich nichts. Formate: [social-e2ee/README.m
 | `next/`, `apply/` | vorbereitete und gerade übernommene Dateien |
 | `removed` | Dieser PC steht nicht mehr in der signierten Liste |
 | `joined` | Per Code beigetreten, die Frage danach ist noch offen |
+| `familiar.json` | Geräte der eigenen Listen, die der Spieler kennt, nichts Geheimes |
 | `identity.old`, `identity.old2` … | frühere Identitäten, versiegelt |
 | `unreadable/` | ersetzte Dateien, die nicht mehr lesbar waren |
 
@@ -98,7 +110,7 @@ Freiwillig: Ohne Einrichtung ändert sich nichts. Formate: [social-e2ee/README.m
   `pc::look` beides, so schadet weder ein Absturz noch eine verlorene Antwort.
 - **Kein privater Schlüssel einer Identität verschwindet, weil der Server etwas sagt oder verschweigt.** Verliert eine ihren Platz, auch eine zurückgenommene aus `next/`,
   bleibt sie als `identity.old`. Gelöscht wird sie, wenn der Spieler das will, den PC entfernt oder für die jetzige Identität einen Wiederherstellungsschlüssel
-  bestätigt hat. Zeigt der Server so eine Identität, geht der Launcher nie von selbst zu ihr zurück, denn sie kann gestohlen sein.
+  bestätigt. Dort steht dann, dass die frühere mit gelöscht wird. Zeigt der Server so eine Identität, geht der Launcher nie von selbst zu ihr zurück, denn sie kann gestohlen sein.
 - Neue Pakete erzeugt der Launcher höchstens einmal je Minute, und er hebt höchstens 1000 private Teile auf.
 - Läuft noch ein Spiel, wartet die Übernahme, bis es zu ist.
 - Private Schlüssel verlassen Rust nicht. Nur ein neuer Wiederherstellungsschlüssel geht einmal an die Oberfläche. Kopieren und Drucken nur auf Klick, die

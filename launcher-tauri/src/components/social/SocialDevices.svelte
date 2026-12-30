@@ -22,6 +22,8 @@
   const pending = $derived(d?.pending && d.pending.expires > social.now ? d.pending : null);
   /** Another way in is offered: with a code, with the recovery key, or with a new identity. */
   const outside = $derived(["other", "removed", "changed", "blocked", "unreadable"].includes(standing));
+  /** The server shows the identity that is still here, although another one took its place. */
+  const replaced = $derived(standing === "rollback" && !!d?.replaced && !!d.ownKey);
   /** Blocked or removed, but with the private key: maybe it was somebody else. */
   const returns = $derived(!!d?.ownKey && (standing === "blocked" || standing === "removed"));
 
@@ -86,7 +88,7 @@
     busy--;
   }
 
-  const pcName = (p: Pc) => p.name || t("devices.unnamed");
+  const pcName = (p: { name: string }) => p.name || t("devices.unnamed");
   const nameOf = (pc: string | null) => {
     const p = pc && pcs?.find((x) => x.pc === pc);
     return p ? pcName(p) : "";
@@ -138,13 +140,15 @@
 
   async function restore() {
     const active = standing === "active";
+    const back = standing === "rollback";
     const gone = active ? { pcs: [], warning: "" } : await dropped(true);
     if (!gone) return;
     onform({
       kind: "device",
       title: t("devices.restore"),
-      text: active ? t("devices.restore.text.active") : t("devices.restore.text"),
+      text: t(active ? "devices.restore.text.active" : back ? "devices.old.use.text" : "devices.restore.text"),
       warning: gone.warning,
+      danger: back,
       name: active ? null : freshName(),
       typed: { label: t("devices.recovery"), missing: t("devices.restore.required"), max: 120 },
       action: t("devices.restore.button"),
@@ -167,19 +171,25 @@
     });
   }
 
-  async function reclaim() {
+  /** With the identity that is here this PC lets itself in again. */
+  async function reclaim(title: string, text: string, action: string, danger = false) {
     const gone = await dropped(true);
     if (!gone) return;
     onform({
       kind: "device",
-      title: t("devices.blocked.not_me"),
-      text: t("devices.blocked.not_me.text"),
-      warning: gone.warning,
+      title,
+      text,
+      warning: [d?.reset ? t("devices.reclaim.reset") : "", gone.warning].filter(Boolean).join(" "),
       name: freshName(),
-      action: t("devices.blocked.not_me.button"),
+      danger,
+      action,
       run: (name) => api.reclaim(name, gone.pcs),
     });
   }
+
+  const notMe = () => reclaim(t("devices.blocked.not_me"), t("devices.blocked.not_me.text"), t("devices.blocked.not_me.button"));
+  const repair = () => reclaim(t("devices.unreadable.repair"), t("devices.unreadable.repair.text"), t("devices.unreadable.repair.button"));
+  const backToReplaced = () => reclaim(t("devices.old.use"), t("devices.old.use.text"), t("devices.old.use"), true);
 
   async function useOld() {
     const gone = await dropped(true);
@@ -215,12 +225,8 @@
       title: t("devices.joined.no"),
       text: t("devices.joined.no.text"),
       name: null,
-      danger: true,
       action: t("devices.joined.no.button"),
-      run: async () => {
-        const own = (await api.all()).find((p) => p.own);
-        if (own) await api.remove(own.pc);
-      },
+      run: () => api.notJoined(),
     });
   }
 
@@ -268,7 +274,7 @@
     });
   }
 
-  function remove(p: Pc) {
+  function remove(p: Pick<Pc, "pc" | "name" | "own">) {
     onform({
       kind: "removePc",
       title: t("devices.remove.title", pcName(p)),
@@ -308,12 +314,14 @@
 {/snippet}
 
 {#snippet oldBox()}
-  {#if d?.old}
+  {#if d?.old || replaced}
     <h3>{t("devices.old")}</h3>
-    <p>{t(d.oldKey ? "devices.old.shown" : "devices.old.there")}</p>
+    <p>{t(d?.oldKey || replaced ? "devices.old.shown" : "devices.old.there")}</p>
     <div class="buttons">
-      {#if d.oldKey}<button disabled={busy > 0} onclick={() => act(useOld)}>{t("devices.old.use_dots")}</button>{/if}
-      <button class="danger fail" disabled={busy > 0} onclick={forgetOld}>{t("devices.old.forget_dots")}</button>
+      {#if d?.oldKey || replaced}
+        <button disabled={busy > 0} onclick={() => act(replaced ? backToReplaced : useOld)}>{t("devices.old.use_dots")}</button>
+      {/if}
+      {#if d?.old}<button class="danger fail" disabled={busy > 0} onclick={forgetOld}>{t("devices.old.forget_dots")}</button>{/if}
     </div>
   {/if}
 {/snippet}
@@ -322,7 +330,7 @@
   <div class="content">
     {#if failure}<div class="error" role="alert">{failure}</div>{/if}
     {#if recovery}
-      <SocialRecovery replaces={!!d?.recovery} onclose={() => (recovery = false)} />
+      <SocialRecovery replaces={!!d?.recovery} old={!!d?.old} onclose={() => (recovery = false)} />
     {:else}
       {#if d?.reset}
         <div class="box warn" role="status">
@@ -360,12 +368,20 @@
         <p class="warned">{t("devices.missing")}</p>
         <button disabled={busy > 0} onclick={setUp}>{t("devices.missing.set_up")}</button>
       {:else if standing === "rollback"}
-        <p class="warned">{t("devices.rollback")}</p>
+        <p class="warned">{t(d?.replaced ? "devices.rollback.replaced" : "devices.rollback")}</p>
         {@render pendingBox()}
         {@render oldBox()}
+        {#if d?.replaced && d.recovery}
+          <h3>{t("devices.recovery")}</h3>
+          <p>{t("devices.rollback.recovery")}</p>
+          <button disabled={busy > 0} onclick={() => act(restore)}>{t("devices.restore_dots")}</button>
+        {/if}
+        {@render identityButton()}
       {:else if standing === "back"}
-        <p class="warned">{t("devices.back")}</p>
-        <button class="primary" disabled={busy > 0} onclick={() => act(() => api.keepIdentity())}>{t("devices.back.keep")}</button>
+        <p class="warned">{t(d?.ownNew ? "devices.back.own" : "devices.back")}</p>
+        <button class={d?.ownNew ? "" : "primary"} disabled={busy > 0} onclick={() => act(() => api.keepIdentity())}>
+          {t(d?.ownNew ? "devices.back.own.keep" : "devices.back.keep")}
+        </button>
       {:else if standing === "invalid"}
         <p class="warned">{t("devices.invalid")}</p>
       {:else if returns}
@@ -374,7 +390,7 @@
           <p>{t(standing === "removed" ? "devices.removed.text" : "devices.blocked.text")}</p>
           <p>{t("devices.microsoft")}</p>
           <div class="buttons">
-            <button class="primary" disabled={busy > 0} onclick={() => act(reclaim)}>{t("devices.blocked.not_me_dots")}</button>
+            <button class="primary" disabled={busy > 0} onclick={() => act(notMe)}>{t("devices.blocked.not_me_dots")}</button>
             <button disabled={busy > 0} onclick={giveUp}>{t("devices.blocked.me_dots")}</button>
           </div>
         </div>
@@ -394,13 +410,18 @@
           {:else if standing === "removed" || standing === "blocked"}
             <p>{t("devices.removed")}</p>
           {:else if standing === "unreadable"}
-            <p class="warned">{t("devices.unreadable")}</p>
+            <p class="warned">{t(d?.ownKey ? "devices.unreadable.own" : "devices.unreadable")}</p>
           {:else}
             <p>{t("devices.other")}</p>
           {/if}
           {#if d?.joining}<p>{t("devices.join.again")}</p>{/if}
           <div class="buttons">
-            <button class="primary" disabled={busy > 0} onclick={join}>{t("devices.join_dots")}</button>
+            {#if standing === "unreadable" && d?.ownKey}
+              <button class="primary" disabled={busy > 0} onclick={() => act(repair)}>{t("devices.unreadable.repair_dots")}</button>
+              <button disabled={busy > 0} onclick={join}>{t("devices.join_dots")}</button>
+            {:else}
+              <button class="primary" disabled={busy > 0} onclick={join}>{t("devices.join_dots")}</button>
+            {/if}
             {#if d?.recovery}<button disabled={busy > 0} onclick={() => act(restore)}>{t("devices.restore_dots")}</button>{/if}
             {#if d?.joining}<button disabled={busy > 0} onclick={() => act(() => api.cancelJoin())}>{t("devices.join.cancel")}</button>{/if}
           </div>
@@ -417,6 +438,24 @@
           </div>
         </div>
       {:else}
+        {#if d?.strangers.length}
+          {@const strangers = d.strangers}
+          <div class="box warn">
+            <h3>{t("devices.stranger", strangers.map(pcName).join(", "))}</h3>
+            <p>{t("devices.stranger.text")}</p>
+            <p>{t("devices.stranger.advice")}</p>
+            <div class="buttons">
+              <button disabled={busy > 0} onclick={() => act(() => api.recognize(strangers.flatMap((s) => s.devices)))}>
+                {t("devices.blocked.me")}
+              </button>
+              {#each strangers as s (s.pc)}
+                <button class="danger fail" disabled={busy > 0} onclick={() => remove({ ...s, own: false })}>
+                  {t("devices.remove.title_dots", pcName(s))}
+                </button>
+              {/each}
+            </div>
+          </div>
+        {/if}
         <p><b>{t("devices.prepared")}</b> {t("devices.not_encrypted")}</p>
         {#if d?.waitsForGame}<p class="warned">{t("devices.waits_for_game")}</p>{/if}
         {@render pendingBox()}

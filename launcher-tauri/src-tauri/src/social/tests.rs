@@ -844,6 +844,159 @@ async fn the_identity_proves_itself_and_refuses_another() {
     c.close();
 }
 
+/// A server that shows `data`, does not find a PC to remove, and calls every PC "Fremd". Returns what it was asked too.
+#[cfg(feature = "cipher")]
+async fn keys_server(data: lumora_e2ee::IdentityData) -> (String, Arc<Mutex<Vec<Value>>>) {
+    use base64::{engine::general_purpose::STANDARD as B64, Engine};
+    let asked = Arc::new(Mutex::new(Vec::new()));
+    let log = asked.clone();
+    let url = server(move |mut ws, _| {
+        let log = log.clone();
+        let list = lumora_e2ee::DeviceList::parse(&data.list).unwrap();
+        let pcs: Vec<Value> = list.devices.iter().map(|d| json!({"pc": hex::encode(d.pc), "name": "Fremd", "devices": []})).collect();
+        let identity = json!({"list": B64.encode(&data.list), "sig": B64.encode(&data.sig), "blocked": []});
+        async move {
+            read(&mut ws).await;
+            write(&mut ws, json!({"op": "challenge", "serverId": SERVER_ID})).await;
+            read(&mut ws).await;
+            write(&mut ws, json!({"op": "welcome", "self": {"uuid": ALEX, "name": "Alex"}, "caps": ["e2ee.keys"],
+                "e2ee": {"challenge": B64.encode([1u8; 32]), "session": "s1", "identity": identity, "pending": null, "reset": null, "recovery": false}})).await;
+            while let Some(Ok(m)) = ws.next().await {
+                let Message::Text(t) = m else { continue };
+                let m: Value = serde_json::from_str(t.as_str()).unwrap();
+                log.lock().unwrap().push(m.clone());
+                let answer = match m["op"].as_str().unwrap() {
+                    "identity.get" => json!({"op": "ok", "rid": m["rid"], "identity": identity}),
+                    "device.all" => json!({"op": "ok", "rid": m["rid"], "pcs": pcs}),
+                    "device.revoke" => json!({"op": "error", "rid": m["rid"], "code": "device.missing", "message": "x"}),
+                    _ if m["rid"].is_null() => continue,
+                    _ => json!({"op": "ok", "rid": m["rid"]}),
+                };
+                write(&mut ws, answer).await;
+            }
+        }
+    })
+    .await;
+    (url, asked)
+}
+
+#[cfg(feature = "cipher")]
+fn keys_client(url: &str, dir: &Path) -> Arc<Client> {
+    let place = super::devices::Place::new(dir, ALEX, Arc::new(|| false));
+    let c = Client::new(url, Profile::new(ALEX.into(), "Alex".into()), proven(), Box::new(|_, _| {}), place);
+    tokio::spawn(c.clone().run());
+    c
+}
+
+/// What the server shows for the lists made in these tests.
+#[cfg(feature = "cipher")]
+fn shows(s: &crate::e2ee::pc::Signed) -> lumora_e2ee::IdentityData {
+    lumora_e2ee::IdentityData { list: s.list.clone(), sig: s.sig.clone(), blocked: Vec::new() }
+}
+
+/// A server with an identity of its own let this PC in, and it is the only one in that list.
+#[cfg(feature = "cipher")]
+#[tokio::test]
+async fn no_to_the_code_works_on_the_last_pc_and_keeps_the_identity() {
+    use crate::e2ee::{files::Folder, pc};
+    use lumora_e2ee::{DeviceKind, DeviceList, PendingPc};
+    if !crate::secret::ENCRYPTS {
+        return;
+    }
+    const CHALLENGE: [u8; 32] = [1; 32];
+    let (dir, wrong) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let (own, other) = (Folder::of(dir.path(), ALEX).unwrap(), Folder::of(wrong.path(), ALEX).unwrap());
+    let active = |f: &Folder, data: &lumora_e2ee::IdentityData| {
+        assert_eq!(pc::look(f, Some(data), false).unwrap().standing, pc::Standing::Active);
+    };
+    let right = shows(&pc::prepare_identity(&own, None, "PC 1", &CHALLENGE, false).unwrap().0);
+    active(&own, &right);
+    let seed = own.identity().unwrap().unwrap();
+    let old = DeviceList::parse(&right.list).unwrap();
+    let data = shows(&pc::prepare_identity(&other, Some(&old), "X", &CHALLENGE, false).unwrap().0);
+    active(&other, &data);
+    let j = pc::prepare_join(&own, &data, "PC 1", &CHALLENGE).unwrap();
+    let key = |kind| j.proofs.iter().find(|p| p.kind == kind).unwrap().key;
+    let mut asks = PendingPc::new(&j.pc, &key(DeviceKind::Launcher), &key(DeviceKind::Game), j.request.nonce());
+    let both = shows(&pc::approve(&other, &mut asks, &j.request.code(), &[]).unwrap().unwrap());
+    active(&other, &both);
+    let gone = pc::present(&other).unwrap().0;
+    let alone = shows(&pc::shorter_list(&other, &gone).unwrap());
+
+    let (url, asked) = keys_server(alone).await;
+    let c = keys_client(&url, dir.path());
+    until("the question", || state(&c)["devices"]["joined"] == true).await;
+    super::devices::not_joined(&c).await.map_err(|e| e.error.key).unwrap();
+    let d = state(&c)["devices"].clone();
+    assert_eq!((&d["standing"], &d["joined"], &d["pcs"]), (&json!("removed"), &json!(false), &json!(1)));
+    assert!(own.identity().unwrap().unwrap() == seed);
+    let told = asked.lock().unwrap().iter().any(|m| m["op"] == "device.revoke" && m["pc"] == hex::encode(j.pc));
+    assert!(told, "the server hears of it, and its refusal changes nothing");
+    assert!(super::devices::not_joined(&c).await.is_err(), "only while that is the question");
+    c.close();
+}
+
+#[cfg(feature = "cipher")]
+#[tokio::test]
+async fn a_new_pc_is_named_until_the_player_knows_it() {
+    use crate::e2ee::{files::Folder, pc};
+    if !crate::secret::ENCRYPTS {
+        return;
+    }
+    const CHALLENGE: [u8; 32] = [1; 32];
+    let (dir, theirs) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let (own, thief) = (Folder::of(dir.path(), ALEX).unwrap(), Folder::of(theirs.path(), ALEX).unwrap());
+    let data = shows(&pc::prepare_identity(&own, None, "PC 1", &CHALLENGE, false).unwrap().0);
+    assert_eq!(pc::look(&own, Some(&data), false).unwrap().standing, pc::Standing::Active);
+    let key = lumora_e2ee::RecoveryKey::create().unwrap();
+    let (backup, _) = pc::seal(&own, &key, &CHALLENGE).unwrap();
+    let j = pc::prepare_join(&thief, &data, "PC 2", &CHALLENGE).unwrap();
+    pc::restore(&thief, &key, &backup, &data).unwrap();
+    let both = shows(&pc::admit_itself(&thief, &data).unwrap().unwrap());
+
+    let (url, _) = keys_server(both).await;
+    let c = keys_client(&url, dir.path());
+    until("the name", || state(&c)["devices"]["strangers"][0]["name"] == "Fremd").await;
+    let all = state(&c)["devices"]["strangers"].clone();
+    assert_eq!((all.as_array().unwrap().len(), &all[0]["pc"]), (1, &json!(hex::encode(j.pc))));
+    let devices: Vec<String> = serde_json::from_value(all[0]["devices"].clone()).unwrap();
+    assert_eq!(devices.len(), 2);
+    super::devices::recognize(&c, devices).await.map_err(|e| e.error.key).unwrap();
+    assert_eq!(state(&c)["devices"]["strangers"], json!([]));
+    c.close();
+}
+
+#[cfg(feature = "cipher")]
+#[tokio::test]
+async fn an_old_identity_only_goes_with_the_recovery_key_when_the_page_said_so() {
+    use crate::e2ee::{files::Folder, pc};
+    use zeroize::Zeroizing;
+    if !crate::secret::ENCRYPTS {
+        return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let own = Folder::of(dir.path(), ALEX).unwrap();
+    let make = |replace| shows(&pc::prepare_identity(&own, None, "PC 1", &[1; 32], replace).unwrap().0);
+    // the server hid the first one, and the player set up another
+    assert_eq!(pc::look(&own, Some(&make(false)), false).unwrap().standing, pc::Standing::Active);
+    let data = make(true);
+    assert_eq!(pc::look(&own, Some(&data), false).unwrap().standing, pc::Standing::Active);
+    assert!(own.has_old());
+
+    let (url, _) = keys_server(data).await;
+    let c = keys_client(&url, dir.path());
+    until("active", || state(&c)["devices"]["signedIn"] == true).await;
+    for old in [false, true] {
+        let new = super::devices::new_recovery(&c).map_err(|e| e.error.key).unwrap();
+        let new = serde_json::to_value(new).unwrap();
+        let group = |n: &Value| Zeroizing::new(new["groups"][n.as_u64().unwrap() as usize].as_str().unwrap().to_string());
+        let typed = new["asked"].as_array().unwrap().iter().map(group).collect();
+        super::devices::confirm_recovery(&c, typed, old).await.map_err(|e| e.error.key).unwrap();
+        assert_eq!((own.has_old(), &state(&c)["devices"]["old"]), (!old, &json!(!old)));
+    }
+    c.close();
+}
+
 /// Whoever withdraws a new identity must not get it later, just because the server shows it.
 #[cfg(feature = "cipher")]
 #[tokio::test]

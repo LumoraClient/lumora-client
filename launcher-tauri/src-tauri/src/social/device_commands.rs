@@ -89,7 +89,7 @@ pub async fn social_devices_restore(
     devices::restore(&state.social.of(&me)?, &name, key, &dropped).await
 }
 
-/// This PC was blocked or removed, and it was not the player.
+/// This PC has the identity the server shows, but was blocked, removed, damaged, or had replaced it.
 #[tauri::command]
 pub async fn social_devices_reclaim(state: State<'_, AppState>, me: String, name: String, dropped: Vec<String>) -> Result<()> {
     devices::reclaim(&state.social.of(&me)?, &name, &dropped).await
@@ -99,6 +99,18 @@ pub async fn social_devices_reclaim(state: State<'_, AppState>, me: String, name
 #[tauri::command]
 pub async fn social_devices_joined(state: State<'_, AppState>, me: String) -> Result<()> {
     devices::confirm_joined(&state.social.of(&me)?).await
+}
+
+/// He did not: this PC stops being a device and keeps its keys.
+#[tauri::command]
+pub async fn social_devices_not_joined(state: State<'_, AppState>, me: String) -> Result<()> {
+    devices::not_joined(&state.social.of(&me)?).await
+}
+
+/// The player knows the PCs with these devices.
+#[tauri::command]
+pub async fn social_devices_recognize(state: State<'_, AppState>, me: String, devices: Vec<String>) -> Result<()> {
+    devices::recognize(&state.social.of(&me)?, devices).await
 }
 
 /// Back to an identity from before that is kept on this PC.
@@ -186,10 +198,11 @@ pub fn social_recovery_drop(state: State<'_, AppState>, me: String) {
     }
 }
 
+/// `old`: the player was told that the identities from before go with it.
 #[tauri::command]
-pub async fn social_recovery_confirm(state: State<'_, AppState>, me: String, groups: Vec<String>) -> Result<()> {
+pub async fn social_recovery_confirm(state: State<'_, AppState>, me: String, groups: Vec<String>, old: bool) -> Result<()> {
     let groups = groups.into_iter().map(Zeroizing::new).collect();
-    devices::confirm_recovery(&*state.social.of(&me)?, groups).await
+    devices::confirm_recovery(&*state.social.of(&me)?, groups, old).await
 }
 
 fn player(uuid: &str) -> Result<String> {

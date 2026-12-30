@@ -7,7 +7,8 @@
   import { social } from "../../lib/social.svelte";
   import Icon from "../Icon.svelte";
 
-  let { replaces, onclose }: { replaces: boolean; onclose: (saved: boolean) => void } = $props();
+  /** `old`: identities from before are here, and confirming deletes them. */
+  let { replaces, old, onclose }: { replaces: boolean; old: boolean; onclose: (saved: boolean) => void } = $props();
 
   const api = devices(social.me);
   let groups = $state.raw<string[]>([]);
@@ -55,7 +56,7 @@
   function confirm(e: SubmitEvent) {
     e.preventDefault();
     run(async () => {
-      await api.confirmRecovery(typed);
+      await api.confirmRecovery(typed, old);
       onclose(true);
     });
   }
@@ -79,6 +80,7 @@
         </label>
       {/each}
     </div>
+    {#if old}<p class="warned">{t("devices.recovery.old")}</p>{/if}
     <div class="error" role="alert">{error}</div>
     <div class="buttons">
       <button type="submit" class="primary" disabled={busy || typed.some((x) => !x.trim())}>{t("devices.recovery.confirm")}</button>
@@ -124,6 +126,9 @@
 {/if}
 
 <style>
+  .warned {
+    color: var(--warn);
+  }
   h3 {
     margin: 0 0 10px;
     font-size: 15px;

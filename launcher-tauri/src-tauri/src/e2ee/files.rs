@@ -6,8 +6,9 @@
 //! `apply/` and then moves file by file; after a crash [`Folder::recover`] finishes it, whichever step was the last.
 //!
 //! No private key of an identity disappears because of something the server says: one that loses its place stays sealed as
-//! `identity.old`, until the player deletes it or has written down the recovery key of its successor.
+//! `identity.old`, until the player deletes it.
 
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -36,6 +37,7 @@ const PLAN: &str = "plan.json";
 const REMOVED: &str = "removed";
 /// Let in with a code, and the player has not said yet that he typed it.
 const JOINED: &str = "joined";
+const FAMILIAR: &str = "familiar.json";
 /// In this order they take their place: a game may still hold its database, then nothing has changed yet. The keys come
 /// last.
 const PARTS: [&str; 5] = [GAME_DB, LAUNCHER_DB, TRUST_DB, IDENTITY, KEYS];
@@ -83,6 +85,18 @@ pub struct Plan {
     /// The public key, in hex.
     pub identity: String,
     pub name: String,
+}
+
+/// The devices of the own signed lists that the player knows of, in hex. Nothing secret.
+#[derive(Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Familiar {
+    /// By the public key of the identity.
+    pub seen: BTreeMap<String, BTreeSet<String>>,
+    /// Let in by this PC and not in a list so far.
+    pub expected: BTreeSet<String>,
+    /// The file could not be read: then nobody counts as known just because he is there.
+    pub lost: bool,
 }
 
 #[derive(Clone)]
@@ -146,6 +160,19 @@ impl Folder {
 
     pub fn set_joined(&self, joined: bool) -> io::Result<()> {
         if joined { write_atomically(&self.file(JOINED), b"") } else { gone(fs::remove_file(self.file(JOINED))) }
+    }
+
+    pub fn familiar(&self) -> Familiar {
+        let lost = Familiar { lost: true, ..Default::default() };
+        match fs::read(self.file(FAMILIAR)) {
+            Ok(raw) => serde_json::from_slice(&raw).unwrap_or(lost),
+            Err(e) if e.kind() == io::ErrorKind::NotFound => Familiar::default(),
+            Err(_) => lost,
+        }
+    }
+
+    pub fn save_familiar(&self, f: &Familiar) -> io::Result<()> {
+        write_atomically(&self.file(FAMILIAR), &serde_json::to_vec(f)?)
     }
 
     /// A new, empty `next/`. An identity in the old one stays as an old one.
@@ -215,9 +242,14 @@ impl Folder {
         self.numbered(OLD).is_ok_and(|all| !all.is_empty())
     }
 
-    /// Only when the player wants it, or has the recovery key of the present identity.
+    /// Only when the player was told and wants it.
     pub fn forget_old(&self) -> io::Result<()> {
         self.numbered(OLD)?.iter().try_for_each(|f| gone(fs::remove_file(f)))?;
+        self.forget_unreadable()
+    }
+
+    /// No identity is among them.
+    pub fn forget_unreadable(&self) -> io::Result<()> {
         self.numbered(UNREADABLE)?.iter().try_for_each(|d| gone(fs::remove_dir_all(d)))
     }
 
@@ -348,6 +380,7 @@ impl Folder {
     pub fn leave(&self) -> io::Result<()> {
         self.removed()?;
         self.set_joined(false)?;
+        gone(fs::remove_file(self.file(FAMILIAR)))?;
         gone(fs::remove_file(self.file(IDENTITY)))?;
         self.forget_old()
     }

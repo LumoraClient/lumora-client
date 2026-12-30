@@ -51,6 +51,12 @@ export interface DevicesView {
   old: boolean;
   /** Let in with a code: the player has not said yet that he typed it. */
   joined: boolean;
+  /** "rollback": the server shows an identity that was replaced here, not only an older list. */
+  replaced: boolean;
+  /** "back": the other identity in between was the new one made on this PC. */
+  ownNew: boolean;
+  /** PCs that neither this one nor its player let in. */
+  strangers: Stranger[];
   pcs: number;
   /** Counts up when something about the keys changed. */
   revision: number;
@@ -64,6 +70,13 @@ export interface Pc {
   since: number;
   /** The beginning of the day, 0 = unknown. */
   lastActive: number;
+}
+
+export interface Stranger {
+  pc: string;
+  name: string;
+  /** Those the player answers for. */
+  devices: string[];
 }
 
 export interface Session {
@@ -106,10 +119,14 @@ export const devices = (me: string) => ({
   cancelJoin: () => invoke<void>("social_devices_join_cancel", { me }),
   /** `dropped`: the blocked PCs the player was shown, here and below. */
   restore: (name: string, key: string, dropped: string[]) => invoke<void>("social_devices_restore", { me, name, key, dropped }),
-  /** A blocked or removed PC with the identity comes back. */
+  /** A PC that still has the identity the server shows comes back with new device keys. */
   reclaim: (name: string, dropped: string[]) => invoke<void>("social_devices_reclaim", { me, name, dropped }),
   /** The player typed the code of this PC himself. */
   confirmJoined: () => invoke<void>("social_devices_joined", { me }),
+  /** He did not: this PC stops being a device and keeps its keys. */
+  notJoined: () => invoke<void>("social_devices_not_joined", { me }),
+  /** The player knows the PCs with these devices. */
+  recognize: (devices: string[]) => invoke<void>("social_devices_recognize", { me, devices }),
   giveUp: () => invoke<void>("social_devices_give_up", { me }),
   /** The blocked PCs that approving a new one removes for good, or (`itself`) letting this one in. */
   dropped: (itself: boolean) => invoke<Pc[]>("social_devices_dropped", { me, itself }),
@@ -129,7 +146,8 @@ export const devices = (me: string) => ({
   copyRecovery: () => invoke<void>("social_recovery_copy", { me }),
   printRecovery: () => invoke<void>("social_recovery_print"),
   dropRecovery: () => invoke<void>("social_recovery_drop", { me }),
-  confirmRecovery: (groups: string[]) => invoke<void>("social_recovery_confirm", { me, groups }),
+  /** `old`: the player was told that the identities from before go with it. */
+  confirmRecovery: (groups: string[], old: boolean) => invoke<void>("social_recovery_confirm", { me, groups, old }),
   safety: (uuid: string) => invoke<Safety>("social_safety", { me, uuid }),
   decide: (uuid: string, number: string, decision: Decision) =>
     invoke<Safety>("social_safety_decide", { me, uuid, number, decision }),

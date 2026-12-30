@@ -9,7 +9,9 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
 use base64::{engine::general_purpose::STANDARD as B64, Engine};
-use lumora_e2ee::{ApprovalRequest, DeviceId, DeviceKind, DeviceList, Error, IdentityData, PcId, PendingPc, PublicKey, RecoveryKey, Verdict};
+use lumora_e2ee::{
+    ApprovalRequest, Contact, DeviceId, DeviceKind, DeviceList, Error, IdentityData, PcId, PendingPc, PublicKey, RecoveryKey, Verdict,
+};
 use serde::Serialize;
 use serde_json::{json, Value};
 use zeroize::Zeroizing;
@@ -31,6 +33,8 @@ const PART: usize = 40_000;
 const GAME_WAIT: Duration = Duration::from_secs(20);
 /// The server can ask for new packages as often as it likes; each one costs time and space on the disk.
 const REFILL_GAP: Duration = Duration::from_secs(60);
+/// Between two questions about friends, like in the game.
+const FRIENDS_GAP: Duration = Duration::from_millis(300);
 /// How often refusing a new identity is repeated when the server is too busy with this account.
 const REPEATS: usize = 5;
 
@@ -105,8 +109,9 @@ struct State {
     /// The server has no new identity waiting any more, maybe one from this PC is left on the disk.
     untidy: bool,
     refill: Refill,
-    /// Friends the player was warned about, with the text: once is enough.
-    warned: HashSet<(String, String)>,
+    warned: Warned,
+    /// PCs in the own list that neither this PC nor its player let in.
+    strangers: Vec<Stranger>,
     /// Counts up when something about the keys changed: the page then asks again.
     revision: u64,
 }
@@ -134,6 +139,43 @@ impl Refill {
         self.last = Some(Instant::now());
         std::mem::take(&mut self.missing)
     }
+}
+
+/// Friends the player was warned about, with the text and the identity the server showed: once is enough for each.
+#[derive(Default)]
+struct Warned(HashSet<(String, &'static str, Option<PublicKey>)>);
+
+impl Warned {
+    /// The text, if there is something new to say. `before`: what was known until now.
+    fn news(
+        &mut self,
+        uuid: &str,
+        before: &Contact,
+        shown: Option<PublicKey>,
+        verdict: lumora_e2ee::Result<Option<Verdict>>,
+    ) -> Option<&'static str> {
+        let known = before.unaccepted && shown == Some(before.identity);
+        warning(known, verdict).filter(|key| self.0.insert((uuid.to_string(), *key, shown)))
+    }
+}
+
+/// A PC the player is asked about. `devices`: exactly those he answers for.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct Stranger {
+    pc: String,
+    name: String,
+    devices: Vec<String>,
+}
+
+fn strangers(look: &Look, before: &[Stranger]) -> Vec<Stranger> {
+    let Some(list) = &look.list else { return Vec::new() };
+    let of = |pc: PcId| {
+        let new = list.devices.iter().filter(|d| d.pc == pc && look.strangers.contains(&d.id));
+        let (devices, pc) = (new.map(|d| hex::encode(d.id)).collect::<Vec<_>>(), hex::encode(pc));
+        let name = before.iter().find(|s| s.pc == pc).map(|s| s.name.clone()).unwrap_or_default();
+        Stranger { pc, name, devices }
+    };
+    pcs(list).into_iter().map(of).filter(|s| !s.devices.is_empty()).collect()
 }
 
 /// A new recovery key while the player writes it down. It is only used once he has shown that he has it.
@@ -181,6 +223,11 @@ pub struct View {
     old: bool,
     /// Let in with a code: the player has not said yet that he typed it.
     joined: bool,
+    /// Rollback: the server shows an identity that was replaced here, not only an older list.
+    replaced: bool,
+    /// Back: the other identity in between was the new one made on this PC.
+    own_new: bool,
+    strangers: Vec<Stranger>,
     /// PCs in the signed list.
     pcs: usize,
     revision: u64,
@@ -447,6 +494,9 @@ impl Devices {
             old_key: look.is_some_and(|l| l.old_key),
             old: look.is_some_and(|l| l.old),
             joined: look.is_some_and(|l| l.joined),
+            replaced: look.is_some_and(|l| l.replaced),
+            own_new: look.is_some_and(|l| l.own_new),
+            strangers: if standing == "active" { s.strangers.clone() } else { Vec::new() },
             pcs: look.and_then(|l| l.list.as_ref()).map_or(0, |l| pcs(l).len()),
             revision: s.revision,
         }
@@ -594,6 +644,7 @@ async fn compare(client: &Arc<Client>) -> Result<()> {
         if s.conn != conn {
             return Ok(()); // the next connection compares again
         }
+        s.strangers = strangers(&look, &s.strangers);
         s.look = Some(look);
         s.error = None;
         s.revision += 1;
@@ -605,9 +656,24 @@ async fn compare(client: &Arc<Client>) -> Result<()> {
         wait_for_game(client);
     }
     if standing == Standing::Active {
-        sign_in(client, conn, &server).await?;
+        let signed_in = sign_in(client, conn, &server).await;
+        name_strangers(client).await;
+        signed_in?;
     }
     Ok(())
+}
+
+/// Without an answer they are shown without their names.
+async fn name_strangers(client: &Client) {
+    if !client.devices.state().strangers.iter().any(|s| s.name.is_empty()) {
+        return;
+    }
+    let Ok(all) = all(client).await else { return };
+    for s in &mut client.devices.state().strangers {
+        if let Some(p) = all.iter().find(|p| p.pc == s.pc) {
+            s.name.clone_from(&p.name);
+        }
+    }
 }
 
 fn wait_for_game(client: &Arc<Client>) {
@@ -715,21 +781,24 @@ async fn compare_friend(client: &Arc<Client>, uuid: &str, data: IdentityData) {
     if d.state().look.as_ref().is_none_or(|l| l.standing != Standing::Active) {
         return;
     }
+    let shown = DeviceList::parse(&data.list).ok().map(|l| l.identity);
     let compared = d.work(move |p| {
         let Some(before) = pc::player(&p.folder, &account, None)?.contact else { return Ok(None) };
-        Ok(warning(before.unaccepted, pc::player(&p.folder, &account, Some(&data)).map(|now| now.verdict)))
+        Ok(Some((before, pc::player(&p.folder, &account, Some(&data)).map(|now| now.verdict))))
     });
-    let Ok(Some(key)) = compared.await else { return };
-    if d.state().warned.insert((uuid.to_string(), key.to_string())) {
+    let Ok(Some((before, verdict))) = compared.await else { return };
+    let news = d.state().warned.news(uuid, &before, shown, verdict);
+    if let Some(key) = news {
         let args = vec![client.friend_name(uuid).unwrap_or_else(|| uuid[..8].to_string())];
         client.fire(Event::Notice { notice: UiError { key: key.into(), args } });
     }
 }
 
-/// The text about what the server shows for a friend who is known here.
-fn warning(unaccepted: bool, verdict: lumora_e2ee::Result<Option<Verdict>>) -> Option<&'static str> {
+/// The text about what the server shows for a friend who is known here. `open`: this identity already waits for the
+/// decision of the player.
+fn warning(open: bool, verdict: lumora_e2ee::Result<Option<Verdict>>) -> Option<&'static str> {
     match verdict {
-        Ok(Some(Verdict::Changed { .. })) if unaccepted => None, // he knows
+        Ok(Some(Verdict::Changed { .. })) if open => None, // he knows
         Ok(Some(Verdict::Changed { was_verified: true })) => Some("devices.friend.changed_verified"),
         Ok(Some(Verdict::Changed { .. })) => Some("devices.friend.changed"),
         Ok(Some(Verdict::Rollback)) => Some("devices.friend.rollback"),
@@ -752,6 +821,8 @@ fn check_friends(client: &Arc<Client>, conn: u64) {
             if d.state().conn != conn {
                 return;
             }
+            // the server ends a connection that sends too much at once
+            tokio::time::sleep(FRIENDS_GAP).await;
             let answer = client.call(json!({"op": "identity.get", "uuid": uuid})).await;
             if let Some(data) = answer.ok().and_then(|o| identity_data(o.get("identity"))) {
                 compare_friend(&client, &uuid, data).await;
@@ -933,11 +1004,15 @@ fn all_seen(mut gone: impl Iterator<Item = PcId>, seen: &[String]) -> Result<()>
     if gone.any(|p| !seen.contains(&hex::encode(p))) { Err(plain("devices.error.approve_changed")) } else { Ok(()) }
 }
 
-/// "That was not me": a PC that was blocked or removed and still has the identity refuses the new one that waits, and comes
-/// back with new keys, since the old ones are gone for good.
+/// A PC that still has the identity the server shows comes back with new keys and refuses a new identity that waits: it was
+/// blocked or removed ("that was not me"), its other files cannot be read, or that identity was replaced here and the
+/// player wants it back. An older list of it is refused all the same.
 pub async fn reclaim(client: &Arc<Client>, raw: &str, seen: &[String]) -> Result<()> {
     let name = name(raw)?;
     let _turn = client.devices.turn.lock().await;
+    if !client.devices.state().look.as_ref().is_some_and(|l| l.own_key) {
+        return Err(Error::NotTrusted.into());
+    }
     let done = come_back(client, &name, seen).await;
     settled(client, done).await
 }
@@ -985,6 +1060,32 @@ pub async fn forget_old(client: &Arc<Client>) -> Result<()> {
 pub async fn confirm_joined(client: &Arc<Client>) -> Result<()> {
     let _turn = client.devices.turn.lock().await;
     client.devices.work(|p| pc::confirm_joined(&p.folder)).await?;
+    reconcile(client).await;
+    Ok(())
+}
+
+/// The player did not type the code of this PC. It stops being a device here at once and keeps every key; that the server
+/// hears of it is only a courtesy, for it may be the one that let this PC in.
+pub async fn not_joined(client: &Arc<Client>) -> Result<()> {
+    let d = &client.devices;
+    let _turn = d.turn.lock().await;
+    let own = d.state().look.as_ref().filter(|l| l.joined).map(|l| l.pc).ok_or(Error::Invalid)?;
+    d.work(|p| pc::not_joined(&p.folder)).await?;
+    d.state().signed_in = false;
+    if let Some(own) = own {
+        if let Err(e) = client.call(json!({"op": "device.revoke", "pc": hex::encode(own)})).await {
+            log::warn!("Lumora Social: devices: {}", e.error.key);
+        }
+    }
+    let _ = refresh(client).await;
+    reconcile(client).await;
+    Ok(())
+}
+
+/// "That was me" about PCs that came into the list without this one. `devices`: those the player was shown.
+pub async fn recognize(client: &Arc<Client>, devices: Vec<String>) -> Result<()> {
+    let _turn = client.devices.turn.lock().await;
+    client.devices.work(move |p| pc::recognize(&p.folder, &devices)).await?;
     reconcile(client).await;
     Ok(())
 }
@@ -1245,8 +1346,9 @@ pub fn drop_recovery(client: &Client) {
     *client.devices.fresh() = None;
 }
 
-/// `typed`: the groups that were asked for. Only now the backup on the server is replaced.
-pub async fn confirm_recovery(client: &Client, typed: Vec<Zeroizing<String>>) -> Result<()> {
+/// `typed`: the groups that were asked for. Only now the backup on the server is replaced. `old`: the page said that the
+/// identities from before are deleted with it; otherwise they stay.
+pub async fn confirm_recovery(client: &Client, typed: Vec<Zeroizing<String>>, old: bool) -> Result<()> {
     let d = &client.devices;
     let _turn = d.turn.lock().await;
     let (_, server) = d.server()?;
@@ -1270,10 +1372,10 @@ pub async fn confirm_recovery(client: &Client, typed: Vec<Zeroizing<String>>) ->
         return sent;
     }
     d.learned(|s| s.recovery = true);
-    // the present identity is safe now: nobody needs the ones before any more
-    if let Err(e) = d.work(|p| pc::forget_old(&p.folder)).await {
+    // the present identity is safe now: nobody needs what was before any more
+    if let Err(e) = d.work(move |p| if old { pc::forget_old(&p.folder) } else { pc::forget_unreadable(&p.folder) }).await {
         log::warn!("Lumora Social: devices: {}", e.error.key);
-    } else if let Some(look) = &mut d.state().look {
+    } else if let Some(look) = d.state().look.as_mut().filter(|_| old) {
         (look.old, look.old_key) = (false, false);
     }
     client.fire(Event::State);
@@ -1433,17 +1535,27 @@ mod tests {
         }
     }
 
+    fn friend(identity: PublicKey, unaccepted: bool) -> Contact {
+        Contact { identity, generation: 1, number: 1, verified: !unaccepted, unaccepted, was_verified: unaccepted, since: 5 }
+    }
+
+    #[test]
+    fn a_second_change_of_a_friend_is_told_too() {
+        let mut warned = Warned::default();
+        let changed = || Ok(Some(Verdict::Changed { was_verified: false }));
+        let mut news = |before: &Contact, shown: u8| warned.news("steve", before, Some([shown; 32]), changed());
+        assert_eq!(news(&friend([1; 32], false), 2), Some("devices.friend.changed"));
+        assert_eq!(news(&friend([2; 32], true), 2), None, "he knows");
+        assert_eq!(news(&friend([1; 32], false), 2), None, "told already");
+        // he accepted that one, and the same day another one comes
+        assert_eq!(news(&friend([2; 32], false), 3), Some("devices.friend.changed"));
+        // and one more while he has not decided yet
+        assert_eq!(news(&friend([3; 32], true), 4), Some("devices.friend.changed"));
+    }
+
     #[test]
     fn a_friend_whose_keys_are_hidden_is_not_shown_as_compared() {
-        let contact = lumora_e2ee::Contact {
-            identity: [1; 32],
-            generation: 1,
-            number: 1,
-            verified: true,
-            unaccepted: false,
-            was_verified: false,
-            since: 5,
-        };
+        let contact = friend([1; 32], false);
         let of = |verdict, shown| known(pc::Known { contact: Some(contact.clone()), verdict, number: None }, shown).state;
         assert_eq!((of(None, false), of(Some(Verdict::Same), true), of(Some(Verdict::Rollback), true)), ("hidden", "same", "rollback"));
         assert_eq!(known(pc::Known { contact: None, verdict: None, number: None }, false).state, "none");

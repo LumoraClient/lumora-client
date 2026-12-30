@@ -815,6 +815,8 @@ pub fn run() {
             social::device_commands::social_identity_old_use,
             social::device_commands::social_identity_old_forget,
             social::device_commands::social_devices_joined,
+            social::device_commands::social_devices_not_joined,
+            social::device_commands::social_devices_recognize,
             social::device_commands::social_recovery_new,
             social::device_commands::social_recovery_copy,
             social::device_commands::social_recovery_print,

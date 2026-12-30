@@ -86,6 +86,7 @@
     if (d.standing === "invalid") return t("devices.notice.invalid");
     if (d.error || d.standing === "unreadable") return t("devices.notice.unreadable");
     if (d.joined) return t("devices.notice.joined");
+    if (d.strangers.length) return t("devices.stranger", d.strangers.map((s) => s.name || t("devices.unnamed")).join(", "));
     if (d.standing === "changed") return t("devices.notice.changed");
     if (d.standing === "back") return t("devices.notice.back");
     if (d.pending && d.pending.expires > social.now) return t("devices.notice.pending");
