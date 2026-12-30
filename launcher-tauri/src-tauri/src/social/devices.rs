@@ -1086,7 +1086,8 @@ mod tests {
         assert!(!d.offered() && !d.welcome(Some(&json!({"challenge": B64.encode([1u8; 32])}))));
         assert!(!d.told("device.changed", &json!({"identity": null})));
         let v = serde_json::to_value(d.view()).unwrap();
-        assert_eq!((&v["available"], &v["standing"], &v["code"], &v["manages"]), (&json!(false), &json!("unknown"), &Value::Null, &json!(false)));
+        let expected = (&json!(false), &json!("unknown"), &Value::Null, &json!(false));
+        assert_eq!((&v["available"], &v["standing"], &v["code"], &v["manages"]), expected);
     }
 
     #[test]
@@ -1100,7 +1101,8 @@ mod tests {
     #[test]
     fn sessions_name_the_pc_only_when_it_is_known() {
         use crate::social::device_commands::sessions;
-        let data = r#"{"sessions":[{"id":"a","kind":"launcher","since":5,"device":"00"},{"id":"b","kind":"game","since":6,"device":null},{"id":""}]}"#;
+        let data = r#"{"sessions":[{"id":"a","kind":"launcher","since":5,"device":"00"},
+            {"id":"b","kind":"game","since":6,"device":null},{"id":""}]}"#;
         let all = serde_json::to_value(sessions(Some(data), Some("b"), &Devices::new(None)).unwrap()).unwrap();
         assert_eq!(all, json!([
             {"id": "a", "kind": "launcher", "since": 5, "pc": null, "own": false},
