@@ -3,6 +3,7 @@ package dev.lumora.social.server;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import dev.lumora.social.Js;
+import dev.lumora.social.Rules;
 import dev.lumora.social.model.Profile;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -21,11 +22,18 @@ import java.util.Base64;
 import java.util.Comparator;
 import java.util.HexFormat;
 import java.util.List;
+import java.util.Set;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.function.Function;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /** Keys and devices when things happen at the same time or the store fails, and what the REST service does with them. */
@@ -299,6 +307,157 @@ class DeviceServiceTest extends ServerFixture {
         assertEquals(1, listOf(later, MAX).generation());
     }
 
+    /** Signs in with what this makes of the challenge, null for nothing; the welcome, or null if there was no place. */
+    private JsonObject signIn(Function<byte[], String> proof, List<WireClient> open) throws IOException {
+        WireClient w = WireClient.open(server.port(), o -> {
+        });
+        open.add(w);
+        w.send(Js.op("hello").put("v", Rules.PROTOCOL).put("profile", MAX.json()).put("client", "launcher")
+                .put("caps", Js.array(CAPS, Js::prim)).toString());
+        JsonObject challenge = w.expect("challenge");
+        String sig = proof.apply(Base64.getDecoder().decode(Js.str(challenge, "e2ee", "")));
+        w.send((sig == null ? Js.op("login") : Js.op("login").put("e2eeSig", sig)).toString());
+        JsonObject r = w.nextOfLogin();
+        if (Js.str(r, "op", "").equals("welcome")) {
+            assertEquals(Js.str(challenge, "e2ee", ""), Js.str(Js.obj(r, "e2ee"), "challenge", ""));
+            return r;
+        }
+        assertEquals("account.too_many_connections", Js.str(r, "code", ""));
+        assertFalse(Js.bool(r, "retry", true));
+        return null;
+    }
+
+    private static String login(Key identity, Profile p, byte[] challenge) {
+        return identity.sign("Login", new KeyFormat.Bytes().id(p.uuid).add(identity.pub).add(challenge).get());
+    }
+
+    /** Whoever stole the session can take all places, but not keep out who has the identity. */
+    @Test
+    void theIdentityGetsAPlace() throws Exception {
+        Key identity = new Key();
+        Pc first = new Pc();
+        TestPlayer a = on(MAX);
+        ok(a, first("identity.create", a, identity, 1, first));
+        TestPlayer friend = on(TOBY);
+        TestPlayer.befriend(a, friend);
+        a.close();
+        SocialServerTest.await(() -> Js.list(api.sessions(MAX.uuid), "sessions", x -> x).isEmpty(), "the end");
+        TestLimits.set(api, "connections.max", 3);
+        TestPlayer device = on(MAX);
+        ok(device, first.hello(device));
+        TestPlayer one = on(MAX);
+        TestPlayer two = on(MAX);
+        List<WireClient> open = new ArrayList<>();
+        try {
+            byte[] other = random(32);
+            for (Function<byte[], String> wrong : List.<Function<byte[], String>>of(c -> null, c -> "", c -> "AAAA",
+                    c -> login(new Key(), MAX, c), c -> login(identity, TOBY, c), c -> login(identity, MAX, other),
+                    c -> login(first.launcher, MAX, c), c -> identity.sign("ResetCancel",
+                            new KeyFormat.Bytes().id(MAX.uuid).add(identity.pub).add(c).get()))) {
+                assertNull(signIn(wrong, open));
+            }
+            friend.told.clear();
+            assertNotNull(signIn(c -> login(identity, MAX, c), open));
+            gone(one, "account.too_many_connections", false);
+            two.ok("{'op':'device.all'}");
+            assertNotNull(signIn(c -> login(identity, MAX, c), open));
+            gone(two, "account.too_many_connections", false);
+            assertNull(signIn(c -> login(identity, MAX, c), open), "all of them proved something");
+            device.ok("{'op':'device.all'}");
+            assertEquals(3, Js.list(api.sessions(MAX.uuid), "sessions", x -> x).size());
+            friend.ok("{'op':'device.all'}");
+            assertTrue(friend.all("presence").stream().noneMatch(o -> o.toString().contains("OFFLINE")), "never away");
+        } finally {
+            open.forEach(WireClient::close);
+        }
+    }
+
+    /** A proof for an identity that does not count any more is none. */
+    @Test
+    void theOldIdentityKeepsNoPlace() throws Exception {
+        DeviceService.activeMs = 0;
+        Key old = new Key();
+        Key next = new Key();
+        TestPlayer a = on(MAX);
+        ok(a, first("identity.create", a, old, 1, new Pc()));
+        TestLimits.set(api, "connections.max", 2);
+        List<WireClient> open = new ArrayList<>();
+        try {
+            assertNotNull(signIn(c -> login(old, MAX, c), open));
+            Pc pc = new Pc();
+            ok(a, first("identity.reset", a, next, 2, pc));
+            ok(a, pc.hello(a));
+            assertNull(signIn(c -> login(old, MAX, c), open));
+            assertNotNull(signIn(c -> login(next, MAX, c), open));
+            a.ok("{'op':'device.all'}");
+            open.get(0).awaitClosed();
+        } finally {
+            open.forEach(WireClient::close);
+        }
+    }
+
+    /** Clients that know nothing of keys see no difference, and what they send does not count. */
+    @Test
+    void anOldClientGetsTheOldChallenge() throws Exception {
+        Key identity = new Key();
+        TestPlayer a = on(MAX);
+        ok(a, first("identity.create", a, identity, 1, new Pc()));
+        TestLimits.set(api, "connections.max", 2);
+        try (TestPlayer b = TestPlayer.login(server.port(), MAX, "game", List.of());
+             WireClient w = WireClient.open(server.port(), o -> {
+             })) {
+            w.send(Js.op("hello").put("v", Rules.PROTOCOL).put("profile", MAX.json()).put("client", "game").toString());
+            assertEquals(Set.of("op", "serverId", "dev"), w.expect("challenge").keySet());
+            w.send(Js.op("login").put("e2eeSig", login(identity, MAX, random(32))).toString());
+            assertEquals("account.too_many_connections", Js.str(w.expect("rejected"), "code", ""));
+            assertFalse(b.welcome.has("e2ee"));
+        }
+    }
+
+    /** Without a proof there is no place in the lane, so nobody can fill it with that. */
+    @Test
+    void aRefusalWithoutProofDoesNotWait() throws Exception {
+        Key identity = new Key();
+        Pc first = new Pc();
+        TestPlayer a = on(MAX);
+        TestPlayer thief = on(MAX);
+        ok(a, first("identity.create", a, identity, 1, first));
+        assertTrue(Js.num(ok(thief, first("identity.reset", thief, new Key(), 2, new Pc())), "due", 0) > 0);
+        CountDownLatch hold = new CountDownLatch(1);
+        store.hold = hold;
+        try {
+            CompletableFuture<JsonObject> slow = thief.wire.request(Js.op("device.rename").put("pc", first.id).put("name", "Other").json());
+            for (int i = 0; i < 40; i++) {
+                assertEquals("device.not_signed_in", thief.code("{'op':'identity.reset.cancel'}"));
+            }
+            CompletableFuture<JsonObject> refused = a.wire.request(cancel(a, identity, challenge(a)));
+            store.hold = null;
+            hold.countDown();
+            assertEquals("ok", Js.str(slow.get(20, TimeUnit.SECONDS), "op", ""));
+            assertEquals("ok", Js.str(refused.get(20, TimeUnit.SECONDS), "op", ""));
+            thief.await("identity.reset", o -> !o.has("due"));
+        } finally {
+            store.hold = null;
+            hold.countDown();
+        }
+    }
+
+    /** An own request that was replaced by one of somebody else can be told apart. */
+    @Test
+    void aRequestNamesItsIdentity() throws Exception {
+        TestPlayer a = on(MAX);
+        ok(a, first("identity.create", a, new Key(), 1, new Pc()));
+        for (Key k : List.of(new Key(), new Key())) {
+            long due = Js.num(ok(a, first("identity.reset", a, k, 2, new Pc())), "due", 0);
+            String key = KeyFormat.text(k.pub);
+            JsonObject told = a.await("identity.reset", o -> key.equals(Js.str(o, "identity", "")));
+            assertEquals(due, Js.num(told, "due", 0));
+            JsonObject reset = Js.obj(Js.obj(on(MAX).welcome, "e2ee"), "reset");
+            assertEquals(key, Js.str(reset, "identity", ""));
+            assertEquals(due, Js.num(reset, "due", 0));
+        }
+    }
+
     @Test
     void afterTheWaitTheOldIdentityRefusesNothing() throws Exception {
         DeviceService.resetMs = 1000;
@@ -370,6 +529,29 @@ class DeviceServiceTest extends ServerFixture {
         assertEquals(1, got.size());
         assertFalse(Js.bool(got.get(0), "lastResort", true), "the one package is still there");
         ok(a, next(identity, 2, first));
+    }
+
+    /** Also if the change itself leaves the identity alone: the account may have been deleted and made again. */
+    @Test
+    void aChangeOnlyCountsForTheIdentityItWasMadeFrom() throws Exception {
+        Key identity = new Key();
+        Pc first = new Pc();
+        TestPlayer a = on(MAX);
+        TestPlayer b = on(TOBY);
+        ok(a, first("identity.create", a, identity, 1, first));
+        ok(b, first("identity.create", b, new Key(), 1, new Pc()));
+        Keyring one = store.keyring(MAX.uuid);
+        Keyring other = store.keyring(TOBY.uuid); // the same generation and number, but another key
+        byte[] data = new byte[89];
+        data[0] = 1;
+        assertThrows(IOException.class, () -> store.saveKeyring(MAX.uuid, other, other.withRecovery(data)));
+        assertThrows(IOException.class, () -> store.saveKeyring(MAX.uuid, Keyring.NONE, Keyring.NONE.withRecovery(data)));
+        ok(a, next(identity, 2, first));
+        assertThrows(IOException.class, () -> store.saveKeyring(MAX.uuid, one, one.withRecovery(data)));
+        assertNull(store.keyring(MAX.uuid).recovery());
+        Keyring now = store.keyring(MAX.uuid);
+        store.saveKeyring(MAX.uuid, now, now.withRecovery(data));
+        assertArrayEquals(data, store.keyring(MAX.uuid).recovery());
     }
 
     private static JsonObject claimOf(Profile p) {

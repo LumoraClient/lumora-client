@@ -22,6 +22,7 @@ import java.sql.Statement;
 import java.sql.Types;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.EnumMap;
@@ -1582,6 +1583,13 @@ final class PgStore implements Persistence {
         transaction(c -> {
             Keyring.Identity old = before.identity();
             Keyring.Identity now = after.identity();
+            // always: an account that was deleted and came back must not get what was meant for the old one
+            List<Boolean> same = query(c, "SELECT generation, list_number, public_key FROM user_identities WHERE uuid = ? FOR UPDATE",
+                    rs -> old != null && rs.getLong(1) == old.list().generation() && rs.getLong(2) == old.list().number()
+                            && Arrays.equals(rs.getBytes(3), old.list().identity()), uuid);
+            if (old == null ? !same.isEmpty() : !same.equals(List.of(true))) {
+                throw new SQLException("The stored identity is another one");
+            }
             if (now != old) {
                 DeviceList l = now.list();
                 int rows = old == null
@@ -1589,8 +1597,8 @@ final class PgStore implements Persistence {
                                 + "VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT (uuid) DO NOTHING", l.identity(), l.generation(), now.since(),
                         l.number(), now.signed(), now.signature(), uuid)
                         : update(c, "UPDATE user_identities SET public_key = ?, generation = ?, since = ?, list_number = ?, list = ?, "
-                                + "list_signature = ? WHERE uuid = ? AND generation = ? AND list_number = ?", l.identity(), l.generation(),
-                        now.since(), l.number(), now.signed(), now.signature(), uuid, old.list().generation(), old.list().number());
+                                + "list_signature = ? WHERE uuid = ?", l.identity(), l.generation(), now.since(), l.number(),
+                        now.signed(), now.signature(), uuid);
                 if (rows != 1) {
                     throw new SQLException("The stored identity is another one");
                 }
