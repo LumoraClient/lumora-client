@@ -334,7 +334,7 @@ public final class DeviceKeys implements AutoCloseable {
                 if (other) {
                     show(uuid, c.trust); // the player has to look at the new number himself
                 }
-                done.completeExceptionally(client(other ? "keys_changed" : "keys_failed"));
+                done.completeExceptionally(other ? client("keys_changed") : client("keys_failed"));
             } catch (RuntimeException | LinkageError e) {
                 done.completeExceptionally(client("keys_failed"));
             }

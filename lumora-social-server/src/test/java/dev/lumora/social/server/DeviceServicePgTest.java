@@ -3,7 +3,6 @@ package dev.lumora.social.server;
 import dev.lumora.social.model.Profile;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
-import org.junit.jupiter.api.BeforeEach;
 
 import java.io.IOException;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -26,13 +25,11 @@ class DeviceServicePgTest extends DeviceServiceTest {
         }
     }
 
-    @BeforeEach
-    void freshDatabase() throws Exception {
-        url = postgres.create("lumora_devices_" + DATABASES.incrementAndGet());
-    }
-
     @Override
     Persistence open() throws Exception {
+        if (url == null) { // the server of a test starts before anything here could prepare one
+            url = postgres.create("lumora_devices_" + DATABASES.incrementAndGet());
+        }
         return new PgStore(url, TestPostgres.USER, null);
     }
 
