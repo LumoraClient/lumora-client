@@ -87,10 +87,14 @@ final class TestPc {
 
     /** The request for an identity with this computer alone; it counts here only once {@link #settle} says so. */
     JsonObject creation(TestPlayer on, String op, E2ee.Key identity, int generation) {
+        return creation(challenge(on), op, identity, generation);
+    }
+
+    JsonObject creation(byte[] challenge, String op, E2ee.Key identity, int generation) {
         long now = System.currentTimeMillis();
         JsonObject o = signed(op, new E2ee.DeviceList(account, generation, identity.pub, 1, now, List.of(devices(now))), identity);
         o.addProperty("name", name);
-        o.add("devices", proofs(challenge(on)));
+        o.add("devices", proofs(challenge));
         return o;
     }
 
@@ -226,8 +230,12 @@ final class TestPc {
     // ------------------------------------------------------------------ as a device
 
     JsonObject greeting(TestPlayer on, int kind) {
+        return greeting(challenge(on), kind);
+    }
+
+    JsonObject greeting(byte[] challenge, int kind) {
         return Js.op("device.hello").put("device", device(kind))
-                .put("sig", E2ee.b64(key(kind).sign("DeviceHello", E2ee.hello(account, device(kind), challenge(on))))).json();
+                .put("sig", E2ee.b64(key(kind).sign("DeviceHello", E2ee.hello(account, device(kind), challenge)))).json();
     }
 
     /** From now on the connection counts as this device. */

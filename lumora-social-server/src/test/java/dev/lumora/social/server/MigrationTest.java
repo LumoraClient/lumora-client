@@ -28,6 +28,7 @@ import java.util.Map;
 import java.util.TreeMap;
 import java.util.concurrent.atomic.AtomicInteger;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -35,7 +36,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * A database a server of phase 1 (schema version 6) filled loses nothing with version 7, and that server can take over again
- * afterwards: {@code phase1-statements.sql} holds what it sends, word for word.
+ * afterwards: {@code phase1-statements.sql} holds what it sends, word for word. The same for a server of phase 2 (version 7) and
+ * {@code phase2-statements.sql}.
  */
 @Timeout(180)
 class MigrationTest {
@@ -55,6 +57,7 @@ class MigrationTest {
     private static final AtomicInteger DATABASES = new AtomicInteger();
     private static TestPostgres postgres;
     private static List<String> statements;
+    private static List<String> statements2;
 
     private final long now = System.currentTimeMillis();
     private final List<TestPlayer> players = new ArrayList<>();
@@ -65,7 +68,12 @@ class MigrationTest {
     static void startDatabase() throws IOException {
         Log.quiet = true;
         postgres = new TestPostgres();
-        statements = resource("/phase1-statements.sql").lines().filter(l -> !l.isBlank() && !l.startsWith("--")).toList();
+        statements = lines("/phase1-statements.sql");
+        statements2 = lines("/phase2-statements.sql");
+    }
+
+    private static List<String> lines(String name) throws IOException {
+        return resource(name).lines().filter(l -> !l.isBlank() && !l.startsWith("--")).toList();
     }
 
     @AfterAll
@@ -112,7 +120,16 @@ class MigrationTest {
 
     /** Runs the first statement of the old server that starts like this. */
     private static int old(Connection c, String start, Object... args) throws SQLException {
-        String sql = statements.stream().filter(s -> s.startsWith(start)).findFirst().orElseThrow(() -> new AssertionError(start));
+        return run(statements, c, start, args);
+    }
+
+    /** The same with the server of phase 2. */
+    private static int old2(Connection c, String start, Object... args) throws SQLException {
+        return run(statements2, c, start, args);
+    }
+
+    private static int run(List<String> all, Connection c, String start, Object... args) throws SQLException {
+        String sql = all.stream().filter(s -> s.startsWith(start)).findFirst().orElseThrow(() -> new AssertionError(start));
         try (PreparedStatement ps = c.prepareStatement(sql)) {
             for (int i = 0; i < args.length; i++) {
                 ps.setObject(i + 1, args[i]);
@@ -308,6 +325,15 @@ class MigrationTest {
 
     @Test
     void everyStatementOfPhase1StillFitsTheDatabase() throws Exception {
+        allFit(statements);
+    }
+
+    @Test
+    void everyStatementOfPhase2StillFitsTheDatabase() throws Exception {
+        allFit(statements2);
+    }
+
+    private void allFit(List<String> statements) throws Exception {
         new PgStore(url, TestPostgres.USER, null).close();
         assertTrue(statements.size() > 100);
         List<String> broken = new ArrayList<>();
@@ -411,6 +437,124 @@ class MigrationTest {
         stop();
         start(); // and what the new server made of it can be read again
         assertEquals(List.of(LATER.name), names(login(MAX).welcome, "friends"));
+    }
+
+    // ------------------------------------------------------------------ from phase 2 on
+
+    private static final List<String> KEYS = List.of("user_identities", "identity_resets", "user_devices", "device_requests",
+            "key_packages", "recovery_blobs");
+
+    /** Makes the database one of version 7, with some of what phase 2 brought. */
+    private void phase2(Connection c) throws Exception {
+        try (Statement st = c.createStatement()) {
+            for (String part : PgStore.statements(resource("/db/V7__friends_status_privacy.sql"))) {
+                st.execute(part);
+            }
+        }
+        old2(c, "INSERT INTO schema_version", 7, SEEN);
+        old2(c, "INSERT INTO friend_folders", MAX.uuid, 1, 5, 0x8B5CF6, "star");
+        old2(c, "INSERT INTO friend_meta", MAX.uuid, TOBY.uuid, true, false, 7, 0);
+        old2(c, "INSERT INTO friend_folder_members", MAX.uuid, TOBY.uuid, 1);
+        old2(c, "INSERT INTO user_privacy (", TOBY.uuid, "online", "nobody");
+        old2(c, "INSERT INTO user_privacy_exceptions", TOBY.uuid, MAX.uuid, "online", true);
+        old2(c, "INSERT INTO user_status", MAX.uuid, "Baue gerade", "house", 0L, "", "", 0L);
+        old2(c, "INSERT INTO friend_request_cooldowns", LEAVING.uuid, SARAH.uuid, now + DAY);
+        old2(c, "INSERT INTO conversation_shown_reads", DM, MAX.uuid, TOBY.uuid, 1L);
+        old2(c, "INSERT INTO user_reports", 1L, LEAVING.uuid, TOBY.uuid, "spam", "Zu viel", now);
+    }
+
+    @Test
+    void nothingOfPhase2IsLost() throws Exception {
+        Map<String, String> columns;
+        Map<String, List<String>> before;
+        try (Connection c = connect()) {
+            phase2(c);
+            columns = columns(c);
+            columns.remove("schema_version");
+            columns.remove("counters"); // counts the starts
+            before = dump(c, columns);
+        }
+        new PgStore(url, TestPostgres.USER, null).close();
+        try (Connection c = connect(); Statement st = c.createStatement()) {
+            assertEquals(before, dump(c, columns), "version 8 only adds");
+            assertEquals(columns.size() + 2 + KEYS.size(), columns(c).size());
+            for (String table : KEYS) {
+                assertEquals(0, SocialServerPgTest.count(st, "SELECT COUNT(*) FROM " + table), table);
+            }
+        }
+        start();
+        TestPlayer max = login(MAX);
+        assertTrue(Js.bool(Js.obj(Js.obj(max.await("friend.meta", o -> true), "friends"), TOBY.uuid), "favorite", false));
+        assertNull(TestPc.identityOf(max, TOBY.uuid));
+        new TestPc(MAX.uuid, "PC").create(max);
+        assertNotNull(TestPc.identityOf(max, MAX.uuid));
+    }
+
+    /** The new server had to be taken back for a while: nobody loses keys, and who is deleted meanwhile is gone with them. */
+    @Test
+    void phase2TakesOverAgainAndTheKeysStay() throws Exception {
+        try (Connection c = connect()) {
+            phase2(c);
+        }
+        start();
+        TestPlayer max = login(MAX);
+        TestPc a = new TestPc(MAX.uuid, "PC").create(max);
+        a.hello(max, E2ee.GAME);
+        assertEquals(3, a.packages(max, E2ee.GAME, 3, true));
+        String written = a.backUp(max);
+        TestPlayer leaving = login(LEAVING);
+        TestPc theirs = new TestPc(LEAVING.uuid, "Weg").create(leaving);
+        theirs.hello(leaving, E2ee.GAME);
+        theirs.packages(leaving, E2ee.GAME, 2, true);
+        theirs.backUp(leaving);
+        new TestPc(LEAVING.uuid, "Wartet").register(leaving);
+        assertTrue(new TestPc(LEAVING.uuid, "Neu").reset(leaving).has("due"));
+        assertEquals(1, TestPc.claim(login(TOBY), MAX.uuid).size());
+        stop();
+
+        try (Connection c = connect(); Statement st = c.createStatement()) {
+            for (String table : KEYS) {
+                assertTrue(SocialServerPgTest.count(st, "SELECT COUNT(*) FROM " + table) > 0, table);
+            }
+            old2(c, "INSERT INTO counters"); // its start
+            for (String sql : statements2) {
+                if (sql.startsWith("SELECT") && !sql.contains("?")) {
+                    st.executeQuery(sql).close();
+                }
+            }
+            old2(c, "INSERT INTO users", MAX.uuid, MAX.name, SEEN - DAY, now, now, 2);
+            old2(c, "INSERT INTO messages", 70L, DM, MAX.uuid, "Von Phase 2", now, null, false, "p2");
+            old2(c, "UPDATE counters SET value = ?", 71L);
+            String uuid = LEAVING.uuid;
+            old2(c, "INSERT INTO account_sanctions (uuid, kind, reason, issued) SELECT", now, uuid);
+            old2(c, "DELETE FROM account_sanctions WHERE uuid", uuid, now);
+            for (String sql : List.of("UPDATE account_sanctions SET issued_by", "UPDATE account_sanctions SET lifted_by",
+                    "UPDATE settings_global SET changed_by", "DELETE FROM user_reports WHERE reporter", "UPDATE audit_logs SET detail",
+                    "UPDATE audit_logs SET actor", "UPDATE audit_logs SET target")) {
+                old2(c, sql, uuid);
+            }
+            old2(c, "DELETE FROM conversations WHERE kind", "dm:" + uuid + ":%", "dm:%:" + uuid);
+            old2(c, "UPDATE user_groups g SET owner", uuid);
+            old2(c, "DELETE FROM user_groups WHERE owner", uuid);
+            old2(c, "DELETE FROM users WHERE uuid", uuid);
+            for (String left : List.of(uuid, theirs.id, theirs.device(E2ee.GAME), theirs.device(E2ee.LAUNCHER), "Weg", "Wartet", "Neu")) {
+                assertEquals(List.of(), TestPostgres.everywhere(c, left), left);
+            }
+            assertEquals(0, SocialServerPgTest.count(st, "SELECT COUNT(*) FROM key_packages k WHERE NOT EXISTS "
+                    + "(SELECT 1 FROM user_devices d WHERE d.id = k.device AND d.uuid = '" + MAX.uuid + "')"));
+            assertEquals(1, SocialServerPgTest.count(st, "SELECT COUNT(*) FROM recovery_blobs"));
+        }
+
+        start();
+        max = login(MAX);
+        assertArrayEquals(a.list.bytes(), TestPc.read(Js.obj(TestPc.e2ee(max), "identity"), MAX.uuid).bytes());
+        a.hello(max, E2ee.GAME);
+        byte[] blob = E2ee.b64(Js.str(max.ok("{'op':'recovery.get'}"), "data", ""));
+        assertNotNull(E2ee.open(E2ee.recoveryKey(written), MAX.uuid, 1, a.pinned, blob));
+        TestPlayer toby = login(TOBY);
+        for (boolean last : new boolean[]{false, false, true}) {
+            assertEquals(last, TestPc.claim(toby, MAX.uuid).get(a.device(E2ee.GAME)).lastResort, "one was given out before");
+        }
     }
 
     /** The statements for the deletion of an account, in the order of phase 1. */
