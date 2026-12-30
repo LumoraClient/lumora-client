@@ -207,6 +207,14 @@ class KeysViewTest {
             click(view, "Reject the new one for good?");
             until(f, () -> text(view).contains("You have compared"));
 
+            // the server hides what is known: the old number says nothing now
+            f.receive(Js.op("identity.changed").put("uuid", ALEX.uuid).put("identity", JsonNull.INSTANCE));
+            until(f, () -> text(view).contains("shows no keys of Alex"));
+            assertFalse(text(view).contains("You have compared"));
+            assertFalse(draw(view).texts.contains(FIRST));
+            f.receive(Js.op("identity.changed").put("uuid", ALEX.uuid).put("identity", identity(1)));
+            until(f, () -> text(view).contains("You have compared"));
+
             f.receive(Js.op("identity.changed").put("uuid", ALEX.uuid).put("identity", identity(4)));
             until(f, () -> text(view).contains("has changed"));
             click(view, "Accept without comparing");
@@ -217,7 +225,7 @@ class KeysViewTest {
             // somebody who is no friend is not listened to
             f.receive(Js.op("identity.changed").put("uuid", SocialFixture.TOBY.uuid).put("identity", identity(3)));
             f.receive(Js.op("identity.changed").put("uuid", ALEX.uuid).put("identity", JsonNull.INSTANCE));
-            until(f, () -> f.client.keys().contact(ALEX.uuid).trust() == DeviceKeys.Trust.NONE);
+            until(f, () -> f.client.keys().contact(ALEX.uuid).trust() == DeviceKeys.Trust.MISSING);
             assertNull(f.client.keys().contact(SocialFixture.TOBY.uuid));
         }
     }

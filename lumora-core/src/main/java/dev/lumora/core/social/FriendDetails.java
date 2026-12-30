@@ -240,6 +240,7 @@ final class FriendDetails {
         return switch (k.trust()) {
             case CHANGED -> ui.t("friend.keys.changed", name) + (k.wasVerified() ? " " + ui.t("friend.keys.changed.verified") : "");
             case BACK -> ui.t("friend.keys.back", name) + (k.wasVerified() ? " " + ui.t("friend.keys.changed.verified") : "");
+            case MISSING -> ui.t("friend.keys.missing", name);
             case ROLLBACK -> ui.t("friend.keys.rollback", name);
             case INVALID -> ui.t("friend.keys.invalid", name);
             default -> null;
@@ -379,7 +380,7 @@ final class FriendDetails {
             ui.button(g, x + 6, yy, w - 12, 13, ui.t("friend.keys.forget"), SocialUi.SURFACE_2, SocialUi.TEXT,
                     () -> ui.run(c.keys().verify(player, k.number(), false), null));
             yy += 16;
-        } else if (k.trust() == DeviceKeys.Trust.KNOWN || k.trust() == DeviceKeys.Trust.CHANGED) {
+        } else {
             yy = ui.paragraph(g, ui.t("friend.keys.hint"), x + 6, yy, w - 12, SocialUi.MUTED) + 3;
             ui.sure(g, x + 6, yy, w - 12, 13, d.comparing, ui.t("friend.keys.compare"), ui.t("friend.keys.compare.sure"),
                     false, () -> ui.run(c.keys().verify(player, k.number(), true), ui.t("friend.keys.compared")));

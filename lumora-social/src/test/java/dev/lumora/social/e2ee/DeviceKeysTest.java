@@ -202,9 +202,55 @@ class DeviceKeysTest {
         keys.disconnected();
         keys.connected(welcome(null), ME, List.of());
         old.answer.complete(new JsonObject());
-        state(DeviceKeys.State.NO_IDENTITY);
+        state(DeviceKeys.State.CHANGED);
         Thread.sleep(50);
-        assertEquals(DeviceKeys.State.NO_IDENTITY, keys.status().state());
+        assertEquals(DeviceKeys.State.CHANGED, keys.status().state());
+    }
+
+    /** "Not set up yet" would make the player replace an identity the server only keeps quiet about. */
+    @Test
+    void aHiddenOwnIdentityIsNotAMissingOne() throws Exception {
+        load();
+        keys.connected(welcome(null), ME, List.of());
+        state(DeviceKeys.State.NO_IDENTITY);
+        keys.ownChanged(identity("me 1", 1));
+        call("device.hello", 0).answer.complete(new JsonObject());
+        state(DeviceKeys.State.READY);
+        keys.disconnected();
+        keys.connected(welcome(null), ME, List.of());
+        state(DeviceKeys.State.CHANGED);
+        assertEquals(1, link.calls.stream().filter(c -> c.op().equals("device.hello")).count());
+        keys.ownChanged(identity("me 1", 1));
+        call("device.hello", 1).answer.complete(new JsonObject());
+        state(DeviceKeys.State.READY);
+    }
+
+    /** What was compared belongs to an identity the server does not show at the moment. */
+    @Test
+    void nothingIsComparedWithoutAnIdentityThatCounts() throws Exception {
+        signIn();
+        keys.changed(ALEX, identity("alex 2", 1));
+        until(() -> keys.contact(ALEX) != null);
+        keys.verify(ALEX, FakeStore.number("alex"), true).get(10, TimeUnit.SECONDS);
+        var good = new DeviceKeys.Contact(DeviceKeys.Trust.KNOWN, true, false, FakeStore.number("alex"));
+        assertEquals(good, keys.contact(ALEX));
+
+        keys.changed(ALEX, JsonNull.INSTANCE);
+        until(() -> keys.contact(ALEX).trust() == DeviceKeys.Trust.MISSING);
+        assertEquals(new DeviceKeys.Contact(DeviceKeys.Trust.MISSING, false, false, ""), keys.contact(ALEX));
+        assertThrows(CompletionException.class, () -> keys.verify(ALEX, FakeStore.number("alex"), true).join());
+        keys.changed(ALEX, identity("alex 2", 1));
+        until(() -> keys.contact(ALEX).equals(good));
+
+        keys.changed(ALEX, identity("alex 2", 0));
+        until(() -> keys.contact(ALEX).trust() == DeviceKeys.Trust.INVALID);
+        assertEquals(new DeviceKeys.Contact(DeviceKeys.Trust.INVALID, false, false, ""), keys.contact(ALEX));
+        keys.changed(ALEX, identity("alex 1", 1));
+        call("identity.get", 0).answer.complete(Js.obj().put("identity", identity("alex 1", 1)).json());
+        until(() -> keys.contact(ALEX).trust() == DeviceKeys.Trust.ROLLBACK);
+        assertEquals(new DeviceKeys.Contact(DeviceKeys.Trust.ROLLBACK, false, false, ""), keys.contact(ALEX));
+        keys.changed(ALEX, identity("alex 2", 1));
+        until(() -> keys.contact(ALEX).equals(good));
     }
 
     /** Only the launcher may accept a new identity of the own account. */
@@ -313,12 +359,12 @@ class DeviceKeysTest {
         }
         // the server still shows the second one
         keys.keep(ALEX, FakeStore.number("second")).get(10, TimeUnit.SECONDS);
-        assertEquals(new DeviceKeys.Contact(DeviceKeys.Trust.ROLLBACK, false, false, FakeStore.number("first")), keys.contact(ALEX));
+        assertEquals(new DeviceKeys.Contact(DeviceKeys.Trust.ROLLBACK, false, false, ""), keys.contact(ALEX));
         keys.changed(TOBY, identity("first 1", 1));
         call("identity.get", 0).answer.complete(Js.obj().put("identity", identity("first 1", 1)).json());
         until(() -> keys.contact(TOBY).trust() == DeviceKeys.Trust.BACK);
         keys.accept(TOBY, FakeStore.number("second")).get(10, TimeUnit.SECONDS);
-        assertEquals(new DeviceKeys.Contact(DeviceKeys.Trust.ROLLBACK, false, false, FakeStore.number("second")), keys.contact(TOBY));
+        assertEquals(new DeviceKeys.Contact(DeviceKeys.Trust.ROLLBACK, false, false, ""), keys.contact(TOBY));
         assertEquals(List.of("1 changed", "2 changed", "2 back"), link.warnings, "no warning about the own decision");
     }
 
