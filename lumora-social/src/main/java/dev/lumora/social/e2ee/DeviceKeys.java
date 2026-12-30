@@ -56,7 +56,7 @@ public final class DeviceKeys implements AutoCloseable {
         SIGNING_IN,
         /** This device is not (or no longer) in the list of the account. */
         NOT_APPROVED,
-        /** The own identity is another one than remembered. */
+        /** The server shows another identity of the account than the remembered one, or none any more. */
         CHANGED,
         FAILED,
         READY
@@ -73,6 +73,8 @@ public final class DeviceKeys implements AutoCloseable {
     public enum Trust {
         /** The player has no keys, or this account may not know them. */
         NONE,
+        /** As {@link #NONE}, but an identity of the player is remembered. */
+        MISSING,
         KNOWN,
         /** Another identity than before that the player here has not accepted. */
         CHANGED,
@@ -85,13 +87,14 @@ public final class DeviceKeys implements AutoCloseable {
 
         /** To be told to the player. */
         public boolean warns() {
-            return this != NONE && this != KNOWN;
+            return this == CHANGED || this == BACK || this == ROLLBACK || this == INVALID;
         }
     }
 
     /**
-     * @param number the safety number with the newest identity (60 digits), "" without one; with {@link Trust#BACK} it belongs
-     *               to the identity in between, not to the one the server shows
+     * @param verified only while the server shows the identity that was compared
+     * @param number   the safety number with the newest identity (60 digits), "" when the server shows none that counts; with
+     *                 {@link Trust#BACK} it belongs to the identity in between, not to the one the server shows
      */
     public record Contact(Trust trust, boolean verified, boolean wasVerified, String number) {
     }
@@ -331,7 +334,7 @@ public final class DeviceKeys implements AutoCloseable {
                 return;
             }
             try {
-                if (number.isEmpty() || !number.equals(s.safetyNumber(uuid))) {
+                if (c.number.isEmpty() || !number.equals(s.safetyNumber(uuid))) {
                     throw new E2eeException("not_trusted");
                 }
                 d.apply(s);
@@ -448,12 +451,13 @@ public final class DeviceKeys implements AutoCloseable {
 
     /** Checks the own list, then signs in unless that is done. */
     private void own(JsonElement identity, int s) {
-        if (identity == null || identity.isJsonNull()) {
-            set(State.NO_IDENTITY);
-            return;
-        }
-        IdentityData d = IdentityData.read(identity);
+        boolean none = identity == null || identity.isJsonNull();
+        IdentityData d = none ? null : IdentityData.read(identity);
         try {
+            if (none && store.known(self) == null) {
+                set(State.NO_IDENTITY);
+                return;
+            }
             DeviceStore.Check c = d == null ? null : store.check(self, d);
             if (c == null || c == DeviceStore.Check.CHANGED || c == DeviceStore.Check.ROLLBACK || c == DeviceStore.Check.BACK) {
                 set(State.CHANGED); // only the launcher may decide about it
@@ -670,12 +674,19 @@ public final class DeviceKeys implements AutoCloseable {
         String number = "";
         try {
             k = store.known(uuid);
-            number = k == null ? "" : store.safetyNumber(uuid);
+            // what is remembered says nothing about an identity that is not used
+            boolean counts = t == Trust.KNOWN || t == Trust.CHANGED || t == Trust.BACK;
+            number = k == null || !counts ? "" : store.safetyNumber(uuid);
         } catch (E2eeException | RuntimeException | LinkageError e) {
             // without a number nothing can be compared
         }
-        Trust shown = t == Trust.KNOWN && k != null && k.unaccepted() ? Trust.CHANGED : t;
-        Contact c = new Contact(shown, k != null && k.verified() && !k.unaccepted(), k != null && k.wasVerified(), number);
+        Trust shown = t;
+        if (k != null && t == Trust.KNOWN && k.unaccepted()) {
+            shown = Trust.CHANGED;
+        } else if (k != null && t == Trust.NONE) {
+            shown = Trust.MISSING;
+        }
+        Contact c = new Contact(shown, shown == Trust.KNOWN && k != null && k.verified(), k != null && k.wasVerified(), number);
         if (!c.equals(contacts.put(uuid, c))) {
             tell();
         }

@@ -336,7 +336,10 @@ Vorbereitung für verschlüsselten Chat; heute wird noch keine Nachricht verschl
   `welcome` prüft `DeviceKeys` die eigene Geräteliste, antwortet mit `device.hello` (nicht, wenn dieses
   Gerät fehlt oder gesperrt ist), schickt das Notfall-Paket und füllt nach jedem
   `keys.low` auf 50 Pakete auf (höchstens einmal je Minute, höchstens 1000 auf der Platte).
-- Eine geänderte eigene Identität meldet das Spiel nur. Annehmen kann sie allein der Launcher.
+- Eine geänderte eigene Identität meldet das Spiel nur. Annehmen kann sie allein der Launcher. Ebenso, wenn der Server keine mehr nennt, hier
+  aber eine bekannt ist: Das heißt nicht „noch nicht eingerichtet“.
+- Zeigt der Server für einen bekannten Freund keine, veraltete oder ungültige Schlüssel, steht das dort. Die gemerkte Nummer und
+  „verglichen“ erscheinen erst wieder, wenn er die richtigen zeigt.
 - `identity.get` fragt das Spiel, wenn man einen Freund öffnet, und nach der Anmeldung für Freunde mit verglichener Nummer. Eine veraltete
   Liste wird nach 2 s noch einmal gefragt, bevor gewarnt wird: Ein anderes Gerät kann schneller gewesen sein.
 - „Verglichen“, „Annehmen“ und „Bei der bekannten bleiben“ fragen nach und gelten nur für die Nummer, die gerade geprüft wurde.
