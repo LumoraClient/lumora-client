@@ -1,7 +1,7 @@
 //! "Geräte und Schlüssel": the devices of the own account, their approval, and the safety numbers of friends. The server
 //! only passes things on; what counts is signed and checked in [`crate::e2ee`]. Every change is on the disk before the
 //! server hears of it, and [`start`] compares both after every sign-in, so an answer that got lost or a crash at any
-//! place is made good there. There is no encrypted chat yet: this prepares it.
+//! place is made good there. The chats that use these keys are in [`super::chats`].
 
 use std::collections::HashSet;
 use std::path::Path;
@@ -432,6 +432,11 @@ impl Devices {
         self.place.is_some()
     }
 
+    /// Where the chats are; None when there cannot be any.
+    pub fn folder(&self) -> Option<Folder> {
+        self.place.as_ref().map(|p| p.folder.clone())
+    }
+
     fn state(&self) -> MutexGuard<'_, State> {
         self.state.lock().unwrap_or_else(|e| e.into_inner())
     }
@@ -656,6 +661,7 @@ async fn compare(client: &Arc<Client>) -> Result<()> {
         wait_for_game(client);
     }
     if standing == Standing::Active {
+        client.chats.trusted(client.uuid()); // the own list may be another one now
         let signed_in = sign_in(client, conn, &server).await;
         name_strangers(client).await;
         signed_in?;
@@ -704,6 +710,9 @@ async fn sign_in(client: &Arc<Client>, conn: u64, server: &Server) -> Result<()>
             return Ok(());
         }
         s.signed_in = true;
+    }
+    if client.can(rules::CHAT) {
+        client.chats.connected();
     }
     check_friends(client, conn);
     // the emergency package changes every week; `keys.low` asks for the others
@@ -774,6 +783,27 @@ pub fn friend_changed(client: &Arc<Client>, o: &Value) {
     });
 }
 
+/// A chat needs the newest device list of a player.
+pub(super) async fn check_player(client: &Arc<Client>, uuid: &str) {
+    let answer = client.call(json!({"op": "identity.get", "uuid": uuid})).await;
+    let Some(data) = answer.ok().and_then(|o| identity_data(o.get("identity"))) else { return };
+    let d = &client.devices;
+    let Some(account) = id(uuid) else { return };
+    let new = d.work(move |p| Ok(pc::player(&p.folder, &account, None)?.contact.is_none())).await;
+    if !matches!(new, Ok(true)) {
+        compare_friend(client, uuid, data).await;
+        return;
+    }
+    let _turn = d.turn.lock().await;
+    if d.state().look.as_ref().is_none_or(|l| l.standing != Standing::Active) {
+        return;
+    }
+    match d.work(move |p| pc::player(&p.folder, &account, Some(&data)).map(drop)).await {
+        Ok(()) => client.chats.trusted(uuid),
+        Err(e) => log::warn!("Lumora Social: devices: {}", e.error.key),
+    }
+}
+
 async fn compare_friend(client: &Arc<Client>, uuid: &str, data: IdentityData) {
     let d = &client.devices;
     let Some(account) = id(uuid) else { return };
@@ -787,6 +817,7 @@ async fn compare_friend(client: &Arc<Client>, uuid: &str, data: IdentityData) {
         Ok(Some((before, pc::player(&p.folder, &account, Some(&data)).map(|now| now.verdict))))
     });
     let Ok(Some((before, verdict))) = compared.await else { return };
+    client.chats.trusted(uuid);
     let news = d.state().warned.news(uuid, &before, shown, verdict);
     if let Some(key) = news {
         let args = vec![client.friend_name(uuid).unwrap_or_else(|| uuid[..8].to_string())];
@@ -1416,6 +1447,7 @@ pub async fn safety(client: &Client, uuid: &str) -> Result<Safety> {
         Err(Error::Invalid) => Ok(None),
         r => r.map(Some),
     });
+    client.chats.trusted(uuid);
     let invalid = Safety { state: "invalid", number: None, verified: false, was_verified: false, since: 0 };
     Ok(looked.await?.map_or(invalid, |k| known(k, shown)))
 }
@@ -1428,7 +1460,9 @@ pub async fn decide(client: &Client, uuid: &str, number: String, decision: Decis
         Err(Error::NotTrusted) => Ok(None),
         r => r.and_then(|()| pc::player(&p.folder, &account, None)).map(Some),
     });
-    done.await?.map(|k| known(k, true)).ok_or_else(|| plain("devices.error.number_changed"))
+    let done = done.await;
+    client.chats.trusted(uuid);
+    done?.map(|k| known(k, true)).ok_or_else(|| plain("devices.error.number_changed"))
 }
 
 #[cfg(test)]

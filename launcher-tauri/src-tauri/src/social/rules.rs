@@ -8,13 +8,15 @@ use regex::Regex;
 /// Protocol version; a server rejects clients with another major version.
 pub const PROTOCOL: u32 = 1;
 /// What this client understands beyond the first version of the protocol (`hello.caps`).
-pub const CAPS: &[&str] = &["account", PRIVACY, FRIEND_META, STATUS, REPORT, KEYS];
+pub const CAPS: &[&str] = &["account", PRIVACY, FRIEND_META, STATUS, REPORT, KEYS, CHAT];
 pub const PRIVACY: &str = "privacy";
 pub const FRIEND_META: &str = "friend.meta";
 pub const STATUS: &str = "status";
 pub const REPORT: &str = "report";
 /// Devices and keys; only said where this computer can store keys safely.
 pub const KEYS: &str = "e2ee.keys";
+/// Encrypted direct chats, only together with [`KEYS`].
+pub const CHAT: &str = "e2ee.chat";
 /// The highest limits a server may set; texts it sends are cut there, whatever its limits are.
 pub const MESSAGE_CAP: usize = 4000;
 pub const GROUP_NAME_CAP: usize = 64;
@@ -30,6 +32,8 @@ pub const MUTUAL_MAX: usize = 100;
 pub const POSITION_STEP: i64 = 1024;
 const POSITION_LIMIT: i64 = 1_000_000_000;
 pub const REPORT_TEXT_MAX: usize = 1000;
+/// Messages of an encrypted chat in one report.
+pub const REPORT_MESSAGES_MAX: usize = 20;
 pub const REPORT_REASONS: &[&str] = &["spam", "insult", "cheating", "name", "skin", "other"];
 /// What stays on this computer (see `notes`), in characters.
 pub const NOTE_MAX: usize = 500;
@@ -179,7 +183,6 @@ pub fn id(s: &str, max: usize) -> bool {
 }
 
 /// Conversation id of a direct chat: both UUIDs sorted, so both sides use the same id.
-#[cfg(test)]
 pub fn dm(a: &str, b: &str) -> String {
     if a <= b {
         format!("dm:{a}:{b}")

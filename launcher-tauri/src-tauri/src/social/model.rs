@@ -32,6 +32,9 @@ pub struct Failure {
     pub error: UiError,
     #[serde(skip_serializing_if = "none")]
     pub retry_after: i64,
+    /// What the server called it, "" if it did not come from there.
+    #[serde(skip)]
+    pub code: String,
 }
 
 fn none(ms: &i64) -> bool {
@@ -41,7 +44,11 @@ fn none(ms: &i64) -> bool {
 impl Failure {
     pub fn new(error: UiError, retry_after: i64) -> Self {
         // more than a day is no waiting time but a mistake
-        Self { error, retry_after: if (1..=86_400_000).contains(&retry_after) { retry_after } else { 0 } }
+        Self { error, retry_after: if (1..=86_400_000).contains(&retry_after) { retry_after } else { 0 }, code: String::new() }
+    }
+
+    pub fn coded(self, code: &str) -> Self {
+        Self { code: code.to_string(), ..self }
     }
 }
 

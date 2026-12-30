@@ -135,13 +135,19 @@ final class E2ee {
     // ------------------------------------------------------------------ signatures
 
     /** An Ed25519 key: of an identity, or of a device. */
-    static final class Key {
+    static class Key {
         final byte[] seed;
         final byte[] pub;
 
         Key(byte[] seed) {
             this.seed = seed;
             pub = new Ed25519PrivateKeyParameters(seed).generatePublicKey().getEncoded();
+        }
+
+        /** For one that signs elsewhere. */
+        Key(byte[] seed, byte[] pub) {
+            this.seed = seed;
+            this.pub = pub;
         }
 
         static Key create() {

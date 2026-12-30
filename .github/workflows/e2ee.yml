@@ -72,6 +72,14 @@ jobs:
           ./gradlew :lumora-social-server:test --tests '*E2eeExchangeTest' "-Dlumora.exchange=$RUNNER_TEMP/exchange" \
             --configure-on-demand --no-daemon --stacktrace
           exchange check
+      # two devices of Rust over the real server; then nobody may find what they wrote, neither in its files nor in its log
+      - name: No plain text at the server
+        run: |
+          (cd launcher-tauri/src-tauri && cargo build --locked -p lumora-e2ee --example talk)
+          ./gradlew :lumora-social-server:test --tests '*E2eeTalk*' "-Dlumora.talk=$PWD/launcher-tauri/src-tauri/target/debug/examples/talk" \
+            --configure-on-demand --no-daemon --stacktrace
+          # skipped is not proven
+          grep -L '<skipped' lumora-social-server/build/test-results/test/TEST-*E2eeTalk*.xml | wc -l | grep -qx 2
       - uses: actions/upload-artifact@v4
         with:
           name: lumora-e2ee-test-linux

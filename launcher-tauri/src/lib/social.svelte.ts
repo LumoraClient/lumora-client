@@ -104,7 +104,7 @@ export interface Notes {
 }
 
 /** What a server can do beyond the first version; older servers know none of it. */
-export type Cap = "account" | "privacy" | "friend.meta" | "status" | "report" | "e2ee.keys";
+export type Cap = "account" | "privacy" | "friend.meta" | "status" | "report" | "e2ee.keys" | "e2ee.chat";
 
 export interface Role {
   id: string;
@@ -165,6 +165,57 @@ export interface Conversation {
   muted: boolean;
 }
 
+/** A message of an encrypted chat, from the database on this computer. */
+export interface Line {
+  /** Its place in the order, to ask for older ones. */
+  n: number;
+  id: string;
+  /** The other player of the chat. */
+  uuid: string;
+  mine: boolean;
+  at: number;
+  kind: "text" | "newer" | "unreadable" | "deleted";
+  state: "waiting" | "sent" | "failed";
+  /** The other one has read it. */
+  read: boolean;
+  text: string | null;
+  quote: { id: string; mine: boolean; text: string | null } | null;
+  forwarded: boolean;
+  edited: boolean;
+  pinned: boolean;
+  /** Of this player and of the other one: a place in {@link REACTIONS} counted from 1, 0 = none. */
+  reactions: [number, number];
+}
+
+/** An encrypted chat in the overview. */
+export interface DirectChat {
+  uuid: string;
+  last: Line | null;
+  unread: number;
+  /** Messages of devices that are not confirmed yet. */
+  held: number;
+  /** Why nothing can be sent right now. */
+  problem: "no_device" | "no_identity" | "changed" | "own" | null;
+}
+
+/** The encrypted chat on screen. */
+export interface Direct {
+  uuid: string;
+  messages: Line[];
+  pins: Line[];
+  complete: boolean;
+}
+
+/** What the player does in an encrypted chat. */
+export type Write =
+  | { do: "say"; text: string; quote: string | null; forwarded: boolean }
+  | { do: "edit"; id: string; text: string }
+  | { do: "delete" | "retry"; id: string }
+  | { do: "react"; id: string; code: number }
+  | { do: "pin"; id: string; on: boolean }
+  /** From this computer only; `id` null: the whole chat. */
+  | { do: "forget"; id: string | null };
+
 export type RequestPolicy = "everyone" | "friends_of_friends" | "nobody";
 export type PresenceMode = "online" | "busy" | "away" | "invisible";
 
@@ -216,6 +267,9 @@ export interface SocialState {
   requests: FriendRequest[];
   groups: Group[];
   conversations: Record<string, Conversation>;
+  chats: DirectChat[];
+  /** Conversations the player put away. */
+  archived: string[];
   requestPolicy: RequestPolicy;
   presenceMode: PresenceMode;
   blocked: Profile[];
@@ -254,7 +308,9 @@ export type Action =
   | { do: "privacyException"; uuid: string; key: string; allow: boolean | null }
   | { do: "privacyReset" }
   | ({ do: "statusText" } & StatusText)
-  | { do: "report"; uuid: string; reason: string; text: string };
+  /** `messages`: of an encrypted chat, for the Lumora team as plain text. */
+  | { do: "report"; uuid: string; reason: string; text: string; messages: { mine: boolean; at: number; text: string }[] }
+  | { do: "archive"; conv: string; on: boolean };
 
 /** What takes the place of the chat. */
 export type Panel = "account" | "privacy" | "devices" | "moderation";
@@ -262,6 +318,8 @@ export type Panel = "account" | "privacy" | "devices" | "moderation";
 type SocialEvent =
   | { kind: "state" }
   | { kind: "conversation"; conv: string }
+  | { kind: "direct" }
+  | { kind: "typing"; uuid: string }
   | { kind: "notice"; notice: UiError }
   | { kind: "error"; error: UiError };
 
@@ -276,6 +334,11 @@ export const TAG_MAX = 24;
 export const TAGS_MAX = 10;
 export const REPORT_REASONS = ["spam", "insult", "cheating", "name", "skin", "other"];
 export const REPORT_TEXT_MAX = 1000;
+export const REPORT_MESSAGES_MAX = 20;
+/** Characters of an encrypted message. */
+export const DIRECT_MAX = 500;
+/** The reactions as gemoji names, the same in the game; their place is what is sent. */
+export const REACTIONS = ["+1", "heart", "joy", "open_mouth", "cry", "angry", "fire", "tada"];
 export const ICONS = ["circle", "crown", "shield", "sword", "star", "bow", "pickaxe", "heart", "flame", "bolt", "gem", "flag"];
 export const COLORS = [0x18b4cc, 0x4f7cff, 0x8b5cf6, 0xec4899, 0xf2555a, 0xf5b342, 0x3dd68c, 0x22c3a6, 0x98a1ad, 0xe8eaed];
 const NAME_COLORS = ["#a78bfa", "#f472b6", "#4ade80", "#fbbf24", "#38bdf8", "#818cf8", "#fb7185", "#2dd4bf"];
@@ -300,6 +363,11 @@ const NOTICES_MAX = 20;
 const TIMER_MAX = 2 ** 31 - 1;
 /** So often the page looks whether the game changed a note. */
 const NOTES_MS = 2000;
+/** Messages of an encrypted chat that are loaded at once. */
+const DIRECT_PAGE = 50;
+/** So often the other side hears that this player is typing, and so long it is shown. */
+const TYPING_EVERY_MS = 3000;
+const TYPING_SHOWN_MS = 6000;
 /** So often times like "vor 5 Min." and the end of a status text are looked at again. */
 const NOW_MS = 20_000;
 
@@ -308,6 +376,14 @@ class Social {
   state = $state.raw<SocialState | null>(null);
   selected = $state<string | null>(null);
   chat = $state.raw<Chat>(NO_CHAT);
+  /** The encrypted chat on screen, null until it is loaded. */
+  direct = $state.raw<Direct | null>(null);
+  /** Why it cannot be read here. */
+  directError = $state("");
+  /** The old messages from before encryption are on screen instead of the encrypted chat. */
+  plain = $state(false);
+  /** Friends who are writing to this player, with their newest message at that time. */
+  typing = $state.raw<Record<string, number>>({});
   infoTab = $state<"overview" | "members" | "settings">("overview");
   infoWanted = $state(true);
   toast = $state<string | null>(null);
@@ -340,6 +416,11 @@ class Social {
   #shown = false;
   #loading: Promise<void> | null = null;
   #again = false;
+  /** The encrypted chat on screen may look different by now. */
+  #stale = false;
+  #count = DIRECT_PAGE;
+  #typed = { uuid: "", at: 0 };
+  #typingTimers: Record<string, ReturnType<typeof setTimeout>> = {};
   #toastTimer: ReturnType<typeof setTimeout> | undefined;
   /** Notices of the server the player has not seen for their time yet, the oldest first. */
   #notices: string[] = [];
@@ -348,7 +429,11 @@ class Social {
     await listen<SocialEvent>("social", ({ payload: e }) => {
       if (e.kind === "notice") this.#notice(te(e.notice));
       else if (e.kind === "error") this.say(te(e.error));
-      else this.refresh();
+      else if (e.kind === "typing") this.#types(e.uuid);
+      else {
+        if (e.kind === "direct") this.#stale = true;
+        this.refresh();
+      }
     });
     const focus = () => this.#attention();
     window.addEventListener("focus", focus);
@@ -369,7 +454,9 @@ class Social {
   }
 
   #focus() {
-    invoke("social_focus", { conv: this.#shown && !this.panel && document.hasFocus() ? this.selected : null });
+    const seen = this.#shown && !this.panel && document.hasFocus() ? this.selected : null;
+    const direct = (seen && !this.plain && this.other(seen)) || null;
+    invoke("social_focus", { conv: direct ? null : seen, direct });
   }
 
   open(panel: Panel | null) {
@@ -404,6 +491,8 @@ class Social {
           this.notes = null;
           this.search = "";
           this.closed = new Set();
+          this.typing = {};
+          this.direct = null;
           this.rights = { moderate: false, limits: false };
           this.#rightsOf = "";
           this.#watchNotes();
@@ -426,6 +515,8 @@ class Social {
   }
 
   async #loadChat() {
+    const partner = this.partner;
+    if (partner) return this.#loadDirect(partner);
     const conv = this.selected;
     const chat = (conv && (await invoke<Chat | null>("social_chat", { conv }))) || NO_CHAT;
     if (conv !== this.selected) return;
@@ -433,9 +524,27 @@ class Social {
     if (conv && !chat.loaded && !chat.error && this.online) invoke("social_history", { conv });
   }
 
+  /** Only when something changed there: the state comes with every friend who does something. */
+  async #loadDirect(uuid: string) {
+    if (this.direct?.uuid === uuid && !this.#stale) return;
+    this.#stale = false;
+    const me = this.me;
+    try {
+      const chat = await invoke<Omit<Direct, "uuid">>("social_direct", { me, uuid, count: this.#count });
+      if (uuid !== this.partner || me !== this.me) return;
+      this.direct = { uuid, ...chat };
+      this.directError = "";
+    } catch (e) {
+      if (uuid !== this.partner || me !== this.me) return;
+      this.direct = null;
+      this.directError = te(e);
+    }
+  }
+
   #exists(conv: string): boolean {
     if (!this.state) return false;
-    return !!this.group(conv) || !!this.friend(this.other(conv)) || this.chat.messages.length > 0;
+    const other = this.other(conv);
+    return !!this.group(conv) || !!this.friend(other) || !!this.directOf(other) || this.chat.messages.length > 0;
   }
 
   #selectFirst() {
@@ -448,19 +557,80 @@ class Social {
     if (conv !== this.selected) {
       this.selected = conv;
       this.infoTab = "overview";
-      this.chat = NO_CHAT;
-      this.#loadChat();
+      this.#show(false);
     }
     this.#focus();
   }
 
+  #show(plain: boolean) {
+    this.plain = plain;
+    this.chat = NO_CHAT;
+    this.direct = null;
+    this.directError = "";
+    this.#count = DIRECT_PAGE;
+    this.#loadChat();
+  }
+
+  /** The messages from before encryption, or back to the chat. */
+  showPlain(plain: boolean) {
+    if (plain === this.plain) return;
+    this.#show(plain);
+    this.#focus();
+  }
+
   older() {
+    if (this.partner) {
+      if (!this.direct || this.direct.complete || this.direct.messages.length < this.#count) return;
+      this.#count += DIRECT_PAGE;
+      this.#stale = true;
+      this.#loadChat();
+      return;
+    }
     if (this.selected && this.chat.loaded && !this.chat.complete) invoke("social_history", { conv: this.selected });
   }
 
   send(text: string) {
     if (!this.selected || this.mutedUntil) return;
     invoke("social_send", { me: this.me, conv: this.selected, text }).catch((e) => this.say(te(e)));
+  }
+
+  /** Does something in an encrypted chat. A failure shows above the chat; true if it worked. */
+  async write(uuid: string, what: Write): Promise<boolean> {
+    try {
+      await invoke("social_direct_write", { me: this.me, uuid, what });
+      return true;
+    } catch (e) {
+      this.say(te(e));
+      return false;
+    }
+  }
+
+  /** Looks on this computer only; `before`: only older ones than this {@link Line.n}, 0 for all. */
+  searchDirect(uuid: string, text: string, before = 0): Promise<Line[]> {
+    return invoke("social_direct_search", { me: this.me, uuid, text, before });
+  }
+
+  /** The text for a player changed; may be called with every key. */
+  typed(uuid: string) {
+    const now = Date.now();
+    if (this.#typed.uuid === uuid && now - this.#typed.at < TYPING_EVERY_MS) return;
+    this.#typed = { uuid, at: now };
+    invoke("social_typing", { me: this.me, uuid });
+  }
+
+  #types(uuid: string) {
+    this.typing = { ...this.typing, [uuid]: this.directOf(uuid)?.last?.n ?? 0 };
+    clearTimeout(this.#typingTimers[uuid]);
+    this.#typingTimers[uuid] = setTimeout(() => {
+      delete this.#typingTimers[uuid];
+      const { [uuid]: _, ...rest } = this.typing;
+      this.typing = rest;
+    }, TYPING_SHOWN_MS);
+  }
+
+  /** Whether a friend is writing to this player right now; what came since then was it. */
+  isTyping(uuid: string): boolean {
+    return uuid in this.typing && this.typing[uuid] === (this.directOf(uuid)?.last?.n ?? 0);
   }
 
   retry(nonce: string) {
@@ -687,7 +857,26 @@ class Social {
   }
 
   unread(conv: string): number {
+    return this.plainUnread(conv) + (this.directOf(this.other(conv))?.unread ?? 0);
+  }
+
+  /** Unread messages that are not encrypted. */
+  plainUnread(conv: string): number {
     return this.state?.conversations[conv]?.unread ?? 0;
+  }
+
+  /** The player of the encrypted chat on screen, "" for a group or for old messages. */
+  get partner(): string {
+    return this.selected && !this.plain ? this.other(this.selected) : "";
+  }
+
+  directOf(uuid: string): DirectChat | undefined {
+    return uuid ? this.state?.chats.find((c) => c.uuid === uuid) : undefined;
+  }
+
+  /** Put away; a conversation with something unread is shown all the same. */
+  archived(conv: string): boolean {
+    return (this.state?.archived.includes(conv) ?? false) && this.unread(conv) === 0;
   }
 
   /** Name of a player known from friends, requests or groups, else a short UUID. */
@@ -708,7 +897,9 @@ class Social {
   get badge(): { count: number; quiet: boolean } {
     const s = this.state;
     if (!s) return { count: 0, quiet: true };
-    const unread = Object.values(s.conversations).reduce((n, c) => n + (c.muted ? 0 : c.unread), 0) + s.requests.filter((r) => r.incoming).length;
+    const plain = Object.values(s.conversations).reduce((n, c) => n + (c.muted ? 0 : c.unread), 0);
+    const direct = s.chats.reduce((n, c) => n + (this.muted(this.dm(c.uuid)) ? 0 : c.unread), 0);
+    const unread = plain + direct + s.requests.filter((r) => r.incoming).length;
     if (this.unreadBadge && unread > 0) return { count: unread, quiet: false };
     return { count: s.friends.filter((f) => f.presence.state !== "offline").length, quiet: true };
   }

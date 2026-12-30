@@ -3,6 +3,7 @@ package dev.lumora.social.server;
 import io.zonky.test.db.postgres.embedded.EmbeddedPostgres;
 
 import java.io.IOException;
+import java.nio.file.Path;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
@@ -19,6 +20,11 @@ final class TestPostgres implements AutoCloseable {
 
     TestPostgres() throws IOException {
         pg = EmbeddedPostgres.builder().setPGStartupWait(Duration.ofSeconds(60)).start();
+    }
+
+    /** With its files in this folder. */
+    TestPostgres(Path folder) throws IOException {
+        pg = EmbeddedPostgres.builder().setPGStartupWait(Duration.ofSeconds(60)).setDataDirectory(folder).start();
     }
 
     /** Creates an empty database; gives its address. */

@@ -126,7 +126,7 @@
   {/if}
   {#if safety.since}<div class="note">{t("devices.safety.since", longDay(safety.since))}</div>{/if}
 {/if}
-<div class="note">{t("devices.not_encrypted")}</div>
+<div class="note">{t("devices.safety.encrypted")}</div>
 
 <style>
   .section {

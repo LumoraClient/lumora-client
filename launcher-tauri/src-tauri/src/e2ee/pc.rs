@@ -1,5 +1,6 @@
 //! What this PC does with its keys, one step per function: open the files, do it, close them. Nothing here knows the
-//! network, and nothing stays in memory between two steps, so after an error the next one starts from the disk again.
+//! network, and nothing stays in memory between two steps, so after an error the next one starts from the disk again. Only
+//! [`chat`] leaves its databases open, until any other step needs the files.
 //! These functions wait for the disk and compute for a while: not for the threads of the page or the connection.
 
 use std::collections::BTreeSet;
@@ -724,6 +725,38 @@ pub fn player(folder: &Folder, uuid: &[u8; 16], data: Option<&IdentityData>) -> 
     let contact = trust.state(uuid)?;
     let number = contact.is_some().then(|| trust.safety_number(uuid).ok()).flatten();
     Ok(Known { contact, verdict, number })
+}
+
+/// The databases of the chats of one account.
+pub struct Open {
+    account: files::Id,
+    store: Store,
+    trust: Trust,
+}
+
+/// One step of the chats.
+pub fn chat<T>(folder: &Folder, work: impl FnOnce(&mut Store, &Trust) -> Result<T>) -> Result<T> {
+    ready()?;
+    let mut kept = files::lock_open();
+    let mut open = match kept.take().filter(|open| open.account == folder.account()) {
+        Some(open) => open,
+        None => {
+            let keys = keys(folder)?;
+            let store = Store::open(&folder.file(LAUNCHER_DB), &keys.launcher, &folder.account())?;
+            Open { account: folder.account(), store, trust: trust(folder, &keys)? }
+        }
+    };
+    let done = work(&mut open.store, &open.trust);
+    // refusing something says nothing about the database; after anything else it is opened anew
+    if matches!(done, Ok(_) | Err(Error::Invalid)) {
+        *kept = Some(open);
+    }
+    done
+}
+
+/// There are no more steps for now.
+pub fn close_chat() {
+    drop(files::lock());
 }
 
 /// What the player decided about the number on the screen.

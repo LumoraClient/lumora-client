@@ -1,5 +1,5 @@
 <script lang="ts" module>
-  import type { Friend, GroupFields, Profile, RoleFields } from "../../lib/social.svelte";
+  import type { Friend, GroupFields, Line, Profile, RoleFields } from "../../lib/social.svelte";
 
   export type SocialForm =
     | { kind: "friend" }
@@ -7,12 +7,13 @@
     /** `fixed`: owner and member role, their rights cannot change. */
     | { kind: "role"; title: string; value: RoleFields; fixed: boolean; action: string; save: (v: RoleFields) => Promise<unknown> }
     | { kind: "folder"; title: string; value: { name: string; icon: string; color: number }; action: string; save: SaveFolder }
-    | { kind: "pick"; title: string; friends: Friend[]; pick: (f: Friend) => Promise<unknown> }
+    | { kind: "pick"; title: string; friends: Friend[]; action?: string; pick: (f: Friend) => Promise<unknown> }
     /** Note, tags and colour of a friend. */
     | { kind: "note"; title: string; friend: Friend; action: string }
     /** The own status text. */
     | { kind: "status"; title: string; action: string }
-    | { kind: "report"; title: string; who: Profile; action: string }
+    /** `messages`: of an encrypted chat, chosen by the player. */
+    | { kind: "report"; title: string; who: Profile; messages: Line[]; action: string }
     /** A privacy rule for one player. */
     | { kind: "exception"; title: string; people: Profile[]; action: string }
     | { kind: "confirm"; title: string; text: string; action: string; run: () => void }
@@ -124,7 +125,7 @@
   });
 
   const title = $derived(form.kind === "friend" ? t("social.add_friend") : form.title);
-  const action = $derived(form.kind === "friend" ? t("social.add_friend.send") : form.kind === "pick" ? t("common.add") : form.action);
+  const action = $derived(form.kind === "friend" ? t("social.add_friend.send") : form.kind === "pick" ? (form.action ?? t("common.add")) : form.action);
 
   /** The end of the own status text (ms), 0 = stays. */
   function until(): number {
@@ -205,7 +206,8 @@
       case "report": {
         const { uuid, name: who } = form.who;
         if (!reason) return t("social.report.reason_required");
-        return () => social.act({ do: "report", uuid, reason, text: description }).then(() => social.say(t("social.report.sent", who)));
+        const messages = form.messages.map((m) => ({ mine: m.mine, at: m.at, text: m.text ?? "" }));
+        return () => social.act({ do: "report", uuid, reason, text: description, messages }).then(() => social.say(t("social.report.sent", who)));
       }
       case "exception": {
         const uuid = chosen?.uuid;
@@ -461,6 +463,14 @@
         </select>
         <label class="caption" for="social-text">{t("social.report.text")}</label>
         <textarea id="social-text" bind:value={description} maxlength={REPORT_TEXT_MAX} rows="5"></textarea>
+        {#if form.messages.length}
+          <div class="caption">{t("chat.report.sees")}</div>
+          <div class="said">
+            {#each form.messages as m (m.id)}
+              <div><b>{m.mine ? t("chat.you") : form.who.name}</b> <span class="when">{dateTime(m.at)}</span><br />{m.text}</div>
+            {/each}
+          </div>
+        {/if}
         <div class="hint">{t("social.report.hint", form.who.name)}</div>
       {:else if form.kind === "exception"}
         {#if form.people.length === 0}
@@ -556,6 +566,26 @@
 </div>
 
 <style>
+  /* exactly what leaves this computer */
+  .said {
+    max-height: 180px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 10px 12px;
+    overflow-y: auto;
+    font-size: 13px;
+    line-height: 1.4;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    border-radius: 7px;
+  }
+  .when {
+    font-size: 11.5px;
+    color: var(--muted);
+  }
   .backdrop {
     position: fixed;
     inset: 0;

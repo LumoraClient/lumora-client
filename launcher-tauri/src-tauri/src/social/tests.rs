@@ -721,10 +721,10 @@ fn every_code_of_the_server_has_a_text() {
 async fn keys_are_only_offered_where_they_can_be_kept() {
     let url = server(|mut ws, _| async move {
         let hello = read(&mut ws).await;
-        assert!(hello["caps"].as_array().unwrap().iter().all(|c| c != "e2ee.keys"), "{hello}");
+        assert!(hello["caps"].as_array().unwrap().iter().all(|c| c != "e2ee.keys" && c != "e2ee.chat"), "{hello}");
         write(&mut ws, json!({"op": "challenge", "serverId": SERVER_ID})).await;
         assert_eq!(read(&mut ws).await["op"], "login");
-        write(&mut ws, json!({"op": "welcome", "self": {"uuid": ALEX, "name": "Alex"}, "caps": ["account", "e2ee.keys"],
+        write(&mut ws, json!({"op": "welcome", "self": {"uuid": ALEX, "name": "Alex"}, "caps": ["account", "e2ee.keys", "e2ee.chat"],
             "e2ee": {"challenge": "AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=", "session": "s1", "identity": null}})).await;
         while ws.next().await.is_some_and(|m| m.is_ok()) {}
     })
@@ -997,6 +997,98 @@ async fn an_old_identity_only_goes_with_the_recovery_key_when_the_page_said_so()
     c.close();
 }
 
+/// The whole way of a message to a friend who is not there: nothing that leaves this PC or is written to its disk says what is
+/// in it, and it is still there after somebody else needed the files.
+#[cfg(feature = "cipher")]
+#[tokio::test]
+async fn a_message_leaves_this_pc_only_encrypted() {
+    use super::chats::Write;
+    use crate::e2ee::{files, files::Folder, pc};
+    use base64::{engine::general_purpose::STANDARD as B64, Engine};
+    if !crate::secret::ENCRYPTS {
+        return;
+    }
+    const TEXT: &str = "Treffen am alten Leuchtturm";
+    const CHALLENGE: [u8; 32] = [1; 32];
+    let (dir, theirs) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let (own, friend) = (Folder::of(dir.path(), ALEX).unwrap(), Folder::of(theirs.path(), STEVE).unwrap());
+    let set_up = |folder: &Folder| {
+        let data = shows(&pc::prepare_identity(folder, None, "PC 1", &CHALLENGE, false).unwrap().0);
+        assert_eq!(pc::look(folder, Some(&data), false).unwrap().standing, pc::Standing::Active);
+        json!({"list": B64.encode(&data.list), "sig": B64.encode(&data.sig), "blocked": []})
+    };
+    let (mine, his) = (set_up(&own), set_up(&friend));
+    let device = hex::encode(pc::hello(&friend, &CHALLENGE).unwrap().0);
+    let package = B64.encode(&pc::packages(&friend, 1).unwrap().0[0]);
+
+    let asked = Arc::new(Mutex::new(Vec::new()));
+    let log = asked.clone();
+    let url = server(move |mut ws, _| {
+        let (log, mine, his, device, package) = (log.clone(), mine.clone(), his.clone(), device.clone(), package.clone());
+        async move {
+            read(&mut ws).await;
+            write(&mut ws, json!({"op": "challenge", "serverId": SERVER_ID})).await;
+            read(&mut ws).await;
+            write(&mut ws, json!({"op": "welcome", "self": {"uuid": ALEX, "name": "Alex"}, "caps": ["e2ee.keys", "e2ee.chat"],
+                "e2ee": {"challenge": B64.encode(CHALLENGE), "session": "s1", "identity": mine, "pending": null, "reset": null, "recovery": false}})).await;
+            let (mut n, mut group, mut members) = (0, Value::Null, json!([]));
+            while let Some(Ok(m)) = ws.next().await {
+                let Message::Text(t) = m else { continue };
+                let m: Value = serde_json::from_str(t.as_str()).unwrap();
+                log.lock().unwrap().push(m.clone());
+                let op = m["op"].as_str().unwrap().to_string();
+                let mut answer = match op.as_str() {
+                    "identity.get" => json!({"identity": if m["uuid"] == STEVE { &his } else { &mine }}),
+                    "mls.sync" => json!({"entries": [], "more": false}),
+                    "mls.state" => {
+                        let missing = if group.is_null() { json!([device]) } else { json!([]) };
+                        json!({"group": group, "epoch": u8::from(!group.is_null()), "members": members, "missing": missing})
+                    }
+                    "keys.claim" => json!({"packages": [{"device": device, "data": package, "lastResort": false}]}),
+                    "mls.create" | "mls.send" => {
+                        n += 1;
+                        let kind = if op == "mls.send" { "message" } else { "welcome" };
+                        if kind == "welcome" {
+                            (group, members) = (m["group"].clone(), m["members"].clone());
+                        }
+                        // the own entry comes before the answer
+                        write(&mut ws, json!({"op": "mls.entry", "n": n, "uuid": STEVE, "group": group, "epoch": 1, "kind": kind,
+                            "id": m["id"], "at": 5000 + n})).await;
+                        json!({"n": n})
+                    }
+                    _ if m["rid"].is_null() => continue,
+                    _ => json!({}),
+                };
+                (answer["op"], answer["rid"]) = ("ok".into(), m["rid"].clone());
+                write(&mut ws, answer).await;
+            }
+        }
+    })
+    .await;
+    let c = keys_client(&url, dir.path());
+    until("signed in", || state(&c)["devices"]["signedIn"] == true).await;
+    let say = Write::Say { text: TEXT.into(), quote: None, forwarded: false };
+    c.chats.write(STEVE, say).await.map_err(|e| e.error.key).unwrap();
+    until("sent", || state(&c)["chats"][0]["last"]["state"] == "sent").await;
+
+    drop(files::lock()); // somebody else needed the files
+    let history = serde_json::to_value(c.chats.history(STEVE, 50).await.map_err(|e| e.error.key).unwrap()).unwrap();
+    assert_eq!((&history["messages"][0]["text"], &history["complete"]), (&json!(TEXT), &json!(true)));
+    let found = c.chats.search(STEVE, "leuchtturm", 0).await.map_err(|e| e.error.key).unwrap();
+    assert_eq!(found[0]["text"], TEXT);
+    c.close();
+
+    let sent = asked.lock().unwrap().clone();
+    let messages: Vec<&Value> = sent.iter().filter(|m| m["op"] == "mls.send").collect();
+    assert_eq!(messages.len(), 1);
+    let data = B64.decode(messages[0]["data"].as_str().unwrap()).unwrap();
+    let holds = |bytes: &[u8]| bytes.windows(TEXT.len()).any(|part| part == TEXT.as_bytes());
+    assert!(!holds(&data) && sent.iter().all(|m| !holds(m.to_string().as_bytes()) && !m.to_string().contains(&B64.encode(TEXT)[..30])));
+    drop(files::lock());
+    let files: Vec<_> = std::fs::read_dir(own.dir()).unwrap().map(|f| f.unwrap().path()).filter(|f| f.is_file()).collect();
+    assert!(files.len() > 2 && files.iter().all(|f| !holds(&std::fs::read(f).unwrap())), "{files:?}");
+}
+
 /// Whoever withdraws a new identity must not get it later, just because the server shows it.
 #[cfg(feature = "cipher")]
 #[tokio::test]
@@ -1090,6 +1182,11 @@ fn actions_are_cleaned_before_sending() {
     assert_eq!((status["text"].as_str().map(str::len), &status["emoji"], &status["until"]), (Some(80), &json!(""), &json!(0)));
     assert_eq!(sent(json!({"do": "report", "uuid": STEVE, "reason": "x", "text": ""})).unwrap_err().key, "social.report.reason_required");
     assert_eq!(sent(json!({"do": "report", "uuid": STEVE, "reason": "spam", "text": "a\nb"})).unwrap()["text"], "a\nb");
+    let said = |n: usize| json!({"do": "report", "uuid": STEVE, "reason": "spam", "text": "", "messages": vec![json!({"mine": true, "at": 5, "text": " x\ny "}); n]});
+    assert_eq!(sent(said(2)).unwrap()["messages"][1], json!({"mine": true, "at": 5, "text": " x\ny "}), "exactly as it was shown");
+    assert!(sent(said(0)).unwrap().get("messages").is_none() && sent(said(21)).is_err());
+    let away = sent(json!({"do": "archive", "conv": "g:1", "on": true})).unwrap();
+    assert_eq!(away, json!({"op": "conv.archive", "conv": "g:1", "on": true}));
 }
 
 #[tokio::test]

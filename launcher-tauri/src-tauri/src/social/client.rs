@@ -5,7 +5,7 @@
 //! Mojang could not be asked; a rejected login waits for [`Client::reconnect`]. Messages typed while offline stay
 //! pending and are sent after the next login.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::atomic::{AtomicI64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
@@ -24,12 +24,15 @@ use super::model::{
     flag, list, num, text, Account, ChatMessage, Conversation, Deletion, Failure, Folder, Friend, FriendMeta, FriendRequest, Group, Limits,
     Privacy, Profile, StatusText,
 };
+use super::chats::{self, Chats};
 use super::devices::{self, Devices};
 use super::sort::{self, MetaPatch, Place, Placing};
 use super::{rules, Said};
 use crate::UiError;
 
 const WATCHDOG: Duration = Duration::from_secs(75);
+/// The server passes on that somebody is typing at most this often.
+const TYPING_EVERY: Duration = Duration::from_secs(3);
 /// Short in the tests, which wait for it.
 const CALL_TIMEOUT: Duration = Duration::from_secs(if cfg!(test) { 2 } else { 15 });
 const MAX_MESSAGE: usize = 4_000_000;
@@ -56,9 +59,16 @@ pub enum Event {
     State,
     /// Messages, pending messages or the read position of a conversation changed.
     Conversation { conv: String },
+    /// Something in the encrypted chats changed.
+    Direct,
+    /// A friend is writing to this player.
+    Typing { uuid: String },
     /// A new message from someone else (for notifications).
     #[serde(skip)]
     Message(ChatMessage),
+    /// New encrypted messages of a friend (for notifications).
+    #[serde(skip)]
+    Letter { uuid: String },
     /// What the server said about the deletion of the own account.
     #[serde(skip)]
     Account(Said),
@@ -106,6 +116,10 @@ struct State {
     failed: HashMap<String, Failure>,
     pending: Vec<Pending>,
     focused: Option<String>,
+    /// Conversations the player put away.
+    archived: BTreeSet<String>,
+    /// Whom the server was last told about typing, and when.
+    typing: Option<(String, Instant)>,
 }
 
 #[derive(Serialize)]
@@ -136,6 +150,9 @@ pub struct Snapshot {
     /// Most recent activity first.
     groups: Vec<Group>,
     conversations: HashMap<String, Conversation>,
+    /// The encrypted chats on this computer, each with its newest message.
+    chats: Vec<Value>,
+    archived: BTreeSet<String>,
     request_policy: &'static str,
     presence_mode: &'static str,
     blocked: Vec<Profile>,
@@ -217,6 +234,7 @@ pub struct Client {
     join: Join,
     listener: Listener,
     pub(super) devices: Devices,
+    pub(super) chats: Chats,
     state: Mutex<State>,
     out: Mutex<Option<mpsc::UnboundedSender<String>>>,
     calls: Mutex<HashMap<i64, Answer>>,
@@ -241,6 +259,7 @@ impl Client {
             join,
             listener,
             devices: Devices::new(keys),
+            chats: Chats::default(),
             state: Mutex::new(State {
                 status: Status::Offline,
                 status_text: None,
@@ -265,6 +284,8 @@ impl Client {
                 failed: HashMap::new(),
                 pending: Vec::new(),
                 focused: None,
+                archived: BTreeSet::new(),
+                typing: None,
             }),
             profile,
             out: Mutex::new(None),
@@ -323,12 +344,14 @@ impl Client {
 
     /// Keeps the connection until [`Client::close`].
     pub async fn run(self: Arc<Self>) {
+        chats::start(&self);
         tokio::select! {
             _ = self.closed.cancelled() => {}
             _ = self.keep_connected() => {}
         }
         *self.out.lock().unwrap_or_else(|e| e.into_inner()) = None;
         self.devices.disconnected();
+        self.chats.close();
         self.fail_calls();
     }
 
@@ -342,6 +365,7 @@ impl Client {
             };
             *self.out.lock().unwrap_or_else(|e| e.into_inner()) = None;
             self.devices.disconnected();
+            self.chats.disconnected();
             self.fail_calls();
             match end {
                 None => continue,
@@ -446,11 +470,11 @@ impl Client {
 
     /// What this client says it understands.
     fn caps(&self) -> Vec<&'static str> {
-        rules::CAPS.iter().filter(|c| **c != rules::KEYS || self.devices.offered()).copied().collect()
+        rules::CAPS.iter().filter(|c| !matches!(**c, rules::KEYS | rules::CHAT) || self.devices.offered()).copied().collect()
     }
 
     /// False without a connection.
-    fn send(&self, body: Value) -> bool {
+    pub(super) fn send(&self, body: Value) -> bool {
         self.out.lock().unwrap_or_else(|e| e.into_inner()).as_ref().is_some_and(|tx| tx.send(body.to_string()).is_ok())
     }
 
@@ -463,12 +487,12 @@ impl Client {
         self.calls().clear();
     }
 
-    fn next_rid(&self) -> i64 {
+    pub(super) fn next_rid(&self) -> i64 {
         self.rids.fetch_add(1, Ordering::Relaxed)
     }
 
     /// Sends a request right away; the answer comes through [`Client::answer`].
-    fn request(&self, rid: i64, mut body: Value) -> oneshot::Receiver<Result<Value, Failure>> {
+    pub(super) fn request(&self, rid: i64, mut body: Value) -> oneshot::Receiver<Result<Value, Failure>> {
         body["rid"] = rid.into();
         let (tx, rx) = oneshot::channel();
         self.calls().insert(rid, tx);
@@ -478,7 +502,7 @@ impl Client {
         rx
     }
 
-    async fn answer(&self, rid: i64, rx: oneshot::Receiver<Result<Value, Failure>>) -> Result<Value, Failure> {
+    pub(super) async fn answer(&self, rid: i64, rx: oneshot::Receiver<Result<Value, Failure>>) -> Result<Value, Failure> {
         match tokio::time::timeout(CALL_TIMEOUT, rx).await {
             Ok(Ok(r)) => r,
             Ok(Err(_)) => Err(error("social.error.disconnected").into()),
@@ -612,6 +636,7 @@ impl Client {
                 let call = self.calls().remove(&num(&o, "rid"));
                 let failed = (op == "error").then(|| {
                     Failure::new(server_text(&o, "message").unwrap_or_else(|| error("common.failed")), num(&o, "retryAfter"))
+                        .coded(text(&o, "code"))
                 });
                 match (call, failed) {
                     (Some(tx), Some(e)) => drop(tx.send(Err(e))),
@@ -626,6 +651,24 @@ impl Client {
                 } else {
                     self.fire(Event::State);
                 }
+            }
+            "mls.entry" | "mls.changed" => self.chats.pushed(o),
+            "typing" => {
+                if let Some(uuid) = rules::uuid(text(&o, "uuid")).filter(|u| self.state().friends.contains_key(u)) {
+                    self.fire(Event::Typing { uuid });
+                }
+            }
+            "conv.archived" => {
+                let conv = text(&o, "conv").to_string();
+                {
+                    let mut s = self.state();
+                    if flag(&o, "on") {
+                        s.archived.insert(conv);
+                    } else {
+                        s.archived.remove(&conv);
+                    }
+                }
+                self.fire(Event::State);
             }
             "keys.low" => devices::refill(self, num(&o, "count")),
             "identity.changed" => devices::friend_changed(self, &o),
@@ -661,6 +704,8 @@ impl Client {
             s.apply_settings(o);
             s.groups = list(o, "groups", Group::read).into_iter().map(|g| (g.id.clone(), g)).collect();
             s.convs = list(o, "conversations", Conversation::read).into_iter().map(|c| (c.conv.clone(), c)).collect();
+            s.archived = list(o, "archived", |c| c.as_str().map(str::to_string)).into_iter().collect();
+            s.typing = None;
             // history may have changed while offline: reloaded when a conversation is shown
             s.messages.clear();
             s.complete.clear();
@@ -859,6 +904,30 @@ impl Client {
         self.conversation_changed(conv);
     }
 
+    /// Whether a friend may see that this player is there; as long as the server has not told the settings, it is a no. Then
+    /// nobody learns either what he read or that he is typing.
+    pub fn shows_online(&self, uuid: &str) -> bool {
+        self.state().shows_online(uuid)
+    }
+
+    /// The player changed the text for `uuid`; may be called with every key.
+    pub fn typing(&self, uuid: &str) {
+        {
+            let mut s = self.state();
+            let told = s.typing.as_ref().is_some_and(|(who, at)| who == uuid && at.elapsed() < TYPING_EVERY);
+            if s.status != Status::Online || !s.can(rules::CHAT) || told || !s.shows_online(uuid) {
+                return;
+            }
+            s.typing = Some((uuid.to_string(), Instant::now()));
+        }
+        self.send(json!({"op": "typing", "uuid": uuid}));
+    }
+
+    /// The server can do this, too.
+    pub fn can(&self, cap: &str) -> bool {
+        self.state().can(cap)
+    }
+
     // ---- order of the friends
 
     /// Changes how a friend is sorted: visible at once, taken back when the server refuses.
@@ -1055,6 +1124,8 @@ impl Client {
             requests: s.requests.clone(),
             groups,
             conversations: s.convs.clone(),
+            chats: self.chats.all(),
+            archived: s.archived.clone(),
             request_policy: s.request_policy,
             presence_mode: s.presence_mode,
             blocked: s.blocked.clone(),
@@ -1079,6 +1150,14 @@ impl Client {
         self.state().presence_mode == "busy"
     }
 
+    /// The friend who wrote, for a notification; None when the conversation is muted.
+    pub fn writer(&self, uuid: &str) -> Option<String> {
+        let conv = rules::dm(self.uuid(), uuid);
+        let s = self.state();
+        let muted = s.convs.get(&conv).is_some_and(|c| c.muted);
+        s.friends.get(uuid).filter(|_| !muted).map(|f| f.profile.name.clone())
+    }
+
     /// Who wrote and where, for a notification: ("Alex", group name); None when the conversation is muted.
     pub fn sender(&self, m: &ChatMessage) -> Option<(String, Option<String>)> {
         let s = self.state();
@@ -1096,6 +1175,15 @@ impl Client {
 impl State {
     fn can(&self, cap: &str) -> bool {
         self.caps.contains(&cap)
+    }
+
+    fn shows_online(&self, uuid: &str) -> bool {
+        let Some(privacy) = self.privacy.as_ref().filter(|_| self.presence_mode != "invisible" && self.friends.contains_key(uuid)) else {
+            return false;
+        };
+        let rule = privacy.exceptions.iter().find(|e| e.key == "online" && e.profile.uuid == uuid);
+        let level = || privacy.settings.iter().any(|s| s.key == "online" && s.level != rules::NOBODY);
+        rule.map_or_else(level, |e| e.allow)
     }
 
     /// The push `friend.meta`: with `full` it replaces what was known, a friend that is null has nothing set any more,

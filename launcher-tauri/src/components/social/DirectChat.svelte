@@ -1,0 +1,710 @@
+<script lang="ts" module>
+  import type { Line } from "../../lib/social.svelte";
+
+  export type DirectMode = "chat" | "search" | "pins" | "report";
+
+  type Item = { key: string; day: string | null; m: Line; tail: boolean };
+</script>
+
+<script lang="ts">
+  // The encrypted chat with a friend (DirectChat.java): its messages come from the database on this computer. Answers,
+  // reactions, editing, deleting, forwarding, pins, the search and choosing messages for a report. Text is only ever put in
+  // as text, never as HTML.
+  import { onDestroy, onMount, tick, untrack } from "svelte";
+  import { dateTime, t, te } from "../../lib/i18n";
+  import { clock, dayLabel, DIRECT_MAX, REACTIONS, REPORT_MESSAGES_MAX, social } from "../../lib/social.svelte";
+  import type { MenuEntry } from "../ContextMenu.svelte";
+  import Icon from "../Icon.svelte";
+  import EmojiIcon from "./EmojiIcon.svelte";
+  import type { SocialForm } from "./SocialDialog.svelte";
+
+  let {
+    uuid,
+    onmenu,
+    onform,
+    onreport,
+  }: {
+    uuid: string;
+    onmenu: (e: MouseEvent, entries: MenuEntry[]) => void;
+    onform: (f: SocialForm) => void;
+    onreport: (messages: Line[]) => void;
+  } = $props();
+
+  /** The search waits until the player stops typing. */
+  const SEARCH_MS = 200;
+
+  let view: HTMLDivElement;
+  let content: HTMLDivElement;
+  let input = $state<HTMLInputElement>();
+  let searchInput = $state<HTMLInputElement>();
+  let mode = $state<DirectMode>("chat");
+  let answered = $state.raw<Line | null>(null);
+  let edited = $state.raw<Line | null>(null);
+  let chosen = $state.raw<ReadonlyMap<string, Line>>(new Map());
+  /** The message whose reactions are open. */
+  let reacting = $state<string | null>(null);
+  let marked = $state<string | null>(null);
+  let wanted = $state("");
+  let found = $state.raw<Line[]>([]);
+  let foundAll = $state(true);
+  let sending = $state(false);
+  let atBottom = true;
+  let last = { n: 0, height: 0 };
+  let searchTimer: ReturnType<typeof setTimeout> | undefined;
+  let markTimer: ReturnType<typeof setTimeout> | undefined;
+
+  const conv = $derived(social.dm(uuid));
+  const name = $derived(social.nameOf(uuid));
+  const chat = $derived(social.direct?.uuid === uuid ? social.direct : null);
+  const info = $derived(social.directOf(uuid));
+  const draft = $derived(social.drafts[conv] ?? "");
+  const plainNew = $derived(social.plainUnread(conv));
+
+  /** Why nothing goes out right now, with what helps. */
+  const notice = $derived.by((): { text: string; action?: string; run?: () => void } | null => {
+    const devices = { action: t("devices.title"), run: () => social.open("devices") };
+    if (!chat) return null;
+    if (!social.online) return { text: t("chat.waits") };
+    if (!social.can("e2ee.chat")) return { text: t("chat.old_server") };
+    switch (info?.problem) {
+      case "no_device":
+        return { text: t("chat.problem.no_device", name) };
+      case "no_identity":
+        return { text: t("chat.problem.no_identity", name) };
+      case "changed":
+        return { text: t("chat.problem.changed", name), action: t("social.info.show"), run: () => (social.infoWanted = true) };
+      case "own":
+        return { text: t("chat.problem.own"), ...devices };
+    }
+    return info?.held ? { text: t("chat.held", info.held) } : null;
+  });
+
+  const shown = $derived(mode === "search" ? found : mode === "pins" ? (chat?.pins ?? []) : (chat?.messages ?? []));
+
+  const items = $derived.by(() => {
+    const out: Item[] = [];
+    let day = "";
+    shown.forEach((m, i) => {
+      const d = new Date(m.at).toDateString();
+      const next = shown[i + 1];
+      // the last own message of a run carries the tail, and the first one of the friend
+      const tail = m.mine ? !next?.mine : i === 0 || shown[i - 1].mine || d !== day;
+      out.push({ key: m.id, day: d === day ? null : dayLabel(m.at), m, tail });
+      day = d;
+    });
+    return out;
+  });
+
+  onMount(() => {
+    const ro = new ResizeObserver(() => {
+      if (atBottom && mode === "chat") toBottom();
+      last.height = view.scrollHeight;
+    });
+    ro.observe(view);
+    ro.observe(content);
+    input?.focus();
+    return () => ro.disconnect();
+  });
+
+  onDestroy(() => {
+    clearTimeout(searchTimer);
+    clearTimeout(markTimer);
+  });
+
+  function toBottom() {
+    view.scrollTop = view.scrollHeight;
+  }
+
+  // older messages above keep the place; new ones are followed only by who was at the newest message
+  $effect(() => {
+    const first = items[0]?.m.n ?? 0;
+    if (mode !== "chat") return;
+    tick().then(() => {
+      if (!view || mode !== "chat") return;
+      if (atBottom) toBottom();
+      else if (last.n > 0 && first > 0 && first < last.n) view.scrollTop += view.scrollHeight - last.height;
+      last = { n: first, height: view.scrollHeight };
+    });
+  });
+
+  // what is answered, edited or chosen can be deleted meanwhile
+  $effect(() => {
+    const now = new Map((chat?.messages ?? []).map((m) => [m.id, m]));
+    untrack(() => {
+      const gone = (m: Line | null) => !!m && now.has(m.id) && now.get(m.id)!.kind !== "text";
+      if (gone(answered)) answered = null;
+      if (gone(edited)) stopEditing();
+      if ([...chosen.values()].some(gone)) chosen = new Map([...chosen].filter(([, m]) => !gone(m)));
+    });
+  });
+
+  function scrolled() {
+    if (mode !== "chat") return;
+    atBottom = view.scrollTop + view.clientHeight >= view.scrollHeight - 30;
+    if (view.scrollTop < 60) social.older();
+  }
+
+  export function focus() {
+    input?.focus();
+  }
+
+  export async function open(next: DirectMode) {
+    mode = next;
+    reacting = null;
+    chosen = new Map();
+    atBottom = next === "chat";
+    last = { n: 0, height: 0 };
+    if (next === "search") {
+      wanted = "";
+      found = [];
+      foundAll = true;
+    }
+    await tick();
+    if (next !== "chat") view.scrollTop = 0;
+    (next === "search" ? searchInput : input)?.focus();
+  }
+
+  // ---- search
+
+  function searched() {
+    clearTimeout(searchTimer);
+    searchTimer = setTimeout(() => search(0), SEARCH_MS);
+  }
+
+  async function search(before: number) {
+    const text = wanted.trim();
+    if (!text) {
+      found = [];
+      foundAll = true;
+      return;
+    }
+    try {
+      const more = await social.searchDirect(uuid, text, before);
+      if (text !== wanted.trim() || mode !== "search") return;
+      found = before ? [...found, ...more] : more;
+      foundAll = more.length < 50;
+    } catch (e) {
+      social.say(te(e));
+    }
+  }
+
+  /** Shows a message in the chat; loads older ones until it is there. */
+  async function jump(id: string, n?: number) {
+    if (mode !== "chat") await open("chat");
+    atBottom = false;
+    const there = () => social.direct?.messages.some((m) => m.id === id) ?? false;
+    while (!there()) {
+      const first = social.direct?.messages[0]?.n;
+      if (social.partner !== uuid || !first || social.direct!.complete || (n !== undefined && first <= n)) break;
+      const before = social.direct;
+      social.older();
+      for (let i = 0; i < 100 && social.direct === before; i++) await new Promise((r) => setTimeout(r, 20));
+      if (social.direct === before) break;
+    }
+    await tick();
+    const target = there() ? content?.querySelector(`[data-id="${CSS.escape(id)}"]`) : null;
+    if (!target) return social.say(t("chat.gone"));
+    target.scrollIntoView({ block: "center" });
+    marked = id;
+    clearTimeout(markTimer);
+    markTimer = setTimeout(() => (marked = null), 1600);
+  }
+
+  // ---- writing
+
+  function setDraft(text: string) {
+    social.drafts[conv] = text;
+  }
+
+  function typed(text: string) {
+    setDraft(text);
+    if (text && !edited) social.typed(uuid);
+  }
+
+  function stopEditing() {
+    edited = null;
+    setDraft("");
+  }
+
+  async function send(e: SubmitEvent) {
+    e.preventDefault();
+    const text = draft.trim();
+    if (!text || sending || !chat) return;
+    if (social.mutedUntil) return social.say(social.muteText);
+    if (!social.friend(uuid)) return social.say(t("social.friends_only"));
+    const target = edited;
+    const quote = answered?.id ?? null;
+    sending = true;
+    atBottom = true;
+    const done = await social.write(uuid, target ? { do: "edit", id: target.id, text } : { do: "say", text, quote, forwarded: false });
+    sending = false;
+    if (!done) return; // the text stays
+    if (social.drafts[conv]?.trim() === text) setDraft("");
+    answered = null;
+    edited = null;
+  }
+
+  function key(e: KeyboardEvent) {
+    if (e.key !== "Escape") return;
+    if (reacting) reacting = null;
+    else if (edited) stopEditing();
+    else if (answered) answered = null;
+    else if (mode !== "chat") open("chat");
+    else return;
+    e.stopPropagation();
+  }
+
+  function react(m: Line, code: number) {
+    reacting = null;
+    social.write(uuid, { do: "react", id: m.id, code: m.reactions[0] === code ? 0 : code });
+  }
+
+  function forward(m: Line) {
+    onform({
+      kind: "pick",
+      title: t("chat.forward.to"),
+      action: t("chat.forward"),
+      friends: social.state?.friends ?? [],
+      pick: async (f) => {
+        if (await social.write(f.uuid, { do: "say", text: m.text ?? "", quote: null, forwarded: true })) {
+          social.say(t("chat.forward.done", f.name));
+        }
+      },
+    });
+  }
+
+  function confirm(title: string, text: string, run: () => void) {
+    onform({ kind: "confirm", title, text, action: title, run });
+  }
+
+  /** Only what has arrived can be answered or changed. */
+  function entries(m: Line): MenuEntry[] {
+    const text = m.kind === "text";
+    const arrived = text && m.state === "sent";
+    const out: MenuEntry[] = [];
+    if (text && m.state === "failed") {
+      out.push({ icon: "refresh", text: t("chat.retry_now"), action: () => void social.write(uuid, { do: "retry", id: m.id }) });
+    }
+    if (arrived) {
+      out.push({
+        icon: "chat",
+        text: t("chat.reply"),
+        action: () => {
+          if (edited) stopEditing();
+          answered = m;
+          input?.focus();
+        },
+      });
+      if (m.mine) {
+        out.push({
+          icon: "edit",
+          text: t("chat.edit"),
+          disabled: !!social.mutedUntil,
+          action: () => {
+            answered = null;
+            edited = m;
+            setDraft(m.text ?? "");
+            input?.focus();
+          },
+        });
+      }
+      out.push({ text: t(m.pinned ? "chat.unpin" : "chat.pin"), action: () => void social.write(uuid, { do: "pin", id: m.id, on: !m.pinned }) });
+    }
+    if (text) out.push({ icon: "send", text: t("chat.forward"), action: () => forward(m) });
+    if (arrived && !m.mine && social.can("report")) {
+      out.push({
+        icon: "r_flag",
+        text: t("chat.report"),
+        action: async () => {
+          await open("report");
+          chosen = new Map([[m.id, m]]);
+        },
+      });
+    }
+    if (out.length) out.push("separator");
+    if (arrived && m.mine) {
+      out.push({
+        icon: "trash",
+        text: t("chat.delete"),
+        danger: true,
+        action: () => confirm(t("chat.delete"), t("chat.delete.confirm", name), () => void social.write(uuid, { do: "delete", id: m.id })),
+      });
+    }
+    out.push({
+      icon: "x",
+      text: t("chat.forget"),
+      danger: true,
+      action: () => confirm(t("chat.forget"), t("chat.forget.confirm"), () => void social.write(uuid, { do: "forget", id: m.id })),
+    });
+    return out;
+  }
+
+  function choose(m: Line) {
+    const next = new Map(chosen);
+    if (!next.delete(m.id)) {
+      if (next.size >= REPORT_MESSAGES_MAX) return social.say(t("chat.report.full", REPORT_MESSAGES_MAX));
+      next.set(m.id, m);
+    }
+    chosen = next;
+  }
+
+  function report() {
+    onreport([...chosen.values()].sort((a, b) => a.n - b.n));
+    open("chat");
+  }
+
+  /** What stands in the bubble instead of a text. */
+  const instead = (m: Line) => t(m.kind === "deleted" ? "chat.deleted" : m.kind === "newer" ? "chat.newer" : "chat.unreadable");
+</script>
+
+{#snippet bubble(m: Line, active: boolean)}
+  {#if m.forwarded && m.kind === "text"}<div class="hint">{t("chat.forwarded")}</div>{/if}
+  {#if m.quote}
+    {@const q = m.quote}
+    {@const who = q.mine ? t("chat.you") : name}
+    {#if active && q.text !== null}
+      <button class="quote" onclick={() => jump(q.id)}><b>{who}</b><span>{q.text}</span></button>
+    {:else}
+      <div class="quote"><b>{who}</b><span>{q.text ?? t("chat.quote.gone")}</span></div>
+    {/if}
+  {/if}
+  <span class="text">{m.kind === "text" ? m.text : instead(m)}</span><span class="meta"
+    >{#if m.pinned}<span title={t("chat.pinned")}><Icon kind="r_star" size={11} /></span>{/if}{#if m.edited && m.kind === "text"}{t("chat.edited")} ·{" "}{/if}{mode === "chat" || mode === "report" ? clock(m.at) : dateTime(m.at)}{#if m.mine && m.state === "waiting"}<Icon
+        kind="clock"
+        size={12} />{:else if m.mine && m.state === "failed"}<b>!</b>{:else if m.mine}<svg
+        class="ticks"
+        class:read={m.read}
+        width="16"
+        height="10"
+        viewBox="0 0 16 10"
+        aria-hidden="true"><path d="M1 5L4 8L10 1" />{#if m.read}<path d="M6 5L9 8L15 1" />{/if}</svg
+      >{/if}</span>
+{/snippet}
+
+<!-- svelte-ignore a11y_no_static_element_interactions -->
+<div class="direct" onkeydown={key}>
+  {#if mode === "search"}
+    <div class="bar">
+      <Icon kind="search" size={16} color="var(--muted)" />
+      <input
+        class="grow"
+        bind:this={searchInput}
+        bind:value={wanted}
+        oninput={searched}
+        maxlength="100"
+        autocomplete="off"
+        spellcheck="false"
+        aria-label={t("chat.search")}
+        placeholder={t("chat.search.hint")} />
+      <button onclick={() => open("chat")}>{t("chat.back")}</button>
+    </div>
+  {:else if mode === "pins"}
+    <div class="bar">
+      <b class="grow">{t("chat.pins")}</b>
+      <button onclick={() => open("chat")}>{t("chat.back")}</button>
+    </div>
+  {:else if mode === "report"}
+    <div class="bar">
+      <b class="grow" role="status">{t("chat.report.chosen", chosen.size)}</b>
+      <button onclick={() => open("chat")}>{t("common.cancel")}</button>
+      <button class="primary" disabled={chosen.size === 0} onclick={report}>{t("chat.report.next")}</button>
+    </div>
+  {:else if plainNew > 0}
+    <div class="bar">
+      <span class="grow" role="status">{t("chat.plain.new", plainNew)}</span>
+      <button onclick={() => social.showPlain(true)}>{t("chat.plain.show")}</button>
+    </div>
+  {/if}
+
+  <div class="chat-view" bind:this={view} onscroll={scrolled}>
+    <div class="content" bind:this={content}>
+      {#if items.length === 0}
+        <div class="empty">
+          {#if social.directError}
+            {social.state?.devices.available === false ? t("devices.unavailable") : t("chat.keys_needed")}
+            <div class="help"><button onclick={() => social.open("devices")}>{t("devices.title")}</button></div>
+          {:else if !chat}
+            {t("chat.loading")}
+          {:else if mode === "search"}
+            {wanted.trim() ? t("chat.search.none") : t("chat.search.where")}
+          {:else if mode === "pins"}
+            {t("chat.pins.none")}
+          {:else}
+            {t("chat.empty.encrypted")}
+          {/if}
+        </div>
+      {/if}
+      {#each items as { key: id, day, m, tail } (id)}
+        {#if day}<div class="day"><span>{day}</span></div>{/if}
+        <div
+          class="message"
+          class:own={m.mine}
+          class:failed={m.state === "failed"}
+          class:marked={marked === id}
+          class:chosen={chosen.has(id)}
+          data-id={id}>
+          <div class="line">
+            {#if tail}
+              <svg class="tail" class:own={m.mine} width="18" height="14" viewBox="0 0 18 14" aria-hidden="true"
+                ><path d={m.mine ? "M0 12L18 14L10 0Z" : "M18 2L0 0L8 14Z"} /></svg>
+            {/if}
+            {#if mode === "chat"}
+              <!-- svelte-ignore a11y_no_static_element_interactions -->
+              <div
+                class="bubble stepped"
+                class:deleted={m.kind !== "text"}
+                oncontextmenu={(e) => {
+                  e.preventDefault();
+                  onmenu(e, entries(m));
+                }}>
+                {@render bubble(m, true)}
+              </div>
+              <div class="actions" class:open={reacting === id}>
+                {#if m.kind === "text" && m.state === "sent"}
+                  <button
+                    class="borderless"
+                    title={t("chat.react")}
+                    aria-label={t("chat.react")}
+                    aria-expanded={reacting === id}
+                    onclick={() => (reacting = reacting === id ? null : id)}><Icon kind="r_heart" size={14} /></button>
+                {/if}
+                <button class="borderless" title={t("chat.more")} aria-label={t("chat.more")} onclick={(e) => onmenu(e, entries(m))}>
+                  <Icon kind="more" size={14} />
+                </button>
+              </div>
+            {:else if mode === "report"}
+              <button
+                class="bubble stepped"
+                class:deleted={m.kind !== "text"}
+                disabled={m.kind !== "text" || m.state !== "sent"}
+                aria-pressed={chosen.has(id)}
+                onclick={() => choose(m)}>{@render bubble(m, false)}</button>
+            {:else}
+              <button class="bubble stepped" onclick={() => jump(id, m.n)}>{@render bubble(m, false)}</button>
+            {/if}
+          </div>
+          {#if reacting === id}
+            <div class="choices" role="group" aria-label={t("chat.react")}>
+              {#each REACTIONS as r, i (r)}
+                <button class="borderless" class:on={m.reactions[0] === i + 1} onclick={() => react(m, i + 1)}><EmojiIcon name={r} size={22} /></button>
+              {/each}
+            </div>
+          {/if}
+          {#if m.reactions[0] || m.reactions[1]}
+            <div class="reactions">
+              {#each m.reactions as code, i (i)}
+                {#if code}
+                  <span title={i === 0 ? t("chat.you") : name}>
+                    {#if REACTIONS[code - 1]}<EmojiIcon name={REACTIONS[code - 1]} size={16} />{:else}?{/if}
+                  </span>
+                {/if}
+              {/each}
+            </div>
+          {/if}
+          {#if m.state === "failed" && mode === "chat"}
+            <button class="again borderless" onclick={() => social.write(uuid, { do: "retry", id: m.id })}>{t("chat.retry", t("chat.not_sent"))}</button>
+          {/if}
+        </div>
+      {/each}
+      {#if mode === "search" && !foundAll}
+        <button class="more" onclick={() => search(found[found.length - 1].n)}>{t("chat.search.more")}</button>
+      {/if}
+    </div>
+  </div>
+
+  {#if mode === "chat"}
+    {#if notice}
+      <div class="bar low" role="status">
+        <Icon kind="lock" size={16} color="var(--warn)" />
+        <span class="grow">{notice.text}</span>
+        {#if notice.run}<button onclick={notice.run}>{notice.action}</button>{/if}
+      </div>
+    {/if}
+    {#if answered || edited}
+      <div class="bar low">
+        <span class="grow cut">
+          <b>{edited ? t("chat.editing") : t("chat.replying", answered?.mine ? t("chat.you") : name)}</b>
+          {(edited ?? answered)?.text}
+        </span>
+        <button
+          class="borderless"
+          title={t("common.cancel")}
+          aria-label={t("common.cancel")}
+          onclick={() => (edited ? stopEditing() : (answered = null))}><Icon kind="x" size={14} /></button>
+      </div>
+    {/if}
+    {#if social.mutedUntil}
+      <div class="chat-write">
+        <div class="chat-field stepped silenced">
+          <Icon kind="bell_off" size={18} />
+          <span class="grow" role="status">{social.muteText}</span>
+          <button class="borderless" onclick={() => social.open("account")}>{t("social.account.details")}</button>
+        </div>
+      </div>
+    {:else}
+      <form class="chat-write" onsubmit={send}>
+        <div class="chat-field stepped">
+          <input
+            bind:this={input}
+            value={draft}
+            oninput={(e) => typed(e.currentTarget.value)}
+            maxlength={DIRECT_MAX}
+            disabled={!chat}
+            autocomplete="off"
+            aria-label={t("social.write_message")}
+            placeholder={t("chat.write.encrypted")} />
+          {#if draft.length > DIRECT_MAX - 100}<span class="chat-count">{draft.length} / {DIRECT_MAX}</span>{/if}
+        </div>
+        <button type="submit" class="primary chat-send" title={t("social.send")} aria-label={t("social.send")} disabled={!chat || sending}>
+          <Icon kind={edited ? "check" : "send"} size={22} color="var(--bg)" />
+        </button>
+      </form>
+    {/if}
+  {/if}
+</div>
+
+<style>
+  .direct {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+  }
+  .grow {
+    flex: 1;
+    min-width: 0;
+  }
+  .bar {
+    flex: none;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 9px 16px;
+    font-size: 13px;
+    line-height: 1.4;
+    border-bottom: 1px solid var(--border);
+  }
+  .bar.low {
+    border-bottom: none;
+    border-top: 1px solid var(--border);
+  }
+  .bar button {
+    flex: none;
+  }
+  .bar input {
+    min-height: 0;
+    height: 32px;
+  }
+  .cut {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: var(--muted);
+  }
+  .cut b {
+    color: var(--text);
+  }
+  .help {
+    margin-top: 14px;
+  }
+  .direct .message {
+    padding-left: 0;
+  }
+  .hint {
+    font-size: 11.5px;
+    font-style: italic;
+    color: var(--muted);
+  }
+  .own .hint {
+    color: #b5dce3;
+  }
+  .quote {
+    display: flex;
+    flex-direction: column;
+    width: 100%;
+    min-height: 0;
+    margin-bottom: 5px;
+    padding: 4px 9px;
+    border: none;
+    border-left: 3px solid var(--accent);
+    border-radius: 4px;
+    text-align: left;
+    font-size: 12.5px;
+    line-height: 1.35;
+    background: color-mix(in srgb, var(--bg) 35%, transparent);
+  }
+  .quote span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .actions {
+    position: absolute;
+    top: 2px;
+    left: calc(100% + 6px);
+    display: flex;
+    opacity: 0;
+  }
+  .own .actions {
+    left: auto;
+    right: calc(100% + 6px);
+  }
+  .line:hover .actions,
+  .actions:focus-within,
+  .actions.open {
+    opacity: 1;
+  }
+  .actions button {
+    width: 28px;
+    height: 28px;
+    min-height: 0;
+    padding: 0;
+    display: grid;
+    place-items: center;
+    color: var(--muted);
+  }
+  .choices {
+    display: flex;
+    margin-top: 4px;
+    padding: 3px;
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    border-radius: 9px;
+  }
+  .choices button {
+    width: 34px;
+    height: 34px;
+    min-height: 0;
+    padding: 0;
+    display: grid;
+    place-items: center;
+  }
+  .choices .on {
+    background: color-mix(in srgb, var(--accent) 30%, transparent);
+  }
+  .reactions {
+    display: flex;
+    gap: 4px;
+    margin-top: 3px;
+  }
+  .reactions span {
+    padding: 1px 6px;
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    border-radius: 9px;
+  }
+  .marked .bubble,
+  .chosen .bubble {
+    outline: 2px solid var(--accent);
+  }
+  .again {
+    min-height: 0;
+    margin-top: 3px;
+    padding: 0;
+    font-size: 11.5px;
+    color: var(--fail);
+  }
+  .more {
+    align-self: center;
+  }
+</style>

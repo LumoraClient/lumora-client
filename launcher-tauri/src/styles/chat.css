@@ -1,0 +1,201 @@
+/* Bubbles of a conversation, for group chats and encrypted direct chats alike. */
+.chat-view {
+  flex: 1;
+  min-height: 0;
+  /* the place is kept by the components */
+  overflow-anchor: none;
+  overflow-x: hidden;
+  overflow-y: auto;
+}
+.chat-view .content {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 18px 22px;
+}
+.chat-view .empty {
+  padding-top: 34px;
+  text-align: center;
+  font-size: 14px;
+  color: var(--muted);
+}
+.chat-view .day {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  margin: 5px 40px;
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--muted);
+}
+.chat-view .day::before,
+.chat-view .day::after {
+  content: "";
+  flex: 1;
+  height: 1px;
+  background: var(--border);
+}
+.chat-view .message {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  padding-left: 48px;
+}
+.chat-view .message.own {
+  align-items: flex-end;
+}
+.chat-view .message.header:not(:first-child) {
+  margin-top: 7px;
+}
+.chat-view .who {
+  position: absolute;
+  left: 0;
+  top: 2px;
+}
+.chat-view .name {
+  height: 22px;
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  font-size: 13.5px;
+  font-weight: 700;
+}
+.chat-view .role {
+  font-size: 12.5px;
+}
+.chat-view .line {
+  position: relative;
+  max-width: min(560px, 78%);
+  --bubble: var(--surface-2);
+}
+.chat-view .own .line {
+  --bubble: #0f5e6b;
+}
+.chat-view .failed .line {
+  --bubble: #5a1f24;
+}
+.chat-view .bubble {
+  position: relative;
+  display: flow-root;
+  width: 100%;
+  min-height: 0;
+  padding: 9px 14px;
+  border: none;
+  border-radius: 9px;
+  text-align: left;
+  font-size: 14px;
+  line-height: 1.35;
+  background: var(--bubble);
+  user-select: text;
+}
+.chat-view button.bubble:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--bubble) 85%, var(--text));
+}
+.chat-view .text {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.chat-view .deleted .text {
+  font-style: italic;
+  opacity: 0.7;
+}
+/* on the last line when there is room, else on a line of its own */
+.chat-view .meta {
+  float: right;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin: 4px 0 -2px 12px;
+  font-size: 11.5px;
+  white-space: nowrap;
+  color: var(--muted);
+  user-select: none;
+}
+.chat-view .own .meta {
+  color: #b5dce3;
+}
+.chat-view .meta b {
+  color: var(--fail);
+}
+.chat-view .ticks {
+  fill: none;
+  stroke: #9bc7cf;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.chat-view .ticks.read {
+  stroke: #6ee7f9;
+}
+.chat-view .tail {
+  position: absolute;
+  left: -6px;
+  top: -2px;
+  fill: var(--bubble);
+}
+.chat-view .tail.own {
+  left: auto;
+  top: auto;
+  right: -6px;
+  bottom: -2px;
+}
+.chat-view .error {
+  margin-top: 3px;
+  max-width: 78%;
+  text-align: right;
+  font-size: 11.5px;
+  color: var(--fail);
+}
+
+/* where the player writes */
+.chat-write {
+  flex: none;
+  display: flex;
+  gap: 10px;
+  padding: 12px 16px 14px;
+  border-top: 1px solid var(--border);
+}
+.chat-field {
+  flex: 1;
+  min-width: 0;
+  height: 48px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 10px 0 4px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: 7px;
+}
+.chat-field.silenced {
+  height: auto;
+  min-height: 48px;
+  padding: 6px 6px 6px 12px;
+  font-size: 13.5px;
+  line-height: 1.4;
+  color: var(--muted);
+}
+.chat-field:focus-within {
+  border-color: color-mix(in srgb, var(--accent) 63%, transparent);
+}
+.chat-field input {
+  flex: 1;
+  min-width: 0;
+  height: 40px;
+  font-size: 14.5px;
+  background: transparent;
+  border: none;
+}
+.chat-count {
+  font-size: 11.5px;
+  color: var(--muted);
+}
+.chat-send {
+  flex: none;
+  width: 48px;
+  height: 48px;
+  padding: 0;
+  display: grid;
+  place-items: center;
+}

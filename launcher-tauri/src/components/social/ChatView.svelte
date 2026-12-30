@@ -1,7 +1,8 @@
 <script lang="ts">
   // Messages of one conversation (ChatView.java): day separators, the sender's face, name and role above a run of
   // messages from the same player, own messages on the right with time and ticks (one: delivered, two: read by someone
-  // else), pending ones with a clock, failed ones in red (click = send again).
+  // else), pending ones with a clock, failed ones in red (click = send again). For groups and for direct messages from the
+  // time before encryption; encrypted chats are in DirectChat.svelte.
   import { onMount, tick } from "svelte";
   import { t, te } from "../../lib/i18n";
   import {
@@ -107,7 +108,7 @@
   <svg class="tail" class:own width="18" height="14" viewBox="0 0 18 14" aria-hidden="true"><path d={own ? "M0 12L18 14L10 0Z" : "M18 2L0 0L8 14Z"} /></svg>
 {/snippet}
 
-<div class="view" bind:this={view} onscroll={scrolled}>
+<div class="chat-view" bind:this={view} onscroll={scrolled}>
   <div class="content" bind:this={content}>
     {#if items.length === 0 && social.selected}
       <div class="empty">{social.chat.loaded ? t("chat.empty") : social.chat.error ? te(social.chat.error) : t("chat.loading")}</div>
@@ -162,154 +163,3 @@
     {/each}
   </div>
 </div>
-
-<style>
-  .view {
-    flex: 1;
-    min-height: 0;
-    /* the place is kept by the script above */
-    overflow-anchor: none;
-    overflow-x: hidden;
-    overflow-y: auto;
-  }
-  .content {
-    display: flex;
-    flex-direction: column;
-    gap: 5px;
-    padding: 18px 22px;
-  }
-  .empty {
-    padding-top: 34px;
-    text-align: center;
-    font-size: 14px;
-    color: var(--muted);
-  }
-  .day {
-    display: flex;
-    align-items: center;
-    gap: 16px;
-    margin: 5px 40px;
-    font-size: 11.5px;
-    font-weight: 700;
-    color: var(--muted);
-  }
-  .day::before,
-  .day::after {
-    content: "";
-    flex: 1;
-    height: 1px;
-    background: var(--border);
-  }
-  .message {
-    position: relative;
-    display: flex;
-    flex-direction: column;
-    align-items: flex-start;
-    padding-left: 48px;
-  }
-  .message.own {
-    align-items: flex-end;
-  }
-  .message.header:not(:first-child) {
-    margin-top: 7px;
-  }
-  .who {
-    position: absolute;
-    left: 0;
-    top: 2px;
-  }
-  .name {
-    height: 22px;
-    display: flex;
-    align-items: baseline;
-    gap: 10px;
-    font-size: 13.5px;
-    font-weight: 700;
-  }
-  .role {
-    font-size: 12.5px;
-  }
-  .line {
-    position: relative;
-    max-width: min(560px, 78%);
-    --bubble: var(--surface-2);
-  }
-  .own .line {
-    --bubble: #0f5e6b;
-  }
-  .failed .line {
-    --bubble: #5a1f24;
-  }
-  .bubble {
-    position: relative;
-    display: flow-root;
-    width: 100%;
-    min-height: 0;
-    padding: 9px 14px;
-    border: none;
-    border-radius: 9px;
-    text-align: left;
-    font-size: 14px;
-    line-height: 1.35;
-    background: var(--bubble);
-    user-select: text;
-  }
-  button.bubble:hover:not(:disabled) {
-    background: color-mix(in srgb, var(--bubble) 85%, var(--text));
-  }
-  .text {
-    white-space: pre-wrap;
-    overflow-wrap: anywhere;
-  }
-  .deleted .text {
-    font-style: italic;
-    opacity: 0.7;
-  }
-  /* on the last line when there is room, else on a line of its own */
-  .meta {
-    float: right;
-    display: flex;
-    align-items: center;
-    gap: 4px;
-    margin: 4px 0 -2px 12px;
-    font-size: 11.5px;
-    white-space: nowrap;
-    color: var(--muted);
-    user-select: none;
-  }
-  .own .meta {
-    color: #b5dce3;
-  }
-  .meta b {
-    color: var(--fail);
-  }
-  .ticks {
-    fill: none;
-    stroke: #9bc7cf;
-    stroke-width: 1.6;
-    stroke-linecap: round;
-    stroke-linejoin: round;
-  }
-  .ticks.read {
-    stroke: #6ee7f9;
-  }
-  .tail {
-    position: absolute;
-    left: -6px;
-    top: -2px;
-    fill: var(--bubble);
-  }
-  .tail.own {
-    left: auto;
-    top: auto;
-    right: -6px;
-    bottom: -2px;
-  }
-  .error {
-    margin-top: 3px;
-    max-width: 78%;
-    text-align: right;
-    font-size: 11.5px;
-    color: var(--fail);
-  }
-</style>

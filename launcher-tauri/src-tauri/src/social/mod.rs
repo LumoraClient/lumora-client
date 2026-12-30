@@ -5,6 +5,7 @@
 //! `social` events; parties stay a matter of the game, as before.
 
 pub mod account;
+mod chats;
 mod client;
 pub mod device_commands;
 mod devices;
@@ -24,6 +25,7 @@ use serde_json::{json, Value};
 use tauri::{AppHandle, Emitter, Manager, State};
 
 use crate::{toast, AppState, UiError};
+use chats::{History, Write};
 use client::{Chat, Client, End, Event, Snapshot, Status};
 use model::{Failure, Limits, Profile};
 use notes::{Change, Notes, Said, View};
@@ -170,7 +172,7 @@ fn on_event(app: &AppHandle, client: &Client, event: &Event) {
         follow_deletion(app, client.uuid(), *said);
         return;
     }
-    if !matches!(event, Event::Message(_)) {
+    if !matches!(event, Event::Message(_) | Event::Letter { .. }) {
         let _ = app.emit("social", event);
     }
     notify(app, client, event);
@@ -195,7 +197,7 @@ fn follow_deletion(app: &AppHandle, uuid: &str, said: Said) {
 
 /// Windows notification for new messages and requests while the window is not in front and the player is not busy.
 fn notify(app: &AppHandle, client: &Client, event: &Event) {
-    if !matches!(event, Event::Message(_) | Event::Notice { .. }) || client.busy() || crate::shell::in_front(app) {
+    if !matches!(event, Event::Message(_) | Event::Letter { .. } | Event::Notice { .. }) || client.busy() || crate::shell::in_front(app) {
         return;
     }
     let (config, _) = app.state::<AppState>().game.config();
@@ -208,6 +210,11 @@ fn notify(app: &AppHandle, client: &Client, event: &Event) {
             let Some((who, group)) = client.sender(m) else { return };
             let title = group.map_or(who.clone(), |g| format!("{who} · {g}"));
             toast::show(app, &title, &shortened(&m.text));
+        }
+        // without its text: Windows keeps notifications on the disk, and not encrypted
+        Event::Letter { uuid } => {
+            let Some(who) = client.writer(uuid) else { return };
+            toast::show(app, &who, &crate::i18n::t("chat.new", &[]));
         }
         Event::Notice { notice } if level != "messages" => {
             let text = crate::i18n::t(&notice.key, &notice.args.iter().map(String::as_str).collect::<Vec<_>>());
@@ -239,11 +246,41 @@ pub fn social_chat(state: State<'_, AppState>, conv: String) -> Option<Chat> {
     state.social.get().map(|c| c.chat(&conv))
 }
 
-/// The conversation on screen (its messages count as read), None when the page or the window is not in front.
+/// The conversation on screen (its messages count as read), None when the page or the window is not in front. `direct`: the
+/// player of an encrypted chat.
 #[tauri::command]
-pub fn social_focus(state: State<'_, AppState>, conv: Option<String>) {
+pub fn social_focus(state: State<'_, AppState>, conv: Option<String>, direct: Option<String>) {
     if let Some(c) = state.social.get() {
         c.focus(conv);
+        c.chats.focus(direct.as_deref().and_then(rules::uuid));
+    }
+}
+
+fn player(uuid: &str) -> CmdResult<String> {
+    rules::uuid(uuid).ok_or_else(|| UiError { key: "common.failed".into(), args: Vec::new() })
+}
+
+/// The newest messages of an encrypted chat from the database on this computer.
+#[tauri::command]
+pub async fn social_direct(state: State<'_, AppState>, me: String, uuid: String, count: usize) -> Result<History, Failure> {
+    state.social.of(&me)?.chats.history(&player(&uuid)?, count).await
+}
+
+/// Looks for messages on this computer; the server never learns what for.
+#[tauri::command]
+pub async fn social_direct_search(state: State<'_, AppState>, me: String, uuid: String, text: String, before: i64) -> Result<Value, Failure> {
+    state.social.of(&me)?.chats.search(&player(&uuid)?, &text, before).await
+}
+
+#[tauri::command]
+pub async fn social_direct_write(state: State<'_, AppState>, me: String, uuid: String, what: Write) -> Result<(), Failure> {
+    state.social.of(&me)?.chats.write(&player(&uuid)?, what).await
+}
+
+#[tauri::command]
+pub fn social_typing(state: State<'_, AppState>, me: String, uuid: String) {
+    if let Ok(c) = state.social.of(&me) {
+        c.typing(&uuid);
     }
 }
 
@@ -256,6 +293,8 @@ pub fn social_history(state: State<'_, AppState>, conv: String) {
 
 #[tauri::command]
 pub fn social_send(state: State<'_, AppState>, me: String, conv: String, text: String) -> CmdResult<()> {
+    // a direct message never goes out without encryption
+    rules::group_id(&conv).ok_or_else(|| UiError { key: "social.server.chat.plain_off".into(), args: Vec::new() })?;
     state.social.of(&me)?.send_message(&conv, &text);
     Ok(())
 }
@@ -294,6 +333,14 @@ pub struct RoleFields {
     manage: bool,
 }
 
+/// A message in a report, exactly as the player saw it.
+#[derive(Deserialize, Serialize)]
+pub struct Quoted {
+    mine: bool,
+    at: i64,
+    text: String,
+}
+
 /// What the player can do on the page; the server checks every action again.
 #[derive(Deserialize)]
 #[serde(tag = "do", rename_all = "camelCase")]
@@ -322,7 +369,16 @@ pub enum Action {
     PrivacyReset,
     /// Empty text and emoji: none. `until` in ms, 0 = stays.
     StatusText { text: String, emoji: String, until: i64 },
-    Report { uuid: String, reason: String, text: String },
+    /// `messages`: of an encrypted chat, chosen by the player. The only way the server learns what they say.
+    Report {
+        uuid: String,
+        reason: String,
+        text: String,
+        #[serde(default)]
+        messages: Vec<Quoted>,
+    },
+    /// Puts a conversation away or brings it back, on all devices of the player.
+    Archive { conv: String, on: bool },
 }
 
 impl Action {
@@ -380,11 +436,19 @@ impl Action {
                 let text = rules::clean(&text, rules::STATUS_TEXT_MAX, false);
                 json!({"op": "status.text.set", "text": text, "emoji": rules::emoji(&emoji), "until": until.max(0)})
             }
-            Action::Report { uuid, reason, text } => {
+            Action::Archive { conv, on } => json!({"op": "conv.archive", "conv": conv, "on": on}),
+            Action::Report { uuid, reason, text, messages } => {
                 if !rules::REPORT_REASONS.contains(&reason.as_str()) {
                     return Err(UiError { key: "social.report.reason_required".into(), args: Vec::new() });
                 }
-                json!({"op": "report", "uuid": uuid, "reason": reason, "text": rules::clean(&text, rules::REPORT_TEXT_MAX, true)})
+                let mut o = json!({"op": "report", "uuid": uuid, "reason": reason, "text": rules::clean(&text, rules::REPORT_TEXT_MAX, true)});
+                if messages.len() > rules::REPORT_MESSAGES_MAX {
+                    return Err(UiError { key: "common.failed".into(), args: Vec::new() });
+                }
+                if !messages.is_empty() {
+                    o["messages"] = json!(messages);
+                }
+                o
             }
         })
     }

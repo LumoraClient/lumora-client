@@ -50,3 +50,7 @@ required-features = ["identity"]
 [[example]]
 name = "exchange"
 required-features = ["identity"]
+
+[[example]]
+name = "talk"
+required-features = ["identity"]

@@ -17,6 +17,7 @@ use std::sync::{Mutex, MutexGuard};
 use serde::{Deserialize, Serialize};
 use zeroize::Zeroizing;
 
+use super::pc::Open;
 use crate::fsutil::write_atomically;
 use crate::secret::{self, E2EE_IDENTITY, E2EE_KEYS};
 
@@ -43,10 +44,19 @@ const FAMILIAR: &str = "familiar.json";
 const PARTS: [&str; 5] = [GAME_DB, LAUNCHER_DB, TRUST_DB, IDENTITY, KEYS];
 const VERSION: u8 = 1;
 
-/// One change of the files at a time, and none while a game starts with them.
-static CHANGE: Mutex<()> = Mutex::new(());
+/// One change of the files at a time, and none while a game starts with them. In it: what the chat leaves open between two
+/// steps, because it takes many small ones.
+static CHANGE: Mutex<Option<Open>> = Mutex::new(None);
 
-pub fn lock() -> MutexGuard<'static, ()> {
+/// Closes what the chat left open: from here on the files can be replaced.
+pub fn lock() -> MutexGuard<'static, Option<Open>> {
+    let mut open = lock_open();
+    *open = None;
+    open
+}
+
+/// For the chat, which goes on with what it left open.
+pub fn lock_open() -> MutexGuard<'static, Option<Open>> {
     CHANGE.lock().unwrap_or_else(|e| e.into_inner())
 }
 
@@ -409,7 +419,7 @@ pub struct ForGame {
     /// nobody would take them from there but some mod.
     pub input: Option<Zeroizing<Vec<u8>>>,
     /// Keep until the game counts as running: its files stay in place so long.
-    _lock: MutexGuard<'static, ()>,
+    _lock: MutexGuard<'static, Option<Open>>,
 }
 
 /// None: nothing is set up for the account here, or it cannot be read. The game then starts without encryption.

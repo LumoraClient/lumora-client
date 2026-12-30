@@ -18,6 +18,7 @@
     social,
     type Folder,
     type Friend,
+    type Line,
     type Presence,
     type PresenceMode,
     type RequestPolicy,
@@ -25,6 +26,7 @@
   import ContextMenu, { type MenuEntry } from "../components/ContextMenu.svelte";
   import Icon from "../components/Icon.svelte";
   import ChatView from "../components/social/ChatView.svelte";
+  import DirectChat, { type DirectMode } from "../components/social/DirectChat.svelte";
   import FriendList from "../components/social/FriendList.svelte";
   import PlayerFace from "../components/social/PlayerFace.svelte";
   import SocialAccount from "../components/social/SocialAccount.svelte";
@@ -45,10 +47,12 @@
   let menu = $state.raw<{ x: number; y: number; flip?: number; entries: MenuEntry[] } | null>(null);
   let form = $state.raw<SocialForm | null>(null);
   let chatView = $state<ChatView>();
+  let directChat = $state<DirectChat>();
   let input = $state<HTMLInputElement>();
   let lists = $state<HTMLDivElement>();
   let shareServer = $state(true);
   let onlineFirst = $state(false);
+  let archiveOpen = $state(false);
   /** "Konto behalten" was pressed; its error. */
   let keeping = $state(false);
   let keepError = $state("");
@@ -125,7 +129,8 @@
   async function closePanel() {
     social.open(null);
     await tick();
-    input?.focus();
+    if (directChat) directChat.focus();
+    else input?.focus();
   }
 
   async function keepAccount() {
@@ -147,10 +152,6 @@
   function send(e: SubmitEvent) {
     e.preventDefault();
     if (!social.selected || !draft.trim() || social.mutedUntil) return;
-    if (partner && !social.friend(partner)) {
-      social.say(t("social.friends_only"));
-      return;
-    }
     chatView?.follow();
     social.send(draft);
     setDraft("");
@@ -270,9 +271,50 @@
     form = { kind: "note", title: t("social.note.title", f.name), friend: f, action: t("common.save") };
   }
 
-  function report(who: { uuid: string; name: string }) {
-    form = { kind: "report", title: t("social.report.title", who.name), who: { ...who, rank: "" }, action: t("social.report.send") };
+  function report(who: { uuid: string; name: string }, messages: Line[] = []) {
+    form = { kind: "report", title: t("social.report.title", who.name), who: { ...who, rank: "" }, messages, action: t("social.report.send") };
   }
+
+  function chatMenu(conv: string): MenuEntry[] {
+    const other = social.other(conv);
+    const away = s?.archived.includes(conv) ?? false;
+    const go = (mode: DirectMode) => () => directChat?.open(mode);
+    const archive: MenuEntry = {
+      icon: "archive",
+      text: t(away ? "chat.unarchive" : "chat.archive"),
+      disabled: !social.online || !social.can("e2ee.chat"),
+      action: () => social.run({ do: "archive", conv, on: !away }),
+    };
+    if (!other) return [archive];
+    if (social.plain) return [{ icon: "lock", text: t("chat.plain.back"), action: () => social.showPlain(false) }, archive];
+    const empty = !social.direct;
+    return [
+      { icon: "search", text: t("chat.search"), disabled: empty, action: go("search") },
+      { icon: "r_star", text: t("chat.pins"), disabled: empty, action: go("pins") },
+      ...(social.can("report") ? [{ icon: "r_flag" as const, text: t("chat.report"), disabled: empty, action: go("report") }] : []),
+      ...(s?.conversations[conv] ? [{ icon: "clock" as const, text: t("chat.plain"), action: () => social.showPlain(true) }] : []),
+      archive,
+      "separator",
+      {
+        icon: "trash",
+        text: t("chat.forget_all"),
+        danger: true,
+        disabled: empty,
+        action: () =>
+          confirm(t("chat.forget_all"), t("chat.forget_all.confirm"), t("chat.forget_all"), () => void social.write(other, { do: "forget", id: null })),
+      },
+    ];
+  }
+
+  /** Conversations that have no other place in the lists: put away, or with somebody who is no friend any more. */
+  const elsewhere = $derived.by(() => {
+    if (!s) return [];
+    const chats = s.chats.map((c) => ({ conv: social.dm(c.uuid), uuid: c.uuid }));
+    return [
+      ...s.groups.filter((g) => social.archived(g.conv)).map((g) => ({ conv: g.conv, uuid: "" })),
+      ...chats.filter((c) => social.archived(c.conv) || !social.friend(c.uuid)),
+    ];
+  });
 
   function friendMenu(f: Friend): MenuEntry[] {
     const server = sharedServer(f.presence);
@@ -505,7 +547,7 @@
                 onclick={createGroup}><Icon kind="plus" size={20} /></button>
             </div>
             <div role="list">
-              {#each s.groups as g (g.id)}
+              {#each s.groups.filter((g) => !social.archived(g.conv)) as g (g.id)}
                 {@const muted = social.muted(g.conv)}
                 <SocialRow
                   title={g.name}
@@ -518,6 +560,28 @@
               {/each}
             </div>
             {#if s.groups.length === 0}<div class="empty">{t("social.no_groups")}</div>{/if}
+            {#if elsewhere.length > 0}
+              <button class="caption archive borderless" aria-expanded={archiveOpen} onclick={() => (archiveOpen = !archiveOpen)}>
+                {t("chat.archived", elsewhere.length)}
+              </button>
+              {#if archiveOpen}
+                <div role="list">
+                  {#each elsewhere as { conv, uuid } (conv)}
+                    {@const g = social.group(conv)}
+                    <SocialRow
+                      title={g ? g.name : social.nameOf(uuid)}
+                      subtitle={g ? tn("social.members", g.members.length) : ""}
+                      selected={!social.panel && social.selected === conv}
+                      badge={social.unread(conv)}
+                      onclick={() => select(conv)}>
+                      {#snippet picture()}
+                        {#if g}<Symbol icon={g.icon} color={g.color} size={40} />{:else}<PlayerFace {uuid} name={social.nameOf(uuid)} size={40} />{/if}
+                      {/snippet}
+                    </SocialRow>
+                  {/each}
+                </div>
+              {/if}
+            {/if}
           </div>
           <div class="self">
             <SocialRow
@@ -567,7 +631,9 @@
                     rank={group ? "" : (friend?.rank ?? "")}
                     subtitle={group
                       ? tn("social.members", group.members.length)
-                      : seen || [presenceText(presence), afkText(presence, social.now)].filter(Boolean).join(" · ")}
+                      : social.isTyping(partner)
+                        ? t("chat.typing")
+                        : seen || [presenceText(presence), afkText(presence, social.now)].filter(Boolean).join(" · ")}
                     status={presence.state === "offline" ? null : social.valid(friend?.statusText)}
                     height={48}>
                     {#snippet picture()}
@@ -597,43 +663,70 @@
                   onclick={() => social.selected && social.run({ do: "mute", conv: social.selected, muted: !muted })}>
                   <Icon kind={muted ? "bell_off" : "bell"} size={20} />
                 </button>
+                <button
+                  class="tool borderless"
+                  title={t("chat.more")}
+                  aria-label={t("chat.more")}
+                  onclick={(e) => social.selected && menuAt(e, chatMenu(social.selected))}>
+                  <Icon kind="more" size={20} />
+                </button>
               {:else}
                 <div class="pick">{social.online ? t("social.pick_chat") : t("social.not_connected_short")}</div>
               {/if}
             </div>
             {@render toast()}
-            <ChatView bind:this={chatView} />
-            {#if social.mutedUntil}
-              <div class="write">
-                <div class="field stepped silenced">
-                  <Icon kind="bell_off" size={18} />
-                  <span class="grow" role="status">{social.muteText}</span>
-                  <button class="borderless" onclick={() => social.open("account")}>{t("social.account.details")}</button>
-                </div>
-              </div>
+            {#if social.partner}
+              {@const uuid = social.partner}
+              {#key uuid}
+                <DirectChat
+                  bind:this={directChat}
+                  {uuid}
+                  onmenu={menuAt}
+                  onform={(f) => (form = f)}
+                  onreport={(messages) => report({ uuid, name: social.nameOf(uuid) }, messages)} />
+              {/key}
             {:else}
-              <form class="write" onsubmit={send}>
-                <div class="field stepped">
-                  <input
-                    bind:this={input}
-                    value={draft}
-                    oninput={(e) => setDraft(e.currentTarget.value)}
-                    maxlength={messageMax}
-                    disabled={!social.selected}
-                    autocomplete="off"
-                    aria-label={t("social.write_message")}
-                    placeholder={t("social.write_message.placeholder")} />
-                  {#if draft.length > messageMax - 100}<span class="count">{draft.length} / {messageMax}</span>{/if}
+              <ChatView bind:this={chatView} />
+              {#if social.plain}
+                <div class="chat-write">
+                  <div class="chat-field stepped silenced">
+                    <Icon kind="alert" size={18} color="var(--warn)" />
+                    <span class="grow">{t("chat.plain.hint")}</span>
+                    <button class="borderless" onclick={() => social.showPlain(false)}>{t("chat.plain.back")}</button>
+                  </div>
                 </div>
-                <button
-                  type="submit"
-                  class="primary send"
-                  title={t("social.send")}
-                  aria-label={t("social.send")}
-                  disabled={!social.selected}>
-                  <Icon kind="send" size={22} color="var(--bg)" />
-                </button>
-              </form>
+              {:else if social.mutedUntil}
+                <div class="chat-write">
+                  <div class="chat-field stepped silenced">
+                    <Icon kind="bell_off" size={18} />
+                    <span class="grow" role="status">{social.muteText}</span>
+                    <button class="borderless" onclick={() => social.open("account")}>{t("social.account.details")}</button>
+                  </div>
+                </div>
+              {:else}
+                <form class="chat-write" onsubmit={send}>
+                  <div class="chat-field stepped">
+                    <input
+                      bind:this={input}
+                      value={draft}
+                      oninput={(e) => setDraft(e.currentTarget.value)}
+                      maxlength={messageMax}
+                      disabled={!social.selected}
+                      autocomplete="off"
+                      aria-label={t("social.write_message")}
+                      placeholder={t("social.write_message.placeholder")} />
+                    {#if draft.length > messageMax - 100}<span class="chat-count">{draft.length} / {messageMax}</span>{/if}
+                  </div>
+                  <button
+                    type="submit"
+                    class="primary chat-send"
+                    title={t("social.send")}
+                    aria-label={t("social.send")}
+                    disabled={!social.selected}>
+                    <Icon kind="send" size={22} color="var(--bg)" />
+                  </button>
+                </form>
+              {/if}
             {/if}
           </div>
         {/if}
@@ -707,6 +800,10 @@
     padding: 0 4px 0 12px;
     font-weight: 700;
     color: var(--muted);
+  }
+  .archive {
+    width: 100%;
+    margin-top: 10px;
   }
   .tools {
     display: flex;
@@ -798,55 +895,5 @@
     padding: 8px 18px;
     overflow-wrap: anywhere;
     background: color-mix(in srgb, var(--accent) 18%, transparent);
-  }
-  .write {
-    flex: none;
-    display: flex;
-    gap: 10px;
-    padding: 12px 16px 14px;
-    border-top: 1px solid var(--border);
-  }
-  .field {
-    flex: 1;
-    min-width: 0;
-    height: 48px;
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    padding: 0 10px 0 4px;
-    background: var(--surface-2);
-    border: 1px solid var(--border);
-    border-radius: 7px;
-  }
-  .field.silenced {
-    height: auto;
-    min-height: 48px;
-    padding: 6px 6px 6px 12px;
-    font-size: 13.5px;
-    line-height: 1.4;
-    color: var(--muted);
-  }
-  .field:focus-within {
-    border-color: color-mix(in srgb, var(--accent) 63%, transparent);
-  }
-  .field input {
-    flex: 1;
-    min-width: 0;
-    height: 40px;
-    font-size: 14.5px;
-    background: transparent;
-    border: none;
-  }
-  .count {
-    font-size: 11.5px;
-    color: var(--muted);
-  }
-  .send {
-    flex: none;
-    width: 48px;
-    height: 48px;
-    padding: 0;
-    display: grid;
-    place-items: center;
   }
 </style>

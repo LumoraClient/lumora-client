@@ -239,6 +239,10 @@ public final class Chats {
         focused = uuid;
         keys.later(() -> {
             if (java.util.Objects.equals(uuid, focused)) {
+                Chat c = uuid == null ? null : chats.get(uuid);
+                if (c != null && (c.problem == Problem.CHANGED || c.problem == Problem.OWN)) {
+                    trusted(uuid); // what was decided in the launcher is only on the disk
+                }
                 reload(PAGE);
             }
         });
@@ -408,7 +412,7 @@ public final class Chats {
             String f = focused;
             if (f != null && changed.contains(f)) {
                 History h = history;
-                reload(h == null || !h.uuid.equals(f) ? PAGE : h.lines.size());
+                reload(h == null || !h.uuid.equals(f) ? PAGE : Math.max(PAGE, h.lines.size()));
             }
             changed.forEach(l::changed);
         }

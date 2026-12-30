@@ -28,12 +28,13 @@ tasks.withType<JavaCompile>().configureEach {
 
 // -Dlumora.load=1000: LoadTest with that many connections; -Dlumora.seed=...: the same random choices as in an earlier run;
 // -Dlumora.exchange=...: E2eeExchangeTest with the folder of the Rust library;
+// -Dlumora.talk=...: E2eeTalkTest with the program `talk` of the Rust library;
 // -Dlumora.java=21: on the Java that packaging/server/install.sh sets up, instead of the one of the build
 tasks.test {
     providers.systemProperty("lumora.java").orNull?.let { version ->
         javaLauncher.set(javaToolchains.launcherFor { languageVersion.set(JavaLanguageVersion.of(version)) })
     }
-    for (name in listOf("lumora.load", "lumora.seed", "lumora.exchange")) {
+    for (name in listOf("lumora.load", "lumora.seed", "lumora.exchange", "lumora.talk")) {
         providers.systemProperty(name).orNull?.let { systemProperty(name, it) }
     }
     // the values shared with the Rust library (E2eeCases)

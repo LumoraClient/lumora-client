@@ -362,7 +362,7 @@
         <p>{t("devices.waits_for_game")}</p>
       {:else if standing === "none"}
         <p>{t("devices.intro")}</p>
-        <p>{t("devices.not_encrypted")}</p>
+        <p>{t("devices.needed")}</p>
         <button class="primary" disabled={busy > 0} onclick={setUp}>{t("devices.set_up_dots")}</button>
       {:else if standing === "missing"}
         <p class="warned">{t("devices.missing")}</p>
@@ -456,7 +456,7 @@
             </div>
           </div>
         {/if}
-        <p><b>{t("devices.prepared")}</b> {t("devices.not_encrypted")}</p>
+        <p><b>{t("devices.prepared")}</b> {t("devices.encrypted")}</p>
         {#if d?.waitsForGame}<p class="warned">{t("devices.waits_for_game")}</p>{/if}
         {@render pendingBox()}
 
