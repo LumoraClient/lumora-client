@@ -1,0 +1,463 @@
+<script lang="ts">
+  // "Geräte und Schlüssel", in place of the chat: set up the keys of this account, the PCs that have some, let a new one
+  // in with its code, recovery key, a new identity, and the open connections. It prepares encryption and says so: the
+  // chat itself is not encrypted yet.
+  import { untrack, type Snippet } from "svelte";
+  import { devices, type Pc, type Session } from "../../lib/devices";
+  import { dateTime, t, te } from "../../lib/i18n";
+  import { clock, longDay, social } from "../../lib/social.svelte";
+  import Icon from "../Icon.svelte";
+  import type { SocialForm } from "./SocialDialog.svelte";
+  import SocialPanel from "./SocialPanel.svelte";
+  import SocialRecovery from "./SocialRecovery.svelte";
+
+  let { toast, onform, onclose }: { toast: Snippet; onform: (f: SocialForm) => void; onclose: () => void } = $props();
+
+  const me = $derived(social.me);
+  const api = $derived(devices(me));
+  const d = $derived(social.state?.devices);
+  const known = $derived(social.can("e2ee.keys"));
+  const standing = $derived(d?.error ? "unknown" : (d?.standing ?? "unknown"));
+  const code = $derived(d?.code && d.code.expires > social.now ? d.code : null);
+  const pending = $derived(d?.pending && d.pending.expires > social.now ? d.pending : null);
+  /** Another way in is offered: with a code, with the recovery key, or with a new identity. */
+  const outside = $derived(standing === "other" || standing === "removed" || standing === "changed" || (standing === "blocked" && !d?.manages));
+
+  let pcs = $state.raw<Pc[] | null>(null);
+  let sessions = $state.raw<Session[] | null>(null);
+  let failure = $state("");
+  let sessionsFailure = $state("");
+  let busy = $state(0);
+  /** A new recovery key is on screen. */
+  let recovery = $state(false);
+
+  const wanted = $derived(social.online && standing === "active" ? `${me} ${d?.revision}` : "");
+  $effect(() => {
+    const run = wanted;
+    if (!run) {
+      pcs = null;
+      recovery = false;
+      return;
+    }
+    untrack(loadPcs);
+  });
+
+  // over the REST API: also without a connection
+  $effect(() => {
+    sessions = null;
+    if (me) untrack(loadSessions);
+  });
+
+  async function loadPcs() {
+    const run = wanted;
+    busy++;
+    try {
+      const all = await api.all();
+      if (run === wanted) [pcs, failure] = [all, ""];
+    } catch (e) {
+      if (run === wanted) failure = te(e);
+    }
+    busy--;
+  }
+
+  async function loadSessions() {
+    const who = me;
+    busy++;
+    try {
+      const all = await api.sessions();
+      if (who === me) [sessions, sessionsFailure] = [all, ""];
+    } catch (e) {
+      if (who === me) sessionsFailure = te(e);
+    }
+    busy--;
+  }
+
+  /** A button without a dialog: its failure shows above. */
+  async function act(work: () => Promise<unknown>) {
+    busy++;
+    failure = "";
+    try {
+      await work();
+    } catch (e) {
+      failure = te(e);
+    }
+    busy--;
+  }
+
+  const pcName = (p: Pc) => p.name || t("devices.unnamed");
+  const nameOf = (pc: string | null) => {
+    const p = pc && pcs?.find((x) => x.pc === pc);
+    return p ? pcName(p) : "";
+  };
+  /** Never the name of the computer: that one often has the name of a person in it. */
+  const freshName = () => {
+    for (let n = Math.max(1, (d?.pcs ?? 0) + 1); ; n++) {
+      const name = t("devices.name.default", n);
+      if (!pcs?.some((p) => p.name === name)) return name;
+    }
+  };
+
+  function setUp() {
+    onform({
+      kind: "device",
+      title: t("devices.set_up"),
+      text: t("devices.set_up.text"),
+      name: t("devices.name.default", 1),
+      action: t("devices.set_up"),
+      run: async (name) => {
+        await api.setUp(name);
+        await social.refresh();
+        recovery = !!social.state?.devices.manages;
+      },
+    });
+  }
+
+  function join() {
+    onform({
+      kind: "device",
+      title: t("devices.join"),
+      text: t("devices.join.text"),
+      name: freshName(),
+      action: t("devices.join.button"),
+      run: (name) => api.join(name),
+    });
+  }
+
+  function restore() {
+    const active = standing === "active";
+    onform({
+      kind: "device",
+      title: t("devices.restore"),
+      text: active ? t("devices.restore.text.active") : t("devices.restore.text"),
+      name: active ? null : freshName(),
+      typed: { label: t("devices.recovery"), missing: t("devices.restore.required"), max: 120 },
+      action: t("devices.restore.button"),
+      run: (name, typed) => api.restore(name, typed),
+    });
+  }
+
+  function approve() {
+    onform({
+      kind: "device",
+      title: t("devices.approve"),
+      text: t("devices.approve.text"),
+      name: null,
+      typed: { label: t("devices.approve.code"), missing: t("devices.approve.required"), max: 40 },
+      action: t("devices.approve.button"),
+      run: (_, typed) => api.approve(typed),
+    });
+  }
+
+  function reclaim() {
+    onform({
+      kind: "device",
+      title: t("devices.blocked.not_me"),
+      text: t("devices.blocked.not_me.text"),
+      name: freshName(),
+      action: t("devices.blocked.not_me.button"),
+      run: (name) => api.reclaim(name),
+    });
+  }
+
+  function giveUp() {
+    onform({
+      kind: "device",
+      title: t("devices.blocked.me"),
+      text: t("devices.blocked.me.text"),
+      name: null,
+      danger: true,
+      action: t("devices.blocked.me.button"),
+      run: () => api.giveUp(),
+    });
+  }
+
+  function newIdentity() {
+    onform({
+      kind: "device",
+      title: t("devices.identity.new"),
+      text: t("devices.identity.new.text"),
+      name: t("devices.name.default", 1),
+      danger: true,
+      action: t("devices.identity.new.button"),
+      run: async (name) => {
+        const due = await api.newIdentity(name);
+        await social.refresh();
+        if (due) social.say(t("devices.identity.due", dateTime(due)));
+        else recovery = !!social.state?.devices.manages;
+      },
+    });
+  }
+
+  function rename(p: Pc) {
+    onform({
+      kind: "device",
+      title: t("devices.rename"),
+      text: t("devices.rename.text"),
+      name: p.name,
+      action: t("common.save"),
+      run: async (name) => {
+        await api.rename(p.pc, name);
+        await loadPcs();
+      },
+    });
+  }
+
+  function remove(p: Pc) {
+    onform({
+      kind: "removePc",
+      title: t("devices.remove.title", pcName(p)),
+      own: p.own,
+      manages: !!d?.manages,
+      action: t("common.remove"),
+      run: async () => {
+        await api.remove(p.pc);
+        await loadSessions();
+      },
+    });
+  }
+
+  async function end(s: Session) {
+    await act(() => api.endSession(s.id));
+    await loadSessions();
+  }
+</script>
+
+{#snippet identityButton()}
+  <h3>{t("social.section.danger")}</h3>
+  <p>{t("devices.identity.when")}</p>
+  <button class="danger fail" disabled={busy > 0} onclick={newIdentity}>{t("devices.identity.new_dots")}</button>
+{/snippet}
+
+<SocialPanel id="social-devices-title" title={t("devices.title")} busy={busy > 0} {toast} {onclose}>
+  <div class="content">
+    {#if failure}<div class="error" role="alert">{failure}</div>{/if}
+    {#if recovery}
+      <SocialRecovery replaces={!!d?.recovery} onclose={() => (recovery = false)} />
+    {:else}
+      {#if d?.reset}
+        <div class="box warn" role="status">
+          <p>{d.resetHere ? t("devices.reset.here", dateTime(d.reset)) : t("devices.reset.other", dateTime(d.reset))}</p>
+          {#if !d.resetHere}<p>{t("devices.reset.advice")}</p>{/if}
+          {#if d.signedIn || d.manages}
+            <button class={d.resetHere ? "" : "primary"} disabled={busy > 0} onclick={() => act(() => api.refuseIdentity())}>
+              {d.resetHere ? t("devices.reset.withdraw") : t("devices.reset.refuse")}
+            </button>
+          {/if}
+        </div>
+      {/if}
+
+      {#if d && !d.available}
+        <p>{t("devices.unavailable")}</p>
+      {:else if !social.online}
+        <p>{t("social.not_connected")}</p>
+      {:else if !known}
+        <p>{t("devices.old_server")}</p>
+      {:else if d?.error}
+        <div class="error" role="alert">{te(d.error)}</div>
+      {:else if standing === "unknown"}
+        <p class="muted">{t("common.loading")}</p>
+      {:else if standing === "none"}
+        <p>{t("devices.intro")}</p>
+        <p>{t("devices.not_encrypted")}</p>
+        <button class="primary" disabled={busy > 0} onclick={setUp}>{t("devices.set_up_dots")}</button>
+      {:else if standing === "rollback"}
+        <p class="warned">{t("devices.rollback")}</p>
+      {:else if standing === "invalid"}
+        <p class="warned">{t("devices.invalid")}</p>
+      {:else if standing === "blocked" && d?.manages}
+        <div class="box warn">
+          <h3>{t("devices.blocked.title")}</h3>
+          <p>{t("devices.blocked.text")}</p>
+          <p>{t("devices.microsoft")}</p>
+          {#if d.waitsForGame}<p>{t("devices.waits_for_game")}</p>{/if}
+          <div class="buttons">
+            <button class="primary" disabled={busy > 0} onclick={reclaim}>{t("devices.blocked.not_me")}</button>
+            <button disabled={busy > 0} onclick={giveUp}>{t("devices.blocked.me")}</button>
+          </div>
+        </div>
+      {:else if outside}
+        {#if code}
+          <h3>{t("devices.join.waiting")}</h3>
+          <p>{t("devices.join.show")}</p>
+          <div class="code">{code.code}</div>
+          <p class="muted">{t("devices.join.until", clock(code.expires))}</p>
+          <button disabled={busy > 0} onclick={() => act(() => api.cancelJoin())}>{t("common.cancel")}</button>
+        {:else}
+          {#if standing === "changed"}
+            <p class="warned">{t("devices.changed")}</p>
+            <p>{t("devices.microsoft")}</p>
+          {:else if standing === "removed" || standing === "blocked"}
+            <p>{t("devices.removed")}</p>
+          {:else}
+            <p>{t("devices.other")}</p>
+          {/if}
+          {#if d?.waitsForGame}<p class="warned">{t("devices.waits_for_game")}</p>{/if}
+          {#if d?.joining && !d.waitsForGame}
+            <p>{t("devices.join.again")}</p>
+          {/if}
+          <div class="buttons">
+            <button class="primary" disabled={busy > 0} onclick={join}>{t("devices.join_dots")}</button>
+            {#if d?.recovery}<button disabled={busy > 0} onclick={restore}>{t("devices.restore_dots")}</button>{/if}
+            {#if d?.joining}<button disabled={busy > 0} onclick={() => act(() => api.cancelJoin())}>{t("devices.join.cancel")}</button>{/if}
+          </div>
+          {@render identityButton()}
+        {/if}
+      {:else}
+        <p><b>{t("devices.prepared")}</b> {t("devices.not_encrypted")}</p>
+        {#if d?.waitsForGame}<p class="warned">{t("devices.waits_for_game")}</p>{/if}
+        {#if pending}
+          <div class="box">
+            <p>{t("devices.pending", pending.name || t("devices.unnamed"), clock(pending.expires))}</p>
+            <div class="buttons">
+              <button class="primary" disabled={busy > 0} onclick={approve}>{t("devices.approve_dots")}</button>
+              <button disabled={busy > 0} onclick={() => act(() => api.reject())}>{t("devices.reject")}</button>
+            </div>
+          </div>
+        {/if}
+
+        <h3>{t("devices.pcs")}</h3>
+        {#if pcs}
+          <ul>
+            {#each pcs as p (p.pc)}
+              <li>
+                <div class="grow">
+                  <b>{pcName(p)}</b>
+                  {#if p.own}<span class="mark">{t("devices.this_pc")}</span>{/if}
+                  {#if p.blocked}<span class="mark fail">{t("devices.is_blocked")}</span>{/if}
+                  <div class="muted">
+                    {t("devices.since", longDay(p.since))}{p.lastActive ? ` · ${t("devices.last_active", longDay(p.lastActive))}` : ""}
+                  </div>
+                </div>
+                <button disabled={busy > 0} onclick={() => rename(p)}>{t("devices.rename_dots")}</button>
+                {#if pcs.length > 1}
+                  <button class="danger fail" disabled={busy > 0} onclick={() => remove(p)}>{t("devices.remove_dots")}</button>
+                {/if}
+              </li>
+            {/each}
+          </ul>
+        {:else if busy}
+          <p class="muted">{t("common.loading")}</p>
+        {/if}
+        <p class="muted">{d?.manages ? t("devices.add") : t("devices.no_rights")}</p>
+
+        <h3>{t("devices.recovery")}</h3>
+        {#if d?.manages}
+          <p class:warned={!d.recovery}>{d.recovery ? t("devices.recovery.there") : t("devices.recovery.missing")}</p>
+          <button class={d.recovery ? "" : "primary"} disabled={busy > 0} onclick={() => (recovery = true)}>
+            {d.recovery ? t("devices.recovery.replace") : t("devices.recovery.create")}
+          </button>
+        {:else}
+          <p>{d?.recovery ? t("devices.recovery.enter") : t("devices.recovery.none")}</p>
+          {#if d?.recovery}<button disabled={busy > 0} onclick={restore}>{t("devices.restore_dots")}</button>{/if}
+        {/if}
+
+        {@render identityButton()}
+      {/if}
+
+      <h3>{t("devices.sessions")}</h3>
+      <p>{t("devices.sessions.text")}</p>
+      {#if sessionsFailure}<div class="error" role="alert">{sessionsFailure}</div>{/if}
+      {#if sessions}
+        <ul>
+          {#each sessions as x (x.id)}
+            <li>
+              <div class="grow">
+                <b>{x.kind === "game" ? t("devices.session.game") : t("devices.session.launcher")}</b>
+                {#if x.own}<span class="mark">{t("devices.session.own")}</span>{/if}
+                <div class="muted">{[nameOf(x.pc), t("devices.session.since", dateTime(x.since))].filter(Boolean).join(" · ")}</div>
+              </div>
+              {#if !x.own}<button disabled={busy > 0} onclick={() => end(x)}>{t("devices.session.end")}</button>{/if}
+            </li>
+          {:else}
+            <li class="muted">{t("devices.sessions.none")}</li>
+          {/each}
+        </ul>
+      {/if}
+      <button disabled={busy > 0} onclick={loadSessions}><Icon kind="refresh" size={16} /> {t("common.refresh")}</button>
+    {/if}
+  </div>
+</SocialPanel>
+
+<style>
+  .content {
+    max-width: 680px;
+  }
+  h3 {
+    margin: 0;
+    padding: 24px 0 8px;
+    font-size: 12px;
+    font-weight: 700;
+    color: var(--muted);
+  }
+  p {
+    margin: 0 0 12px;
+    overflow-wrap: anywhere;
+  }
+  .content button {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .buttons {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .box {
+    margin-bottom: 14px;
+    padding: 12px 14px;
+    border: 1px solid var(--border);
+    border-radius: 7px;
+  }
+  .box h3 {
+    padding-top: 0;
+    font-size: 15px;
+    color: var(--text);
+  }
+  .box.warn {
+    border-color: var(--warn);
+  }
+  .warned {
+    color: var(--warn);
+  }
+  .fail {
+    color: var(--fail);
+  }
+  .code {
+    margin: 4px 0 12px;
+    font-family: monospace;
+    font-size: 26px;
+    font-weight: 700;
+    letter-spacing: 1px;
+    user-select: text;
+  }
+  ul {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    margin: 0 0 12px;
+    padding: 0;
+    list-style: none;
+  }
+  li {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+  }
+  .grow {
+    flex: 1;
+    min-width: 180px;
+    overflow-wrap: anywhere;
+  }
+  .mark {
+    margin-left: 6px;
+    padding: 2px 7px;
+    border-radius: 5px;
+    font-size: 11.5px;
+    background: var(--surface-2);
+  }
+  .error {
+    margin-bottom: 10px;
+  }
+</style>

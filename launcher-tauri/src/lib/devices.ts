@@ -1,0 +1,96 @@
+// "Geräte und Schlüssel": what Rust tells about the keys of this PC, and the commands for it. Private keys never come
+// here; only a new recovery key does, once, to be written down.
+import { invoke } from "@tauri-apps/api/core";
+import type { UiError } from "./api";
+
+export interface DevicesView {
+  /** False: this system cannot keep the keys safely. */
+  available: boolean;
+  /**
+   * How this PC stands to the account: no identity yet, one without this PC, a device of it, blocked by the server,
+   * removed by the player, another identity than before, an outdated one, one that is not signed.
+   */
+  standing: "unknown" | "none" | "other" | "active" | "blocked" | "removed" | "changed" | "rollback" | "invalid";
+  error: UiError | null;
+  /** This PC can approve and remove others. */
+  manages: boolean;
+  signedIn: boolean;
+  /** There is a backup that a recovery key opens. */
+  recovery: boolean;
+  /** When a new identity takes effect. */
+  reset: number | null;
+  /** It was made on this PC. */
+  resetHere: boolean;
+  code: { code: string; expires: number } | null;
+  /** This PC asked to be let in, also when it cannot show the code any more. */
+  joining: boolean;
+  pending: { name: string; expires: number } | null;
+  waitsForGame: boolean;
+  pcs: number;
+  /** Counts up when something about the keys changed. */
+  revision: number;
+}
+
+export interface Pc {
+  pc: string;
+  name: string;
+  own: boolean;
+  blocked: boolean;
+  since: number;
+  /** The beginning of the day, 0 = unknown. */
+  lastActive: number;
+}
+
+export interface Session {
+  id: string;
+  kind: string;
+  since: number;
+  pc: string | null;
+  own: boolean;
+}
+
+/** A new recovery key in groups; `asked`: which of them the player types to show that he has it. */
+export interface RecoveryKey {
+  groups: string[];
+  asked: number[];
+}
+
+export interface Safety {
+  state: "none" | "same" | "changed" | "rollback" | "invalid";
+  /** 60 digits; null while the own identity is not in order. */
+  number: string | null;
+  verified: boolean;
+  wasVerified: boolean;
+  since: number;
+}
+
+export const PC_NAME_MAX = 32;
+
+/** Commands of the account `me`; when another one is active by now, nothing happens. */
+export const devices = (me: string) => ({
+  all: () => invoke<Pc[]>("social_devices", { me }),
+  setUp: (name: string) => invoke<void>("social_devices_set_up", { me, name }),
+  join: (name: string) => invoke<void>("social_devices_join", { me, name }),
+  cancelJoin: () => invoke<void>("social_devices_join_cancel", { me }),
+  restore: (name: string, key: string) => invoke<void>("social_devices_restore", { me, name, key }),
+  /** A blocked PC with the identity comes back. */
+  reclaim: (name: string) => invoke<void>("social_devices_reclaim", { me, name }),
+  giveUp: () => invoke<void>("social_devices_give_up", { me }),
+  approve: (code: string) => invoke<void>("social_devices_approve", { me, code }),
+  reject: () => invoke<void>("social_devices_reject", { me }),
+  rename: (pc: string, name: string) => invoke<void>("social_devices_rename", { me, pc, name }),
+  remove: (pc: string) => invoke<void>("social_devices_remove", { me, pc }),
+  /** When it takes effect, null: at once. */
+  newIdentity: (name: string) => invoke<number | null>("social_identity_new", { me, name }),
+  refuseIdentity: () => invoke<void>("social_identity_refuse", { me }),
+  newRecovery: () => invoke<RecoveryKey>("social_recovery_new", { me }),
+  copyRecovery: () => invoke<void>("social_recovery_copy", { me }),
+  printRecovery: () => invoke<void>("social_recovery_print"),
+  dropRecovery: () => invoke<void>("social_recovery_drop", { me }),
+  confirmRecovery: (groups: string[]) => invoke<void>("social_recovery_confirm", { me, groups }),
+  safety: (uuid: string) => invoke<Safety>("social_safety", { me, uuid }),
+  decide: (uuid: string, number: string, decision: "compared" | "notCompared" | "accepted") =>
+    invoke<Safety>("social_safety_decide", { me, uuid, number, decision }),
+  sessions: () => invoke<Session[]>("social_sessions", { me }),
+  endSession: (id: string) => invoke<void>("social_session_end", { me, id }),
+});

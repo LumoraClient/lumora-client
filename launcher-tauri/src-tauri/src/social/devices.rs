@@ -86,6 +86,8 @@ struct State {
     signed_in: bool,
     /// A look follows when the game has ended.
     waiting: bool,
+    /// Counts up when something about the keys changed: the page then asks again.
+    revision: u64,
 }
 
 /// A new recovery key while the player writes it down. It is only used once he has shown that he has it.
@@ -125,6 +127,7 @@ pub struct View {
     waits_for_game: bool,
     /// PCs in the signed list.
     pcs: usize,
+    revision: u64,
 }
 
 #[derive(Serialize)]
@@ -358,6 +361,7 @@ impl Devices {
             pending: asks.map(|p| NewPc { name: p.name.clone(), expires: p.expires }),
             waits_for_game: look.is_some_and(|l| l.waits_for_game),
             pcs: look.and_then(|l| l.list.as_ref()).map_or(0, |l| pcs(l).len()),
+            revision: s.revision,
         }
     }
 
@@ -463,6 +467,7 @@ async fn compare(client: &Arc<Client>) -> Result<()> {
         }
         s.look = Some(look);
         s.error = None;
+        s.revision += 1;
         if !s.joining() {
             s.request = None;
         }
@@ -545,7 +550,10 @@ pub fn friend_changed(client: &Arc<Client>, o: &Value) {
             let now = pc::player(&p.folder, &account, Some(&data))?;
             Ok(now.verdict.filter(|_| !before.unaccepted))
         });
-        if let Ok(Some(Verdict::Changed { was_verified })) = compared.await {
+        let compared = compared.await;
+        client.devices.state().revision += 1;
+        client.fire(Event::State);
+        if let Ok(Some(Verdict::Changed { was_verified })) = compared {
             let key = if was_verified { "devices.friend.changed_verified" } else { "devices.friend.changed" };
             let args = vec![client.friend_name(&uuid).unwrap_or_else(|| uuid[..8].to_string())];
             client.fire(Event::Notice { notice: UiError { key: key.into(), args } });

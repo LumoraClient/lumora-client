@@ -4,6 +4,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import type { UiError } from "./api";
+import type { DevicesView } from "./devices";
 import type { IconKind } from "./icons";
 import { ago, playTime } from "./instanceUi";
 import { dateTime, language, t, te } from "./i18n";
@@ -103,7 +104,7 @@ export interface Notes {
 }
 
 /** What a server can do beyond the first version; older servers know none of it. */
-export type Cap = "account" | "privacy" | "friend.meta" | "status" | "report";
+export type Cap = "account" | "privacy" | "friend.meta" | "status" | "report" | "e2ee.keys";
 
 export interface Role {
   id: string;
@@ -218,6 +219,7 @@ export interface SocialState {
   requestPolicy: RequestPolicy;
   presenceMode: PresenceMode;
   blocked: Profile[];
+  devices: DevicesView;
 }
 
 export interface GroupFields {
@@ -255,7 +257,7 @@ export type Action =
   | { do: "report"; uuid: string; reason: string; text: string };
 
 /** What takes the place of the chat. */
-export type Panel = "account" | "privacy" | "moderation";
+export type Panel = "account" | "privacy" | "devices" | "moderation";
 
 type SocialEvent =
   | { kind: "state" }

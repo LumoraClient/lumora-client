@@ -16,6 +16,18 @@
     /** A privacy rule for one player. */
     | { kind: "exception"; title: string; people: Profile[]; action: string }
     | { kind: "confirm"; title: string; text: string; action: string; run: () => void }
+    /** A step of "Geräte und Schlüssel"; `name`: of the PC, null for none. `typed`: a code or key. */
+    | {
+        kind: "device";
+        title: string;
+        text: string;
+        name: string | null;
+        typed?: { label: string; missing: string; max: number };
+        danger?: boolean;
+        action: string;
+        run: (name: string, typed: string) => Promise<unknown>;
+      }
+    | { kind: "removePc"; title: string; own: boolean; manages: boolean; action: string; run: () => Promise<unknown> }
     /** Confirmed by typing the own name. */
     | { kind: "deleteAccount"; title: string; name: string; action: string; run: (typed: string) => Promise<unknown> };
 
@@ -28,6 +40,7 @@
   // cancels; the dialog stays open with the server's reason when an action fails. Tab stays inside, and the focus goes
   // back to where it was.
   import { onMount } from "svelte";
+  import { PC_NAME_MAX } from "../../lib/devices";
   import { dateTime, t, te } from "../../lib/i18n";
   import {
     COLORS,
@@ -66,7 +79,9 @@
   const me = social.me;
   // svelte-ignore state_referenced_locally
   const status = form.kind === "status" ? social.valid(social.state?.ownStatus) : null;
-  let name = $state(start?.name ?? status?.text ?? "");
+  // svelte-ignore state_referenced_locally
+  let name = $state(start?.name ?? status?.text ?? (form.kind === "device" ? form.name : "") ?? "");
+  let typed = $state("");
   let description = $state(start?.description ?? "");
   let icon = $state(start?.icon ?? "circle");
   let color = $state(start?.color ?? friend?.meta.color ?? COLORS[0]);
@@ -198,6 +213,13 @@
         const run = form.run;
         return async () => run();
       }
+      case "device": {
+        const { run, typed: field } = form;
+        if (form.name !== null && !n) return t("devices.error.name");
+        return field && !typed.trim() ? field.missing : () => run(n, typed);
+      }
+      case "removePc":
+        return reason ? form.run : t("devices.remove.reason_required");
       case "deleteAccount": {
         const run = form.run;
         return n.toLowerCase() === form.name.toLowerCase() ? () => run(n) : t("social.account.delete.wrong_name");
@@ -465,6 +487,42 @@
         <div class="hint">{t("social.account.delete.stays")}</div>
         <label class="caption" for="social-name">{t("social.account.delete.type_name", form.name)}</label>
         <input id="social-name" use:first bind:value={name} maxlength="16" spellcheck="false" autocomplete="off" />
+      {:else if form.kind === "device"}
+        <div class="text">{form.text}</div>
+        {#if form.name !== null}
+          <label class="caption" for="social-name">{t("devices.name")}</label>
+          <input id="social-name" use:first bind:value={name} maxlength={PC_NAME_MAX} spellcheck="false" autocomplete="off" />
+          <div class="hint">{t("devices.name.hint")}</div>
+        {/if}
+        {#if form.typed}
+          <label class="caption" for="social-typed">{form.typed.label}</label>
+          {#if form.name === null}
+            <input
+              id="social-typed"
+              use:first
+              bind:value={typed}
+              maxlength={form.typed.max}
+              spellcheck="false"
+              autocomplete="off"
+              autocapitalize="off" />
+          {:else}
+            <input id="social-typed" bind:value={typed} maxlength={form.typed.max} spellcheck="false" autocomplete="off" autocapitalize="off" />
+          {/if}
+        {/if}
+      {:else if form.kind === "removePc"}
+        <label class="caption" for="social-reason">{t("devices.remove.reason")}</label>
+        <select id="social-reason" use:first bind:value={reason}>
+          <option value="" disabled>{t("social.report.choose")}</option>
+          <option value="old">{t("devices.remove.old")}</option>
+          <option value="stolen">{t("devices.remove.stolen")}</option>
+        </select>
+        <div class="text">{form.own ? t("devices.remove.own") : t("devices.remove.text")}</div>
+        {#if form.own && form.manages}<div class="text">{t("devices.remove.own_manages")}</div>{/if}
+        {#if !form.own && !form.manages}<div class="text">{t("devices.remove.blocks")}</div>{/if}
+        {#if reason === "stolen"}
+          <div class="text warned">{t("devices.remove.stolen.session")}</div>
+          <div class="text">{t("devices.remove.stolen.identity")}</div>
+        {/if}
       {:else}
         <div class="text">{form.text}</div>
       {/if}
@@ -476,7 +534,7 @@
         <button type="button" onclick={onclose}>{t("common.cancel")}</button>
         {#if form.kind === "confirm"}
           <button type="submit" class="primary" use:first disabled={busy}>{action}</button>
-        {:else if form.kind === "deleteAccount"}
+        {:else if form.kind === "deleteAccount" || form.kind === "removePc" || (form.kind === "device" && form.danger)}
           <button type="submit" class="danger fail" disabled={busy}>{action}</button>
         {:else}
           <button type="submit" class="primary" disabled={busy || !ready}>{action}</button>
@@ -544,6 +602,9 @@
   }
   .fail {
     color: var(--fail);
+  }
+  .warned {
+    color: var(--warn);
   }
   .icons {
     display: grid;
