@@ -18,6 +18,9 @@ import java.util.Collection;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import java.util.function.Predicate;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -36,9 +39,31 @@ abstract class ServerFixture {
         volatile boolean broken;
         /** The next change of keys is stored, but the server only sees an error. */
         volatile boolean lostAnswer;
+        private volatile CompletableFuture<Runnable> next;
 
         Breakable(Persistence to) {
             this.to = to;
+        }
+
+        /** The next change of keys stops before it is stored, until what this gives is run. */
+        CompletableFuture<Runnable> holdNext() {
+            return next = new CompletableFuture<>();
+        }
+
+        private void hold() throws IOException {
+            CompletableFuture<Runnable> f = next;
+            next = null;
+            if (f != null) {
+                CountDownLatch go = new CountDownLatch(1);
+                f.complete(go::countDown);
+                try {
+                    if (!go.await(60, TimeUnit.SECONDS)) {
+                        throw new IOException("nobody let it go on");
+                    }
+                } catch (InterruptedException e) {
+                    throw new IOException(e);
+                }
+            }
         }
 
         private Write breakable(java.util.function.Supplier<Write> w) {
@@ -178,6 +203,7 @@ abstract class ServerFixture {
         @Override
         public void saveKeyring(String uuid, Keyring before, Keyring after) throws IOException {
             check();
+            hold();
             to.saveKeyring(uuid, before, after);
             if (lostAnswer) {
                 lostAnswer = false;

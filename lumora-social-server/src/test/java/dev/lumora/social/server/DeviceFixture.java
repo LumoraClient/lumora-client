@@ -88,6 +88,19 @@ abstract class DeviceFixture extends ServerFixture {
         return t;
     }
 
+    TestPlayer connect(Profile p, List<String> caps) throws IOException {
+        TestPlayer t = TestPlayer.login(server.port(), p, "game", caps);
+        players.add(t);
+        return t;
+    }
+
+    /** From a launcher that proves the identity at once. */
+    TestPlayer connect(Profile p, TestPc with) throws IOException {
+        TestPlayer t = TestPlayer.login(server.port(), p, "launcher", with::login);
+        players.add(t);
+        return t;
+    }
+
     TestPlayer connect(Profile p) throws IOException {
         return connect(p, "game");
     }

@@ -45,10 +45,10 @@ final class MlsPackage {
         return E2ee.bytes((byte) 1, account, device);
     }
 
-    /** A new one of this device, valid for 30 days. */
+    /** A new one of this device, from yesterday on for 31 whole days: the exact time would tell when the player was there. */
     static byte[] create(String account, E2ee.Key device, boolean lastResort) {
-        long now = System.currentTimeMillis() / 1000;
-        return create(device, credential(account, E2ee.deviceId(device.pub)), now - BEFORE, now + LIFETIME, lastResort);
+        long today = Math.floorDiv(System.currentTimeMillis() / 1000, 86_400L) * 86_400;
+        return create(device, credential(account, E2ee.deviceId(device.pub)), today - BEFORE, today + LIFETIME, lastResort);
     }
 
     static byte[] create(E2ee.Key device, byte[] credential, long notBefore, long notAfter, boolean lastResort) {

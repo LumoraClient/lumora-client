@@ -306,6 +306,11 @@ final class E2ee {
         return bytes(account, identity, challenge);
     }
 
+    /** What a login brings to get in although all places are taken. */
+    static byte[] login(String account, byte[] identity, byte[] challenge) {
+        return bytes(account, identity, challenge);
+    }
+
     // ------------------------------------------------------------------ the code for a new computer
 
     static String approvalCode(String account, byte[] identity, String pc, byte[] launcher, byte[] game, byte[] nonce) {
