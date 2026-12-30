@@ -228,4 +228,12 @@ Eine Panic in der Bibliothek wird abgefangen (`unavailable`), die Sitzung ist da
 
 ## Prüfungen
 
-`.github/workflows/e2ee.yml` baut die Bibliothek für Windows und macOS, führt die Tests auf jedem System aus und benutzt danach jede Funktion aus Java 21 und 25.
+| Wo | Was |
+|---|---|
+| `e2ee.yml` (Teil von `build.yml` und `macos.yml`) | baut die Bibliothek, führt die Tests auf Windows, macOS und Linux aus, benutzt danach jede Funktion aus Java 21 und 25 |
+| `mls-vectors.yml` (bei neuer `Cargo.lock` und monatlich) | alle Tests von OpenMLS und die offiziellen Testvektoren der MLS-Arbeitsgruppe, auf Windows und beiden Arten von Mac |
+| `audit.yml` (bei jedem Push und wöchentlich) | bekannte Lücken in den Bibliotheken. Ausnahmen stehen mit Grund in `launcher-tauri/src-tauri/.cargo/audit.toml` |
+
+Die Tests der Crate (`src/tests/`) decken jede Regel oben ab, dazu zufällige Eingaben für alle Formate. `crash.rs` beendet einen eigenen Prozess vor jedem einzelnen
+Schreibvorgang der Datenbank und prüft, dass danach der alte oder der neue Stand da ist. `leftovers.rs` sucht in der entsperrten Datenbank nach
+privaten Schlüsseln, die weg sein müssen, auch nach einem Schlüsselwechsel in einer Gruppe.

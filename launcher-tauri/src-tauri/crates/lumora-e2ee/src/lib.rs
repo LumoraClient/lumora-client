@@ -17,6 +17,8 @@ mod package;
 #[cfg(feature = "identity")]
 mod recovery;
 mod store;
+#[cfg(all(test, feature = "identity"))]
+mod tests;
 mod trust;
 mod wire;
 

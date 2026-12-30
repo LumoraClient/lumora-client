@@ -1,0 +1,8 @@
+# cargo audit (.github/workflows/audit.yml): every entry needs a reason and a way out.
+[advisories]
+ignore = [
+    # SQLite in SQLCipher 4.19: a foreign `-wal` file can make a query return old memory of the own process. Our databases
+    # never use a WAL, and SQLCipher checks every page with the key before SQLite sees it, also those of a WAL.
+    # Goes away with rusqlite 0.42 or later, as soon as openmls_sqlite_storage allows it (0.4.0 needs 0.41).
+    "RUSTSEC-2026-0502",
+]
