@@ -6,6 +6,10 @@
 Alles gilt für 1.8.9 bis 26.3.
 
 **Cosmetics & Emotes**
+- **Neues Haustier „Baby-Elefant“:** Er stapft dir hinterher, wedelt mit den großen Ohren, trompetet mit erhobenem Rüssel und setzt sich hin, wenn du stehen bleibst. In Silber, Blau, Rosa und Weiß.
+- **Biene überarbeitet:** Rund und flauschig, mit vier Flügeln und einem Lächeln. Sie verliert Blütenstaub, blinzelt und tanzt manchmal mit dem Hinterteil.
+- **Panda überarbeitet:** Runder und mit neuem Gesicht. Er blinzelt und schlägt ab und zu einen Purzelbaum.
+- **Spirit Orb verwandelt sich:** Er zerfällt ab und zu in kleine Blöcke und baut daraus Block, Baum, Herz, Haus, Kristall oder Burg, immer in seiner Farbe.
 - **NameTag: Effekt und Style zusammen:** Du kannst jetzt je einen Effekt und einen Style tragen, z. B. Regenbogen und Welle. Farbe und Leuchten kommen vom Effekt, Bewegung und Partikel vom Style. Beide haben im Menü einen eigenen Platz und eigene Einstellungen.
 - **16 neue NameTags:** Als Effekt Polarlicht, Herzschlag, Streifen, Lava, Perlmutt und Disco. Als Style Herzen, Musiknoten, Blasen, Regen, Konfetti, Umlaufbahn, Pendeln, Atmen, Zusammensetzen und Entschlüsseln.
 - **Taste zum Mitmachen bei Emotes:** Spielt jemand neben dir ein Emote für mehrere, zeigt ein Hinweis die Taste, mit der du einsteigst (B, änderbar). Den Hinweis kannst du abschalten.

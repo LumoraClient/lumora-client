@@ -77,13 +77,17 @@ höchstens 128).
 | Flügel | `angel_wings`, `dragon_wings`, `butterfly_wings`, `fairy_wings`, `crystal_wings`, `phoenix_wings`, `thorn_wings`, `mech_wings`, `shadow_wings` |
 | Neue Kopfbedeckungen | `straw_hat`, `propeller_cap`, `bucket_hat`, `safari_hat`, `flower_crown`, `pumpkin_head`, `mushroom_cap`, `panda_hat`, `fox_hat`, `frog_hat`, `sand_castle`, `miner_helmet`, `steampunk_goggles_hat`, `pirate_hat`, `viking_helmet`, `santa_hat`, `snow_beanie`, `turkey_hat`, `chef_hat` |
 | Augen und Taille | `cyber_visor`, `beach_sunglasses`, `swim_ring` |
-| Haustiere am Boden | `puppy`, `kitten`, `bunny`, `baby_penguin`, `panda`, `mini_me`, `slime` |
+| Haustiere am Boden | `puppy`, `kitten`, `bunny`, `baby_penguin`, `panda`, `baby_elephant`, `mini_me`, `slime` |
 | Boden, Aura und Effekte | `underglow`, `flame_aura` („Flammen-Underglow“, Platz `ground`), `rune_circle`, `enchanted_aura` („Verzauberter Effekt“, Platz `particles`), `sparkle_trail` |
 | Schwebende Begleiter | `spirit_orb`, `mini_dragon`, `ghost`, `bee`, `tiny_ufo` |
 
 **Mini-Me (`mini_me`):** Mit `"skin": true` im Index zeichnet der Client das Modell mit dem Skin des Trägers statt mit der
 eigenen Textur (`PlayerInput.skin`). Die eigene Textur springt ein, solange der Skin nicht bekannt ist. Knochen, deren Name auf
 `_wide` oder `_slim` endet, erscheinen nur bei Skins mit breiten oder schmalen Armen. Eine eigene Farbe gibt es hier nicht.
+
+**Spirit Orb (`spirit_orb`):** Nach 8 Sekunden zerfällt die Kugel in 27 kleine Blöcke (`block0` bis `block26`), die nacheinander drei Dinge
+bauen: Block, Baum, Herz und in der Runde danach Haus, Kristall, Burg. Das läuft als `overlay` neben `idle`, `walk` und `run`, darum
+unterbricht Weiterfliegen es nicht. Danach ist sie wieder 8 Sekunden lang Kugel. Die Farbe kommt aus der Textur und bleibt die der Variante.
 
 **Leuchtende Cosmetics (`"render": "emissive"`):** Sie mischen sich in allen Versionen gleich mit dem Hintergrund und sind überall
 gleich hell. Der Kern richtet dafür ihre Normalen nach oben (`CosmeticMesh.glow`) und zeichnet sie zuletzt.

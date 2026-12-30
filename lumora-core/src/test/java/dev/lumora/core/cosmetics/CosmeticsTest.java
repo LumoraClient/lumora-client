@@ -609,6 +609,64 @@ class CosmeticsTest {
         assertEquals(Follower.Mode.AIR, r.cosmetic("spirit_orb").follow());
     }
 
+    /** The orb falls apart into blocks and gathers again: never both at once, and never nothing. */
+    @Test
+    void theOrbBuildsThingsAndGathersAgain() {
+        CosmeticRegistry r = new CosmeticRegistry(null);
+        r.loadBuiltIn();
+        CosmeticDefinition orb = r.cosmetic("spirit_orb");
+        List<String> names = List.of(orb.model().boneNames());
+        PoseBuffer pose = new PoseBuffer(orb.model().boneNames());
+        AnimationController c = new AnimationController(new Molang.Scope());
+        c.play(orb.overlay(), 0, 0, false);
+        int built = 0;
+        boolean before = false;
+        for (double t = 0; t < 50; t += 0.05) {
+            pose.clear();
+            c.sampleAdditive(t, pose, 1);
+            float core = pose.value(names.indexOf("orb"), PoseBuffer.SCALE, 0);
+            int blocks = 0;
+            for (int i = 0; i < 27; i++) {
+                blocks += pose.value(names.indexOf("block" + i), PoseBuffer.SCALE, 0) > 0.5 ? 1 : 0;
+            }
+            assertTrue(core > 0.2 || blocks > 0 || pose.value(names.indexOf("block9"), PoseBuffer.SCALE, 0) > 0.01, "nothing to see at " + t);
+            assertFalse(core > 0.9 && blocks > 3, "orb and building at " + t);
+            boolean now = blocks >= 18;
+            built += now && !before ? 1 : 0;
+            before = now;
+        }
+        assertTrue(built >= 2, "built " + built);
+    }
+
+    /** Whatever they do, the animals stay on the ground instead of sinking into it. */
+    @Test
+    void walkingPetsDoNotSinkIntoTheGround() {
+        CosmeticRegistry r = new CosmeticRegistry(null);
+        r.loadBuiltIn();
+        for (String id : List.of("baby_elephant", "panda")) {
+            CosmeticDefinition d = r.cosmetic(id);
+            for (String state : List.of("idle", "walk", "run", "jump", "fall", "sit")) {
+                assertNotNull(d.animations().get(state), id + " " + state);
+                Molang.Scope scope = new Molang.Scope();
+                AnimationController c = new AnimationController(scope);
+                c.play(d.animations().get(state), 0, 0, false);
+                PoseBuffer pose = new PoseBuffer(d.model().boneNames());
+                MeshBuilder builder = new MeshBuilder(d.model());
+                for (double t = 0; t < 40; t += 0.1) {
+                    scope.set(Molang.Query.LIFE_TIME, t);
+                    pose.clear();
+                    c.sample(t, pose, 1);
+                    CosmeticMesh m = builder.build(pose);
+                    float[] v = m.data(AttachPoint.ROOT);
+                    for (int i = 0; i < m.vertices(AttachPoint.ROOT); i++) {
+                        double y = 24 - v[i * CosmeticMesh.STRIDE + 1] * 16;
+                        assertTrue(y > -0.6, id + " " + state + " at " + t + ": " + y);
+                    }
+                }
+            }
+        }
+    }
+
     /** The in-game check wears something at every place. */
     @Test
     void inGameCheckCoversEverySlot() {
