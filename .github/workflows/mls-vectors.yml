@@ -43,7 +43,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: The version in Cargo.lock
-        run: tr -d '\r' < launcher-tauri/src-tauri/Cargo.lock | grep -A1 -x 'name = "openmls"' | grep -qx "version = \"$OPENMLS_VERSION\""
+        run: tr -d '\r' < launcher-tauri/src-tauri/Cargo.lock | grep -A1 -x 'name = "openmls"' | grep -x "version = \"$OPENMLS_VERSION\""
       - name: Rust
         run: rustup toolchain install stable --profile minimal && rustup default stable
       - name: Sources

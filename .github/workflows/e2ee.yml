@@ -226,10 +226,8 @@ jobs:
           JAVA_25: ${{ steps.java25.outputs.path }}
           FILE: ${{ matrix.file }}
         run: |
-          # the class of the game; until it is on this branch, a copy
-          classes=lumora-social/src/main/java
-          [ -f "$classes/dev/lumora/social/e2ee/Native.java" ] || classes="$CRATES/lumora-e2ee-jni/java-copy"
-          "$JAVA_21/bin/javac" --release 21 -d classes "$classes"/dev/lumora/social/e2ee/{Native,E2eeException}.java \
+          # the class of the game
+          "$JAVA_21/bin/javac" --release 21 -d classes lumora-social/src/main/java/dev/lumora/social/e2ee/{Native,E2eeException}.java \
             "$CRATES"/lumora-e2ee-jni/java/dev/lumora/social/e2ee/Probe.java
           for java in "$JAVA_21" "$JAVA_25"; do
             rm -rf run && cp -R probe run

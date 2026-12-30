@@ -36,8 +36,9 @@ jobs:
           name="cargo-audit-x86_64-unknown-linux-musl-v$VERSION"
           curl -fsSL --retry 5 -o audit.tgz "https://github.com/rustsec/rustsec/releases/download/cargo-audit%2Fv$VERSION/$name.tgz"
           echo "$SHA256  audit.tgz" | sha256sum -c
-          mkdir audit && tar -xzf audit.tgz -C audit --strip-components=1
+          mkdir audit && tar -xzf audit.tgz -C audit
+          cp "$(find audit -type f -name cargo-audit)" cargo-audit
       # reads .cargo/audit.toml; libraries without a maintainer are only a warning
       - name: Check Cargo.lock
         working-directory: launcher-tauri/src-tauri
-        run: '"$RUNNER_TEMP/audit/cargo-audit" audit'
+        run: '"$RUNNER_TEMP/cargo-audit" audit'
