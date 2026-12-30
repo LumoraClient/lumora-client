@@ -414,6 +414,11 @@ final class Hub implements WsServer.Handler {
         return online.size();
     }
 
+    /** Everybody who is connected. */
+    Set<String> players() {
+        return online.keySet();
+    }
+
     boolean online(String uuid) {
         return online.containsKey(uuid);
     }
@@ -463,6 +468,10 @@ final class Hub implements WsServer.Handler {
         long since;
         /** The device this connection proved to be, or null. */
         String device;
+        /** What the login brought to prove that it has the identity of the account, or null. */
+        private String proof;
+        /** The identity this connection proved to have when it signed in, or null. */
+        byte[] identity;
 
         Client(WsServer.Conn conn) {
             this.conn = conn;
@@ -522,9 +531,14 @@ final class Hub implements WsServer.Handler {
                 kind = "launcher".equals(Js.str(o, "client", "")) ? "launcher" : "game";
                 caps = Rules.caps(o.get("caps"));
                 serverId = Rules.newLoginId(RANDOM);
-                conn.send(Js.op("challenge").put("serverId", serverId).put("dev", dev).toString());
+                Js.Obj answer = Js.op("challenge").put("serverId", serverId).put("dev", dev);
+                if (caps.contains(DeviceService.CAP)) {
+                    answer.put("e2ee", KeyFormat.text(challenge));
+                }
+                conn.send(answer.toString());
             } else if (op.equals("login") && serverId != null && !verifying) {
                 verifying = true;
+                proof = caps.contains(DeviceService.CAP) ? Js.str(o, "e2eeSig", null) : null;
                 verifyPool.execute(this::verify);
             } else {
                 conn.close(1008, "login first");
@@ -544,6 +558,8 @@ final class Hub implements WsServer.Handler {
                 reject(false, "account.not_verified", claimed.name);
                 return;
             }
+            // only now: who is not that player does not get the server to check signatures
+            byte[] proven = proof == null ? null : devices.identityOf(p.uuid, challenge, proof);
             synchronized (Hub.this) {
                 if (closed || stopping) {
                     return;
@@ -556,12 +572,22 @@ final class Hub implements WsServer.Handler {
                     reject(true, "account.deleting");
                     return;
                 }
+                identity = proven;
+                Client instead = null;
                 if (sessions(p.uuid).size() >= limits.get(LimitService.Limit.CONNECTIONS)) {
-                    reject(false, "account.too_many_connections");
-                    return;
+                    // a stolen session is enough to take every place, but not to keep out whoever has the identity
+                    instead = devices.proven(p.uuid, this)
+                            ? sessions(p.uuid).stream().filter(c -> !devices.proven(p.uuid, c)).findFirst().orElse(null) : null;
+                    if (instead == null) {
+                        reject(false, "account.too_many_connections");
+                        return;
+                    }
                 }
                 try {
                     login(this, p);
+                    if (instead != null) {
+                        end(instead, false, "account.too_many_connections"); // after the login: the player never was away
+                    }
                 } catch (RuntimeException e) {
                     // or the client waits for an answer that never comes, and may count as online
                     reject(true, "server.internal");
