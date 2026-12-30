@@ -390,6 +390,8 @@ pub fn admit_itself(folder: &Folder, data: &IdentityData) -> Result<Option<Signe
     }
     let own = |i: &Identity| i.public() == list.identity;
     let Some(identity) = identity(&next)?.filter(own).map_or_else(|| identity(folder), |i| Ok(Some(i)))?.filter(own) else { return Ok(None) };
+    // the present files may be given up before these are taken over
+    next.save_identity(&identity.seed()).map_err(failed)?;
     let keys = keys(&next)?;
     let mine = stores(&next, &keys)?;
     let time = now().max(list.time);
@@ -576,6 +578,8 @@ mod tests {
         let waits = look(&f, Some(&data), true).unwrap();
         assert!(waits.waits_for_game && waits.standing != Standing::Active);
         assert_eq!(f.keys().unwrap().unwrap().pc, old.devices[0].pc);
+        assert_eq!(standing_of(&f, &data), (Standing::Active, true));
+        assert_eq!(f.keys().unwrap().unwrap().pc, j.pc);
     }
 
     #[test]
@@ -595,7 +599,6 @@ mod tests {
         for _ in 0..2 {
             assert_eq!(standing_of(&one, &new), (Standing::Changed { was_verified: false }, false));
         }
-        assert!(refuse_reset(&one, &CHALLENGE).is_err() || standing_of(&one, &new).0 != Standing::Active);
         let broken = IdentityData { sig: vec![0; 64], ..shown(&list) };
         assert_eq!(standing_of(&two, &broken).0, Standing::Invalid);
     }

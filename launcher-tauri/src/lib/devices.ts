@@ -7,10 +7,10 @@ export interface DevicesView {
   /** False: this system cannot keep the keys safely. */
   available: boolean;
   /**
-   * How this PC stands to the account: no identity yet, one without this PC, a device of it, blocked by the server,
+   * How this PC stands to the account: confirmed but a game still runs ("waiting"), no identity yet, one without this PC, a device of it, blocked by the server,
    * removed by the player, another identity than before, an outdated one, one that is not signed.
    */
-  standing: "unknown" | "none" | "other" | "active" | "blocked" | "removed" | "changed" | "rollback" | "invalid";
+  standing: "unknown" | "waiting" | "none" | "other" | "active" | "blocked" | "removed" | "changed" | "rollback" | "invalid";
   error: UiError | null;
   /** This PC can approve and remove others. */
   manages: boolean;

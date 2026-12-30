@@ -336,6 +336,7 @@ impl Devices {
         let look = s.look.as_ref();
         let standing = match look.filter(|_| s.server.is_some() && s.error.is_none()).map(|l| l.standing) {
             None => "unknown",
+            Some(standing) if standing != Standing::Active && s.look.as_ref().is_some_and(|l| l.waits_for_game) => "waiting",
             Some(Standing::NoIdentity) => "none",
             Some(Standing::NotHere) => "other",
             Some(Standing::Active) => "active",

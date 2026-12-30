@@ -256,6 +256,8 @@
         <div class="error" role="alert">{te(d.error)}</div>
       {:else if standing === "unknown"}
         <p class="muted">{t("common.loading")}</p>
+      {:else if standing === "waiting"}
+        <p>{t("devices.waits_for_game")}</p>
       {:else if standing === "none"}
         <p>{t("devices.intro")}</p>
         <p>{t("devices.not_encrypted")}</p>
@@ -269,7 +271,6 @@
           <h3>{t("devices.blocked.title")}</h3>
           <p>{t("devices.blocked.text")}</p>
           <p>{t("devices.microsoft")}</p>
-          {#if d.waitsForGame}<p>{t("devices.waits_for_game")}</p>{/if}
           <div class="buttons">
             <button class="primary" disabled={busy > 0} onclick={reclaim}>{t("devices.blocked.not_me")}</button>
             <button disabled={busy > 0} onclick={giveUp}>{t("devices.blocked.me")}</button>
@@ -291,10 +292,7 @@
           {:else}
             <p>{t("devices.other")}</p>
           {/if}
-          {#if d?.waitsForGame}<p class="warned">{t("devices.waits_for_game")}</p>{/if}
-          {#if d?.joining && !d.waitsForGame}
-            <p>{t("devices.join.again")}</p>
-          {/if}
+          {#if d?.joining}<p>{t("devices.join.again")}</p>{/if}
           <div class="buttons">
             <button class="primary" disabled={busy > 0} onclick={join}>{t("devices.join_dots")}</button>
             {#if d?.recovery}<button disabled={busy > 0} onclick={restore}>{t("devices.restore_dots")}</button>{/if}
