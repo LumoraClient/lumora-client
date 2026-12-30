@@ -80,7 +80,9 @@ fn expired_packages_leave_nothing() {
     drop(db);
 
     let mut store = Store::open(&path, &db_key(), &ALICE).unwrap();
-    assert_eq!(store.drop_expired(now_ms() + 40 * 24 * 60 * 60 * 1000), Ok(21));
+    // all at once: they stay for a while first
+    assert_eq!(store.drop_expired(now_ms() + 40 * 24 * 60 * 60 * 1000), Ok(0));
+    assert_eq!(store.drop_expired(now_ms() + 71 * 24 * 60 * 60 * 1000), Ok(21));
     drop(store);
     let mut db = open(&path).unwrap();
     assert!(private_keys(&db).is_empty());

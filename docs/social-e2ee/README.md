@@ -157,10 +157,14 @@ Die Bytes sind `KeyPackage` aus RFC 9420, ohne `MLSMessage` außen herum, höchs
 
 - Suite `0x0001`, Signaturschlüssel = Geräteschlüssel
 - `BasicCredential` mit `u8 1 · 16 Konto · 16 Geräte-ID`
-- gültig ab 24 Stunden vor der Erzeugung (für falsch gehende Uhren) bis 30 Tage danach; mehr als 31 Tage Spanne wird abgelehnt
+- `not_before` = Beginn des Tages (UTC) der Erzeugung minus 24 Stunden (für falsch gehende Uhren), `not_after` = derselbe Beginn plus 30 Tage. Beide sind also auf ganze Tage
+  abgerundet, die Spanne ist 31 Tage; mehr wird abgelehnt. Ein spät am Abend erzeugtes Paket gilt nur gut 29 Tage, deshalb gibt der Server jedes höchstens 29 Tage lang
+  aus. Ganze Tage, weil jeder, der das Paket bekommt, die Zeiten lesen kann: Die Uhrzeit würde verraten, wann das Gerät da war, auch bei „Unsichtbar“
 - je Gerät 50, nachgefüllt unter 25. Dazu ein Notfall-Paket (Erweiterung `last_resort`), das wöchentlich neu gemacht wird
 - Der private Teil ist gespeichert, bevor das Paket die Crate verlässt. Er verschwindet bei Benutzung oder Ablauf. Der private Teil eines Notfall-Pakets
   bleibt bis zum Ablauf, weil es mehrmals benutzt werden darf.
+- Sind alle Pakete auf einmal abgelaufen, war das Gerät lange aus oder seine Uhr geht weit vor. Dann bleiben die privaten Teile noch 30 Tage, also länger,
+  als der Server Pakete ausgibt (29 Tage).
 
 `verify_key_package` prüft ein fremdes Paket: Größe vor dem Lesen, Form, beide Signaturen, Suite, Laufzeit, Credential, und dass der Schlüssel in der
 Geräteliste der angenommenen Identität steht. Vom Server gesperrte Geräte (`blocked`) gelten als nicht vorhanden.
@@ -202,6 +206,7 @@ Geräteliste der angenommenen Identität steht. Vom Server gesperrte Geräte (`b
 | `game.db` | dasselbe für das Spiel | wird vom Launcher angelegt, danach das Spiel, allein |
 | `trust.db` | gesehene Identitäten | beide gleichzeitig |
 
+- Ist `game.db` noch gesperrt, weil ein altes Spiel gerade endet, wartet die Spielbibliothek bis zu 10 Sekunden. Danach kommt `locked`.
 - Jede Datenbank ist mit SQLCipher verschlüsselt, mit fertigem 256-Bit-Schlüssel. Fehlt SQLCipher, wird **keine Datei angefasst**: Fehler `unavailable`.
 - `journal_mode=DELETE`, `synchronous=FULL`, `secure_delete=ON`, `foreign_keys=ON`. Jeder Vorgang ist eine Transaktion.
 - Beim Anlegen heißt die Datei `<name>.new`, bis sie vollständig ist. `open` legt nie eine an.
@@ -223,6 +228,9 @@ Eine Panic in der Bibliothek wird abgefangen (`unavailable`), die Sitzung ist da
 
 - Mods und Addons laufen im selben Prozess wie das Spiel, Schadsoftware als derselbe Benutzer. Beide können an die Schlüssel des Spiels kommen. Der Schlüssel der
   Identität ist deshalb nie im Spiel.
+- SQLCipher löscht und sperrt seinen Arbeitsspeicher (`cipher_memory_security`). OpenMLS liest und schreibt private Schlüssel aber über gewöhnliche Puffer, die niemand
+  löscht. Wer den Speicher des Prozesses oder ein Speicherabbild lesen kann, findet sie dort möglicherweise.
+- Ein Freund kann erkennen, dass ein Gerät nach „nur noch das Notfall-Paket“ wieder normale Pakete hat, also gerade da war, auch bei „Unsichtbar“.
 - „Gelöscht“ gilt in der Datenbank. SSDs und Sicherungen des Systems können alte, verschlüsselte Blöcke behalten.
 - Der Server kann eine neue Liste zurückhalten. Der Kontakt merkt das nicht.
 - Unter Linux gibt es keinen sicheren Ort für die Schlüssel. Die Bibliothek wird dort nur getestet, nicht ausgeliefert.
@@ -231,6 +239,8 @@ Eine Panic in der Bibliothek wird abgefangen (`unavailable`), die Sitzung ist da
 
 - **Lange liegende Einladungen:** Ein Welcome darf laut Plan 30 Tage warten, der private Teil eines KeyPackages wird aber mit dessen Ablauf gelöscht. Wer länger offline
   war, kann es dann nicht mehr öffnen. Vorschlag: Die einladende Seite lädt neu ein. Schlüssel länger aufzuheben, würde alte Nachrichten schlechter schützen.
+- **Unsichtbar und KeyPackages:** Pakete, die während „Unsichtbar“ hochgeladen werden, bekommen Spieler ohne Recht auf den Online-Status erst nach dem Sichtbarwerden, bis dahin
+  das Notfall-Paket. Das muss vor dem verschlüsselten Chat fertig sein.
 - Berechtigungsnachweise müssen auch beim Beitritt und bei jedem Commit gegen die Geräteliste geprüft werden, OpenMLS tut das nicht.
 - Externe Commits und SelfRemove werden abgelehnt.
 

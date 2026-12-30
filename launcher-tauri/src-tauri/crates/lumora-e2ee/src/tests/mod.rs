@@ -42,6 +42,12 @@ fn without_sqlcipher_nothing_is_written() {
         assert!(self_test());
         assert!(store.is_ok());
         assert!(!std::fs::read(&path).unwrap().starts_with(b"SQLite format 3"));
+        #[cfg(feature = "cipher")]
+        {
+            drop(store);
+            let wiped = storage::open(&path).unwrap().query_row("PRAGMA cipher_memory_security", [], |row| row.get::<_, String>(0));
+            assert_eq!(wiped.unwrap(), "1");
+        }
     } else {
         assert!(!self_test());
         assert_eq!(store.err(), Some(Error::Unavailable));
