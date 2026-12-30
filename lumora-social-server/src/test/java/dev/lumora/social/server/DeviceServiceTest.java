@@ -250,6 +250,70 @@ class DeviceServiceTest extends ServerFixture {
         assertEquals("device.unknown", code(again, first.hello(again)));
     }
 
+    private static JsonObject cancel(TestPlayer on, Key identity, byte[] challenge) {
+        return Js.op("identity.reset.cancel").put("sig", identity.sign("ResetCancel",
+                new KeyFormat.Bytes().id(on.profile.uuid).add(identity.pub).add(challenge).get())).json();
+    }
+
+    /** A login is enough to block every PC and to ask for a new identity, but the identity is worth more. */
+    @Test
+    void aBlockedPcRefusesANewIdentity() throws Exception {
+        Key identity = new Key();
+        Pc first = new Pc();
+        TestPlayer a = on(MAX);
+        ok(a, first("identity.create", a, identity, 1, first));
+        ok(a, first.hello(a));
+        TestPlayer thief = on(MAX);
+        ok(thief, Js.op("device.revoke").put("pc", first.id).json());
+        gone(a, "device.unknown", true);
+        Key theirs = new Key();
+        Pc other = new Pc();
+        assertTrue(Js.num(ok(thief, first("identity.reset", thief, theirs, 2, other)), "due", 0) > 0, "a blocked PC was there lately too");
+
+        TestPlayer again = on(MAX);
+        assertTrue(Js.num(Js.obj(Js.obj(again.welcome, "e2ee"), "reset"), "due", 0) > 0);
+        assertEquals("device.unknown", code(again, first.hello(again)));
+        assertEquals("device.not_signed_in", thief.code("{'op':'identity.reset.cancel'}"));
+        assertEquals("device.invalid", thief.code("{'op':'identity.reset.cancel','sig':'AAAA'}"));
+        assertEquals("device.invalid", code(thief, cancel(thief, theirs, challenge(thief))), "that one does not count yet");
+        assertEquals("device.invalid", code(thief, cancel(again, identity, challenge(again))), "of another connection");
+        assertEquals("device.invalid", code(again, cancel(again, identity, challenge(a))), "of an old connection");
+        JsonObject elsewhere = Js.op("identity.reset.cancel").put("sig", identity.sign("Recovery",
+                new KeyFormat.Bytes().id(MAX.uuid).add(identity.pub).add(challenge(again)).get())).json();
+        assertEquals("device.invalid", code(again, elsewhere), "for another purpose");
+        assertFalse(Js.obj(on(MAX).welcome, "e2ee").get("reset").isJsonNull());
+
+        TestLimits.set(api, "rate.devices.signatures", 1);
+        TestLimits.set(api, "rate.devices.changes", 5);
+        for (int i = 0; i < 8; i++) {
+            thief.code("{'op':'device.reject','pc':'" + first.id + "'}");
+        }
+        String limited = code(thief, cancel(thief, theirs, challenge(thief)));
+        assertTrue(limited.startsWith("rate."), limited);
+        ok(again, cancel(again, identity, challenge(again)));
+        thief.await("identity.reset", o -> !o.has("due"));
+        ok(again, cancel(again, identity, challenge(again)));
+        restart();
+        TestPlayer later = on(MAX);
+        assertTrue(Js.obj(later.welcome, "e2ee").get("reset").isJsonNull());
+        assertEquals(1, listOf(later, MAX).generation());
+    }
+
+    @Test
+    void afterTheWaitTheOldIdentityRefusesNothing() throws Exception {
+        DeviceService.resetMs = 1000;
+        Key old = new Key();
+        Key next = new Key();
+        TestPlayer a = on(MAX);
+        ok(a, first("identity.create", a, old, 1, new Pc()));
+        assertTrue(Js.num(ok(a, first("identity.reset", a, next, 2, new Pc())), "due", 0) > 0);
+        a.await("identity.reset", o -> !o.has("due"));
+        assertEquals(2, listOf(a, MAX).generation());
+        assertEquals("device.invalid", code(a, cancel(a, old, challenge(a))));
+        ok(a, cancel(a, next, challenge(a)));
+        assertEquals(2, listOf(a, MAX).generation());
+    }
+
     /** Nobody could refuse it while the account is locked. */
     @Test
     void aBannedAccountGetsNoNewIdentity() throws Exception {
@@ -432,5 +496,6 @@ class DeviceServiceTest extends ServerFixture {
         assertEquals("identity.missing", code(a, next(new Key(), 1, new Pc())));
         assertEquals("device.not_signed_in", code(a, packages(null, somePackage())));
         assertEquals("device.not_signed_in", a.code("{'op':'identity.reset.cancel'}"));
+        assertEquals("identity.missing", code(a, cancel(a, new Key(), challenge(a))));
     }
 }
