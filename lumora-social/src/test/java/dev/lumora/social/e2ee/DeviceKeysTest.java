@@ -295,8 +295,8 @@ class DeviceKeysTest {
         until(() -> keys.contact(ALEX).trust() == DeviceKeys.Trust.BACK);
         assertEquals(new DeviceKeys.Contact(DeviceKeys.Trust.BACK, false, true, FakeStore.number("false")), keys.contact(ALEX),
                 "nothing is decided for the player");
-        assertEquals(List.of("1 changed", "1 back"), link.warnings);
         assertThrows(CompletionException.class, () -> keys.keep(ALEX, FakeStore.number("alex")).join(), "not what was asked about");
+        assertEquals(List.of("1 changed", "1 back"), link.warnings);
         keys.keep(ALEX, FakeStore.number("false")).get(10, TimeUnit.SECONDS);
         assertEquals(new DeviceKeys.Contact(DeviceKeys.Trust.KNOWN, true, false, FakeStore.number("alex")), keys.contact(ALEX));
         assertThrows(CompletionException.class, () -> keys.keep(ALEX, FakeStore.number("alex")).join(), "no question is open");
