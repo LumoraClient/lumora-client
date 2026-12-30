@@ -12,7 +12,7 @@ import java.util.function.Predicate;
 /** A connection of a player that keeps everything it is told. Requests are written as in the protocol. */
 final class TestPlayer implements AutoCloseable {
     /** What the newest clients understand. */
-    static final List<String> CAPS = List.of("account", "privacy", "friend.meta", "status", "report");
+    static final List<String> CAPS = List.of("account", "privacy", "friend.meta", "status", "report", "e2ee.keys");
     /** These never get an answer. */
     static final List<String> SILENT = List.of("presence", "msg.read");
 
