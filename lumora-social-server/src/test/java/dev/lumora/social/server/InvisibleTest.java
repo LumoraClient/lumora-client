@@ -591,6 +591,7 @@ class InvisibleTest {
             JsonObject m = o.deepCopy();
             if (m.has("serverId")) {
                 m.addProperty("serverId", "random");
+                m.addProperty("e2ee", "random");
             }
             JsonObject e2ee = Js.obj(m, "e2ee");
             if (e2ee != null) {

@@ -374,8 +374,8 @@
           <p>{t(standing === "removed" ? "devices.removed.text" : "devices.blocked.text")}</p>
           <p>{t("devices.microsoft")}</p>
           <div class="buttons">
-            <button class="primary" disabled={busy > 0} onclick={() => act(reclaim)}>{t("devices.blocked.not_me")}</button>
-            <button disabled={busy > 0} onclick={giveUp}>{t("devices.blocked.me")}</button>
+            <button class="primary" disabled={busy > 0} onclick={() => act(reclaim)}>{t("devices.blocked.not_me_dots")}</button>
+            <button disabled={busy > 0} onclick={giveUp}>{t("devices.blocked.me_dots")}</button>
           </div>
         </div>
       {:else if outside}

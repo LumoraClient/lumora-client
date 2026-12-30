@@ -89,9 +89,11 @@
       {t("devices.safety.back", name)}
       {#if safety.wasVerified}<b>{t("devices.safety.changed.verified")}</b>{/if}
     </div>
-    {#if safety.number}{@render keep(true)}{/if}
   {/if}
-  {#if safety.number}
+  {#if safety.number && safety.state === "back"}
+    <!-- without the number: it belongs to the other keys, which the server does not show any more -->
+    {@render keep(true)}
+  {:else if safety.number}
     <div class="number">{#each safety.number.match(/\d{1,5}/g) ?? [] as part, i (i)}<span>{part}</span>{/each}</div>
     {#if safety.state === "same" && safety.verified}
       <div class="note">{t("devices.safety.verified")}</div>
