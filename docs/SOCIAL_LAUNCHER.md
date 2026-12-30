@@ -59,14 +59,19 @@ Freiwillig: Ohne Einrichtung ändert sich nichts. Formate: [social-e2ee/README.m
 - **Einrichten:** Dieser PC bekommt eine Identität und zwei Geräte (Launcher, Spiel), danach zeigt der Launcher einen Wiederherstellungsschlüssel und
   fragt drei Teile davon ab. Mit „Später“ bleibt ein Hinweis stehen.
 - **Weiterer PC:** mit einem Code, den man auf einem PC mit der Identität eintippt, oder mit dem Wiederherstellungsschlüssel. Ein per Code freigegebener PC
-  kann selbst niemanden freigeben. Nach einem Neustart des Launchers lässt sich ein Code nicht noch einmal zeigen, man holt sich einen neuen.
+  kann selbst niemanden freigeben. Vor dem Freigeben nennt der Launcher die gesperrten PCs, die dabei endgültig aus der Liste fallen, und unterschreibt
+  nur für genau diese. Nach einem Neustart des Launchers lässt sich ein Code nicht noch einmal zeigen, man holt sich einen neuen.
 - **Entfernen:** Der Server sperrt den PC sofort, ein PC mit der Identität nimmt ihn dann aus der signierten Liste. Beim gestohlenen PC sagt der
   Launcher dazu, dass erst das Ende der Microsoft-Sitzung ihn sicher aussperrt.
 - **Dieser PC wurde gesperrt:** Zum Sperren reicht eine Anmeldung. Hat der PC noch die Identität, fragt der Launcher „Warst du das?“. Er kann eine wartende neue
   Identität ablehnen und sich mit neuen Geräteschlüsseln zurückholen.
-- **Neue Identität:** sofort oder nach 24 Stunden. Eine, die nicht auf diesem PC entstand, übernimmt der Launcher nie von selbst.
-- **Freunde:** Sicherheitsnummer in der Infospalte. Geänderte Schlüssel gelten erst, wenn der Spieler sie annimmt. Veraltete oder falsch signierte
-  lassen sich nicht annehmen.
+- **Neue Identität:** sofort oder nach 24 Stunden. Eine, die nicht auf diesem PC entstand, übernimmt der Launcher nie von selbst. Hat eine andere die von
+  diesem PC ersetzt, warnt er: Verglichen wird der Schlüssel, den der Server beim wartenden Antrag nennt. Ablehnen wiederholt er nach `rate.changes` bis zu 5-mal.
+- **Zeigt der Server für das eigene Konto eine falsche Identität**, entscheidet der eigene Schlüssel: Ein PC mit `identity.bin` kann weiter unterschreiben und
+  lehnt die falsche von selbst ab, sobald der Server wieder die eigene zeigt. Ein PC ohne sie fragt dann den Spieler.
+- **Anmelden:** Liegt die Identität hier, beweist `login` sie mit `e2eeSig`. Sind alle Verbindungen belegt, macht der Server dafür Platz.
+- **Freunde:** Sicherheitsnummer in der Infospalte. Geänderte Schlüssel gelten erst, wenn der Spieler sie annimmt. Er kann auch
+  bei den bekannten bleiben, dann gelten die anderen nie mehr. Veraltete oder falsch signierte lassen sich nicht annehmen.
 - **Offene Verbindungen** kommen über die REST-API und lassen sich einzeln beenden.
 
 **Dateien** in `<Launcher-Ordner>/e2ee/<uuid>/`:
