@@ -33,7 +33,7 @@ public final class Conv {
     }
 
     public static boolean isGroup(String conv) {
-        if (conv == null || !conv.startsWith("g:") || conv.length() < 3 || conv.length() > 2 + 24) {
+        if (conv == null || !conv.startsWith("g:") || conv.length() < 3 || conv.length() > 2 + 32) {
             return false;
         }
         for (int i = 2; i < conv.length(); i++) {
@@ -43,6 +43,11 @@ public final class Conv {
             }
         }
         return true;
+    }
+
+    /** An encrypted group; the ID of an old one is shorter. */
+    public static boolean isEncryptedGroup(String conv) {
+        return conv != null && conv.length() == 2 + 32 && conv.startsWith("g:") && hex(conv, 2, 34);
     }
 
     /** The group id of a group conversation, else null. */

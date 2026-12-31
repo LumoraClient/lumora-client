@@ -66,6 +66,7 @@ final class FileStore implements Persistence {
 
     /** Written as chats.json; the queue holds what the next write adds to it. */
     private final Map<String, ChatGroup> groups = new HashMap<>();
+    private final Map<String, Circle> circles = new HashMap<>();
     private final TreeMap<Long, ChatEntry> entries = new TreeMap<>();
     /** Device to the numbers of the entries it does not have yet. */
     private final Map<String, TreeSet<Long>> deliveries = new HashMap<>();
@@ -104,6 +105,9 @@ final class FileStore implements Persistence {
             m.keySet().forEach(device -> members.put(device, Js.bool(m, device, false)));
             groups.put(Js.str(g, "conv", ""), new ChatGroup(chatBytes(g, "id"), Js.num(g, "epoch", 1), members));
         }
+        for (JsonObject c : Js.list(o, "circles", x -> x)) {
+            circles.put(Js.str(c, "id", ""), circle(c));
+        }
         for (JsonObject e : Js.list(o, "entries", x -> x)) {
             long n = Js.num(e, "n", 0);
             entries.put(n, new ChatEntry(n, Js.str(e, "conv", ""), Js.str(e, "sender", ""), chatBytes(e, "group"), Js.num(e, "epoch", 0),
@@ -113,7 +117,33 @@ final class FileStore implements Persistence {
     }
 
     private static byte[] chatBytes(JsonObject o, String key) {
-        return KeyFormat.bytes(Js.str(o, key, null), 1, ChatService.HANDSHAKE_MAX);
+        return KeyFormat.bytes(Js.str(o, key, null), 1, ChatService.GROUP_HANDSHAKE_MAX);
+    }
+
+    private static Circle circle(JsonObject o) {
+        Circle.Draft d = new Circle.Draft(Js.str(o, "owner", null), Js.num(o, "created", 0));
+        Js.list(o, "roles", x -> x).forEach(r -> d.roles.put((int) Js.num(r, "role", 0), (int) Js.num(r, "rights", 0)));
+        Js.list(o, "members", x -> x).forEach(m -> d.members.put(Js.str(m, "uuid", ""), new Circle.Member((int) Js.num(m, "role", 0),
+                Js.num(m, "joined", 0), Js.str(m, "link", null), chatBytes(m, "proof"))));
+        Js.list(o, "invites", x -> x).forEach(i -> d.invites.put(Js.str(i, "uuid", ""),
+                new Circle.Invite(Js.str(i, "by", null), (int) Js.num(i, "role", 0), Js.num(i, "until", 0))));
+        Js.list(o, "links", x -> x).forEach(l -> d.links.put(Js.str(l, "id", ""), new Circle.Link(Js.str(l, "by", null),
+                chatBytes(l, "data"), (int) Js.num(l, "uses", 0), (int) Js.num(l, "used", 0), Js.num(l, "until", 0))));
+        return d.done();
+    }
+
+    private static JsonObject json(String id, Circle c) {
+        return Js.obj().put("id", id).put("owner", c.owner()).put("created", c.created())
+                .put("roles", Js.array(List.copyOf(c.roles().entrySet()), r -> Js.obj().put("role", r.getKey()).put("rights", r.getValue())
+                        .json()))
+                .put("members", Js.array(List.copyOf(c.members().entrySet()), m -> Js.obj().put("uuid", m.getKey())
+                        .put("role", m.getValue().role()).put("joined", m.getValue().joined()).put("link", m.getValue().link())
+                        .put("proof", m.getValue().proof() == null ? null : KeyFormat.text(m.getValue().proof())).json()))
+                .put("invites", Js.array(List.copyOf(c.invites().entrySet()), i -> Js.obj().put("uuid", i.getKey())
+                        .put("by", i.getValue().by()).put("role", i.getValue().role()).put("until", i.getValue().until()).json()))
+                .put("links", Js.array(List.copyOf(c.links().entrySet()), l -> Js.obj().put("id", l.getKey()).put("by", l.getValue().by())
+                        .put("data", KeyFormat.text(l.getValue().data())).put("uses", l.getValue().uses()).put("used", l.getValue().used())
+                        .put("until", l.getValue().until()).json())).json();
     }
 
     private void writeChats() throws IOException {
@@ -125,7 +155,7 @@ final class FileStore implements Persistence {
                     g.getValue().members().forEach((device, on) -> members.put(device, on.booleanValue()));
                     return Js.obj().put("conv", g.getKey()).put("id", KeyFormat.text(g.getValue().id())).put("epoch", g.getValue().epoch())
                             .put("members", members.json()).json();
-                })).put("entries", Js.array(List.copyOf(entries.values()), e -> Js.obj().put("n", e.n()).put("conv", e.conv())
+                })).put("circles", Js.array(List.copyOf(circles.entrySet()), c -> json(c.getKey(), c.getValue()))).put("entries", Js.array(List.copyOf(entries.values()), e -> Js.obj().put("n", e.n()).put("conv", e.conv())
                         .put("sender", e.sender()).put("group", KeyFormat.text(e.group())).put("epoch", e.epoch()).put("kind", e.kind())
                         .put("id", KeyFormat.text(e.id())).put("at", e.at()).put("data", KeyFormat.text(e.data()))
                         .put("to", Js.array(to.getOrDefault(e.n(), List.of()), Js::prim)).json())).toString());
@@ -156,7 +186,21 @@ final class FileStore implements Persistence {
 
     @Override
     public synchronized Chats chats() {
-        return new Chats(Map.copyOf(groups), lastEntry);
+        return new Chats(Map.copyOf(groups), Map.copyOf(circles), lastEntry);
+    }
+
+    @Override
+    public synchronized void saveCircle(String id, Circle c) {
+        chatQueue.add(() -> {
+            if (c != null) {
+                circles.put(id, c);
+                return;
+            }
+            String conv = Conv.group(id);
+            circles.remove(id);
+            groups.remove(conv);
+            deliveries.values().forEach(l -> l.removeIf(n -> entries.get(n).conv().equals(conv)));
+        });
     }
 
     @Override

@@ -9,6 +9,7 @@ import java.io.IOException;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -25,7 +26,7 @@ abstract class DeviceFixture extends ServerFixture {
 
     Then then = Then.NOTHING;
     private final List<Seat> seats = new ArrayList<>();
-    private final List<TestPlayer> players = new ArrayList<>();
+    private final List<TestPlayer> players = Collections.synchronizedList(new ArrayList<>());
 
     /** The launcher or the game of a player, connected whenever it is asked for something. */
     final class Seat {

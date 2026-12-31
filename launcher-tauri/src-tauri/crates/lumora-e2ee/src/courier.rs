@@ -957,6 +957,7 @@ fn group(value: &Value) -> Option<Known> {
             players: list("players").filter_map(|player| hex(text(player, "uuid"))).collect(),
             invited: ids(value.get("invited")),
             joins: list("joins").filter_map(|join| Some((hex(text(join, "uuid"))?, blob(join, "sig")?))).collect(),
+            links: value.get("links").filter(|links| links.is_array()).map(|links| ids(Some(links))),
         },
         lists: lists.collect(),
     })

@@ -37,7 +37,8 @@ import java.util.concurrent.TimeUnit;
 
 /**
  * Minimal WebSocket server (RFC 6455, text messages only) on plain or TLS sockets, one virtual thread per connection
- * plus one writer thread each. Limits: 8 KiB request header, 64 KiB per frame, 256 KiB per message, 1000 queued
+ * plus one writer thread each. Limits: 8 KiB request header, 64 KiB per frame, 256 KiB per message
+ * (more after {@link Conn#trust}), 1000 queued
  * outgoing frames (a client that does not read is dropped), {@value #MAX_PER_IP} connections per address. Every
  * connection is pinged every 30 s and closed after 90 s without any complete frame. The handshake has 10 s, and what is
  * still to be written when a connection is closed has 5 s; then the socket goes, whatever the client does. A connection
@@ -48,6 +49,8 @@ final class WsServer implements Closeable {
     private static final int MAX_HEADER = 8192;
     private static final int MAX_FRAME = 64 * 1024;
     private static final int MAX_MESSAGE = 256 * 1024;
+    /** A commit and a welcome of 256 KiB each, in Base64. */
+    private static final int MAX_TRUSTED = 768 * 1024;
     // lowered by tests
     static int handshakeMs = 10_000;
     static int closeMs = 5_000;
@@ -281,7 +284,7 @@ final class WsServer implements Closeable {
                     len = (len << 8) | readByte(in);
                 }
             }
-            if (len < 0 || len > MAX_FRAME) { // 64 bits with the highest one set are negative here
+            if (len < 0 || len > (conn.trusted ? MAX_TRUSTED : MAX_FRAME)) { // 64 bits with the highest one set are negative here
                 conn.close(1009, "frame too large");
                 return;
             }
@@ -301,7 +304,7 @@ final class WsServer implements Closeable {
                         return;
                     }
                     inMessage = true;
-                    if (message.size() + payload.length > MAX_MESSAGE) {
+                    if (message.size() + payload.length > (conn.trusted ? MAX_TRUSTED : MAX_MESSAGE)) {
                         conn.close(1009, "message too large");
                         return;
                     }
@@ -405,6 +408,11 @@ final class WsServer implements Closeable {
         out.flush();
     }
 
+    /** A message for {@link Conn#queue}, the same array for as many connections as it is for. */
+    static byte[] text(String text) {
+        return frame(0x1, text.getBytes(StandardCharsets.UTF_8));
+    }
+
     static byte[] frame(int opcode, byte[] payload) {
         int len = payload.length;
         int head = len <= 125 ? 2 : len <= 0xFFFF ? 4 : 10;
@@ -492,6 +500,7 @@ final class WsServer implements Closeable {
         private final CountDownLatch ended = new CountDownLatch(1);
         private volatile Future<?> deadline;
         private volatile boolean closed;
+        private volatile boolean trusted;
         volatile long lastFrame = System.currentTimeMillis();
         // token bucket: 20 messages per second, burst 60
         private double tokens = 60;
@@ -512,8 +521,13 @@ final class WsServer implements Closeable {
             return WINDOWS ? Thread.ofPlatform().daemon() : Thread.ofVirtual();
         }
 
+        /** Somebody has signed in: larger messages are taken from now on. */
+        void trust() {
+            trusted = true;
+        }
+
         void send(String text) {
-            queue(frame(0x1, text.getBytes(StandardCharsets.UTF_8)));
+            queue(WsServer.text(text));
         }
 
         void queue(byte[] frame) {

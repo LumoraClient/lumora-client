@@ -42,6 +42,8 @@ final class LimitService {
         PARTY("party.max", 8, 2, 50),
         /** 1: clients without encryption may still write direct messages everybody who runs the server can read. */
         PLAIN_DM("chat.plain.dm", 1, 0, 1),
+        /** 1: the same for the old groups; 0: they can only be read. */
+        PLAIN_GROUP("chat.plain.group", 1, 0, 1),
         /**
          * Of one device in 24 hours, then its last resort. A device keeps the private parts of a limited number of packages, and
          * whoever takes many must not make it forget those that are still needed.
@@ -98,9 +100,13 @@ final class LimitService {
         /** Also reactions, marks and changes: the server cannot tell them from messages. */
         RATE_CHAT("rate.chat.messages", 30, 1, 1000, 10_000, "rate.changes"),
         /** New groups and commits. They are large, and clients make few. */
-        RATE_CHAT_GROUPS("rate.chat.groups", 120, 5, 2400, HOUR, "rate.changes"),
+        RATE_CHAT_GROUPS("rate.chat.groups", 400, 5, 2400, HOUR, "rate.changes"),
         /** The same for the chat with one player. */
         RATE_CHAT_GROUPS_PLAYER("rate.chat.groups.player", 20, 1, 1000, HOUR, "rate.changes"),
+        /** In one group. Whoever brings in a hundred players needs two for each of them. */
+        RATE_CHAT_GROUPS_GROUP("rate.chat.groups.group", 300, 5, 2400, HOUR, "rate.changes"),
+        /** Codes of links. They cannot be guessed, but nobody needs many. */
+        RATE_LINKS("rate.groups.links", 20, 1, 600, MINUTE, "rate.queries"),
         RATE_CHAT_QUERIES("rate.chat.queries", 600, 60, 4800, MINUTE, "rate.queries"),
         /** For one player. */
         RATE_TYPING("rate.chat.typing", 1, 1, 10, 3000, "rate.changes");

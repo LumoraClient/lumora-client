@@ -4,6 +4,7 @@
 use std::collections::HashSet;
 
 use crate::content::{clean, line};
+use crate::chat::ServerGroup;
 use crate::link;
 use crate::wire::Reader;
 use crate::{Account, Error, PublicKey, Result};
@@ -309,9 +310,11 @@ impl Roster {
     }
 
     /// This roster after what the server says: who is not there any more goes, and whoever used a link or accepted an
-    /// invitation comes in once `ready` says that there are devices of that player.
-    pub(crate) fn tidied(&self, players: &[Account], invited: &[Account], joins: &[(Account, [u8; 64])], ready: impl Fn(&Account) -> bool) -> Self {
+    /// invitation comes in once `ready` says that there are devices of that player. Links that ended make room for others.
+    pub(crate) fn tidied(&self, server: &ServerGroup, ready: impl Fn(&Account) -> bool) -> Self {
+        let ServerGroup { players, invited, joins, links, .. } = server;
         let mut new = self.clone();
+        new.links.retain(|link| links.as_ref().is_none_or(|links| links.contains(&link.id)));
         new.players.iter_mut().for_each(|player| player.proof = None);
         new.players.retain(|player| players.contains(&player.account) || !player.joined && invited.contains(&player.account));
         for player in &mut new.players {

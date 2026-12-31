@@ -99,7 +99,10 @@ fn the_owner_decides_who_follows() {
     // as long as the owner is there nobody takes it
     assert_eq!(who(|r| *role(r, ALICE) = MEMBER), [true, false, false, false, false]);
     let all = [ALICE, BOB, CARLA, DORA];
-    let left = |players: &[Account]| group().tidied(players, &[EVE], &[], |_| true);
+    let left = |players: &[Account]| {
+        let server = ServerGroup { players: players.to_vec(), invited: vec![EVE], ..ServerGroup::default() };
+        group().tidied(&server, |_| true)
+    };
     assert!(left(&all).owner() == Some(&ALICE) && left(&all) == group());
     assert!(left(&[BOB, CARLA, DORA]).owner() == Some(&BOB));
     let last = left(&[DORA]);
@@ -171,11 +174,22 @@ fn links() {
     assert!(!new(who, Link::create().unwrap().join(&CHAT, &who)), "with a link nobody made");
     let closed = old.edited(&BOB, &Edit::DropLink(link.id())).unwrap();
     assert!(closed == group());
-    let everybody = [ALICE, BOB, CARLA, DORA, who];
-    let joins = [(who, link.join(&CHAT, &who))];
-    assert!(old.tidied(&everybody, &[EVE], &joins, |_| true).player(&who).is_some_and(|player| player.joined));
-    assert!(old.tidied(&everybody, &[EVE], &joins, |account| *account != who).player(&who).is_none(), "nobody without a device");
-    assert!(closed.tidied(&everybody, &[EVE], &joins, |_| true).player(&who).is_none());
+    let mut server = ServerGroup {
+        players: vec![ALICE, BOB, CARLA, DORA, who],
+        invited: vec![EVE],
+        joins: vec![(who, link.join(&CHAT, &who))],
+        links: Some(vec![link.id()]),
+        ..ServerGroup::default()
+    };
+    assert!(old.tidied(&server, |_| true).player(&who).is_some_and(|player| player.joined));
+    assert!(old.tidied(&server, |account| *account != who).player(&who).is_none(), "nobody without a device");
+    assert!(closed.tidied(&server, |_| true).player(&who).is_none());
+    // it ended, also for somebody who may not make any: the last one who came with it still comes in
+    server.links = Some(vec![]);
+    let ended = old.tidied(&server, |_| true);
+    assert!(ended.links.is_empty() && ended.has(&who) && old.check(&ended, &DORA).is_ok());
+    server.links = None;
+    assert!(old.tidied(&server, |_| true).links == old.links);
 }
 
 #[test]

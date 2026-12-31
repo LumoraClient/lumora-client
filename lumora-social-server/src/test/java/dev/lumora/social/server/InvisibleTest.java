@@ -117,12 +117,13 @@ class InvisibleTest {
         QUIET.put("mls.ack", List.of("{'op':'mls.ack','n':4000000000000000}"));
         QUIET.put("mls.lost", List.of("{'op':'mls.lost','uuid':'$friend','group':'" + "A".repeat(43) + "='}")); // ChatTest has a real one
         QUIET.put("typing", List.of("{'op':'typing','uuid':'$friend'}"));
+        QUIET.put("group.link.open", List.of("{'op':'group.link.open','lookup':'" + "A".repeat(43) + "='}")); // GroupChatTest has a real one
         QUIET.put("conv.archive", List.of("{'op':'conv.archive','conv':'$dm','on':true}", "{'op':'conv.archive','conv':'$dm','on':false}"));
 
         String others = "says or changes something for others, which shows that the player is there";
         for (String op : List.of("friend.request", "friend.accept", "friend.decline", "friend.remove", "block", "unblock", "msg.send",
                 "msg.edit", "msg.delete", "group.create", "group.update", "group.delete", "group.add", "group.kick", "group.leave",
-                "group.role.save", "group.role.delete", "group.member.role", "party.invite", "party.accept", "party.decline", "party.leave",
+                "group.accept", "group.decline", "group.uninvite", "group.link.join", "group.role.save", "group.role.delete", "group.member.role", "party.invite", "party.accept", "party.decline", "party.leave",
                 "party.kick", "mls.create", "mls.commit", "mls.send")) {
             OPEN.put(op, others);
         }
@@ -188,6 +189,9 @@ class InvisibleTest {
         }
         for (String op : List.of("group.create", "group.update", "group.delete", "group.leave", "group.role.save", "group.role.delete")) {
             NOT_ASKED.put(op, "about a group the viewer can see anyway");
+        }
+        for (String op : List.of("group.accept", "group.decline", "group.uninvite", "group.link.open", "group.link.join")) {
+            NOT_ASKED.put(op, "the answer depends on the encrypted group only, see GroupChatTest");
         }
         for (String op : List.of("party.accept", "party.decline", "party.leave")) {
             NOT_ASKED.put(op, "about a party the viewer is in or was invited to");

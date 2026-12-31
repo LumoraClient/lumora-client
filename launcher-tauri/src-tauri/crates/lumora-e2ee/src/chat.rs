@@ -51,6 +51,8 @@ pub struct ServerGroup {
     pub players: Vec<Account>,
     pub invited: Vec<Account>,
     pub joins: Vec<(Account, [u8; 64])>,
+    /// The links that still count, or are needed for one of `joins`. `None`: the server does not say.
+    pub links: Option<Vec<LinkId>>,
 }
 
 /// What has to be done before the next message.
@@ -388,7 +390,7 @@ impl Store {
     /// Whether the player may do this in a group as the server describes it. A change that is already made is allowed.
     pub(crate) fn allows(&self, chat: &ChatId, server: &ServerGroup, edit: &Edit) -> Result<bool> {
         let Some(roster) = row(&self.db, chat)?.roster else { return Ok(false) };
-        let roster = roster.tidied(&server.players, &server.invited, &server.joins, |_| true);
+        let roster = roster.tidied(server, |_| true);
         Ok(roster.edited(&self.device.account, edit).is_ok())
     }
 
@@ -445,7 +447,7 @@ impl Store {
         if let Some(old) = known.filter(|_| chat.grouped) {
             let me = &self.device.account;
             let ready = |account: &Account| account == me || stay.contains(account) || added.iter().any(|(_, other, _)| other == account);
-            let mut next = old.tidied(&server.players, &server.invited, &server.joins, ready);
+            let mut next = old.tidied(server, ready);
             if let Some(edit) = edit {
                 next = next.edited(me, edit)?;
             }
@@ -881,7 +883,7 @@ fn plan(
         if chat.grouped {
             // as long as one is left that has the group, that one lets this device in
             let Some(roster) = chat.roster.filter(|_| server.members.is_empty()) else { return Ok(Plan::Outside) };
-            let next = roster.tidied(&server.players, &server.invited, &server.joins, |_| true);
+            let next = roster.tidied(server, |_| true);
             if !next.has(&device.account) {
                 return Ok(Plan::Outside);
             }
@@ -904,7 +906,7 @@ fn plan(
     let mut other = false;
     if let Some(roster) = roster {
         let ready: BTreeSet<_> = stay.iter().map(|peer| peer.account).chain(add.iter().map(|(account, _)| *account)).collect();
-        let next = roster.tidied(&server.players, &server.invited, &server.joins, |account| ready.contains(account));
+        let next = roster.tidied(server, |account| ready.contains(account));
         add.retain(|(account, _)| next.has(account));
         let gone;
         (stay, gone) = stay.into_iter().partition(|peer| next.has(&peer.account));

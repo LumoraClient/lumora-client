@@ -56,6 +56,8 @@ class ProtocolFuzzTest {
     private static final int ROUNDS = 3;
     /** Below the 64 KiB a frame may have. */
     private static final int LONGEST = 60_000;
+    /** The ID of every encrypted group among its members. */
+    private static final byte[] SECRET = E2ee.random(32);
 
     private static final List<String> REQUESTS = List.of(
             "{'op':'presence','presence':{'state':'MULTIPLAYER','detail':'mc.example.net','version':'1.8.9'}}",
@@ -132,6 +134,30 @@ class ProtocolFuzzTest {
             "{'op':'mls.ack','n':1}",
             "{'op':'mls.lost','uuid':'$mate','group':'$mlsnew'}",
             "{'op':'typing','uuid':'$mate'}",
+            "{'op':'group.accept','id':'$chat'}",
+            "{'op':'group.decline','id':'$chat'}",
+            "{'op':'group.uninvite','id':'$chat','uuid':'$mate'}",
+            "{'op':'group.kick','id':'$chat','uuid':'$mate'}",
+            "{'op':'group.link.open','lookup':'$random'}",
+            "{'op':'group.link.join','lookup':'$random','sig':'$hello'}",
+            "{'op':'mls.state','chat':'$chat'}",
+            "{'op':'mls.create','chat':'$chat','id':'$mlsid','group':'$random','replaces':'$secret','welcome':'$random','members':$members}",
+            "{'op':'mls.create','chat':'$mlsnone','id':'$mlsid','group':'$random','replaces':null,'members':['$device']}",
+            "{'op':'mls.commit','chat':'$chat','id':'$mlsid','group':'$secret','epoch':$epoch,'commit':'$random','add':$members,'remove':[],"
+                    + "'welcome':'$random'}",
+            "{'op':'mls.commit','chat':'$chat','id':'$mlsid','group':'$secret','epoch':$epoch,'commit':'$random','act':{'invite':'$mate'}}",
+            "{'op':'mls.commit','chat':'$chat','id':'$mlsid','group':'$secret','epoch':$epoch,'commit':'$random','act':{'role':"
+                    + "{'uuid':'$mate','role':2}}}",
+            "{'op':'mls.commit','chat':'$chat','id':'$mlsid','group':'$secret','epoch':$epoch,'commit':'$random','act':{'roles':"
+                    + "[[0,127],[1,127],[2,99],[3,0],[4,1]]}}",
+            "{'op':'mls.commit','chat':'$chat','id':'$mlsid','group':'$secret','epoch':$epoch,'commit':'$random','act':{'link':"
+                    + "{'id':'$oldpc','data':'$random','uses':5,'until':4102444800000}}}",
+            "{'op':'mls.commit','chat':'$chat','id':'$mlsid','group':'$secret','epoch':$epoch,'commit':'$random','act':{'unlink':'$oldpc'}}",
+            "{'op':'mls.commit','chat':'$chat','id':'$mlsid','group':'$secret','epoch':$epoch,'commit':'$random','act':{'owner':'$mate'}}",
+            "{'op':'mls.send','chat':'$chat','id':'$mlsid','group':'$secret','epoch':$epoch,'data':'$random'}",
+            "{'op':'mls.lost','chat':'$chat','group':'$secret'}",
+            "{'op':'keys.claim','chat':'$chat','devices':$members}",
+            "{'op':'typing','chat':'$chat'}",
             "{'op':'conv.archive','conv':'$dm','on':true}");
 
     @TempDir
@@ -157,6 +183,9 @@ class ProtocolFuzzTest {
         volatile String role = "none";
         volatile long message;
         volatile long folder;
+        /** Of the encrypted group of the two. */
+        volatile String chat = "none";
+        volatile long epoch = 1;
         int nonces;
         final TestPc pc;
         /** Values of the keys, right for this connection. */
@@ -187,6 +216,8 @@ class ProtocolFuzzTest {
             keys.put("$identity", E2ee.b64(pc.pinned));
             keys.put("$mlsid", E2ee.b64(E2ee.random(16)));
             keys.put("$mlsnew", E2ee.b64(new byte[32]));
+            keys.put("$mlsnone", E2ee.hex(E2ee.random(16)));
+            keys.put("$secret", E2ee.b64(SECRET));
             keys.put("$random", E2ee.b64(E2ee.random(32)));
             keys.put("$proofs", fresh.proofs(challenge).toString());
             JsonObject list = TestPc.signed("device.list", pc.list.next(2, pc.list.devices()), pc.identity);
@@ -208,6 +239,8 @@ class ProtocolFuzzTest {
             String op = Js.str(o, "op", "");
             if (op.equals("msg") && self.uuid.equals(Js.str(Js.obj(o, "message"), "sender", ""))) {
                 message = Js.num(Js.obj(o, "message"), "id", 0);
+            } else if (op.equals("mls.entry") && Js.str(o, "kind", "").equals("commit") && chat.equals(Js.str(o, "chat", ""))) {
+                epoch = Js.num(o, "epoch", 0) + 1;
             } else if (op.equals("friend.meta") && o.has("folders")) {
                 folder = Js.list(o, "folders", f -> Js.num(f, "id", 0)).stream().findFirst().orElse(0L);
             } else if (op.equals("error") && Js.str(o, "code", "server.internal").equals("server.internal")) {
@@ -225,7 +258,7 @@ class ProtocolFuzzTest {
             request = request.replace("$members", "['" + pc.device(E2ee.GAME) + "','" + mate.pc.device(E2ee.GAME) + "']");
             return request.replace('\'', '"').replace("$mate", mate.self.uuid).replace("$victim", stranger.uuid).replace("$group", group)
                     .replace("$role", role).replace("$dm", Conv.dm(self.uuid, mate.self.uuid)).replace("$message", Long.toString(message))
-                    .replace("$folder", Long.toString(folder)).replace("$nonce", "f" + ++nonces);
+                    .replace("$folder", Long.toString(folder)).replace("$chat", chat).replace("$epoch", Long.toString(epoch)).replace("$nonce", "f" + ++nonces);
         }
 
         void attack(Stranger stranger) throws IOException {
@@ -301,7 +334,7 @@ class ProtocolFuzzTest {
         start(() -> new FileStore(data));
         TreeSet<String> ops = new TreeSet<>();
         for (String r : REQUESTS) {
-            ops.add(Js.str(Js.object(r.replace('\'', '"').replaceAll("\\$(message|folder|proofs|members)", "1")), "op", ""));
+            ops.add(Js.str(Js.object(r.replace('\'', '"').replaceAll("\\$(message|folder|proofs|members|epoch)", "1")), "op", ""));
         }
         assertEquals(new TreeSet<>(server.ops()), ops, "add new operations to REQUESTS");
     }
@@ -400,6 +433,22 @@ class ProtocolFuzzTest {
                 b.role = a.role;
                 a.wire.ok(Js.object(a.fill(REQUESTS.stream().filter(r -> r.contains("msg.send")).findFirst().orElseThrow(), stranger)));
                 b.wire.ok(Js.op("msg.send").put("conv", Conv.group(b.group)).put("text", "Hallo Gruppe").put("nonce", "group"));
+                // an encrypted group with both
+                for (Attacker x : List.of(a, b)) {
+                    x.wire.ok(Js.object(x.fill("{'op':'device.hello','device':'$device','sig':'$hello'}", stranger)));
+                    x.wire.ok(Js.op("mls.sync"));
+                }
+                String chat = E2ee.hex(E2ee.random(16));
+                a.chat = chat;
+                b.chat = chat;
+                String to = "{'op':'%s','chat':'$chat','id':'$mlsid','group':'$secret',%s}";
+                a.wire.ok(Js.object(a.fill(to.formatted("mls.create", "'members':['$device']"), stranger)));
+                a.wire.ok(Js.object(a.fill(to.formatted("mls.commit", "'epoch':1,'commit':'$random','act':{'invite':'$mate'}"), stranger)));
+                b.wire.ok(Js.op("group.accept").put("id", chat));
+                a.wire.ok(Js.object(a.fill(to.formatted("mls.commit", "'epoch':2,'commit':'$random','add':['" + b.pc.device(E2ee.GAME)
+                        + "'],'welcome':'$random'"), stranger)));
+                a.epoch = 3;
+                b.epoch = 3;
                 for (int r = 0; r < ROUNDS; r++) {
                     a.attack(stranger);
                     b.attack(stranger);
@@ -452,7 +501,7 @@ class ProtocolFuzzTest {
                 }
             }
             assertTrue(parts.keySet().containsAll(List.of("privacy", "friend.meta")), parts.toString());
-            for (String part : List.of("friends", "requests", "groups", "conversations", "blocked")) {
+            for (String part : List.of("friends", "requests", "groups", "conversations", "blocked", "encryptedGroups", "groupInvites")) {
                 List<String> items = new ArrayList<>();
                 for (JsonObject o : Js.list(welcome, part, x -> x)) {
                     o.remove("presence"); // depends on who is connected

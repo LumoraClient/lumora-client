@@ -17,6 +17,7 @@ import java.util.Deque;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -60,6 +61,8 @@ final class DeviceService {
     static final int PACKAGES_LOW = 25;
     private static final int RECOVERY = 1 + 16 + 24 + 48;
     private static final int THREADS = 4;
+    /** Devices of a group one request can ask packages of. */
+    private static final int CLAIM_MAX = 100;
     /** What an account may have waiting. */
     private static final int LANE_MAX = 32;
 
@@ -446,7 +449,7 @@ final class DeviceService {
 
     /** The keys of a player as far as this one may see them. Not allowed looks exactly like not there. */
     private Keyring seen(String me, String player) {
-        return hub.privacy.may(me, player, Key.MESSAGES) ? ring(player) : Keyring.NONE;
+        return hub.privacy.may(me, player, Key.MESSAGES) || hub.circles.together(me, player) ? ring(player) : Keyring.NONE;
     }
 
     private static JsonElement identity(Keyring k) {
@@ -510,6 +513,17 @@ final class DeviceService {
     boolean valid(String uuid, String device) {
         Keyring k = ring(uuid);
         return k.active(device) && k.listed(k.devices().get(device));
+    }
+
+    /** The account of a device, also of one that does not count any more; null if there never was one. */
+    String owner(String device) {
+        return owners.get(device);
+    }
+
+    /** The newest list of an account, or null. The caller holds the lock. */
+    DeviceList list(String uuid) {
+        Keyring k = ring(uuid);
+        return k.identity() == null ? null : k.identity().list();
     }
 
     /** Also one that does not count any more. */
@@ -1066,32 +1080,59 @@ final class DeviceService {
     /**
      * One package of each device of a player, or only of those asked for. It is stored that they are gone before anybody gets
      * them. Whom the player does not show that they are there always gets the last resort: how fast the others are replaced would
-     * tell. For an invisible player nothing is different from one who is offline.
+     * tell. For an invisible player nothing is different from one who is offline. With {@code chat} the devices are of any
+     * players of that group.
      */
     private Js.Obj claim(Hub.Request r) {
-        String player = Hub.uuidArg(r.body());
-        hub.limits.take(r.me(), player, Limit.RATE_CLAIMS_PLAYER);
+        String me = r.me();
         JsonElement only = r.body().get("devices");
-        if (only != null && !only.isJsonNull() && !only.isJsonArray()) {
+        boolean all = only == null || only.isJsonNull();
+        if (!all && !only.isJsonArray()) {
             throw invalid();
         }
-        List<String> devices = active(seen(r.me(), player)).stream()
-                .filter(d -> only == null || only.isJsonNull() || only.getAsJsonArray().contains(Js.prim(d))).toList();
-        int perDay = hub.privacy.showsOnline(player, r.me()) ? hub.limits.size(Limit.PACKAGES_DAY) : 0;
+        Set<String> players = new LinkedHashSet<>();
+        if (r.body().has("chat")) {
+            Circle c = hub.circles.get(hub.circles.memberArg(r, "chat"));
+            if (all || only.getAsJsonArray().size() > CLAIM_MAX) {
+                throw invalid();
+            }
+            for (JsonElement d : only.getAsJsonArray()) {
+                String owner = d.isJsonPrimitive() ? owners.get(d.getAsString()) : null;
+                if (owner != null && c.members().containsKey(owner)) {
+                    players.add(owner);
+                }
+            }
+        } else {
+            players.add(Hub.uuidArg(r.body()));
+        }
+        players.forEach(p -> hub.limits.check(me + p, Limit.RATE_CLAIMS_PLAYER)); // all or none
+        players.forEach(p -> hub.limits.take(me, p, Limit.RATE_CLAIMS_PLAYER));
+        // whom the player does not show that they are there gets something else
+        Map<Boolean, List<String>> devices = new HashMap<>();
+        for (String p : players) {
+            active(seen(me, p)).stream().filter(d -> all || only.getAsJsonArray().contains(Js.prim(d)))
+                    .forEach(d -> devices.computeIfAbsent(hub.privacy.showsOnline(p, me), k -> new ArrayList<>()).add(d));
+        }
+        int perDay = hub.limits.size(Limit.PACKAGES_DAY);
         if (devices.isEmpty()) {
             return r.ok().put("packages", new JsonArray());
         }
         return later(r, () -> {
             long now = System.currentTimeMillis();
-            List<Persistence.Issued> issued = hub.store.claim(devices, perDay, now, now - packageMs);
+            List<Persistence.Issued> issued = new ArrayList<>();
+            for (Map.Entry<Boolean, List<String>> e : devices.entrySet()) {
+                issued.addAll(hub.store.claim(e.getValue(), e.getKey() ? perDay : 0, now, now - packageMs));
+            }
             Map<String, JsonObject> packages = new LinkedHashMap<>();
             issued.stream().filter(i -> i.data() != null).forEach(i -> packages.put(i.device(), Js.obj().put("device", i.device())
                     .put("data", KeyFormat.text(i.data())).put("lastResort", i.lastResort()).json()));
             synchronized (hub) {
-                packages.keySet().retainAll(active(seen(r.me(), player))); // one may have gone meanwhile
+                // one may have gone meanwhile
+                packages.keySet().removeIf(d -> !active(seen(me, owners.get(d))).contains(d));
                 answer(r, r.ok().put("packages", Js.array(List.copyOf(packages.values()), x -> x)));
                 for (Persistence.Issued i : issued) {
-                    if (i.left() < PACKAGES_LOW && !hub.privacy.invisible(player)) {
+                    String player = owners.get(i.device());
+                    if (player != null && i.left() < PACKAGES_LOW && !hub.privacy.invisible(player)) {
                         hub.sessions(player).stream().filter(c -> i.device().equals(c.device)).forEach(c -> c.conn.send(low(i.left())));
                     }
                 }

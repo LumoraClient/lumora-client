@@ -113,6 +113,7 @@ final class AccountService {
                 hub.sendTo(u, Js.op("self").put("self", self(u).json()).toString());
                 hub.friends.of(u).forEach(hub.friends::sendLater);
                 hub.groups.of(u).forEach(hub.groups::send);
+                hub.circles.of(u).forEach(hub.circles::send);
                 hub.cosmetics.tell(u, near.get(u));
             }
         }
@@ -284,6 +285,7 @@ final class AccountService {
     void renamed(String uuid) {
         hub.friends.of(uuid).forEach(hub.friends::sendLater);
         hub.groups.of(uuid).forEach(hub.groups::send);
+        hub.circles.of(uuid).forEach(hub.circles::send);
         hub.friends.requestPeers(uuid).forEach(hub.friends::sendRequests);
     }
 

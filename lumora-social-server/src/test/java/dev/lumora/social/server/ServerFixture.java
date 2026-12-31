@@ -247,6 +247,11 @@ abstract class ServerFixture {
         }
 
         @Override
+        public void saveCircle(String id, Circle c) {
+            to.saveCircle(id, c);
+        }
+
+        @Override
         public void saveGroup(String conv, ChatGroup g) {
             to.saveGroup(conv, g);
         }

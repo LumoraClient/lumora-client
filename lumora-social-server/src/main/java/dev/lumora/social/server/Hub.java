@@ -13,6 +13,7 @@ import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.security.SecureRandom;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.HashMap;
 import java.util.HexFormat;
 import java.util.LinkedHashSet;
@@ -86,7 +87,8 @@ final class Hub implements WsServer.Handler {
     }
 
     /** What this server offers beyond the first version of the protocol ({@code welcome.caps}). */
-    private static final List<String> CAPS = List.of("account", "privacy", "friend.meta", "status", "report", DeviceService.CAP, ChatService.CAP);
+    private static final List<String> CAPS = List.of("account", "privacy", "friend.meta", "status", "report", DeviceService.CAP, ChatService.CAP,
+            CircleService.CAP);
 
     /**
      * Clients send these by themselves and without a request id. They would show the player an error nobody understands, so
@@ -120,6 +122,7 @@ final class Hub implements WsServer.Handler {
     final ReportService reports;
     final DeviceService devices;
     final ChatService chat;
+    final CircleService circles;
     /** For the REST service: overview, export and deletion of an account, punishments, limits. */
     final SocialAdmin admin;
 
@@ -173,6 +176,7 @@ final class Hub implements WsServer.Handler {
         reports = new ReportService(this);
         devices = new DeviceService(this);
         chat = new ChatService(this);
+        circles = new CircleService(this);
         admin = new SocialAdmin(this);
         try {
             accounts.load();
@@ -193,6 +197,7 @@ final class Hub implements WsServer.Handler {
         every(1800, devices::seenToday);
         every(1, this::saveChanges);
         every(10, () -> writeAll |= store.checkNext(state));
+        every(60, circles::prune);
         every(600, limits::prune);
         every(30, parties::pruneInvites);
         every(1, friends::sendWaiting);
@@ -656,6 +661,10 @@ final class Hub implements WsServer.Handler {
             if (c.caps.contains(ChatService.CAP)) {
                 welcome.add("archived", conversations.archived(p.uuid));
             }
+            if (c.caps.contains(CircleService.CAP)) {
+                circles.welcome(p.uuid, welcome);
+            }
+            c.conn.trust();
             c.conn.send(welcome.toString());
             c.conn.send(accounts.json(p.uuid));
             privacySettings.welcome(c);
@@ -784,6 +793,18 @@ final class Hub implements WsServer.Handler {
         for (Client c : sessions(uuid)) {
             if (c.caps.contains(cap)) {
                 c.conn.send(msg);
+            }
+        }
+    }
+
+    /** The same for many: it is encoded only once. */
+    void sendTo(Collection<String> uuids, String cap, String msg) {
+        byte[] frame = WsServer.text(msg);
+        for (String uuid : uuids) {
+            for (Client c : sessions(uuid)) {
+                if (c.caps.contains(cap)) {
+                    c.conn.queue(frame);
+                }
             }
         }
     }

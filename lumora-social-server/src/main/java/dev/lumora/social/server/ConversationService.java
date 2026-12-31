@@ -65,7 +65,7 @@ final class ConversationService {
             return Conv.involves(conv, uuid);
         }
         State.GroupRec g = state.groups.get(Conv.groupId(conv));
-        return g != null && g.members.containsKey(uuid);
+        return g != null && g.members.containsKey(uuid) || hub.circles.member(conv, uuid);
     }
 
     /** Members of a group read what was written since they joined; {@code canRead} is checked before. */
@@ -101,8 +101,10 @@ final class ConversationService {
             }
             checkPlain();
             checkMessages(me, other);
-        } else if (!canRead(me, conv)) {
-            throw new Hub.Refusal("conv.not_found");
+        } else if (!canRead(me, conv) || hub.circles.has(conv)) {
+            throw new Hub.Refusal("conv.not_found"); // nobody can write into an encrypted group like this, not even by mistake
+        } else {
+            checkPlainGroup();
         }
         Long dup = nonce.isEmpty() ? null : state.byNonce(me, conv, nonce);
         if (dup != null) {
@@ -194,6 +196,13 @@ final class ConversationService {
         }
     }
 
+    /** The same for the old groups. */
+    void checkPlainGroup() {
+        if (hub.limits.get(LimitService.Limit.PLAIN_GROUP) == 0) {
+            throw new Hub.Refusal("chat.plain_group_off");
+        }
+    }
+
     void checkMessages(String from, String to) {
         String refusal = hub.privacy.messageRefusal(from, to);
         if (refusal != null) {
@@ -206,6 +215,8 @@ final class ConversationService {
         if (Conv.isDm(conv)) {
             checkPlain();
             checkMessages(r.me(), Conv.other(conv, r.me())); // a new text is as good as a new message
+        } else {
+            checkPlainGroup();
         }
         String text = textArg(r.body());
         return change(r, conv, old -> {
@@ -541,6 +552,11 @@ final class ConversationService {
     }
 
     private void send(String uuid, String conv, Marks marks) {
-        hub.sendTo(uuid, Js.op("conv").put("info", info(uuid, conv, marks).json()).toString());
+        String msg = Js.op("conv").put("info", info(uuid, conv, marks).json()).toString();
+        if (hub.circles.has(conv)) {
+            hub.sendTo(uuid, CircleService.CAP, msg);
+        } else {
+            hub.sendTo(uuid, msg);
+        }
     }
 }

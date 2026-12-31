@@ -65,7 +65,7 @@ final class PrivacySettingsService {
     /** Whether the player may be told that this account exists: a rule for it would. */
     private boolean known(String me, String player) {
         return hub.privacy.seesProfile(me, player) || state.users.containsKey(player)
-                && (hub.friends.knows(me, player) || !hub.groups.shared(me, player).isEmpty()
+                && (hub.friends.knows(me, player) || !hub.groups.shared(me, player).isEmpty() || hub.circles.together(me, player)
                 || state.exceptions.getOrDefault(me, Map.of()).containsKey(player));
     }
 

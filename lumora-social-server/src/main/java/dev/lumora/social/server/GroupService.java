@@ -14,7 +14,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 
-/** Groups, their members and roles. */
+/** The groups everybody who runs the server can read, their members and roles. The encrypted ones are in {@link CircleService}. */
 final class GroupService {
     private final Hub hub;
     private final State state;
@@ -25,16 +25,23 @@ final class GroupService {
         LimitService.Limit rate = LimitService.Limit.RATE_GROUP_CHANGES;
         hub.onUnlessMuted("group.create", LimitService.Limit.RATE_GROUPS, this::create);
         hub.onUnlessMuted("group.update", rate, this::update);
-        hub.on("group.delete", rate, this::delete);
+        hub.on("group.delete", rate, r -> encrypted(r) ? hub.circles.delete(r) : delete(r));
         hub.onUnlessMuted("group.add", rate, this::add);
-        hub.on("group.kick", rate, this::kick);
+        hub.on("group.kick", rate, r -> encrypted(r) ? hub.circles.kick(r) : kick(r));
         hub.on("group.leave", rate, r -> {
+            if (encrypted(r)) {
+                return hub.circles.leave(r);
+            }
             removeMember(groupArg(r), r.me());
             return null;
         });
         hub.onUnlessMuted("group.role.save", rate, this::saveRole);
         hub.on("group.role.delete", rate, this::deleteRole);
         hub.on("group.member.role", rate, this::memberRole);
+    }
+
+    private static boolean encrypted(Hub.Request r) {
+        return CircleService.isId(Js.str(r.body(), "id", ""));
     }
 
     List<State.GroupRec> of(String uuid) {
@@ -68,7 +75,8 @@ final class GroupService {
     private Js.Obj create(Hub.Request r) {
         String me = r.me();
         JsonObject o = r.body();
-        if (of(me).size() >= hub.limits.get(LimitService.Limit.GROUPS)) {
+        hub.conversations.checkPlainGroup();
+        if (of(me).size() + hub.circles.of(me).size() >= hub.limits.get(LimitService.Limit.GROUPS)) {
             throw new Hub.Refusal("group.too_many", hub.limits.text(LimitService.Limit.GROUPS));
         }
         String name = Rules.clean(Js.str(o, "name", ""), hub.limits.size(LimitService.Limit.GROUP_NAME), false);

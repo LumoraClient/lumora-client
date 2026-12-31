@@ -61,7 +61,8 @@ import java.util.concurrent.TimeUnit;
 final class PgStore implements Persistence {
     /** Migrations in order; each runs once, inside a transaction. */
     private static final String[] MIGRATIONS = {"V1__init.sql", "V2__releases.sql", "V3__launcher.sql", "V4__addons.sql",
-            "V5__message_ids.sql", "V6__foundation.sql", "V7__friends_status_privacy.sql", "V8__keys.sql", "V9__chat.sql"};
+            "V5__message_ids.sql", "V6__foundation.sql", "V7__friends_status_privacy.sql", "V8__keys.sql", "V9__chat.sql",
+            "V10__groups.sql"};
     /** Parts of a full comparison; the hub asks for one every ten seconds. */
     private static final int CHECKS = 60;
     /** Exports read a lot, each on a connection of its own. */
@@ -115,14 +116,22 @@ final class PgStore implements Persistence {
         final List<Object[]> audits = new ArrayList<>();
         final List<Report> reports = new ArrayList<>();
         // written in this order; what is acknowledged or dropped has a number and never means an entry that came after it
+        /** Null for one that is gone. */
+        final Map<String, Circle> circles = new LinkedHashMap<>();
         final Map<String, ChatGroup> groups = new LinkedHashMap<>();
         final List<NewEntry> entries = new ArrayList<>();
         final Map<String, Long> acks = new LinkedHashMap<>();
         final List<Drop> drops = new ArrayList<>();
 
+        /** Whether the group of a chat was deleted meanwhile: perhaps the database never had it. */
+        boolean gone(String conv) {
+            String id = Conv.groupId(conv);
+            return id != null && circles.containsKey(id) && circles.get(id) == null;
+        }
+
         boolean isEmpty() {
             return inserts.isEmpty() && updates.isEmpty() && convDeletes.isEmpty() && accountDeletes.isEmpty() && audits.isEmpty()
-                    && reports.isEmpty() && groups.isEmpty() && entries.isEmpty() && acks.isEmpty() && drops.isEmpty();
+                    && reports.isEmpty() && circles.isEmpty() && groups.isEmpty() && entries.isEmpty() && acks.isEmpty() && drops.isEmpty();
         }
     }
 
@@ -967,6 +976,7 @@ final class PgStore implements Persistence {
             q.accountDeletes.addAll(queue.accountDeletes);
             q.audits.addAll(queue.audits);
             q.reports.addAll(queue.reports);
+            q.circles.putAll(queue.circles);
             q.groups.putAll(queue.groups);
             q.entries.addAll(queue.entries);
             queue.acks.forEach((device, n) -> q.acks.merge(device, n, Math::max));
@@ -1780,9 +1790,34 @@ final class PgStore implements Persistence {
             Map<String, ChatGroup> groups = new HashMap<>();
             query(c, "SELECT conv, group_id, epoch FROM mls_groups", rs -> groups.put(rs.getString(1),
                     new ChatGroup(rs.getBytes(2), rs.getLong(3), members.getOrDefault(rs.getString(1), Map.of()))));
-            return new Chats(groups, query(c, "SELECT GREATEST((SELECT COALESCE(MAX(n), 0) FROM mls_entries), "
+            return new Chats(groups, circles(c), query(c, "SELECT GREATEST((SELECT COALESCE(MAX(n), 0) FROM mls_entries), "
                     + "(SELECT value FROM counters WHERE name = 'last_entry'))", rs -> rs.getLong(1)).get(0));
         });
+    }
+
+    private static Map<String, Circle> circles(Connection c) throws SQLException {
+        Map<String, Circle.Draft> all = new HashMap<>();
+        query(c, "SELECT id, owner, created FROM chat_groups", rs -> all.put(rs.getString(1),
+                new Circle.Draft(rs.getString(2), rs.getLong(3))));
+        query(c, "SELECT group_id, role, rights FROM chat_group_roles", rs -> all.get(rs.getString(1)).roles.put(rs.getInt(2), rs.getInt(3)));
+        query(c, "SELECT group_id, uuid, role, joined, link, proof FROM chat_group_members ORDER BY group_id, position",
+                rs -> all.get(rs.getString(1)).members.put(rs.getString(2),
+                        new Circle.Member(rs.getInt(3), rs.getLong(4), rs.getString(5), rs.getBytes(6))));
+        query(c, "SELECT group_id, uuid, invited_by, role, until FROM chat_group_invites ORDER BY group_id, position",
+                rs -> all.get(rs.getString(1)).invites.put(rs.getString(2), new Circle.Invite(rs.getString(3), rs.getInt(4), rs.getLong(5))));
+        query(c, "SELECT group_id, id, made_by, data, uses, used, until FROM chat_group_links ORDER BY until",
+                rs -> all.get(rs.getString(1)).links.put(rs.getString(2),
+                        new Circle.Link(rs.getString(3), rs.getBytes(4), rs.getInt(5), rs.getInt(6), rs.getLong(7))));
+        Map<String, Circle> out = new HashMap<>();
+        all.forEach((id, d) -> out.put(id, d.done()));
+        return out;
+    }
+
+    @Override
+    public void saveCircle(String id, Circle c) {
+        synchronized (lock) {
+            queue.circles.put(id, c);
+        }
     }
 
     @Override
@@ -1814,8 +1849,13 @@ final class PgStore implements Persistence {
     }
 
     private static void writeChats(Connection c, Queue q, Set<Long> refused, boolean single) throws SQLException {
-        if (!q.groups.isEmpty()) {
-            writeGroups(c, q.groups, single);
+        if (!q.circles.isEmpty()) {
+            writeCircles(c, q.circles, single);
+        }
+        Map<String, ChatGroup> groups = new LinkedHashMap<>(q.groups);
+        groups.keySet().removeIf(q::gone);
+        if (!groups.isEmpty()) {
+            writeGroups(c, groups, single);
         }
         if (!q.entries.isEmpty()) {
             Set<Long> out = new HashSet<>();
@@ -1823,6 +1863,10 @@ final class PgStore implements Persistence {
                     + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)", single)) {
                 for (NewEntry x : q.entries) {
                     ChatEntry e = x.entry;
+                    if (q.gone(e.conv())) {
+                        out.add(e.n());
+                        continue;
+                    }
                     r.ps.setLong(1, e.n());
                     r.ps.setString(2, e.conv());
                     r.ps.setString(3, e.sender());
@@ -1838,14 +1882,13 @@ final class PgStore implements Persistence {
                 }
                 r.send();
             }
-            try (Rows r = new Rows(c, "mls_deliveries", "INSERT INTO mls_deliveries (device, n) VALUES (?, ?)", single)) {
+            // all devices at once; one by one if the database refused something: then only the row it does not like is left out
+            try (Rows r = new Rows(c, "mls_deliveries", "INSERT INTO mls_deliveries (device, n) SELECT unnest(?::text[]), ?", single)) {
                 for (NewEntry x : q.entries) {
-                    if (!out.contains(x.entry.n())) {
-                        for (String device : x.devices) {
-                            r.ps.setString(1, device);
-                            r.ps.setLong(2, x.entry.n());
-                            r.add();
-                        }
+                    for (List<String> devices : out.contains(x.entry.n()) ? List.<List<String>>of() : portions(x.devices, single)) {
+                        r.ps.setArray(1, c.createArrayOf("text", devices.toArray()));
+                        r.ps.setLong(2, x.entry.n());
+                        r.add();
                     }
                 }
                 r.send();
@@ -1881,28 +1924,109 @@ final class PgStore implements Persistence {
                 r.send();
             }
         }
+        if (q.circles.containsValue(null)) {
+            try (Rows r = new Rows(c, "chat_groups", "DELETE FROM chat_groups WHERE id = ?", single)) {
+                for (Map.Entry<String, Circle> e : q.circles.entrySet()) {
+                    if (e.getValue() == null) {
+                        r.ps.setString(1, e.getKey());
+                        r.add();
+                    }
+                }
+                r.send();
+            }
+        }
+    }
+
+    private static List<List<String>> portions(List<String> all, boolean single) {
+        return single ? all.stream().map(List::of).toList() : all.isEmpty() ? List.of() : List.of(all);
+    }
+
+    /** Everything of a group anew: it is small and does not change often. */
+    private static void writeCircles(Connection c, Map<String, Circle> circles, boolean single) throws SQLException {
+        List<Map.Entry<String, Circle>> all = circles.entrySet().stream().filter(e -> e.getValue() != null).toList();
+        try (Rows g = new Rows(c, "chat_groups", "INSERT INTO chat_groups (id, owner, created) VALUES (?, ?, ?) "
+                + "ON CONFLICT (id) DO UPDATE SET owner = EXCLUDED.owner", single)) {
+            for (Map.Entry<String, Circle> e : all) {
+                set(g, e.getKey(), e.getValue().owner(), e.getValue().created());
+            }
+            g.send();
+        }
+        for (String table : List.of("chat_group_roles", "chat_group_members", "chat_group_invites", "chat_group_links")) {
+            try (PreparedStatement ps = c.prepareStatement("DELETE FROM " + table + " WHERE group_id = ANY(?::bpchar[])")) {
+                ps.setArray(1, c.createArrayOf("text", all.stream().map(Map.Entry::getKey).toArray()));
+                ps.executeUpdate();
+            }
+        }
+        try (Rows roles = new Rows(c, "chat_group_roles", "INSERT INTO chat_group_roles (group_id, role, rights) VALUES (?, ?, ?)", single);
+             Rows members = new Rows(c, "chat_group_members", "INSERT INTO chat_group_members (group_id, uuid, role, joined, link, proof, "
+                     + "position) VALUES (?, ?, ?, ?, ?, ?, ?)", single);
+             Rows invites = new Rows(c, "chat_group_invites", "INSERT INTO chat_group_invites (group_id, uuid, invited_by, role, until, "
+                     + "position) VALUES (?, ?, ?, ?, ?, ?)", single);
+             Rows links = new Rows(c, "chat_group_links", "INSERT INTO chat_group_links (id, group_id, made_by, data, uses, used, until) "
+                     + "VALUES (?, ?, ?, ?, ?, ?, ?)", single)) {
+            for (Map.Entry<String, Circle> e : all) {
+                String id = e.getKey();
+                Circle x = e.getValue();
+                for (Map.Entry<Integer, Integer> role : x.roles().entrySet()) {
+                    set(roles, id, role.getKey(), role.getValue());
+                }
+                int position = 0;
+                for (Map.Entry<String, Circle.Member> m : x.members().entrySet()) {
+                    set(members, id, m.getKey(), m.getValue().role(), m.getValue().joined(), m.getValue().link(), m.getValue().proof(),
+                            position++);
+                }
+                for (Map.Entry<String, Circle.Invite> i : x.invites().entrySet()) {
+                    set(invites, id, i.getKey(), i.getValue().by(), i.getValue().role(), i.getValue().until(), position++);
+                }
+                for (Map.Entry<String, Circle.Link> l : x.links().entrySet()) {
+                    Circle.Link v = l.getValue();
+                    set(links, l.getKey(), id, v.by(), v.data(), v.uses(), v.used(), v.until());
+                }
+            }
+            for (Rows r : List.of(roles, members, invites, links)) {
+                r.send();
+            }
+        }
+    }
+
+    private static void set(Rows r, Object... values) throws SQLException {
+        for (int i = 0; i < values.length; i++) {
+            if (values[i] instanceof byte[] b) {
+                r.ps.setBytes(i + 1, b);
+            } else {
+                r.ps.setObject(i + 1, values[i]);
+            }
+        }
+        r.add();
     }
 
     private static void writeGroups(Connection c, Map<String, ChatGroup> groups, boolean single) throws SQLException {
-        try (Rows g = new Rows(c, "mls_groups", "INSERT INTO mls_groups (conv, user_a, user_b, group_id, epoch) VALUES (?, ?, ?, ?, ?) "
+        try (Rows g = new Rows(c, "mls_groups", "INSERT INTO mls_groups (conv, user_a, user_b, group_id, epoch, chat_group) "
+                + "VALUES (?, ?, ?, ?, ?, ?) "
                 + "ON CONFLICT (conv) DO UPDATE SET group_id = EXCLUDED.group_id, epoch = EXCLUDED.epoch", single);
              Rows old = new Rows(c, "mls_members", "DELETE FROM mls_members WHERE conv = ?", single);
-             Rows m = new Rows(c, "mls_members", "INSERT INTO mls_members (conv, device, lost) VALUES (?, ?, ?)", single)) {
+             Rows m = new Rows(c, "mls_members", "INSERT INTO mls_members (conv, device, lost) SELECT ?, unnest(?::text[]), ?", single)) {
             for (Map.Entry<String, ChatGroup> e : groups.entrySet()) {
                 String conv = e.getKey();
                 g.ps.setString(1, conv);
-                g.ps.setString(2, conv.substring(3, 35));
-                g.ps.setString(3, conv.substring(36));
+                boolean two = Conv.isDm(conv);
+                g.ps.setString(2, two ? conv.substring(3, 35) : null);
+                g.ps.setString(3, two ? conv.substring(36) : null);
                 g.ps.setBytes(4, e.getValue().id());
                 g.ps.setLong(5, e.getValue().epoch());
+                g.ps.setString(6, Conv.groupId(conv));
                 g.add();
                 old.ps.setString(1, conv);
                 old.add();
-                for (Map.Entry<String, Boolean> member : e.getValue().members().entrySet()) {
-                    m.ps.setString(1, conv);
-                    m.ps.setString(2, member.getKey());
-                    m.ps.setBoolean(3, !member.getValue());
-                    m.add();
+                for (boolean on : new boolean[]{true, false}) {
+                    List<String> devices = e.getValue().members().entrySet().stream().filter(x -> x.getValue() == on).map(Map.Entry::getKey)
+                            .toList();
+                    for (List<String> some : portions(devices, single)) {
+                        m.ps.setString(1, conv);
+                        m.ps.setArray(2, c.createArrayOf("text", some.toArray()));
+                        m.ps.setBoolean(3, !on);
+                        m.add();
+                    }
                 }
             }
             g.send();

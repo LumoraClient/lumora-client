@@ -93,6 +93,7 @@ final class DeletionService {
         for (State.GroupRec g : hub.groups.of(uuid)) {
             hub.groups.removeMember(g, uuid);
         }
+        hub.circles.forgetAccount(uuid);
         hub.friends.forgetAccount(uuid);
         hub.conversations.forgetAccount(uuid);
         hub.accounts.forgetAccount(uuid);

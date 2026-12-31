@@ -90,15 +90,16 @@ fn main() -> Outcome<()> {
         let mut list = vec![];
         for device in 0..devices {
             let mut store = Store::create(&dir.join(format!("{player}-{device}.db")), &key, &account)?;
-            list.push(Device::new([player as u8; 16], if device == 0 { DeviceKind::Launcher } else { DeviceKind::Game }, store.device().public, 1));
+            // two on each computer
+            let (pc, kind) = ([(8 * player + device / 2) as u8; 16], if device % 2 == 0 { DeviceKind::Launcher } else { DeviceKind::Game });
+            list.push(Device::new(pc, kind, store.device().public, 1));
             crowd.packages.push((store.device().id, store.key_packages(1)?.remove(0)));
             if device == 0 {
                 crowd.stores.push(store);
             }
         }
         // whoever signs it does not matter here: that is checked when the list comes in
-        let list = DeviceList { devices: list, ..DeviceList::first(account, 1, [1; 32], 1, vec![])? };
-        crowd.lists.push(list);
+        crowd.lists.push(DeviceList::first(account, 1, [1; 32], 1, list)?);
     }
     let info = Info { name: "Hundert".into(), description: String::new(), icon: "circle".into(), color: 0 };
     crowd.chat = crowd.stores[0].found(info)?;

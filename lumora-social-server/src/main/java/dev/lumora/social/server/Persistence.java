@@ -299,7 +299,7 @@ interface Persistence extends AutoCloseable {
     // ------------------------------------------------------------------ encrypted chats
 
     /**
-     * The group of a direct chat. Never changed, always replaced.
+     * The devices of a direct chat or of a group. Never changed, always replaced.
      *
      * @param members the devices in it; false for one that cannot read it any more and gets nothing
      */
@@ -317,16 +317,24 @@ interface Persistence extends AutoCloseable {
     record ChatEntry(long n, String conv, String sender, byte[] group, long epoch, String kind, byte[] id, long at, byte[] data) {
     }
 
-    /** @param last the highest number any entry ever had */
-    record Chats(Map<String, ChatGroup> groups, long last) {
+    /**
+     * @param circles the encrypted groups by their ID
+     * @param last    the highest number any entry ever had
+     */
+    record Chats(Map<String, ChatGroup> groups, Map<String, Circle> circles, long last) {
     }
 
     /** All groups; read once when the server starts. */
     default Chats chats() throws IOException {
-        return new Chats(Map.of(), 0);
+        return new Chats(Map.of(), Map.of(), 0);
     }
 
-    // These four are called under the hub's lock and written with the next Write, all of them together.
+    // These five are called under the hub's lock and written with the next Write, all of them together.
+
+    /** Null: the group is gone, with everything of its chat. */
+    default void saveCircle(String id, Circle c) {
+        throw new UnsupportedOperationException();
+    }
 
     default void saveGroup(String conv, ChatGroup g) {
         throw new UnsupportedOperationException();

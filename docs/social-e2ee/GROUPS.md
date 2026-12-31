@@ -60,7 +60,7 @@ hat die Gruppe neue Schlüssel.
 annimmt, kommen seine Geräte dazu. **Früheres kann er nicht lesen.**
 
 **Aufräumen (`mls.tidy`):** Nach einer Änderung bittet der Server ein Gerät, sie sofort umzusetzen, damit niemand auf die nächste Nachricht warten muss. Er fragt nur Geräte, deren Spieler gerade nicht
-unsichtbar ist, eines nach dem anderen, höchstens drei. Tut es keines, erledigt es der Nächste, der schreibt.
+unsichtbar ist, eines nach dem anderen mit je 15 Sekunden Zeit, höchstens drei. Tut es keines, erledigt es der Nächste, der schreibt. War niemand da, fragt er das nächste Gerät, das sich verbindet.
 
 **Links:** Ein Link ist ein Code aus 16 Zufallsbytes (`lumi1…`, bech32). Daraus leitet HKDF drei Werte ab:
 
@@ -88,9 +88,9 @@ Fähigkeit `e2ee.groups`. Die Befehle aus `CHAT.md` haben statt `uuid` das Feld 
 
 | Befehl | Felder | Besonderheit |
 |---|---|---|
-| `mls.state` | `chat` | dazu `players` (`uuid`, `generation`, `number` seiner Geräteliste), `invited`, `joins` (`uuid`, `sig`), `owner` |
+| `mls.state` | `chat` | dazu `players` (`uuid`, `generation`, `number` seiner Geräteliste), `invited`, `joins` (`uuid`, `sig`), `owner`, `links` (gültige und noch gebrauchte; andere fallen beim Aufräumen aus der Liste) |
 | `mls.create` | `chat, …` | Gibt es die Gruppe nicht, entsteht sie. Sonst nur, wenn kein Gerät mehr Mitglied ist |
-| `mls.commit` | `chat, …, act?` | `act` ist die Änderung, die der Server wissen muss. Er prüft das Recht und wendet beides zusammen an |
+| `mls.commit` | `chat, …, act?, owner?` | `act` ist die Änderung, die der Server wissen muss. Er prüft das Recht und wendet beides zusammen an. `owner`: wer einem Besitzer folgt, der nicht mehr da ist; der Server nimmt nur ein Mitglied mit den meisten Rechten |
 | `keys.claim` | `chat, devices` | höchstens 100 Geräte je Anfrage |
 | `group.accept`, `group.decline` | `id` | |
 | `group.uninvite` | `id, uuid` | Recht *einladen* |
@@ -100,7 +100,9 @@ Fähigkeit `e2ee.groups`. Die Befehle aus `CHAT.md` haben statt `uuid` das Feld 
 
 `act`: `{invite: uuid}` · `{role: {uuid, role}}` · `{roles: [[id, rechte], …]}` · `{info: true}` · `{link: {id, data, uses, until}}` · `{unlink: id}` · `{owner: uuid}`.
 
-Vom Server: `group` (Mitglieder, Rollen, Einladungen, Links, ohne Namen), `group.removed {id}`, `group.invite`, `group.invite.gone {id}`, `mls.tidy {chat}`.
+Vom Server: `group` (Mitglieder, Rollen, Einladungen, Links, ohne Namen), `group.removed {id, why}` (`kicked`, `left`, `deleted`), `group.invite`, `group.invite.gone {id}`, `mls.tidy {chat}`.
+
+Im `welcome` stehen `encryptedGroups` und `groupInvites`. Eine neue Gruppe meldet der Server vor der Antwort auf `mls.create`.
 
 Wer eine Gruppe mit jemandem teilt, darf dessen Identität und Pakete abrufen, auch ohne Freundschaft.
 
@@ -115,4 +117,5 @@ Clients bis 0.4.6 sehen verschlüsselte Gruppen nicht und behalten ihre eigenen.
 - Ein Mitglied mit verändertem Client kann eine Gruppe stören: Seine ungültigen Commits lehnt jedes Gerät ab, danach braucht es eine neue Gruppe. Wer es war, lässt sich entfernen.
 - Ein neues Gerät kennt die alte Liste nicht und kann eine erfundene Gruppe nicht erkennen. Es zeigt die Mitglieder an.
 - Annahme, Ablauf und Höchstzahl eines Links prüft nur der Server.
+- Wer entfernt wurde und einen gültigen Link hat, kann damit wiederkommen. Wer das nicht will, schließt den Link.
 - Jedes Gerät merkt sich selbst, was gelesen ist.

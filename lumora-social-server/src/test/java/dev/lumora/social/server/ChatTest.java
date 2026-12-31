@@ -638,7 +638,10 @@ class ChatTest extends DeviceFixture {
         TestLimits.set(api, "chat.plain.dm", 0);
         assertEquals("chat.plain_off", old.code("{'op':'msg.send','conv':'" + dm + "','text':'plain','nonce':'n2'}"));
         assertEquals("chat.plain_off", old.code("{'op':'msg.edit','conv':'" + dm + "','id':" + Js.num(sent, "id", 0) + ",'text':'x'}"));
-        old.ok("{'op':'msg.send','conv':'g:" + g + "','text':'groups come later','nonce':'n3'}");
+        old.ok("{'op':'msg.send','conv':'g:" + g + "','text':'groups have a switch of their own','nonce':'n3'}");
+        TestLimits.set(api, "chat.plain.group", 0);
+        assertEquals("chat.plain_group_off", old.code("{'op':'msg.send','conv':'g:" + g + "','text':'plain','nonce':'n4'}"));
+        assertEquals("chat.plain_group_off", old.code("{'op':'group.create','name':'Noch eine'}"));
         old.ok("{'op':'msg.history','conv':'" + dm + "','before':0,'limit':50}");
         old.ok("{'op':'msg.delete','conv':'" + dm + "','id':" + Js.num(sent, "id", 0) + "}");
         assertEquals("ok", game.send(group, 1, "encrypted"));

@@ -43,6 +43,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 @Timeout(240)
 class E2eeTalkTest extends DeviceFixture {
     private static final int CHALLENGE = 32;
+    /** What the library gets as it comes. */
+    private static final Set<String> PASSED_ON = Set.of("mls.entry", "mls.changed", "mls.tidy", "group", "group.removed");
 
     @TempDir
     Path devices;
@@ -85,6 +87,8 @@ class E2eeTalkTest extends DeviceFixture {
         private long wakeAt;
         /** Everything the library gave out for the server. */
         final List<String> sent = new ArrayList<>();
+        /** The changes of groups that count. */
+        final Set<Long> done = new TreeSet<>();
 
         Device(Profile player, Profile other) throws IOException {
             this.player = player;
@@ -127,6 +131,7 @@ class E2eeTalkTest extends DeviceFixture {
             }
             identity(player.uuid);
             run(command("connected"));
+            run(command("groups").put("chats", Js.array(Js.list(on.welcome, "encryptedGroups", g -> Js.str(g, "id", "")), Js::prim)));
         }
 
         void leave() throws IOException {
@@ -158,6 +163,10 @@ class E2eeTalkTest extends DeviceFixture {
                 asked.put(rid, id);
                 on.wire.request(rid, body.toString());
             }
+            for (JsonObject d : Js.list(out, "done", x -> x)) {
+                assertFalse(d.has("error") && !d.get("error").isJsonNull(), d::toString);
+                done.add(Js.num(d, "wish", 0));
+            }
             long wake = Js.num(out, "wake", 0);
             wakeAt = wake == 0 ? 0 : System.currentTimeMillis() + Math.max(1, wake - Js.num(out, "now", wake));
             for (String uuid : strings(out.getAsJsonArray("check"))) {
@@ -168,6 +177,9 @@ class E2eeTalkTest extends DeviceFixture {
 
         private void identity(String uuid) throws IOException {
             JsonObject i = TestPc.identityOf(on, uuid);
+            if (i == null) {
+                return;
+            }
             run(command("identity").put("uuid", uuid).put("list", Js.str(i, "list", "")).put("sig", Js.str(i, "sig", "")));
         }
 
@@ -179,7 +191,7 @@ class E2eeTalkTest extends DeviceFixture {
             for (; read < on.told.size(); read++) {
                 JsonObject o = on.told.get(read);
                 String op = Js.str(o, "op", "");
-                if (op.equals("mls.entry") || op.equals("mls.changed")) {
+                if (PASSED_ON.contains(op)) {
                     JsonArray one = new JsonArray();
                     one.add(o);
                     run(command("pushed").put("messages", one));
@@ -203,7 +215,25 @@ class E2eeTalkTest extends DeviceFixture {
         }
 
         List<JsonObject> history() throws IOException {
-            return Js.list(ask(command("history").put("uuid", other.uuid)), "result", x -> x);
+            return history(other.uuid);
+        }
+
+        /** With a player or of a group. */
+        List<JsonObject> history(String chat) throws IOException {
+            return Js.list(ask(command("history").put("uuid", chat)), "result", x -> x);
+        }
+
+        void say(String chat, String text) throws IOException {
+            run(command("write").put("uuid", chat).put("kind", "text").put("text", text));
+        }
+
+        /** What was written in a group, without what happened to it. */
+        List<String> said(String chat) throws IOException {
+            return history(chat).stream().map(m -> Js.str(m, "text", "")).filter(t -> !t.isEmpty()).toList();
+        }
+
+        JsonObject group(String chat) throws IOException {
+            return Js.obj(ask(command("group").put("uuid", chat)), "result");
         }
 
         JsonObject line(int i) throws IOException {
@@ -213,6 +243,11 @@ class E2eeTalkTest extends DeviceFixture {
         List<String> texts() throws IOException {
             return history().stream().map(m -> Js.str(m, "text", "")).toList();
         }
+    }
+
+    /** Which ones there are and by whom. */
+    private static List<String> reactions(JsonObject line) {
+        return Js.list(line, "reactions", r -> Js.num(r, "code", 0) + " " + String.join(" ", strings(r.getAsJsonArray("by"))));
     }
 
     private static Js.Obj command(String what) {
@@ -295,7 +330,7 @@ class E2eeTalkTest extends DeviceFixture {
             toby.write("react", Js.obj().put("id", id).put("code", 2));
             max.write("edit", Js.obj().put("id", id).put("text", changed));
             until("the same on both sides", () -> max.texts().equals(List.of(changed, reply)) && toby.texts().equals(List.of(changed, reply))
-                    && max.line(0).get("reactions").toString().equals("[0,2]"));
+                    && reactions(max.line(0)).equals(List.of("2 " + TOBY.uuid)));
             assertEquals(changed, Js.str(Js.obj(max.line(1), "quote"), "text", ""));
 
             // the only way the server ever learns a text; it also shows that the search below finds one
@@ -328,6 +363,69 @@ class E2eeTalkTest extends DeviceFixture {
             assertFalse(holds(said, s), "in the log");
             assertTrue(sent.stream().noneMatch(m -> holds(m, s)), "in what was sent");
             assertEquals(Set.of(), where(devices, s), "on the devices");
+        }
+    }
+
+    /** Groups with the real library: who comes sees nothing old, who is gone nothing new, and the server knows not even the name. */
+    @Test
+    void aGroupAmongItsMembers() throws Exception {
+        String name = secret("G").substring(0, 20);
+        String before = secret("Vorher");
+        String all = secret("Alle");
+        String after = secret("Nachher");
+        start();
+        friends(MAX, TOBY);
+        friends(MAX, SARAH);
+        Device max = new Device(MAX, TOBY);
+        Device toby = new Device(TOBY, MAX);
+        Device sarah = new Device(SARAH, MAX);
+        for (Device d : List.of(max, toby, sarah)) {
+            d.connect();
+        }
+        JsonObject found = Js.obj(max.run(command("found").put("name", name).put("description", "").put("icon", "circle").put("color", 1)),
+                "result");
+        String chat = Js.str(found, "uuid", "");
+        until("the group", () -> max.done.contains(Js.num(found, "wish", 0)));
+        max.say(chat, before);
+        long invited = Js.num(Js.obj(max.run(command("edit").put("uuid", chat).put("kind", "invite").put("who", TOBY.uuid)), "result"), "wish", 0);
+        until("the invitation", () -> max.done.contains(invited));
+        toby.on.ok("{'op':'group.accept','id':'" + chat + "'}");
+        until("Toby is in", () -> toby.group(chat) != null);
+        assertEquals(name, Js.str(toby.group(chat), "name", ""));
+
+        // somebody who comes with a link, without a friendship with anybody but the one who made it
+        long made = Js.num(Js.obj(max.run(command("edit").put("uuid", chat).put("kind", "link").put("uses", 1)
+                .put("until", System.currentTimeMillis() + 3_600_000)), "result"), "wish", 0);
+        until("the link", () -> max.done.contains(made));
+        String code = Js.str(Js.list(max.group(chat), "links", x -> x).get(0), "code", "");
+        String lookup = Js.str(Js.obj(sarah.ask(command("code").put("code", code)), "result"), "lookup", "");
+        JsonObject seen = sarah.on.ok("{'op':'group.link.open','lookup':'" + lookup + "'}");
+        JsonObject opened = Js.obj(sarah.ask(command("code").put("code", code).put("chat", Js.str(seen, "id", ""))
+                .put("data", Js.str(seen, "data", ""))), "result");
+        assertEquals(name, Js.str(Js.obj(opened, "info"), "name", ""));
+        sarah.on.ok("{'op':'group.link.join','lookup':'" + lookup + "','sig':'" + Js.str(opened, "sig", "") + "'}");
+        until("Sarah is in", () -> sarah.group(chat) != null);
+        toby.say(chat, all);
+        until("everybody reads it", () -> max.said(chat).contains(all) && sarah.said(chat).equals(List.of(all)));
+        assertEquals(List.of(all), toby.said(chat), "nothing from before");
+
+        assertEquals("ok", max.on.code("{'op':'group.kick','id':'" + chat + "','uuid':'" + TOBY.uuid + "'}"));
+        max.say(chat, after);
+        until("the others read it", () -> sarah.said(chat).equals(List.of(all, after)));
+        toby.leave();
+        toby.connect();
+        long end = System.currentTimeMillis() + 500;
+        until("some time", () -> System.currentTimeMillis() > end);
+        assertEquals(List.of(all), toby.said(chat), "nothing from after");
+        List<String> sent = new ArrayList<>();
+        for (Device d : List.of(max, toby, sarah)) {
+            sent.addAll(d.sent);
+            d.leave();
+        }
+        restart();
+        for (String s : List.of(name, before, all, after)) {
+            assertEquals(Set.of(), where(kept(), s), "at the server");
+            assertTrue(sent.stream().noneMatch(m -> holds(m, s)), "in what was sent");
         }
     }
 
