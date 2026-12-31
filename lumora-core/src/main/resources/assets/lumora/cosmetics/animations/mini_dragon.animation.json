@@ -13,10 +13,10 @@
 					"rotation": ["4 + math.sin(query.life_time * 70) * 5", "query.head_y_rotation * 0.8 + math.sin(query.life_time * 40) * 8", "math.sin(query.life_time * 33) * 4"]
 				},
 				"wing_r": {
-					"rotation": [0, "22 + math.sin(query.life_time * 420 - 60 + math.sin(query.life_time * 420 - 60) * 28) * 14", "1 * (-4 - math.sin(query.life_time * 420 + math.sin(query.life_time * 420) * 28) * 34)"]
+					"rotation": ["math.sin(query.life_time * 420 - 90 + math.sin(query.life_time * 420 - 90) * 28) * 9", 4, "-1 * (10 + math.sin(query.life_time * 420 + math.sin(query.life_time * 420) * 28) * 36)"]
 				},
 				"wing_r2": {
-					"rotation": [0, "math.sin(query.life_time * 420 - 100 + math.sin(query.life_time * 420 - 100) * 28) * 22", "1 * (0 - math.sin(query.life_time * 420 - 60 + math.sin(query.life_time * 420 - 60) * 28) * 16)"]
+					"rotation": [0, "-1 * (math.sin(query.life_time * 420 - 75 + math.sin(query.life_time * 420 - 75) * 28) * 26 + 6)", 4]
 				},
 				"paw_r": {
 					"rotation": ["22 + math.sin(query.life_time * 90 - 50) * 8", 0, 0]
@@ -25,10 +25,10 @@
 					"rotation": ["0 + math.sin(query.life_time * 90 + 40) * 7", 0, 0]
 				},
 				"wing_l": {
-					"rotation": [0, "-22 + math.sin(query.life_time * 420 - 60 + math.sin(query.life_time * 420 - 60) * 28) * -14", "-1 * (-4 - math.sin(query.life_time * 420 + math.sin(query.life_time * 420) * 28) * 34)"]
+					"rotation": ["math.sin(query.life_time * 420 - 90 + math.sin(query.life_time * 420 - 90) * 28) * 9", -4, "1 * (10 + math.sin(query.life_time * 420 + math.sin(query.life_time * 420) * 28) * 36)"]
 				},
 				"wing_l2": {
-					"rotation": [0, "math.sin(query.life_time * 420 - 100 + math.sin(query.life_time * 420 - 100) * 28) * -22", "-1 * (0 - math.sin(query.life_time * 420 - 60 + math.sin(query.life_time * 420 - 60) * 28) * 16)"]
+					"rotation": [0, "1 * (math.sin(query.life_time * 420 - 75 + math.sin(query.life_time * 420 - 75) * 28) * 26 + 6)", -4]
 				},
 				"paw_l": {
 					"rotation": ["22 + math.sin(query.life_time * 90 + 50) * 8", 0, 0]
@@ -59,10 +59,10 @@
 					"rotation": ["-2 + math.sin(query.life_time * 70) * 5", "query.head_y_rotation * 0.8 + math.sin(query.life_time * 40) * 8", "math.sin(query.life_time * 33) * 4"]
 				},
 				"wing_r": {
-					"rotation": [0, "22 + math.sin(query.life_time * 550 - 60 + math.sin(query.life_time * 550 - 60) * 28) * 14", "1 * (-4 - math.sin(query.life_time * 550 + math.sin(query.life_time * 550) * 28) * 34)"]
+					"rotation": ["math.sin(query.life_time * 550 - 90 + math.sin(query.life_time * 550 - 90) * 28) * 9", 11, "-1 * (10 + math.sin(query.life_time * 550 + math.sin(query.life_time * 550) * 28) * 36)"]
 				},
 				"wing_r2": {
-					"rotation": [0, "math.sin(query.life_time * 550 - 100 + math.sin(query.life_time * 550 - 100) * 28) * 22", "1 * (0 - math.sin(query.life_time * 550 - 60 + math.sin(query.life_time * 550 - 60) * 28) * 16)"]
+					"rotation": [0, "-1 * (math.sin(query.life_time * 550 - 75 + math.sin(query.life_time * 550 - 75) * 28) * 26 + 6)", 4]
 				},
 				"paw_r": {
 					"rotation": ["36 + math.sin(query.life_time * 90 - 50) * 8", 0, 0]
@@ -71,10 +71,10 @@
 					"rotation": ["16 + math.sin(query.life_time * 90 + 40) * 7", 0, 0]
 				},
 				"wing_l": {
-					"rotation": [0, "-22 + math.sin(query.life_time * 550 - 60 + math.sin(query.life_time * 550 - 60) * 28) * -14", "-1 * (-4 - math.sin(query.life_time * 550 + math.sin(query.life_time * 550) * 28) * 34)"]
+					"rotation": ["math.sin(query.life_time * 550 - 90 + math.sin(query.life_time * 550 - 90) * 28) * 9", -11, "1 * (10 + math.sin(query.life_time * 550 + math.sin(query.life_time * 550) * 28) * 36)"]
 				},
 				"wing_l2": {
-					"rotation": [0, "math.sin(query.life_time * 550 - 100 + math.sin(query.life_time * 550 - 100) * 28) * -22", "-1 * (0 - math.sin(query.life_time * 550 - 60 + math.sin(query.life_time * 550 - 60) * 28) * 16)"]
+					"rotation": [0, "1 * (math.sin(query.life_time * 550 - 75 + math.sin(query.life_time * 550 - 75) * 28) * 26 + 6)", -4]
 				},
 				"paw_l": {
 					"rotation": ["36 + math.sin(query.life_time * 90 + 50) * 8", 0, 0]
@@ -105,10 +105,10 @@
 					"rotation": ["-8 + math.sin(query.life_time * 70) * 5", "query.head_y_rotation * 0.8 + math.sin(query.life_time * 40) * 8", "math.sin(query.life_time * 33) * 4"]
 				},
 				"wing_r": {
-					"rotation": [0, "22 + math.sin(query.life_time * 680 - 60 + math.sin(query.life_time * 680 - 60) * 28) * 14", "1 * (-4 - math.sin(query.life_time * 680 + math.sin(query.life_time * 680) * 28) * 34)"]
+					"rotation": ["math.sin(query.life_time * 680 - 90 + math.sin(query.life_time * 680 - 90) * 28) * 9", 18, "-1 * (10 + math.sin(query.life_time * 680 + math.sin(query.life_time * 680) * 28) * 36)"]
 				},
 				"wing_r2": {
-					"rotation": [0, "math.sin(query.life_time * 680 - 100 + math.sin(query.life_time * 680 - 100) * 28) * 22", "1 * (0 - math.sin(query.life_time * 680 - 60 + math.sin(query.life_time * 680 - 60) * 28) * 16)"]
+					"rotation": [0, "-1 * (math.sin(query.life_time * 680 - 75 + math.sin(query.life_time * 680 - 75) * 28) * 26 + 6)", 4]
 				},
 				"paw_r": {
 					"rotation": ["50 + math.sin(query.life_time * 90 - 50) * 8", 0, 0]
@@ -117,10 +117,10 @@
 					"rotation": ["32 + math.sin(query.life_time * 90 + 40) * 7", 0, 0]
 				},
 				"wing_l": {
-					"rotation": [0, "-22 + math.sin(query.life_time * 680 - 60 + math.sin(query.life_time * 680 - 60) * 28) * -14", "-1 * (-4 - math.sin(query.life_time * 680 + math.sin(query.life_time * 680) * 28) * 34)"]
+					"rotation": ["math.sin(query.life_time * 680 - 90 + math.sin(query.life_time * 680 - 90) * 28) * 9", -18, "1 * (10 + math.sin(query.life_time * 680 + math.sin(query.life_time * 680) * 28) * 36)"]
 				},
 				"wing_l2": {
-					"rotation": [0, "math.sin(query.life_time * 680 - 100 + math.sin(query.life_time * 680 - 100) * 28) * -22", "-1 * (0 - math.sin(query.life_time * 680 - 60 + math.sin(query.life_time * 680 - 60) * 28) * 16)"]
+					"rotation": [0, "1 * (math.sin(query.life_time * 680 - 75 + math.sin(query.life_time * 680 - 75) * 28) * 26 + 6)", -4]
 				},
 				"paw_l": {
 					"rotation": ["50 + math.sin(query.life_time * 90 + 50) * 8", 0, 0]

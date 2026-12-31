@@ -6,12 +6,34 @@
 Alles gilt für 1.8.9 bis 26.3.
 
 **Cosmetics & Emotes**
+- **Neue Karten im Cosmetics-Menü:** Jedes Cosmetic hat jetzt ein großes 3D-Bild, in deiner Variante und Farbe. Mit dem Schalter unten rechts legst du es direkt an oder ab.
+- **Eigenes Fenster je Cosmetic:** Ein Klick auf die Karte öffnet die große Vorschau mit allen Einstellungen darunter. Mit „Meine Cosmetics“ siehst du es allein oder zusammen mit dem, was du trägst.
+- **Cosmetics neu sortiert:** Es gibt jetzt Headwear, Bodywear, Wings, Auras, Pets und Other. Darunter stehen die Seasons: Silvester, Valentinstag, Ostern, Sommer, Halloween und Weihnachten. Dort findest du alles, was zur Jahreszeit passt, im Emote-Menü auch die Emotes.
+- **Silvester: das Feuerwerk-Set:** Flügel aus drei Lagen Feuerwerk, ein Heiligenschein, der die 2027 über deinem Kopf aufleuchten lässt, eine Aura mit Raketen rundherum, ein Underglow, der sich als Lichtkreis öffnet und sprüht, wenn du stehen bleibst, und eine Spur aus Funken und kleinen Raketen. Jedes in 14 Stilen und RGB.
+- **Raketen-Mini-Me:** Fliegt auf seiner eigenen Rakete neben dir und setzt unter Wasser einen Schnorchel auf. In 8 Stilen und RGB, mit deinem Skin oder dem eines anderen Spielers.
+- **Neues Haustier „Feuerwerk-Pfau“:** Läuft neben dir her und schlägt ein Rad voller Feuerwerk. In 8 Farben und RGB.
+- **Feuerwerk-Rucksack und Raketen-Aura:** Der Rucksack schießt Raketen von deinem Rücken (8 Stile und RGB), bei der Aura jagen sich zwei Raketen um dich herum.
+- **Neues Emote „Lichtmalerei“:** Du schreibst mit einer Wunderkerze 2027 in die Luft, für jeden Zuschauer richtig herum.
+- **Bereit für 2027:** Brille, Partyhut und Wackelhaarreif mit der neuen Zahl, je in 8 Farben und RGB.
+- **Sieben Silvester-NameTags:** Als Effekt Mitternacht und Feuerwerksschein. Als Style Feuerwerk, Wunderkerze, Countdown, Sekt und Neujahr.
+- **Neues Haustier „Baby-Elefant“:** Er stapft dir hinterher, wedelt mit den großen Ohren, trompetet mit erhobenem Rüssel und setzt sich hin, wenn du stehen bleibst. Ab und zu spritzt er Wasser. In Silber, Blau, Rosa und Weiß.
+- **Neues Haustier „Husky“:** Er trabt dir hechelnd hinterher, legt den Kopf schief, fordert dich zum Spielen auf und heult manchmal. Mit weißer Gesichtsmaske, blauen Augen, Halskrause und buschigem Ringelschwanz. In Silber, Schwarz, Braun und Weiß, der schwarze mit zwei verschiedenen Augenfarben.
+- **Vier neue Mini-Mes:** Engel (fliegt mit Federflügeln und Heiligenschein), Teufel (fliegt mit Hörnern, Schwanz und Dreizack), König (läuft mit Krone und Umhang) und Schulter-Mini-Me (sitzt auf deiner Schulter und winkt).
+- **Mini-Mes mit fremdem Skin:** Klick deinen Mini-Me an und trag einen Spielernamen ein, und dein Mini-Me trägt dessen Skin. Das geht bei jedem Mini-Me, und andere Lumora-Spieler sehen es auch.
+- **Mini-Mes laufen natürlicher:** Mini-Me und König haben jetzt Knie und Ellbogen, schwingen mit den Armen und machen beim Rennen größere Schritte. Die Schritte passen zum Tempo.
+- **Schulterfuchs überarbeitet:** Jetzt ein richtiger Fuchs mit spitzer Schnauze, dunklen Pfoten und buschigem Schwanz. Er schaut sich um und hält manchmal ein Nickerchen.
+- **Mini-Drache:** Die Flügel sitzen jetzt richtig an den Schultern und schlagen auf und ab.
+- **Biene überarbeitet:** Rund und flauschig, mit großen Augen, vier Flügeln und einem Lächeln. Sie verliert Blütenstaub, blinzelt und tanzt manchmal mit dem Hinterteil.
+- **Panda überarbeitet:** Runder und mit neuem Gesicht. Er blinzelt und schlägt ab und zu einen Purzelbaum.
+- **Spirit Orb verwandelt sich:** Er zerfällt ab und zu in kleine Blöcke und baut daraus Block, Baum, Herz, Haus, Kristall oder Burg, immer in seiner Farbe.
 - **NameTag: Effekt und Style zusammen:** Du kannst jetzt je einen Effekt und einen Style tragen, z. B. Regenbogen und Welle. Farbe und Leuchten kommen vom Effekt, Bewegung und Partikel vom Style. Beide haben im Menü einen eigenen Platz und eigene Einstellungen.
 - **16 neue NameTags:** Als Effekt Polarlicht, Herzschlag, Streifen, Lava, Perlmutt und Disco. Als Style Herzen, Musiknoten, Blasen, Regen, Konfetti, Umlaufbahn, Pendeln, Atmen, Zusammensetzen und Entschlüsseln.
-- **Taste zum Mitmachen bei Emotes:** Spielt jemand neben dir ein Emote für mehrere, zeigt ein Hinweis die Taste, mit der du einsteigst (B, änderbar). Den Hinweis kannst du abschalten.
-- **Emotes nach Art:** Stationary endet beim Laufen, Traversal läuft weiter. Infinity wiederholt sich, One Take spielt genau einmal. Synced und Beat kommen dazu, alles frei kombinierbar. Im Emote-Menü gibt es dafür Filter, und beim gewählten Emote steht die Art dabei.
-- **Synced Emotes:** Wer in der Nähe denselben Tanz startet, tanzt im Gleichtakt mit. Im Spieler-Menü gibt es dafür „Emote mitmachen“. Beide brauchen diese Version.
+- **Drei neue Emotes zu zweit:** „Umarmung“, „Faustcheck“ und „Schere-Stein-Papier“. Ihr dreht euch dabei zueinander und rückt zusammen, auch beim High Five. Bei Schere-Stein-Papier zeigt jeder seine Wahl in der Hand, der Sieger jubelt.
+- **Synced-Taste:** Wartet jemand neben dir mit einem Synced-Emote, zeigt ein Hinweis die Taste, mit der du einsteigst. Du wählst sie frei im Emote-Menü (ab Werk B). Den Hinweis kannst du abschalten.
+- **Emotes neu sortiert:** Es gibt drei Typen: Stationary (du bleibst stehen), Travel (du kannst dich weiter bewegen) und Synced (zu zweit). Dazu kommt die Dauer: Infinity läuft, bis du es beendest, One-Take genau einmal. Das Emote-Menü ist danach aufgeteilt.
+- **Zusammen tanzen:** Wer in der Nähe denselben Tanz startet, tanzt im Gleichtakt mit. Im Spieler-Menü gibt es dafür „Emote mitmachen“. Beide brauchen diese Version.
 - **Beat-Emotes:** Tänze folgen dem Takt deiner Musik. Tippe ihn viermal mit, im Emote-Menü oder mit einer Taste, die du selbst belegst.
+- **Neues Emote „Creeper“:** Du zischst, blähst dich auf, blinkst weiß und bist nach dem Knall kurz verschwunden. Danach tauchst du wieder auf.
 - **Drei neue Emotes:** „High Five“ zu zweit, „Moonwalk“ und „Fist Pump“, beide auch beim Laufen.
 - **Partikel bei Emotes:** Herzen bei „Herz“ und „Kusshand“, Funken beim High Five.
 - **Eigene Emotes einstellen:** Alle Eigenschaften gehen auch für eigene Emotes, in einer Datei neben der Animation. Eigene Cosmetics lassen sich mit `offset` verschieben. Beides steht in der COSMETICS.md.

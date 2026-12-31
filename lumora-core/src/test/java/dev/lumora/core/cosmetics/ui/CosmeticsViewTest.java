@@ -90,10 +90,7 @@ class CosmeticsViewTest {
     void everySettingIsReachableInEveryWindow() {
         for (int[] size : new int[][] {{320, 240}, {427, 240}, {480, 270}, {640, 360}, {960, 540}, {1920, 1080}}) {
             for (dev.lumora.core.cosmetics.CosmeticDefinition d : registry.cosmetics()) {
-                view.customize = false;
-                view.select(d);
-                draw(size[0], size[1]);
-                view.customize = true;
+                view.open(d);
                 FakeGraphics g = draw(size[0], size[1]);
                 if (!d.customizable()) {
                     assertEquals(null, view.options.area(), d.id());
@@ -110,7 +107,7 @@ class CosmeticsViewTest {
                         }
                     }
                     int[] a = view.options.area();
-                    assertTrue(a[3] >= 100, "room for the settings: " + a[3]);
+                    assertTrue(a[3] >= 95 || a[3] >= OptionsPanel.height(d, a[2] + 2) - 26, "room for the settings: " + a[3]);
                     view.mouseScrolled(a[0] + 1, a[1] + 1, -1);
                     g = draw(size[0], size[1]);
                 }
@@ -120,13 +117,49 @@ class CosmeticsViewTest {
         }
     }
 
+    /** A player name typed into the field counts with Enter or a click elsewhere; Escape leaves it as it was. */
+    @Test
+    void theNameOfAPlayerForTheSkin() {
+        List<String> asked = new java.util.ArrayList<>();
+        cosmetics.skins(name -> {
+            asked.add(name);
+            return new dev.lumora.social.PlayerSkins.Skin(dev.lumora.social.PlayerSkins.State.UNKNOWN, false, null);
+        });
+        view.open(registry.cosmetic("angel_mini_me"));
+        List<String> texts = draw();
+        assertTrue(texts.contains("option.skin") && texts.contains("skin.own"), texts.toString());
+        int[] f = view.options.skinField();
+        assertTrue(view.mouseClicked(f[0] + 5, f[1] + 5, 0));
+        for (char ch : "Net flix!HD".toCharArray()) {
+            view.charTyped(ch);
+        }
+        draw();
+        assertEquals(null, options("angel_mini_me").skin());
+        assertEquals(List.of(), asked, "nobody is asked for half a name");
+        assertTrue(view.keyPressed(dev.lumora.api.input.Keys.ENTER, false, false));
+        assertEquals("NetflixHD", options("angel_mini_me").skin());
+        texts = draw();
+        assertTrue(texts.contains("NetflixHD") && texts.contains("skin.unknown"), texts.toString());
+        // Escape
+        view.mouseClicked(f[0] + 5, f[1] + 5, 0);
+        view.keyPressed(dev.lumora.api.input.Keys.BACKSPACE, false, false);
+        assertTrue(view.keyPressed(dev.lumora.api.input.Keys.ESCAPE, false, false));
+        draw();
+        assertEquals("NetflixHD", options("angel_mini_me").skin());
+        // emptied, and a click beside it
+        view.mouseClicked(f[0] + 5, f[1] + 5, 0);
+        view.keyPressed(dev.lumora.api.input.Keys.BACKSPACE, true, false);
+        view.mouseClicked(0, 0, 0);
+        assertEquals(CosmeticsState.Options.DEFAULT, options("angel_mini_me"));
+        view.open(registry.cosmetic("angel_mini_me")); // that click closed the window
+        assertTrue(draw().contains("skin.own"));
+    }
+
     @Test
     void slidersDragScrollAndReset() {
-        view.select(registry.cosmetic("top_hat"));
-        assertTrue(draw().contains("option.customize"));
-        view.customize = true;
+        view.open(registry.cosmetic("top_hat"));
         List<String> texts = draw();
-        assertTrue(texts.indexOf("option.height") < texts.indexOf("option.side") && texts.contains("option.color") && texts.contains("option.done"), texts.toString());
+        assertTrue(texts.indexOf("option.height") < texts.indexOf("option.side") && texts.contains("option.color") && texts.contains("option.customize"), texts.toString());
         assertFalse(texts.contains("option.speed"), "not animated");
         int[] s = view.options.sliderAt(CosmeticOption.HEIGHT);
         // drag to the right end: as high as it goes
@@ -151,27 +184,25 @@ class CosmeticsViewTest {
         view.mouseClicked(z[0], z[1], 0);
         view.mouseReleased(0, 0, 0);
         assertEquals(50, options("top_hat").scale());
-        // reset all: the wide button at the bottom of the panel
+        // reset all: the button above the settings
         int[] a = view.options.area();
         draw();
-        view.mouseClicked(a[0] + a[2] / 2.0, a[1] + a[3] + 10, 0);
+        view.mouseClicked(a[0] + a[2] - 12, a[1] - 10, 0);
         assertEquals(CosmeticsState.Options.DEFAULT, options("top_hat"));
-        // Escape closes the settings, then the menu
+        // Escape closes the window, then the menu
         assertFalse(view.closeRequested());
-        assertFalse(view.customize);
         draw();
         assertTrue(view.closeRequested());
     }
 
     @Test
     void colourPicker() {
-        view.select(registry.cosmetic("sunglasses"));
-        view.customize = true;
+        view.open(registry.cosmetic("sunglasses"));
         draw();
         ColorPicker p = view.options.picker();
         for (int y = view.options.area()[1]; y < view.options.area()[1] + view.options.area()[3] && !p.open(); y += 5) {
             draw();
-            view.mouseClicked(view.options.area()[0] + 9, y, 0);
+            view.mouseClicked(view.options.area()[0] + view.options.area()[2] / 2, y, 0); // second column
             view.mouseReleased(0, 0, 0);
         }
         assertTrue(p.open(), "opened by a click on its row");
@@ -200,19 +231,18 @@ class CosmeticsViewTest {
         assertFalse(p.open());
     }
 
-    /** Changing something shows it on the player, also when it was taken out of the preview before. */
+    /** What is open is shown on the player and never worn by changing it. */
     @Test
     void aChangeShowsTheCosmetic() {
-        view.select(registry.cosmetic("halo"));
-        view.select(registry.cosmetic("halo"));
-        assertFalse(cosmetics.previewSet().contains("halo"));
-        view.customize = true;
+        view.open(registry.cosmetic("halo"));
         draw();
         int[] s = view.options.sliderAt(CosmeticOption.HEIGHT);
         view.mouseScrolled(s[0] + 5, s[1], 1);
         assertTrue(cosmetics.previewSet().contains("halo"));
         assertFalse(cosmetics.state().isEquipped("halo"), "only tried");
         assertEquals(0.5f, options("halo").y());
+        assertFalse(view.closeRequested());
+        assertEquals(Set.of(), cosmetics.previewSet(), "closed: only what is worn");
     }
 
     /** Scrolled through, the sidebar shows every place; clicking each one lists only what fits there. */
@@ -245,6 +275,92 @@ class CosmeticsViewTest {
         assertFalse(bottom.stream().anyMatch(t -> t.startsWith("slot.emotes")), "emotes have their own menu");
     }
 
+    /** Clicks a grid over this area until something is worn; where that was, {@code null} for nowhere. */
+    private int[] wearIn(int x0, int y0, int x1, int y1, boolean closing) {
+        for (int y = y0; y < y1; y += 4) {
+            for (int x = x0; x < x1; x += 4) {
+                draw();
+                view.mouseClicked(x, y, 0);
+                view.mouseReleased(x, y, 0);
+                if (!cosmetics.state().equipped().isEmpty()) {
+                    return new int[] {x, y};
+                }
+                if (closing) {
+                    view.closeRequested(); // the card beside the switch opened its window
+                }
+            }
+        }
+        return null;
+    }
+
+    /** The switch on a card wears the cosmetic at once and takes it off again. */
+    @Test
+    void theSwitchOnACardWearsIt() {
+        String first = view.visible().get(0).id();
+        int[] at = wearIn(188, 124, 224, 160, true);
+        assertTrue(at != null, "bottom right on the first card");
+        assertEquals(Set.of(first), cosmetics.state().equipped());
+        assertEquals(Set.of(first), cosmetics.previewSet());
+        assertFalse(draw().contains("mine"), "the window stays closed");
+        view.mouseClicked(at[0], at[1], 0);
+        assertEquals(Set.of(), cosmetics.state().equipped());
+        assertEquals(Set.of(), cosmetics.previewSet());
+        // half scrolled out, a card takes no clicks above the list: that is the search field
+        for (int i = 0; i < 8; i++) {
+            view.mouseScrolled(250, 200, -0.5);
+            draw();
+            view.mouseClicked(at[0], 55, 0);
+            assertEquals(Set.of(), cosmetics.state().equipped());
+            assertFalse(draw().contains("mine"));
+        }
+    }
+
+    /** A click on a card opens its window: the cosmetic with or without what is worn, and a button to wear it. */
+    @Test
+    void aCardOpensItsWindow() {
+        cosmetics.equip(registry.cosmetic("crown"));
+        cosmetics.equip(registry.cosmetic("sneakers"));
+        draw();
+        view.mouseClicked(150, 90, 0);
+        String first = view.visible().get(0).id();
+        List<String> texts = draw();
+        assertTrue(texts.contains("mine") && texts.contains("equip") && texts.contains("rarity." + registry.cosmetic(first).rarity().id()), texts.toString());
+        assertTrue(texts.stream().anyMatch(t -> t.startsWith("item." + first)), texts.toString());
+        assertEquals(Set.of("crown", "sneakers", first), cosmetics.previewSet());
+        assertEquals(Set.of("crown", "sneakers"), cosmetics.state().equipped(), "only looked at");
+        // letters are not for the search below it
+        view.charTyped('x');
+        assertTrue(view.visible().size() > 50);
+        // in the place of the crown the hat is shown, but the crown stays on
+        view.open(registry.cosmetic("top_hat"));
+        assertEquals(Set.of("top_hat", "sneakers"), cosmetics.previewSet());
+        assertEquals(Set.of("crown", "sneakers"), cosmetics.state().equipped());
+        // a click beside the window closes it
+        draw();
+        view.mouseClicked(2, 2, 0);
+        assertFalse(draw().contains("mine"));
+        assertEquals(Set.of("crown", "sneakers"), cosmetics.previewSet());
+    }
+
+    @Test
+    void theButtonsOfTheWindow() {
+        view.open(registry.cosmetic("halo"));
+        draw();
+        assertTrue(wearIn(440, 100, 548, 230, false) != null);
+        assertEquals(Set.of("halo"), cosmetics.state().equipped());
+        assertTrue(draw().contains("unequip"));
+        cosmetics.equip(registry.cosmetic("sneakers"));
+        view.open(registry.cosmetic("halo"));
+        assertEquals(Set.of("halo", "sneakers"), cosmetics.previewSet());
+        for (int y = 100; y < 230 && cosmetics.previewSet().size() > 1; y += 4) {
+            draw();
+            view.mouseClicked(100, y, 0);
+            view.mouseReleased(100, y, 0);
+        }
+        assertEquals(Set.of("halo"), cosmetics.previewSet(), "alone");
+        assertEquals(Set.of("halo", "sneakers"), cosmetics.state().equipped());
+    }
+
     /** The animated names stand under their two headings, other lists have none. */
     @Test
     void nameTagsHaveHeadings() {
@@ -253,15 +369,39 @@ class CosmeticsViewTest {
         assertEquals(dev.lumora.core.cosmetics.NameFx.Effect.values().length, view.visible().size());
         List<String> texts = draw();
         assertTrue(texts.contains("names.effect") && !texts.contains("names.style"), "the effects come first");
-        for (int i = 0; i < 40; i++) {
+        for (int i = 0; i < 90; i++) {
             view.mouseScrolled(250, 200, -1);
             texts.addAll(draw());
         }
         assertTrue(texts.contains("names.style"));
-        assertTrue(texts.stream().anyMatch(t -> t.startsWith("item.fx_dec")), "the last card can be reached");
+        String shown = draw().stream().filter(t -> t.startsWith("item.fx_")).reduce((a, b) -> b).orElse("").replace("…", "");
+        List<dev.lumora.core.cosmetics.CosmeticDefinition> list = view.visible();
+        assertTrue(shown.length() > 8 && list.get(list.size() - 1).name().replace("lumora.cosmetics.", "").startsWith(shown), "the last card can be reached: " + shown);
         "\b\b\b".chars().forEach(ch -> view.keyPressed(dev.lumora.api.input.Keys.BACKSPACE, false, false));
         "puppy".chars().forEach(ch -> view.charTyped((char) ch));
         assertFalse(draw().stream().anyMatch(t -> t.startsWith("names.")));
+    }
+
+    /** A season lists only what belongs to it, sorted into the categories; "All" shows everything again. */
+    @Test
+    void seasonsHaveTheirOwnList() {
+        int all = view.visible().size();
+        assertFalse(draw().contains("category.headwear"));
+        view.mouseClicked(40, 198, 0); // season.new_year
+        List<dev.lumora.core.cosmetics.CosmeticDefinition> list = view.visible();
+        assertTrue(list.size() >= 19 && list.size() < all, "New Year: " + list.size());
+        assertTrue(list.stream().allMatch(d -> d.season() == dev.lumora.core.cosmetics.Season.NEW_YEAR));
+        for (int i = 1; i < list.size(); i++) {
+            assertTrue(list.get(i - 1).category().compareTo(list.get(i).category()) <= 0, "by category");
+        }
+        assertTrue(draw().contains("category.headwear"), "a heading above the cards (too long for the sidebar here)");
+        draw();
+        view.mouseClicked(40, 138, 0); // category.pets
+        assertTrue(view.visible().stream().allMatch(d -> d.category() == dev.lumora.core.cosmetics.CosmeticCategory.PETS));
+        assertTrue(view.visible().stream().anyMatch(d -> d.season() == null), "the season no longer counts");
+        draw();
+        view.mouseClicked(40, 48, 0); // category.all
+        assertEquals(all, view.visible().size());
     }
 
     @Test

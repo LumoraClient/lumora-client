@@ -30,7 +30,7 @@ import java.util.concurrent.TimeUnit;
 public final class SkinFaces {
     private static final int KEPT = 512;
     private static final int WAITING_MAX = 64;
-    private static final int PROFILE_MAX = 64 * 1024;
+    static final int PROFILE_MAX = 64 * 1024;
     private static final int SKIN_MAX = 1024 * 1024;
     /** Mojang did not answer or the player has no skin: asked again after this time. */
     private static final long RETRY_MS = 10 * 60_000;
@@ -51,7 +51,8 @@ public final class SkinFaces {
             return size() > KEPT;
         }
     };
-    private static final ThreadPoolExecutor LOADER = new ThreadPoolExecutor(2, 2, 30, TimeUnit.SECONDS,
+    /** Refuses work when {@link #WAITING_MAX} are waiting. */
+    static final ThreadPoolExecutor LOADER = new ThreadPoolExecutor(2, 2, 30, TimeUnit.SECONDS,
             new ArrayBlockingQueue<>(WAITING_MAX), r -> {
         Thread t = new Thread(r, "lumora-skin-faces");
         t.setDaemon(true);
@@ -95,36 +96,58 @@ public final class SkinFaces {
         }
     }
 
-    /** The body of an answer, or null if it is no success or too large. */
-    private static byte[] get(URI uri, int max) throws IOException, InterruptedException {
+    /** What a server of Mojang answered; {@code body} is empty unless {@code status} is 200. */
+    record Answer(int status, byte[] body) {
+    }
+
+    /** @throws IOException also if the answer is larger than {@code max} */
+    static Answer get(URI uri, int max) throws IOException, InterruptedException {
         HttpResponse<InputStream> r = HTTP.send(HttpRequest.newBuilder(uri).timeout(Duration.ofSeconds(10)).build(),
                 HttpResponse.BodyHandlers.ofInputStream());
         try (InputStream in = r.body()) {
-            byte[] b = r.statusCode() == 200 ? in.readNBytes(max + 1) : null;
-            return b == null || b.length > max ? null : b;
+            byte[] b = r.statusCode() == 200 ? in.readNBytes(max + 1) : new byte[0];
+            if (b.length > max) {
+                throw new IOException("answer too large");
+            }
+            return new Answer(r.statusCode(), b);
         }
     }
 
     static int[] load(String uuid) {
         try {
-            byte[] profile = get(URI.create("https://sessionserver.mojang.com/session/minecraft/profile/" + uuid), PROFILE_MAX);
-            if (profile == null) {
-                return null;
-            }
-            JsonObject p = Js.object(new String(profile, StandardCharsets.UTF_8));
-            String value = p.getAsJsonArray("properties").get(0).getAsJsonObject().get("value").getAsString();
-            JsonObject tex = Js.object(new String(Base64.getDecoder().decode(value), StandardCharsets.UTF_8));
-            String url = tex.getAsJsonObject("textures").getAsJsonObject("SKIN").get("url").getAsString().replace("http://", "https://");
-            URI skinUri = URI.create(url);
-            if (!"textures.minecraft.net".equals(skinUri.getHost())) {
-                return null;
-            }
-            byte[] skin = get(skinUri, SKIN_MAX);
-            BufferedImage s = skin == null ? null : ImageIO.read(new ByteArrayInputStream(skin));
+            JsonObject skin = skin(uuid);
+            BufferedImage s = skin == null ? null : image(skin);
             return s == null || s.getWidth() < 64 ? null : crop(s);
         } catch (Exception e) {
             return null;
         }
+    }
+
+    /** What the profile says about the skin ({@code url}, {@code metadata}); {@code null} if the player has none. */
+    static JsonObject skin(String uuid) throws IOException, InterruptedException {
+        Answer profile = get(URI.create("https://sessionserver.mojang.com/session/minecraft/profile/" + uuid), PROFILE_MAX);
+        if (profile.status == 204 || profile.status == 404) {
+            return null;
+        }
+        if (profile.status != 200) {
+            throw new IOException("status " + profile.status);
+        }
+        JsonObject p = Js.object(new String(profile.body, StandardCharsets.UTF_8));
+        String value = p.getAsJsonArray("properties").get(0).getAsJsonObject().get("value").getAsString();
+        return Js.object(new String(Base64.getDecoder().decode(value), StandardCharsets.UTF_8)).getAsJsonObject("textures").getAsJsonObject("SKIN");
+    }
+
+    /** The picture of a skin, only from Mojang's texture server; {@code null} if it is none. */
+    static BufferedImage image(JsonObject skin) throws IOException, InterruptedException {
+        URI uri = URI.create(skin.get("url").getAsString().replace("http://", "https://"));
+        if (!"textures.minecraft.net".equals(uri.getHost())) {
+            return null;
+        }
+        Answer r = get(uri, SKIN_MAX);
+        if (r.status != 200) {
+            throw new IOException("status " + r.status);
+        }
+        return ImageIO.read(new ByteArrayInputStream(r.body));
     }
 
     /** Face (8,8) with the hat layer (40,8) on top where it is not transparent. */

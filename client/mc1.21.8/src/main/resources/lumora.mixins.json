@@ -5,6 +5,7 @@
   "client": [
     "CosmeticsStateMixin",
     "CosmeticsLayerInvoker",
+    "CosmeticsFlashMixin",
     "CosmeticsAvatarMixin",
     "CosmeticsModelMixin",
     "OwnPetsMixin",

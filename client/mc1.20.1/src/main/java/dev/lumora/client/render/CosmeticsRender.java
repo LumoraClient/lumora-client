@@ -85,6 +85,8 @@ public final class CosmeticsRender {
         in.gliding = p.isFallFlying();
         in.invisible = p.isInvisible();
         in.firstPerson = in.self && mc.options.getCameraType().isFirstPerson();
+        in.seenFromFront = in.self && mc.options.getCameraType().isMirrored();
+        in.underwater = p.isUnderWater();
         float body = Mth.rotLerp(partial, p.yBodyRotO, p.yBodyRot);
         in.headYaw = Mth.wrapDegrees(Mth.rotLerp(partial, p.yHeadRotO, p.yHeadRot) - body);
         in.headPitch = p.getViewXRot(partial);
@@ -153,7 +155,7 @@ public final class CosmeticsRender {
         m.z = p.position(i, 2, m.z);
     }
 
-    /** After the body turn (setupRotations): sitting, lying and spinning move the whole player. */
+    /** After the body turn (setupRotations): sitting, lying, spinning, growing and vanishing move the whole player. */
     public static void root(PoseStack pose) {
         PlayerFrame frame = current;
         if (frame == null || !frame.pose().hasRoot()) {
@@ -170,6 +172,15 @@ public final class CosmeticsRender {
         if (p.rootRotX() != 0) {
             pose.mulPose(com.mojang.math.Axis.XP.rotation(p.rootRotX()));
         }
+        if (p.hasScale()) {
+            pose.scale(p.scaleX(), p.scaleY(), p.scaleZ());
+        }
+    }
+
+    /** How white the player drawn now is, 0 to 1: an emote can make it flash like a creeper. */
+    public static float flash(net.minecraft.world.entity.LivingEntity entity) {
+        PlayerFrame frame = entity == currentPlayer ? current : null;
+        return frame == null ? 0 : frame.pose().flash();
     }
 
     private static final net.minecraft.core.BlockPos.MutableBlockPos POS = new net.minecraft.core.BlockPos.MutableBlockPos();
@@ -216,6 +227,8 @@ public final class CosmeticsRender {
             RenderType type = type(item.texture(), item.render());
             int l = item.render() == RenderMode.EMISSIVE ? FULL_BRIGHT : light;
             int color = item.color();
+            // it flashes with the player, a pet does not
+            int white = OverlayTexture.pack(OverlayTexture.u(item.follows() ? 0 : frame.pose().flash()), OverlayTexture.v(false));
             VertexConsumer vc = buffers.getBuffer(type);
             for (AttachPoint point : AttachPoint.values()) {
                 int n = mesh.vertices(point);
@@ -227,7 +240,7 @@ public final class CosmeticsRender {
                 if (part != null) {
                     part.translateAndRotate(pose);
                 }
-                emit(pose.last(), vc, mesh.data(point), n, l, color);
+                emit(pose.last(), vc, mesh.data(point), n, l, color, white);
                 pose.popPose();
             }
         }
@@ -261,7 +274,7 @@ public final class CosmeticsRender {
             int l = pet.render() == RenderMode.EMISSIVE ? FULL_BRIGHT : light(pet, p, partial);
             pose.pushPose();
             pose.translate(pet.x() - cam.x, pet.y() - cam.y, pet.z() - cam.z);
-            emit(pose.last(), buffers.getBuffer(type(pet.texture(), pet.render())), pet.data(), pet.vertices(), l, pet.color());
+            emit(pose.last(), buffers.getBuffer(type(pet.texture(), pet.render())), pet.data(), pet.vertices(), l, pet.color(), OverlayTexture.NO_OVERLAY);
             pose.popPose();
         }
     }
@@ -273,12 +286,12 @@ public final class CosmeticsRender {
         return light != 0 ? light : mc.getEntityRenderDispatcher().getPackedLightCoords(p, partial);
     }
 
-    private static void emit(PoseStack.Pose p, VertexConsumer vc, float[] d, int n, int light, int color) {
+    private static void emit(PoseStack.Pose p, VertexConsumer vc, float[] d, int n, int light, int color, int overlay) {
         vertices += n;
         for (int v = 0; v < n; v++) {
             int o = v * CosmeticMesh.STRIDE;
             vc.vertex(p.pose(), d[o], d[o + 1], d[o + 2]).color(color >> 16 & 255, color >> 8 & 255, color & 255, color >>> 24).uv(d[o + 3], d[o + 4])
-                    .overlayCoords(OverlayTexture.NO_OVERLAY).uv2(light).normal(p.normal(), d[o + 5], d[o + 6], d[o + 7]).endVertex();
+                    .overlayCoords(overlay).uv2(light).normal(p.normal(), d[o + 5], d[o + 6], d[o + 7]).endVertex();
         }
     }
 }

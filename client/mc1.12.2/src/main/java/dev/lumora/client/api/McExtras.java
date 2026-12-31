@@ -725,6 +725,9 @@ final class McExtras implements GameExtras {
             case "angry_villager" -> net.minecraft.client.particle.ParticleType.ANGRY_VILLAGER;
             case "cloud" -> net.minecraft.client.particle.ParticleType.CLOUD;
             case "portal" -> net.minecraft.client.particle.ParticleType.NETHER_PORTAL;
+            case "explosion" -> net.minecraft.client.particle.ParticleType.LARGE_EXPLOSION;
+            case "poof" -> net.minecraft.client.particle.ParticleType.EXPLOSION;
+            case "smoke" -> net.minecraft.client.particle.ParticleType.SMOKE;
             default -> null;
         };
         if (type != null) {

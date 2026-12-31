@@ -1,0 +1,47 @@
+{
+	"format_version": "1.8.0",
+	"animations": {
+		"animation.lumora.rocket_mini_me.idle": {
+			"loop": true,
+			"animation_length": 4,
+			"bones": {
+				"ride": {"position": ["math.sin(query.life_time * 90 + 40) * 0.4", "math.sin(query.life_time * 255 + 200) * 0.25 + math.sin(query.life_time * 80) * 0.7", 0], "rotation": ["-4 + math.sin(query.life_time * 70 + 60) * 3", "math.sin(query.life_time * 45) * 5", "math.sin(query.life_time * 62) * 5 + math.sin(query.life_time * 450) * 0.7"]},
+				"figure": {"rotation": [1.8, 0, 0]},
+				"leg_r": {"rotation": ["-34 + math.sin(query.life_time * 95 - 70) * 7", 0, "58 + math.sin(query.life_time * 80) * 3"]},
+				"leg_l": {"rotation": ["-34 + math.sin(query.life_time * 95 + 70) * 7", 0, "-58 - math.sin(query.life_time * 80) * 3"]},
+				"arm_l": {"rotation": [-58, 0, -8]},
+				"head": {"rotation": ["-2.4 + math.sin(query.life_time * 60) * 3", "query.head_y_rotation * 0.4 + math.sin(query.life_time * 37) * 7", "math.sin(query.life_time * 52 + 20) * 4"]},
+				"snorkel_part": {"scale": ["query.is_in_water", "query.is_in_water", "query.is_in_water"]},
+				"arm_r": {"rotation": ["-58 - math.clamp((math.sin(query.life_time * 25 + 40) - 0.35) * 5, 0, 1) * (104 + math.sin(query.life_time * 520) * 4)", 0, "8 + math.clamp((math.sin(query.life_time * 25 + 40) - 0.35) * 5, 0, 1) * (10 + math.sin(query.life_time * 520) * 20)"]}
+			}
+		},
+		"animation.lumora.rocket_mini_me.walk": {
+			"loop": true,
+			"animation_length": 4,
+			"bones": {
+				"ride": {"position": ["math.sin(query.life_time * 132 + 40) * 0.4", "math.sin(query.life_time * 374 + 200) * 0.25 + math.sin(query.life_time * 80) * 0.7", 0], "rotation": ["8 + math.sin(query.life_time * 70 + 60) * 3", "math.sin(query.life_time * 45) * 5", "math.sin(query.life_time * 62) * 5 + math.sin(query.life_time * 660) * 0.7"]},
+				"figure": {"rotation": [-3.6, 0, 0]},
+				"leg_r": {"rotation": ["-34 + math.sin(query.life_time * 95 - 70) * 7", 0, "58 + math.sin(query.life_time * 80) * 3"]},
+				"leg_l": {"rotation": ["-34 + math.sin(query.life_time * 95 + 70) * 7", 0, "-58 - math.sin(query.life_time * 80) * 3"]},
+				"arm_l": {"rotation": [-58, 0, -8]},
+				"head": {"rotation": ["-7.2 + math.sin(query.life_time * 60) * 3", "query.head_y_rotation * 0.4 + math.sin(query.life_time * 37) * 7", "math.sin(query.life_time * 52 + 20) * 4"]},
+				"snorkel_part": {"scale": ["query.is_in_water", "query.is_in_water", "query.is_in_water"]},
+				"arm_r": {"rotation": ["-58 + math.sin(query.life_time * 120) * 3", 0, 8]}
+			}
+		},
+		"animation.lumora.rocket_mini_me.run": {
+			"loop": true,
+			"animation_length": 4,
+			"bones": {
+				"ride": {"position": ["math.sin(query.life_time * 198 + 40) * 0.4", "math.sin(query.life_time * 561 + 200) * 0.25 + math.sin(query.life_time * 80) * 0.7", 0], "rotation": ["14 + math.sin(query.life_time * 70 + 60) * 3", "math.sin(query.life_time * 45) * 5", "math.sin(query.life_time * 62) * 5 + math.sin(query.life_time * 990) * 0.7"]},
+				"figure": {"rotation": [-6.3, 0, 0]},
+				"leg_r": {"rotation": ["-34 + math.sin(query.life_time * 95 - 70) * 7", 0, "58 + math.sin(query.life_time * 80) * 3"]},
+				"leg_l": {"rotation": ["-34 + math.sin(query.life_time * 95 + 70) * 7", 0, "-58 - math.sin(query.life_time * 80) * 3"]},
+				"arm_l": {"rotation": [-58, 0, -8]},
+				"head": {"rotation": ["-9.600000000000001 + math.sin(query.life_time * 60) * 3", "query.head_y_rotation * 0.4 + math.sin(query.life_time * 37) * 7", "math.sin(query.life_time * 52 + 20) * 4"]},
+				"snorkel_part": {"scale": ["query.is_in_water", "query.is_in_water", "query.is_in_water"]},
+				"arm_r": {"rotation": ["-168 + math.sin(query.life_time * 300) * 6", 0, "14 + math.sin(query.life_time * 300 + 90) * 8"]}
+			}
+		}
+	}
+}

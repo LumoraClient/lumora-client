@@ -104,7 +104,7 @@ public final class NameRow {
         boolean room = to == n || line.glyphs[to].isBlank();
         // what flies through the row from above or below fades at its edges
         boolean falling = switch (style.effect()) {
-            case MATRIX, SAKURA, SNOWFALL, HEARTS, NOTES, BUBBLES, RAIN, CONFETTI -> true;
+            case MATRIX, SAKURA, SNOWFALL, HEARTS, NOTES, BUBBLES, RAIN, CONFETTI, CHAMPAGNE -> true;
             default -> false;
         };
         NameFx.draw(line, style, time, (glyph, i, x, y, argb, layer) -> {
@@ -126,6 +126,11 @@ public final class NameRow {
             }
             if (c == '|') {
                 add(out, layer, c, i, clamp(x, start - 1, end), 0, argb, Float.NaN);
+                return;
+            }
+            if (c >= '0' && c <= '9') {
+                // a countdown or a year in place of the name
+                add(out, layer, c, i, clamp(x, start - 1, Math.max(start - 1, end - 5)), soft(y), argb, Float.NaN);
                 return;
             }
             // sparks: the space they need beside the name is folded into it

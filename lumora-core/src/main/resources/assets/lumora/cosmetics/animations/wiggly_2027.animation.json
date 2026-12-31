@@ -1,0 +1,19 @@
+{
+	"format_version": "1.8.0",
+	"animations": {
+		"animation.lumora.wiggly_2027.wobble": {
+			"loop": true,
+			"animation_length": 4,
+			"bones": {
+				"spring_0": {"rotation": ["(math.sin(query.life_time * 230 + 0) * 7) * (1 + math.clamp(query.ground_speed * 8, 0, 1.4))", 0, "(math.sin(query.life_time * 190 + 0) * 4) * (1 + math.clamp(query.ground_speed * 8, 0, 1.4))"], "scale": [1, "1 + math.sin(query.life_time * 460 + 0) * 0.08", 1]},
+				"digit_0": {"rotation": ["math.sin(query.life_time * 230 + -70) * 9", "math.sin(query.life_time * 90 + 0) * 8", "math.sin(query.life_time * 190 + -70) * 5"]},
+				"spring_1": {"rotation": ["(math.sin(query.life_time * 247 + 75) * 7) * (1 + math.clamp(query.ground_speed * 8, 0, 1.4))", 0, "(math.sin(query.life_time * 207 + 110) * 4) * (1 + math.clamp(query.ground_speed * 8, 0, 1.4))"], "scale": [1, "1 + math.sin(query.life_time * 494 + 60) * 0.08", 1]},
+				"digit_1": {"rotation": ["math.sin(query.life_time * 247 + 5) * 9", "math.sin(query.life_time * 90 + 50) * 8", "math.sin(query.life_time * 207 + 40) * 5"]},
+				"spring_2": {"rotation": ["(math.sin(query.life_time * 264 + 150) * 7) * (1 + math.clamp(query.ground_speed * 8, 0, 1.4))", 0, "(math.sin(query.life_time * 224 + 220) * 4) * (1 + math.clamp(query.ground_speed * 8, 0, 1.4))"], "scale": [1, "1 + math.sin(query.life_time * 528 + 120) * 0.08", 1]},
+				"digit_2": {"rotation": ["math.sin(query.life_time * 264 + 80) * 9", "math.sin(query.life_time * 90 + 100) * 8", "math.sin(query.life_time * 224 + 150) * 5"]},
+				"spring_3": {"rotation": ["(math.sin(query.life_time * 281 + 225) * 7) * (1 + math.clamp(query.ground_speed * 8, 0, 1.4))", 0, "(math.sin(query.life_time * 241 + 330) * 4) * (1 + math.clamp(query.ground_speed * 8, 0, 1.4))"], "scale": [1, "1 + math.sin(query.life_time * 562 + 180) * 0.08", 1]},
+				"digit_3": {"rotation": ["math.sin(query.life_time * 281 + 155) * 9", "math.sin(query.life_time * 90 + 150) * 8", "math.sin(query.life_time * 241 + 260) * 5"]}
+			}
+		}
+	}
+}

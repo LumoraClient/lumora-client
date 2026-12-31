@@ -25,7 +25,7 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/** The properties of emotes, each on its own and together: movement, body, length, sync, beat, sound and particles. */
+/** The type and duration of emotes and what else they can do, each on its own and together. */
 class EmoteTypesTest {
     private static final double EPS = 1e-6;
     private static final UUID ME = new UUID(0, 1);
@@ -50,22 +50,23 @@ class EmoteTypesTest {
 
     @Test
     void everyCombinationCanBeBuilt() {
-        for (MovementType m : MovementType.values()) {
+        for (EmoteType t : EmoteType.values()) {
             for (BodyType b : BodyType.values()) {
-                for (AnimationType a : AnimationType.values()) {
-                    for (SyncType s : SyncType.values()) {
+                for (EmoteDuration d : EmoteDuration.values()) {
+                    for (boolean together : new boolean[] {true, false}) {
                         for (int beats : new int[] {0, 4}) {
-                            EmoteDefinition.Builder builder = emote("all").movement(m).body(b).animation(a).sync(s).beats(beats);
-                            if (s == SyncType.PARTNER) {
+                            EmoteDefinition.Builder builder = emote("all").type(t).body(b).duration(d).together(together).beats(beats);
+                            if (t == EmoteType.SYNCED) {
                                 builder.partner(ANIMS.get("join"), ANIMS.get("wait"));
                             }
                             EmoteDefinition e = builder.sound(false).particles(true).build();
-                            assertEquals(m == MovementType.STATIONARY, e.stopOnMove());
+                            assertEquals(t != EmoteType.TRAVEL, e.stopOnMove());
                             assertEquals(b == BodyType.FULL_BODY, e.keyframes().boneIndex("left_leg") >= 0);
                             assertEquals(b == BodyType.FULL_BODY, e.keyframes().boneIndex("root") >= 0);
                             assertTrue(e.keyframes().boneIndex("right_arm") >= 0);
-                            assertEquals(a != AnimationType.ONE_TAKE, !e.keyframes().finished(100));
-                            assertEquals(s, e.sync());
+                            assertEquals(d == EmoteDuration.INFINITY, !e.keyframes().finished(100));
+                            assertEquals(t, e.type());
+                            assertEquals(together || t == EmoteType.SYNCED, e.joinable());
                             assertEquals(beats, e.beats());
                             assertFalse(e.sound());
                             assertTrue(e.particles());
@@ -79,14 +80,14 @@ class EmoteTypesTest {
     @Test
     void whatIsNotSetFollowsFromTheAnimation() {
         EmoteDefinition all = emote("all").build();
-        assertEquals(MovementType.STATIONARY, all.movement(), "it moves the legs");
-        assertEquals(AnimationType.ONE_TAKE, all.animation());
+        assertEquals(EmoteType.STATIONARY, all.type(), "it moves the legs");
+        assertEquals(EmoteDuration.ONE_TAKE, all.duration());
         EmoteDefinition arm = emote("arm").build();
-        assertEquals(MovementType.TRAVERSAL, arm.movement());
-        assertEquals(AnimationType.LOOPED, arm.animation());
-        assertEquals(MovementType.TRAVERSAL, emote("all").body(BodyType.UPPER_BODY).build().movement(), "the legs are left out");
+        assertEquals(EmoteType.TRAVEL, arm.type());
+        assertEquals(EmoteDuration.INFINITY, arm.duration());
+        assertEquals(EmoteType.TRAVEL, emote("all").body(BodyType.UPPER_BODY).build().type(), "the legs are left out");
         assertThrows(IllegalArgumentException.class, () -> EmoteDefinition.builder().id("x").build());
-        assertThrows(IllegalArgumentException.class, () -> emote("all").sync(SyncType.PARTNER).build());
+        assertThrows(IllegalArgumentException.class, () -> emote("all").type(EmoteType.SYNCED).build());
     }
 
     @Test
@@ -95,17 +96,23 @@ class EmoteTypesTest {
         CosmeticRegistry r = new CosmeticRegistry(warnings::add);
         r.loadBuiltIn();
         assertEquals(List.of(), warnings);
-        assertEquals(45, r.emotes().size());
+        assertEquals(50, r.emotes().size());
         EmoteDefinition walk = r.emote("moonwalk");
         assertFalse(walk.stopOnMove());
         assertEquals(BodyType.FULL_BODY, walk.body());
         assertTrue(walk.keyframes().boneIndex("left_leg") >= 0);
         assertEquals(BodyType.UPPER_BODY, r.emote("fist_pump").body());
         EmoteDefinition five = r.emote("high_five");
-        assertEquals(SyncType.PARTNER, five.sync());
-        assertEquals(AnimationType.ONE_TAKE, five.animation());
-        assertNotNull(five.waiting());
-        assertEquals(AnimationType.HOLD, r.emote("sit").animation());
+        assertEquals(EmoteDuration.ONE_TAKE, five.duration());
+        for (String id : List.of("high_five", "hug", "fist_bump", "rock_paper_scissors")) {
+            assertEquals(EmoteType.SYNCED, r.emote(id).type(), id);
+            assertNotNull(r.emote(id).waiting(), id);
+            assertTrue(r.emote(id).distance() > 0, id);
+        }
+        assertEquals(EmoteDuration.INFINITY, r.emote("sit").duration());
+        assertEquals(Animation.Loop.HOLD_ON_LAST_FRAME, r.emote("sit").keyframes().loop(), "stays seated");
+        assertEquals(EmoteType.STATIONARY, r.emote("groove").type());
+        assertTrue(r.emote("groove").together(), "dances still move in time");
         assertTrue(r.emote("groove").beats() > 0);
         // as before
         assertTrue(r.emote("sit").stopOnMove());
@@ -123,21 +130,22 @@ class EmoteTypesTest {
                   "step": {"animation_length": 1, "bones": {"left_leg": {"rotation": [1, 0, 0]}}},
                   "bad": {"animation_length": 1, "bones": {"head": {"rotation": [1, 0, 0]}}}}}""");
         Files.writeString(dir.resolve("emotes/mine.emotes.json"), """
-                {"duo": {"name": "Zu zweit", "sync": "partner", "partner": "duo_join"},
-                 "step": {"movement": "traversal", "playback": "looped", "sync": "group", "beats": 2, "category": "dance"},
-                 "bad": {"movement": "flying"}, "gone": {}}""");
+                {"duo": {"name": "Zu zweit", "type": "synced", "distance": 0.5, "partner": "duo_join"},
+                 "step": {"type": "travel", "duration": "infinity", "together": true, "beats": 2},
+                 "bad": {"type": "flying"}, "gone": {}}""");
         List<String> warnings = new ArrayList<>();
         CosmeticRegistry r = new CosmeticRegistry(warnings::add);
         r.loadCustom(dir);
         assertEquals(3, r.emotes().size(), "the partner's part is no emote of its own");
         EmoteDefinition duo = r.emote("custom:mine/duo");
         assertEquals("Zu zweit", duo.name());
-        assertEquals(SyncType.PARTNER, duo.sync());
+        assertEquals(EmoteType.SYNCED, duo.type());
+        assertEquals(0.5, duo.distance());
         EmoteDefinition step = r.emote("custom:mine/step");
         assertFalse(step.stopOnMove());
-        assertEquals(AnimationType.LOOPED, step.animation());
+        assertEquals(EmoteDuration.INFINITY, step.duration());
+        assertTrue(step.together());
         assertEquals(2, step.beats());
-        assertEquals(EmoteCategory.DANCE, step.category());
         assertNotNull(r.emote("custom:mine/bad"));
         assertEquals(2, warnings.size(), warnings.toString());
     }
@@ -200,7 +208,7 @@ class EmoteTypesTest {
 
     @Test
     void groupsShareTheClockOfWhoeverWasFirst() {
-        EmoteDefinition e = emote("arm").sync(SyncType.GROUP).build();
+        EmoteDefinition e = emote("arm").together(true).build();
         EmoteGroups g = groups();
         g.update(List.of(at(ANNA, e, 5, 0)), 5);
         g.update(List.of(at(ANNA, e, 5, 0), at(BEN, e, 6.3, 4), at(ME, e, 6.5, 40)), 6.5);
@@ -214,7 +222,7 @@ class EmoteTypesTest {
 
     @Test
     void whatIsOverCannotBeJoined() {
-        EmoteDefinition e = emote("all").sync(SyncType.GROUP).build();
+        EmoteDefinition e = emote("all").together(true).build();
         EmoteGroups g = groups();
         g.update(List.of(at(ANNA, e, 5, 0)), 5);
         assertSame(e, g.joinable(ANNA, 1, 64, 0, 6));
@@ -243,11 +251,46 @@ class EmoteTypesTest {
         g.update(List.of(at(ANNA, e, 5, 0)), 10);
         assertFalse(g.part(ANNA, 5).waiting());
         // an endless one waits again
-        EmoteDefinition endless = emote("all").partner(ANIMS.get("join"), ANIMS.get("wait")).animation(AnimationType.LOOPED).build();
+        EmoteDefinition endless = emote("all").partner(ANIMS.get("join"), ANIMS.get("wait")).duration(EmoteDuration.INFINITY).build();
         g.update(List.of(at(ANNA, endless, 20, 0), at(BEN, endless, 21, 1)), 21);
         assertFalse(g.part(ANNA, 20).waiting());
         g.update(List.of(at(ANNA, endless, 20, 0)), 22);
         assertTrue(g.part(ANNA, 20).waiting());
+    }
+
+    /** Each choice beats exactly one other and loses to the third; both players see the same result. */
+    @Test
+    void rockPaperScissorsHasOneWinner() {
+        CosmeticRegistry r = new CosmeticRegistry(null);
+        r.loadBuiltIn();
+        EmoteDefinition game = r.emote("rock_paper_scissors");
+        List<EmoteDefinition> all = r.choices(game);
+        assertEquals(List.of("rock_paper_scissors/rock", "rock_paper_scissors/paper", "rock_paper_scissors/scissors"),
+                all.stream().map(EmoteDefinition::id).toList());
+        assertTrue(all.stream().allMatch(e -> r.emote(e.id()) == e && !r.emotes().contains(e)), "known, but not in the menu");
+        List<String> wins = new ArrayList<>();
+        for (EmoteDefinition a : all) {
+            for (EmoteDefinition b : all) {
+                EmoteGroups g = groups();
+                g.update(List.of(at(ANNA, a, 5, 0)), 5);
+                assertSame(game, g.joinable(ANNA, 1, 64, 0, 5), "the choice stays a secret");
+                g.update(List.of(at(ANNA, a, 5, 0), at(BEN, b, 9, 2)), 9);
+                Animation first = g.part(ANNA, 5).keyframes();
+                Animation second = g.part(BEN, 9).keyframes();
+                if (a == b) {
+                    assertSame(game.keyframes(), first);
+                    assertSame(game.partner(), second);
+                } else {
+                    boolean won = first == a.choice().win();
+                    assertSame(won ? a.choice().win() : a.choice().lose(), first);
+                    assertSame(won ? b.choice().lose() : b.choice().win(), second);
+                    if (won) {
+                        wins.add(a.id().substring(20) + ">" + b.id().substring(20));
+                    }
+                }
+            }
+        }
+        assertEquals(List.of("rock>scissors", "paper>rock", "scissors>paper"), wins);
     }
 
     // --- in the game
@@ -309,7 +352,7 @@ class EmoteTypesTest {
     void joiningAnotherPlayerMovesInTimeWithThem() {
         Cosmetics c = game();
         // turns steadily for 2 s, so every moment looks different
-        EmoteDefinition sway = emote("arm").sync(SyncType.GROUP).build();
+        EmoteDefinition sway = emote("arm").together(true).build();
         other(ANNA, sway, Cosmetics.now() - 0.7, 3);
         c.frame(input(ANNA));
         c.tick(world());
@@ -397,17 +440,93 @@ class EmoteTypesTest {
         assertEquals(expected, sent, "the end is told, others may not have seen the partner");
     }
 
+    /** Wherever the two stand and look: they end up face to face, as far apart as the emote needs, and go back afterwards. */
+    @Test
+    void partnersTurnToEachOtherAndStepCloser() {
+        EmoteDefinition hug = game().registry().emote("hug");
+        for (float[] yaw : new float[][] {{0, 180}, {25, 160}, {-170, 40}, {90, 90}}) {
+            others.clear();
+            near.clear();
+            Cosmetics c = game();
+            other(ANNA, hug, Cosmetics.now() - 1, 2.4);
+            PlayerInput me = input(ME);
+            me.bodyYaw = yaw[0];
+            PlayerInput anna = input(ANNA);
+            anna.x = 2.4;
+            anna.bodyYaw = yaw[1];
+            c.frame(anna);
+            c.tick(world());
+            assertTrue(c.join());
+            c.tick(world());
+            c.frame(me);
+            c.frame(anna);
+            sleep(700); // close, and the emote itself has moved both a little to the side
+            double[] a = place(c.frame(me), me);
+            double[] b = place(c.frame(anna), anna);
+            double side = 2 * 1.4 / 16;
+            assertEquals(Math.hypot(hug.distance(), side), Math.hypot(b[0] - a[0], b[1] - a[1]), 0.03, "yaw " + yaw[0]);
+            assertEquals(1.2, (a[0] + b[0]) / 2, 0.03, "in the middle");
+            assertEquals(-1, a[2] * b[2] + a[3] * b[3], 1e-3, "face to face");
+            assertTrue(a[2] > 0.99, "looks at the other one: " + a[2]);
+            near.clear();
+            others.clear();
+            c.stopEmote();
+            c.tick(world());
+            c.frame(me);
+            sleep(400);
+            PlayerFrame after = c.frame(me);
+            assertTrue(after == null || !after.pose().hasRoot(), "back where the player stands");
+        }
+    }
+
+    /** Where a player is drawn (x, z) and in which direction it looks (x, z). */
+    private static double[] place(PlayerFrame f, PlayerInput in) {
+        double b = Math.toRadians(180 - in.bodyYaw);
+        EmotePose p = f.pose();
+        double turn = b + p.rootRotY();
+        return new double[] {in.x + p.rootX() * Math.cos(b) + p.rootZ() * Math.sin(b), in.z - p.rootX() * Math.sin(b) + p.rootZ() * Math.cos(b),
+                -Math.sin(turn), -Math.cos(turn)};
+    }
+
+    /** What is chosen is sent with the emote and shown in the hand once it is time. */
+    @Test
+    void theHandShowsWhatWasChosen() {
+        Cosmetics c = game();
+        List<EmoteDefinition> sent = new ArrayList<>();
+        c.emoteListener(sent::add);
+        EmoteDefinition game = c.registry().emote("rock_paper_scissors");
+        assertTrue(c.playEmote(game));
+        assertSame(game, c.currentEmote());
+        assertTrue(c.registry().choices(game).contains(sent.get(0)));
+        assertEquals(0, c.frame(input(ME)).count(), "still waiting");
+        other(ANNA, c.registry().emote("rock_paper_scissors/paper"), Cosmetics.now() - 1.8, 1);
+        c.frame(input(ANNA));
+        others.put(BEN, c.registry().emote("rock_paper_scissors/rock"));
+        starts.put(BEN, Cosmetics.now() - 1.7);
+        near.add(new WorldAccess.PlayerInfo(BEN, "b", 2, 65.6, 0, false, true, OptionalInt.empty()));
+        c.stopEmote();
+        c.tick(world());
+        PlayerInput anna = input(ANNA);
+        c.frame(anna);
+        sleep(250);
+        PlayerFrame f = c.frame(anna);
+        assertEquals(1, f.count());
+        assertEquals("lumora:textures/cosmetics/rock_paper_scissors.png", f.item(0).texture());
+        assertTrue(f.item(0).mesh().vertices(AttachPoint.RIGHT_ARM) > 0);
+        assertFalse(f.item(0).follows());
+    }
+
     @Test
     void walkingEndsStationaryEmotesOnly() {
-        for (MovementType m : MovementType.values()) {
+        for (EmoteType t : List.of(EmoteType.STATIONARY, EmoteType.TRAVEL)) {
             Cosmetics c = game();
-            EmoteDefinition e = emote("all").movement(m).animation(AnimationType.LOOPED).build();
+            EmoteDefinition e = emote("all").type(t).duration(EmoteDuration.INFINITY).build();
             c.playEmote(e);
             PlayerInput in = input(ME);
             in.groundSpeed = 0.2f;
             sleep(320);
             c.frame(in);
-            assertEquals(m == MovementType.TRAVERSAL, c.currentEmote() != null, m.name());
+            assertEquals(t == EmoteType.TRAVEL, c.currentEmote() != null, t.name());
         }
     }
 

@@ -80,6 +80,8 @@ public final class CosmeticsRender {
         in.gliding = false; // no elytra before 1.9
         in.invisible = p.isInvisible();
         in.firstPerson = in.self && mc.options.perspective == 0;
+        in.seenFromFront = in.self && mc.options.perspective == 2;
+        in.underwater = p.isSubmergedIn(net.minecraft.block.material.Material.WATER);
         float body = p.prevBodyYaw + (p.bodyYaw - p.prevBodyYaw) * partial;
         float head = p.prevHeadYaw + (p.headYaw - p.prevHeadYaw) * partial;
         in.headYaw = wrap(head - body);
@@ -190,7 +192,7 @@ public final class CosmeticsRender {
         to.pivotZ = from.pivotZ;
     }
 
-    /** After the body turn: sitting, lying and spinning move the whole player (GL matrix at the feet, y up). */
+    /** After the body turn: sitting, lying, spinning, growing and vanishing move the whole player (GL matrix at the feet, y up). */
     public static void root() {
         PlayerFrame frame = current;
         if (frame == null || !frame.pose().hasRoot()) {
@@ -207,6 +209,15 @@ public final class CosmeticsRender {
         if (p.rootRotX() != 0) {
             GlStateManager.rotate((float) Math.toDegrees(p.rootRotX()), 1, 0, 0);
         }
+        if (p.hasScale()) {
+            GlStateManager.scale(p.scaleX(), p.scaleY(), p.scaleZ());
+        }
+    }
+
+    /** How white the player drawn now is, 0 to 1: an emote can make it flash like a creeper. */
+    public static float flash(net.minecraft.entity.LivingEntity entity) {
+        PlayerFrame frame = entity == currentPlayer ? current : null;
+        return frame == null ? 0 : frame.pose().flash();
     }
 
     private static ModelPart partOf(PlayerEntityModel model, AttachPoint point) {

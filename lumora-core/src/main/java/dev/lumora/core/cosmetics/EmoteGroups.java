@@ -12,14 +12,14 @@ import java.util.Set;
 import java.util.UUID;
 
 /**
- * Players who perform a synced emote together. Nothing about it is sent: a client only hears who started which emote,
+ * Players who perform an emote together: two with a part each ({@link EmoteType#SYNCED}) or a dancing group. Nothing about it is sent: a client only hears who started which emote,
  * and whoever starts the same one close enough to somebody who is performing it joins in. Every client works that out
  * for the players it sees, so on every screen they move in time, however long the messages took.
  * <p>
  * Once a tick on the client thread.
  */
 final class EmoteGroups {
-    /** A player with a synced emote, and when it was started. */
+    /** A player with an emote others can join, and when it was started. */
     record Performer(UUID id, EmoteDefinition emote, double start, double x, double y, double z) {
     }
 
@@ -47,7 +47,7 @@ final class EmoteGroups {
 
     /** What somebody shows who performs {@code e} alone. */
     static Part alone(EmoteDefinition e, double start) {
-        return e.sync() == SyncType.PARTNER ? new Part(e.waiting() == null ? e.keyframes() : e.waiting(), start, true)
+        return e.synced() ? new Part(e.waiting() == null ? e.keyframes() : e.waiting(), start, true)
                 : new Part(e.keyframes(), start, false);
     }
 
@@ -55,7 +55,7 @@ final class EmoteGroups {
         entries.clear();
     }
 
-    /** All players with a synced emote right now. */
+    /** All players with an emote others can join right now. */
     void update(List<Performer> performers, double now) {
         Set<UUID> present = new HashSet<>();
         List<Performer> joining = new ArrayList<>();
@@ -101,15 +101,21 @@ final class EmoteGroups {
                 with = e;
             }
         }
-        if (with != null && p.emote.sync() == SyncType.PARTNER) {
-            with.part = new Part(p.emote.keyframes(), p.start, false);
+        if (with != null && p.emote.synced()) {
+            EmoteDefinition first = with.performer.emote;
+            with.part = new Part(against(first, p.emote, first.keyframes()), p.start, false);
             with.partner = p.id;
-            mine.part = new Part(p.emote.partner(), p.start, false);
+            mine.part = new Part(against(p.emote, first, p.emote.partner()), p.start, false);
             mine.partner = with.performer.id;
         } else if (with != null) {
             mine.part = with.part;
         }
         entries.put(p.id, mine);
+    }
+
+    /** In a game what each one does depends on what both have chosen. */
+    private static Animation against(EmoteDefinition mine, EmoteDefinition other, Animation usual) {
+        return mine.choice() == null ? usual : mine.choice().against(other.choice(), usual);
     }
 
     /** Whether somebody at this place who starts {@code emote} now would join {@code e}. */
@@ -118,9 +124,9 @@ final class EmoteGroups {
         double dx = p.x - x;
         double dy = p.y - y;
         double dz = p.z - z;
-        double range = emote.sync().range;
-        return p.emote == emote && dx * dx + dy * dy + dz * dz <= range * range
-                && (emote.sync() != SyncType.PARTNER || e.part.waiting()) && !end.reached(emote, e.part, now);
+        double range = emote.range();
+        return p.emote.game() == emote.game() && dx * dx + dy * dy + dz * dz <= range * range
+                && (!emote.synced() || e.part.waiting()) && !end.reached(emote, e.part, now);
     }
 
     /** The part of a player in the emote started at {@code start}, {@code null} if not known (yet). */
@@ -129,9 +135,16 @@ final class EmoteGroups {
         return e == null || e.performer.start != start ? null : e.part;
     }
 
+    /** With whom a player performs a synced emote and where that one stands, {@code null} while there is nobody. */
+    Performer partner(UUID id) {
+        Entry e = entries.get(id);
+        Entry other = e == null || e.partner == null ? null : entries.get(e.partner);
+        return other == null ? null : other.performer;
+    }
+
     /** The emote of {@code id} that somebody at this place could join, or {@code null}. */
     EmoteDefinition joinable(UUID id, double x, double y, double z, double now) {
         Entry e = entries.get(id);
-        return e != null && open(e, e.performer.emote, x, y, z, now) ? e.performer.emote : null;
+        return e != null && open(e, e.performer.emote, x, y, z, now) ? e.performer.emote.game() : null;
     }
 }

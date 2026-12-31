@@ -32,11 +32,11 @@ final class PreviewPanel {
     }
 
     void draw(HudGraphics g, UiHost host, int x, int y, int w, int h, int mx, int my) {
-        draw(g, host, x, y, w, h, 0, 1, mx, my);
+        draw(g, host, x, y, w, h, 0, 1, true, mx, my);
     }
 
-    /** {@code headroom}: free strip above the player (its name); {@code scale}: size at zoom 1, below 1 leaves room for hats. */
-    void draw(HudGraphics g, UiHost host, int x, int y, int w, int h, int headroom, float scale, int mx, int my) {
+    /** {@code headroom}: free strip above the player (its name); {@code scale}: size at zoom 1, below 1 leaves room for hats; {@code hint}: with what the mouse does. */
+    void draw(HudGraphics g, UiHost host, int x, int y, int w, int h, int headroom, float scale, boolean hint, int mx, int my) {
         this.x = x;
         this.y = y;
         this.w = w;
@@ -52,12 +52,15 @@ final class PreviewPanel {
                 ty += g.lineHeight() + 1;
             }
         }
-        String hint = host.tr("lumora.cosmetics.preview.hint");
-        int part = hint.indexOf(" · ");
-        if (part > 0 && g.textWidth(hint) > w - 8) {
-            hint = hint.substring(0, part);
+        if (!hint) {
+            return;
         }
-        g.centeredText(Ui.fit(g, hint, w - 8), x + w / 2, y + h - 12,
+        String text = host.tr("lumora.cosmetics.preview.hint");
+        int part = text.indexOf(" · ");
+        if (part > 0 && g.textWidth(text) > w - 8) {
+            text = text.substring(0, part);
+        }
+        g.centeredText(Ui.fit(g, text, w - 8), x + w / 2, y + h - 12,
                 Ui.hover(mx, my, x, y, w, h) ? Ui.MUTED : Ui.DIM, false);
     }
 

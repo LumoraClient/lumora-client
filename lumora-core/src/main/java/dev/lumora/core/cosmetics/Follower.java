@@ -38,6 +38,7 @@ public final class Follower {
     private static final float MODEL_SCALE = 0.9375f;
 
     private final Mode mode;
+    private final boolean swims;
     private final Random random;
     private boolean placed;
     private double last;
@@ -49,6 +50,7 @@ public final class Follower {
     private double vz;
     private double yaw;
     private double speed;
+    private double steps;
     private boolean grounded = true;
     private boolean following;
     private boolean back;
@@ -78,7 +80,13 @@ public final class Follower {
     private double room = 1;
 
     Follower(Mode mode, long seed) {
+        this(mode, false, seed);
+    }
+
+    /** @param swims it stays while the player swims */
+    Follower(Mode mode, boolean swims, long seed) {
         this.mode = mode;
+        this.swims = swims;
         this.random = new Random(seed);
     }
 
@@ -102,7 +110,7 @@ public final class Follower {
         }
         frame = in.frame;
         double dt = placed ? Math.max(0, Math.min(0.25, now - last)) : 0;
-        boolean away = in.swimming || in.gliding || in.riding;
+        boolean away = in.swimming && !swims || in.gliding || in.riding;
         if (!placed) {
             placed = true;
             px = in.x;
@@ -307,6 +315,10 @@ public final class Follower {
         } else {
             x = nx;
             z = nz;
+            if (grounded) {
+                // longer steps the faster it is; 720 so that half as fast movements go on without a jump, too
+                steps = (steps + 360 * speed * dt / Math.min(1.6, 0.35 + 0.2 * speed)) % 720;
+            }
             stuck = Math.max(0, stuck - dt * 2);
         }
         if (grounded && !Double.isNaN(f) && f >= y - 0.55) {
@@ -329,6 +341,11 @@ public final class Follower {
 
     double groundSpeed() {
         return mode == Mode.AIR ? Math.hypot(vx, vz) : speed;
+    }
+
+    /** Where it is in its steps (degrees): one step of each leg is 360, and it only goes on while it moves. */
+    double steps() {
+        return steps;
     }
 
     double verticalSpeed() {
@@ -360,7 +377,7 @@ public final class Follower {
     private void hover(PlayerInput in, double dt, double now) {
         double wander = Math.sin(now * 0.37 + side) * 0.35;
         double sway = Math.sin(now * 0.53);
-        double ty = in.y + (in.sneaking ? 1.35 : 1.65) + Math.sin(now * 0.8) * 0.12;
+        double ty = in.y + (in.swimming ? 0.7 : in.sneaking ? 1.35 : 1.65) + Math.sin(now * 0.8) * 0.12;
         double behind = 0.55 + wander * 0.6;
         double aside = 0.85 + 0.2 * sway;
         if (in.firstPerson) {
@@ -405,8 +422,9 @@ public final class Follower {
         mesh.place((float) ((x - in.x) / unit), (float) (((y - in.y) / in.scale + in.drop) / MODEL_SCALE), (float) ((z - in.z) / unit),
                 (float) Math.toRadians(yaw), (float) Math.toRadians(in.bodyYaw), (float) (s / in.scale));
         if (pose.active() && pose.hasRoot()) {
-            // sitting, lying or spinning moves the whole player, but not the pet
-            mesh.undoRoot(pose.rootX() / MODEL_SCALE, pose.rootY() / MODEL_SCALE, pose.rootZ() / MODEL_SCALE, pose.rootRotX(), pose.rootRotY(), pose.rootRotZ());
+            // sitting, lying, spinning or vanishing moves the whole player, but not the pet
+            mesh.undoRoot(pose.rootX() / MODEL_SCALE, pose.rootY() / MODEL_SCALE, pose.rootZ() / MODEL_SCALE, pose.rootRotX(), pose.rootRotY(), pose.rootRotZ(),
+                    pose.scaleX(), pose.scaleY(), pose.scaleZ());
         }
     }
 

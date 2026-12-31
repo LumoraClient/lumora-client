@@ -23,7 +23,8 @@ public final class NameFx {
         GRADIENT, SCROLLING, RAINBOW, WAVE, BOUNCE, SHAKING, GLOWING, GLITCH, TYPEWRITER, SHIMMER, FADE, BLINKING, NEON,
         CHROMATIC, METALLIC, GOLDEN_SHINE, FIRE, ICE, OUTLINE, RADAR, BINARY, MATRIX, ELECTRIC, MAGIC, DRAGON, GALAXY,
         HOLOGRAM, SAKURA, SNOWFALL, SHADOW, ITERATING, FLIPPING, AURORA, HEARTBEAT, STRIPES, LAVA, OPAL, DISCO, HEARTS, NOTES,
-        BUBBLES, RAIN, CONFETTI, ORBIT, PENDULUM, BREATHING, ASSEMBLE, DECODE;
+        BUBBLES, RAIN, CONFETTI, ORBIT, PENDULUM, BREATHING, ASSEMBLE, DECODE,
+        MIDNIGHT, FIREWORK_GLOW, FIREWORKS, SPARKLER, COUNTDOWN, CHAMPAGNE, NEW_YEAR;
 
         public String id() {
             return name().toLowerCase(Locale.ROOT);
@@ -33,7 +34,7 @@ public final class NameFx {
         public boolean colorsOnly() {
             return switch (this) {
                 case GRADIENT, SCROLLING, RAINBOW, GLOWING, SHIMMER, FADE, BLINKING, NEON, CHROMATIC, METALLIC, OUTLINE, SHADOW,
-                        AURORA, HEARTBEAT, STRIPES, LAVA, OPAL, DISCO -> true;
+                        AURORA, HEARTBEAT, STRIPES, LAVA, OPAL, DISCO, MIDNIGHT, FIREWORK_GLOW -> true;
                 default -> false;
             };
         }
@@ -71,6 +72,8 @@ public final class NameFx {
         public static final Palette BLOSSOM = named("BLOSSOM", 0xFFD9EA, 0xFF8FC0);
         public static final Palette AURORA = named("AURORA", 0x4DFFB0, 0x35C8FF, 0xA65CFF);
         public static final Palette LAVA = named("LAVA", 0xFFF07A, 0xFF7A1E, 0x9F1E10);
+        public static final Palette MIDNIGHT = named("MIDNIGHT", 0x8FA2FF, 0x3F55D6, 0x7A45E0);
+        public static final Palette CHAMPAGNE = named("CHAMPAGNE", 0xFFF7D6, 0xF4CB6A);
         public static final Palette LOVE = named("LOVE", 0xFFB3CB, 0xFF4F86);
 
         /** Made from picked colours, looked up for every drawn name. */
@@ -196,6 +199,8 @@ public final class NameFx {
                 case AURORA -> Palette.AURORA;
                 case LAVA -> Palette.LAVA;
                 case HEARTS -> Palette.LOVE;
+                case MIDNIGHT -> Palette.MIDNIGHT;
+                case CHAMPAGNE -> Palette.CHAMPAGNE;
                 default -> Palette.of(variant);
             };
             return new Style(effect, p, (float) Math.pow(2, o.x() / 4), Math.max(0.1f, (o.y() + 8) / 16f));
@@ -749,10 +754,192 @@ public final class NameFx {
                     }
                 });
             }
+            case MIDNIGHT -> {
+                // the night sky, gold glitter flashes in it
+                long step = (long) Math.floor(t * 6);
+                each(line, (i, j, p) -> {
+                    int c = pal.loop(p * 0.5 - t * 0.06);
+                    double g = Math.max(noise(step, j) > 1 - 0.14 * k ? 1 - frac(t * 6) * 0.5 : 0, noise(step - 1, j) > 1 - 0.14 * k ? 0.5 - frac(t * 6) * 0.5 : 0);
+                    halo(sink, line, i, 0, 0, mix(c, 0xFFD25A, g), 0.1 + 0.3 * g);
+                    put(sink, line, i, 0, 0, mix(c, 0xFFE08A, g), 1);
+                });
+            }
+            case FIREWORK_GLOW -> each(line, (i, j, p) -> {
+                int c = mix(pal.at(p), DARK, 0.18);
+                double most = 0;
+                for (int s = 0; s < 3; s++) {
+                    double u = t * 0.55 + s / 3.0;
+                    long turn = (long) Math.floor(u);
+                    double lit = Math.min(1, 1.7 * flash(p, noise(turn, s), frac(u) * 1.3));
+                    c = mix(c, mix(hue(noise(turn, s + 30)), 0xFFFFFF, 0.25), lit);
+                    most = Math.max(most, lit);
+                }
+                halo(sink, line, i, 0, 0, c, 0.42 * most * Math.min(1.6, k));
+                put(sink, line, i, 0, 0, mix(c, 0xFFFFFF, 0.35 * most), 1);
+            });
+            case FIREWORKS -> fireworks(line, sink, pal, tone, t, k, x0, w);
+            case SPARKLER -> sparkler(line, sink, pal, tone, t, k, x0, w);
+            case COUNTDOWN -> countdown(line, sink, pal, tone, t, k, x0, w);
+            case CHAMPAGNE -> champagne(line, sink, pal, tone, t, k, x0, w);
+            case NEW_YEAR -> newYear(line, sink, pal, tone, t, k, x0, w);
         }
     }
 
     // --- longer effects
+
+    /** Letters light up where something bursts: how much, for one that goes off at {@code at} (0 to 1 along the name). */
+    private static double flash(double p, double at, double life) {
+        return life < 0 || life > 1 ? 0 : bump(Math.abs(p - at) - life * 0.5, 0.28) * (1 - life) * (1 - life);
+    }
+
+    /** Rockets rise behind the name and burst above it; their light falls on the letters. */
+    private static void fireworks(Line line, Sink sink, Palette pal, Tone tone, double t, double k, float x0, float w) {
+        int count = count(3, k);
+        double[] life = new double[count];
+        double[] at = new double[count];
+        int[] color = new int[count];
+        for (int s = 0; s < count; s++) {
+            double u = t * 0.42 + s / (double) count;
+            long turn = (long) Math.floor(u);
+            life[s] = frac(u);
+            at[s] = spread(turn, s, count);
+            color[s] = hue(noise(turn, s + 30));
+            double x = x0 + at[s] * w;
+            double top = -10 - 3 * noise(turn, s + 60);
+            if (life[s] < 0.32) {
+                double up = life[s] / 0.32;
+                double y = 9 + (top - 9) * (1 - (1 - up) * (1 - up));
+                behind(sink, "\u2022", x - 1, y, 0xFFF3C4, 1);
+                behind(sink, ".", x - 1, y + 3, color[s], 0.7);
+                continue;
+            }
+            double out = (life[s] - 0.32) / 0.68;
+            double r = 8.5 * (1 - Math.pow(1 - out, 3));
+            if (out < 0.2) {
+                behind(sink, "\u2726", x - 4, top, 0xFFFFFF, 1 - out * 5);
+            }
+            for (int i = 0; i < 9; i++) {
+                double a = Math.PI * 2 * i / 9 + turn;
+                behind(sink, i % 3 == 0 ? "\u2726" : "\u2022", x - (i % 3 == 0 ? 4 : 1) + Math.cos(a) * r, top + Math.sin(a) * r * 0.75 + out * out * 5, i % 2 == 0 ? color[s] : mix(color[s], 0xFFFFFF, 0.5),
+                        (1 - out) * 1.2);
+            }
+        }
+        each(line, (i, j, p) -> {
+            int c = tone.of(i, pal.at(p));
+            for (int s = 0; s < count; s++) {
+                double lit = Math.min(1, 1.6 * flash(p, at[s], (life[s] - 0.32) / 0.5));
+                c = mix(c, mix(color[s], 0xFFFFFF, 0.45), lit);
+            }
+            put(sink, line, i, 0, 0, c, 1);
+        });
+    }
+
+    /** A sparkler burns along the name like a fuse and leaves the letters glowing. */
+    private static void sparkler(Line line, Sink sink, Palette pal, Tone tone, double t, double k, float x0, float w) {
+        double phase = frac(t * 0.2);
+        double burn = phase / 0.55 * 1.04 - 0.02;
+        double out = Math.max(0, (phase - 0.9) / 0.1);
+        each(line, (i, j, p) -> {
+            double behind = burn - p;
+            double heat = behind < 0 ? 0 : Math.exp(-behind * 5) * (1 - out);
+            int c = tone.of(i, pal.at(p));
+            double lit = behind < 0 ? 0 : 1 - out;
+            halo(sink, line, i, 0, 0, mix(c, 0xFFB52E, heat), 0.3 * heat * Math.min(1.6, k));
+            put(sink, line, i, 0, 0, mix(mix(c, DARK, 0.55 * (1 - lit)), 0xFFF6D8, 0.85 * heat), 1);
+        });
+        if (burn < 1.02) {
+            long step = (long) Math.floor(t * 18);
+            double x = x0 + burn * w;
+            double y = Math.sin(burn * 14);
+            for (int s = 0; s < count(12, k); s++) {
+                double a = noise(step, s) * Math.PI * 2;
+                double r = 2 + 7 * noise(step, s + 40);
+                spark(sink, s % 3 == 0 ? "\u2022" : ".", x - 1 + Math.cos(a) * r, y + Math.sin(a) * r, s % 2 == 0 ? 0xFFE9A8 : mix(pal.last(), 0xFFFFFF, 0.4), 1.1 - r / 10);
+            }
+            spark(sink, "\u2726", x - 4, y, 0xFFFFFF, 1);
+        }
+    }
+
+    /** Three, two, one: then the name goes off. */
+    private static void countdown(Line line, Sink sink, Palette pal, Tone tone, double t, double k, float x0, float w) {
+        double at = t % 8.5;
+        long turn = (long) Math.floor(t / 8.5);
+        double since = at - 3;
+        each(line, (i, j, p) -> {
+            int c = tone.of(i, pal.at(p));
+            if (since < 0) {
+                double tick = bump(frac(at) - 0.05, 0.25);
+                put(sink, line, i, 0, 0, mix(mix(c, DARK, 0.6), c, 0.5 * tick), 0.75);
+                return;
+            }
+            double bang = Math.exp(-since * 3.2);
+            put(sink, line, i, (p - 0.5) * 7 * k * bang, -Math.abs(Math.sin(since * 7)) * 4 * k * bang, mix(c, 0xFFFFFF, bang), Math.min(1, (8.5 - at) * 4 + 0.75));
+        });
+        double mid = x0 + w / 2;
+        if (since < 0) {
+            double go = frac(at);
+            sink.glyph(String.valueOf(3 - (int) at), -1, (float) (mid - 3), (float) (-10 - 2.5 * Math.max(0, 1 - go * 6)),
+                    argb(mix(0xFFFFFF, pal.loop(at / 3), go), Math.min(1, (1 - go) * 2.5)), ABOVE);
+            return;
+        }
+        double life = since / 1.6;
+        for (int s = 0; s < count(16, k) && life < 1; s++) {
+            double a = Math.PI * 2 * s / count(16, k) + turn;
+            double far = 1 - Math.pow(1 - life, 3);
+            spark(sink, s % 3 == 0 ? "\u2726" : "\u2022", mid - 2 + Math.cos(a) * far * Math.min(w / 2 + 12, 50) * (0.7 + 0.3 * noise(turn, s)),
+                    Math.sin(a) * far * 12 + life * life * 6, hue(noise(turn, s + 20)), (1 - life) * 1.3);
+        }
+    }
+
+    /** The cork pops, the letters jump and the bubbles rise. */
+    private static void champagne(Line line, Sink sink, Palette pal, Tone tone, double t, double k, float x0, float w) {
+        double at = t % 6;
+        double mid = x0 + w / 2;
+        each(line, (i, j, p) -> {
+            double s = at - Math.abs(p - 0.5) * 0.7; // from the middle outwards
+            double jump = s < 0 || s > 0.6 ? 0 : Math.sin(s / 0.6 * Math.PI) * 4 * k;
+            double fizz = 0.5 + 0.5 * Math.sin(p * 9 - t * 2.4);
+            put(sink, line, i, 0, -jump + Math.sin(t * 1.8 - j * 0.5) * 0.4 * k, tone.of(i, mix(pal.loop(p * 0.5 - t * 0.1), 0xFFFFFF, 0.45 * fizz * fizz)), 1);
+        });
+        double life = at / 1.3;
+        int count = count(13, k);
+        for (int s = 0; s < count && life < 1; s++) {
+            double side = (s + 0.5) / count * 2 - 1;
+            double up = 9 + 9 * noise(s, 5);
+            spark(sink, s % 2 == 0 ? "\u2022" : ".", mid - 1 + side * Math.min(34, w * 0.6) * life, -5 - up * 4 * life * (1 - life) + 8 * life * life, s % 3 == 0 ? 0xFFFFFF : pal.last(), (1 - life) * 1.5);
+        }
+        rise(sink, new String[] {"\u00b0", ".", "o"}, 0xFFF9E0, pal.last(), t * 0.55, k, x0, w, 9, 1);
+    }
+
+    /** Now and then the name makes way for the new year. */
+    private static void newYear(Line line, Sink sink, Palette pal, Tone tone, double t, double k, float x0, float w) {
+        double at = t % 8;
+        each(line, (i, j, p) -> {
+            double gone = Math.max(0, Math.min(1, at < 6.5 ? (at - 4.2 - p * 0.35) / 0.3 : 1 - (at - 7.2 - p * 0.35) / 0.3));
+            if (gone < 1) {
+                put(sink, line, i, 0, (at < 6.5 ? 7 : -7) * gone * gone, tone.of(i, pal.at(p)), 1 - gone);
+            }
+        });
+        String year = w < 23 ? Fireworks.YEAR.substring(2) : Fireworks.YEAR; // not wider than the name
+        double left = x0 + w / 2 - year.length() * 3;
+        for (int d = 0; d < year.length(); d++) {
+            double in = Math.max(0, Math.min(1, (at - 4.6 - d * 0.12) / 0.3));
+            double out = Math.max(0, Math.min(1, (at - 7 - d * 0.08) / 0.25));
+            if (in <= 0 || out >= 1) {
+                continue;
+            }
+            double shine = bump(at - 5.6 - d * 0.12, 0.25);
+            float y = (float) (-8 * (1 - in) * (1 - in) - 1.6 * Math.sin(in * Math.PI) * k + 7 * out * out);
+            sink.glyph(year.substring(d, d + 1), -1, (float) (left + d * 6), y, argb(mix(mix(0xFFD25A, 0xFFF3BF, d / 3.0), 0xFFFFFF, shine), in * (1 - out)), MAIN);
+        }
+        double seen = Math.min(1, Math.min((at - 4.8) * 3, (7.2 - at) * 3));
+        for (int s = 0; s < count(8, k) && seen > 0; s++) {
+            double u = t * 1.1 + noise(s, 1);
+            long turn = (long) Math.floor(u);
+            double a = noise(turn, s) * Math.PI * 2;
+            behind(sink, s % 2 == 0 ? "\u2726" : "\u2022", x0 + w / 2 - 3 + Math.cos(a) * (15 + 6 * noise(turn, s + 9)), Math.sin(a) * 10, hue(noise(turn, s + 20)), Math.sin(Math.PI * frac(u)) * seen);
+        }
+    }
 
     private static void glitch(Line line, Sink sink, Palette pal, Tone tone, double t, double k) {
         double phase = frac(t * 0.45);

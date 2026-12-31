@@ -20,6 +20,8 @@ public final class MeshBuilder {
     private final Mat4[] matrices;
     private final CosmeticMesh mesh;
     private String without;
+    private String part;
+    private boolean onlyPart;
 
     public MeshBuilder(GeoModel model) {
         this.model = model;
@@ -37,6 +39,30 @@ public final class MeshBuilder {
     /** Leaves out the cubes of all bones whose name ends like this ({@code null}: draws everything). */
     public void without(String suffix) {
         without = suffix;
+    }
+
+    /** Draws only the bones whose name ends like this, or ({@code only} false) all the others. */
+    public void part(String suffix, boolean only) {
+        part = suffix;
+        onlyPart = only;
+    }
+
+    /** The bones whose name begins like this, in the order of the model. */
+    public int[] bones(String prefix) {
+        return java.util.stream.IntStream.range(0, model.bones.length).filter(i -> model.bones[i].name.startsWith(prefix)).toArray();
+    }
+
+    /** Where a bone's pivot was in the last {@link #build}, {@code up} pixels further along the bone (places as in {@link SparkMesh}). */
+    public void point(int bone, float up, float[] into) {
+        GeoModel.Bone b = model.bones[bone];
+        Mat4 m = matrices[bone];
+        into[0] = -m.px(b.pivotX, b.pivotY + up, b.pivotZ);
+        into[1] = m.py(b.pivotX, b.pivotY + up, b.pivotZ);
+        into[2] = m.pz(b.pivotX, b.pivotY + up, b.pivotZ);
+    }
+
+    private boolean draws(String bone) {
+        return (without == null || !bone.endsWith(without)) && (part == null || bone.endsWith(part) == onlyPart);
     }
 
     /**
@@ -78,7 +104,7 @@ public final class MeshBuilder {
                     .rotateZYX(b.rotZ + rz, b.rotY + ry, b.rotX + rx)
                     .scale(sx, sy, sz)
                     .translate(-b.pivotX, -b.pivotY, -b.pivotZ);
-            if (b.quadCount > 0 && (sx != 0 || sy != 0 || sz != 0) && (without == null || !b.name.endsWith(without))) {
+            if (b.quadCount > 0 && (sx != 0 || sy != 0 || sz != 0) && draws(b.name)) {
                 emit(b, m);
             }
         }

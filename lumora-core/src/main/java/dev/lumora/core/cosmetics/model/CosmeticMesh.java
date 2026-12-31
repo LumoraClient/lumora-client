@@ -193,8 +193,8 @@ public final class CosmeticMesh {
         }
     }
 
-    /** Takes back an emote's move of the whole player (translation, then turns around Z, Y and X at the feet). */
-    public void undoRoot(float tx, float ty, float tz, float rx, float ry, float rz) {
+    /** Takes back an emote's move of the whole player (translation, then turns around Z, Y and X at the feet, then size). */
+    public void undoRoot(float tx, float ty, float tz, float rx, float ry, float rz, float sizeX, float sizeY, float sizeZ) {
         float cx = (float) Math.cos(rx);
         float sx = (float) Math.sin(rx);
         float cy = (float) Math.cos(ry);
@@ -207,6 +207,9 @@ public final class CosmeticMesh {
                 int o = v * STRIDE;
                 turnBack(d, o, FEET, tx, ty, tz, cx, sx, cy, sy, cz, sz);
                 turnBack(d, o + 5, 0, 0, 0, 0, cx, sx, cy, sy, cz, sz);
+                d[o] /= sizeX;
+                d[o + 1] = FEET + (d[o + 1] - FEET) / sizeY;
+                d[o + 2] /= sizeZ;
             }
         }
     }

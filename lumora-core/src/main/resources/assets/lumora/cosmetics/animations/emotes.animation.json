@@ -1935,9 +1935,9 @@
 					"rotation": {
 						"0": {"vector": [-150, 0, -8], "easing": "easeInOutSine"},
 						"0.25": {"vector": [-185, 0, 4], "easing": "easeInOutSine"},
-						"0.45": {"vector": [-118, -12, 0], "easing": "easeInQuad"},
-						"0.6": {"vector": [-124, -12, 0], "easing": "easeInOutSine"},
-						"0.9": {"vector": [-122, -12, 0], "easing": "easeInOutSine"},
+						"0.45": {"vector": [-118, -26, 0], "easing": "easeInQuad"},
+						"0.6": {"vector": [-124, -26, 0], "easing": "easeInOutSine"},
+						"0.9": {"vector": [-122, -26, 0], "easing": "easeInOutSine"},
 						"1.4": {"vector": [0, 0, 0], "easing": "easeInOutSine"}
 					}
 				},
@@ -1971,9 +1971,9 @@
 					"rotation": {
 						"0": {"vector": [0, 0, 0], "easing": "easeInOutSine"},
 						"0.25": {"vector": [-185, 0, 4], "easing": "easeInOutSine"},
-						"0.45": {"vector": [-118, -12, 0], "easing": "easeInQuad"},
-						"0.6": {"vector": [-124, -12, 0], "easing": "easeInOutSine"},
-						"0.9": {"vector": [-122, -12, 0], "easing": "easeInOutSine"},
+						"0.45": {"vector": [-118, -26, 0], "easing": "easeInQuad"},
+						"0.6": {"vector": [-124, -26, 0], "easing": "easeInOutSine"},
+						"0.9": {"vector": [-122, -26, 0], "easing": "easeInOutSine"},
 						"1.4": {"vector": [0, 0, 0], "easing": "easeInOutSine"}
 					}
 				},
@@ -2094,6 +2094,699 @@
 						"0.25": {"vector": [8, 0, 0], "easing": "easeInOutSine"},
 						"0.5": {"vector": [-10, 0, 0], "easing": "easeInOutSine"},
 						"0.75": {"vector": [8, 0, 0], "easing": "easeInOutSine"}
+					}
+				}
+			}
+		},
+		"animation.lumora.creeper": {
+			"loop": false,
+			"animation_length": 4.2,
+			"sound_effects": {"0.1": {"effect": "minecraft:entity.creeper.primed"}, "2.15": {"effect": "minecraft:entity.generic.explode"}, "3.4": {"effect": "pop"}},
+			"particle_effects": {"2.12": {"effect": "minecraft:explosion"}, "2.16": {"effect": "minecraft:poof"}, "2.2": {"effect": "minecraft:poof"}, "2.24": {"effect": "minecraft:smoke"}, "3.4": {"effect": "minecraft:poof"}},
+			"bones": {
+				"right_arm": {
+					"rotation": {
+						"0": {"vector": [0, 0, 0], "easing": "easeInOutSine"},
+						"0.25": {"vector": [0, 0, -2], "easing": "easeInOutSine"},
+						"1.9": {"vector": [0, 0, -2], "easing": "easeInOutSine"},
+						"2.15": {"vector": [-20, 0, 38], "easing": "easeInQuad"},
+						"3.4": {"vector": [-150, 0, -20], "easing": "easeInOutSine"},
+						"3.7": {"vector": [-150, 0, -20], "easing": "easeInOutSine"},
+						"4.2": {"vector": [0, 0, 0], "easing": "easeInOutSine"}
+					}
+				},
+				"left_arm": {
+					"rotation": {
+						"0": {"vector": [0, 0, 0], "easing": "easeInOutSine"},
+						"0.25": {"vector": [0, 0, 2], "easing": "easeInOutSine"},
+						"1.9": {"vector": [0, 0, 2], "easing": "easeInOutSine"},
+						"2.15": {"vector": [-20, 0, -38], "easing": "easeInQuad"},
+						"3.4": {"vector": [-150, 0, 20], "easing": "easeInOutSine"},
+						"3.7": {"vector": [-150, 0, 20], "easing": "easeInOutSine"},
+						"4.2": {"vector": [0, 0, 0], "easing": "easeInOutSine"}
+					}
+				},
+				"right_leg": {
+					"rotation": {
+						"0": {"vector": [0, 0, 0], "easing": "easeInOutSine"},
+						"4.2": {"vector": [0, 0, 0], "easing": "easeInOutSine"}
+					}
+				},
+				"left_leg": {
+					"rotation": {
+						"0": {"vector": [0, 0, 0], "easing": "easeInOutSine"},
+						"4.2": {"vector": [0, 0, 0], "easing": "easeInOutSine"}
+					}
+				},
+				"head": {
+					"rotation": {
+						"0": {"vector": [0, 0, 0], "easing": "easeInOutSine"},
+						"0.3": {"vector": [0, 0, 0], "easing": "easeInOutSine"},
+						"2.1": {"vector": [-14, 0, 0], "easing": "easeInQuad"},
+						"3.4": {"vector": [-14, 0, 0], "easing": "easeInOutSine"},
+						"3.7": {"vector": [-10, 22, 0], "easing": "easeInOutSine"},
+						"3.95": {"vector": [-6, -18, 0], "easing": "easeInOutSine"},
+						"4.2": {"vector": [0, 0, 0], "easing": "easeInOutSine"}
+					}
+				},
+				"root": {
+					"scale": ["query.anim_time < 2.15 ? 1 + 0.36 * math.pow(math.clamp((query.anim_time - 0.15) / 2, 0, 1), 3) + 0.014 * math.clamp((query.anim_time - 0.15) / 2, 0, 1) * math.sin(query.anim_time * 2600) : query.anim_time < 3.4 ? 0 : (1 + 2.7 * math.pow(math.clamp((query.anim_time - 3.4) / 0.4, 0, 1) - 1, 3) + 1.7 * math.pow(math.clamp((query.anim_time - 3.4) / 0.4, 0, 1) - 1, 2))", "query.anim_time < 2.15 ? 1 + 0.14 * math.pow(math.clamp((query.anim_time - 0.15) / 2, 0, 1), 3) + 0.006 * math.clamp((query.anim_time - 0.15) / 2, 0, 1) * math.sin(query.anim_time * 2600) : query.anim_time < 3.4 ? 0 : (1 + 2.7 * math.pow(math.clamp((query.anim_time - 3.4) / 0.4, 0, 1) - 1, 3) + 1.7 * math.pow(math.clamp((query.anim_time - 3.4) / 0.4, 0, 1) - 1, 2))", "query.anim_time < 2.15 ? 1 + 0.36 * math.pow(math.clamp((query.anim_time - 0.15) / 2, 0, 1), 3) + 0.014 * math.clamp((query.anim_time - 0.15) / 2, 0, 1) * math.sin(query.anim_time * 2600) : query.anim_time < 3.4 ? 0 : (1 + 2.7 * math.pow(math.clamp((query.anim_time - 3.4) / 0.4, 0, 1) - 1, 3) + 1.7 * math.pow(math.clamp((query.anim_time - 3.4) / 0.4, 0, 1) - 1, 2))"]
+				},
+				"flash": {
+					"position": ["query.anim_time < 2.15 && math.mod(math.clamp((query.anim_time - 0.15) / 2, 0, 1) * 5.7, 1) >= 0.5 ? 0.6 + 0.4 * math.clamp((query.anim_time - 0.15) / 2, 0, 1) : 0", 0, 0]
+				}
+			}
+		},
+		"animation.lumora.hug_wait": {
+			"loop": true,
+			"animation_length": 1.8,
+			"bones": {
+				"right_arm": {
+					"rotation": {
+						"0": {"vector": [-78, 48, 0], "easing": "easeInOutSine"},
+						"0.9": {"vector": [-84, 38, 0], "easing": "easeInOutSine"},
+						"1.8": {"vector": [-78, 48, 0], "easing": "easeInOutSine"}
+					}
+				},
+				"left_arm": {
+					"rotation": {
+						"0": {"vector": [-78, -48, 0], "easing": "easeInOutSine"},
+						"0.9": {"vector": [-84, -38, 0], "easing": "easeInOutSine"},
+						"1.8": {"vector": [-78, -48, 0], "easing": "easeInOutSine"}
+					}
+				},
+				"head": {
+					"rotation": {
+						"0": {"vector": [-4, 0, 0], "easing": "easeInOutSine"},
+						"0.9": {"vector": [-4, 0, 6], "easing": "easeInOutSine"},
+						"1.8": {"vector": [-4, 0, 0], "easing": "easeInOutSine"}
+					}
+				}
+			}
+		},
+		"animation.lumora.hug": {
+			"loop": false,
+			"animation_length": 4,
+			"sound_effects": {
+				"0.5": {"effect": "minecraft:block.wool.place"}
+			},
+			"particle_effects": {
+				"0.8": {"effect": "minecraft:heart"},
+				"2.2": {"effect": "minecraft:heart"}
+			},
+			"bones": {
+				"right_arm": {
+					"rotation": {
+						"0": {"vector": [-78, 48, 0], "easing": "easeInOutSine"},
+						"2": {"vector": [-114, -20, 0], "easing": "easeInOutSine"},
+						"4": {"vector": [0, 0, 0], "easing": "easeInOutSine"},
+						"0.25": {"vector": [-78, 48, 0], "easing": "easeInOutSine"},
+						"0.6": {"vector": [-106, -20, 0], "easing": "easeInOutSine"},
+						"1.25": {"vector": [-106, -20, 0], "easing": "easeInOutSine"},
+						"1.5": {"vector": [-114, -20, 0], "easing": "easeInOutSine"},
+						"1.75": {"vector": [-106, -20, 0], "easing": "easeInOutSine"},
+						"2.25": {"vector": [-106, -20, 0], "easing": "easeInOutSine"},
+						"3.3": {"vector": [-106, -20, 0], "easing": "easeInOutSine"},
+						"3.6": {"vector": [-60, 30, 0], "easing": "easeInOutSine"}
+					}
+				},
+				"left_arm": {
+					"rotation": {
+						"0": {"vector": [-78, -48, 0], "easing": "easeInOutSine"},
+						"4": {"vector": [0, 0, 0], "easing": "easeInOutSine"},
+						"0.25": {"vector": [-78, -48, 0], "easing": "easeInOutSine"},
+						"0.6": {"vector": [-66, 22, 0], "easing": "easeInOutSine"},
+						"3.3": {"vector": [-66, 22, 0], "easing": "easeInOutSine"},
+						"3.6": {"vector": [-50, -30, 0], "easing": "easeInOutSine"}
+					}
+				},
+				"body": {
+					"rotation": {
+						"0": {"vector": [0, 0, 0], "easing": "easeInOutSine"},
+						"4": {"vector": [0, 0, 0], "easing": "easeInOutSine"},
+						"0.6": {"vector": [6, 0, 0], "easing": "easeInOutSine"},
+						"1.1": {"vector": [6, 0, 3], "easing": "easeInOutSine"},
+						"1.9": {"vector": [6, 0, -3], "easing": "easeInOutSine"},
+						"2.7": {"vector": [6, 0, 3], "easing": "easeInOutSine"},
+						"3.3": {"vector": [6, 0, 0], "easing": "easeInOutSine"},
+						"3.6": {"vector": [-3, 0, 0], "easing": "easeInOutSine"}
+					}
+				},
+				"head": {
+					"rotation": {
+						"0": {"vector": [-4, 0, 0], "easing": "easeInOutSine"},
+						"4": {"vector": [0, 0, 0], "easing": "easeInOutSine"},
+						"0.6": {"vector": [4, 18, -16], "easing": "easeInOutSine"},
+						"3.3": {"vector": [4, 18, -16], "easing": "easeInOutSine"},
+						"3.7": {"vector": [-6, 0, 0], "easing": "easeInOutSine"}
+					},
+					"position": {
+						"0": {"vector": [0, 0, 0], "easing": "easeInOutSine"},
+						"0.6": {"vector": [2.6, 0, 0], "easing": "easeInOutSine"},
+						"3.3": {"vector": [2.6, 0, 0], "easing": "easeInOutSine"},
+						"3.7": {"vector": [0, 0, 0], "easing": "easeInOutSine"}
+					}
+				},
+				"root": {
+					"position": {
+						"0": {"vector": [0, 0, 0], "easing": "easeInOutSine"},
+						"0.6": {"vector": [1.4, 0, 0], "easing": "easeInOutSine"},
+						"3.3": {"vector": [1.4, 0, 0], "easing": "easeInOutSine"},
+						"3.8": {"vector": [0, 0, 0], "easing": "easeInOutSine"}
+					}
+				}
+			}
+		},
+		"animation.lumora.hug_join": {
+			"loop": false,
+			"animation_length": 4,
+			"sound_effects": {
+				"0.5": {"effect": "minecraft:block.wool.place"}
+			},
+			"bones": {
+				"right_arm": {
+					"rotation": {
+						"0": {"vector": [0, 0, 0], "easing": "easeInOutSine"},
+						"2": {"vector": [-114, -20, 0], "easing": "easeInOutSine"},
+						"4": {"vector": [0, 0, 0], "easing": "easeInOutSine"},
+						"0.25": {"vector": [-78, 48, 0], "easing": "easeInOutSine"},
+						"0.6": {"vector": [-106, -20, 0], "easing": "easeInOutSine"},
+						"1.25": {"vector": [-106, -20, 0], "easing": "easeInOutSine"},
+						"1.5": {"vector": [-114, -20, 0], "easing": "easeInOutSine"},
+						"1.75": {"vector": [-106, -20, 0], "easing": "easeInOutSine"},
+						"2.25": {"vector": [-106, -20, 0], "easing": "easeInOutSine"},
+						"3.3": {"vector": [-106, -20, 0], "easing": "easeInOutSine"},
+						"3.6": {"vector": [-60, 30, 0], "easing": "easeInOutSine"}
+					}
+				},
+				"left_arm": {
+					"rotation": {
+						"0": {"vector": [0, 0, 0], "easing": "easeInOutSine"},
+						"4": {"vector": [0, 0, 0], "easing": "easeInOutSine"},
+						"0.25": {"vector": [-78, -48, 0], "easing": "easeInOutSine"},
+						"0.6": {"vector": [-66, 22, 0], "easing": "easeInOutSine"},
+						"3.3": {"vector": [-66, 22, 0], "easing": "easeInOutSine"},
+						"3.6": {"vector": [-50, -30, 0], "easing": "easeInOutSine"}
+					}
+				},
+				"body": {
+					"rotation": {
+						"0": {"vector": [0, 0, 0], "easing": "easeInOutSine"},
+						"4": {"vector": [0, 0, 0], "easing": "easeInOutSine"},
+						"0.6": {"vector": [6, 0, 0], "easing": "easeInOutSine"},
+						"1.1": {"vector": [6, 0, -3], "easing": "easeInOutSine"},
+						"1.9": {"vector": [6, 0, 3], "easing": "easeInOutSine"},
+						"2.7": {"vector": [6, 0, -3], "easing": "easeInOutSine"},
+						"3.3": {"vector": [6, 0, 0], "easing": "easeInOutSine"},
+						"3.6": {"vector": [-3, 0, 0], "easing": "easeInOutSine"}
+					}
+				},
+				"head": {
+					"rotation": {
+						"0": {"vector": [-4, 0, 0], "easing": "easeInOutSine"},
+						"4": {"vector": [0, 0, 0], "easing": "easeInOutSine"},
+						"0.6": {"vector": [4, 18, -16], "easing": "easeInOutSine"},
+						"3.3": {"vector": [4, 18, -16], "easing": "easeInOutSine"},
+						"3.7": {"vector": [-6, 0, 0], "easing": "easeInOutSine"}
+					},
+					"position": {
+						"0": {"vector": [0, 0, 0], "easing": "easeInOutSine"},
+						"0.6": {"vector": [2.6, 0, 0], "easing": "easeInOutSine"},
+						"3.3": {"vector": [2.6, 0, 0], "easing": "easeInOutSine"},
+						"3.7": {"vector": [0, 0, 0], "easing": "easeInOutSine"}
+					}
+				},
+				"root": {
+					"position": {
+						"0": {"vector": [0, 0, 0], "easing": "easeInOutSine"},
+						"0.6": {"vector": [1.4, 0, 0], "easing": "easeInOutSine"},
+						"3.3": {"vector": [1.4, 0, 0], "easing": "easeInOutSine"},
+						"3.8": {"vector": [0, 0, 0], "easing": "easeInOutSine"}
+					}
+				}
+			}
+		},
+		"animation.lumora.fist_bump_wait": {
+			"loop": true,
+			"animation_length": 1.4,
+			"bones": {
+				"right_arm": {
+					"rotation": {
+						"0": {"vector": [-82, -20, 0], "easing": "easeInOutSine"},
+						"0.7": {"vector": [-88, -20, 0], "easing": "easeInOutSine"},
+						"1.4": {"vector": [-82, -20, 0], "easing": "easeInOutSine"}
+					}
+				},
+				"head": {
+					"rotation": {
+						"0": {"vector": [0, 0, 0], "easing": "easeInOutSine"},
+						"0.7": {"vector": [-3, 0, 4], "easing": "easeInOutSine"},
+						"1.4": {"vector": [0, 0, 0], "easing": "easeInOutSine"}
+					}
+				}
+			}
+		},
+		"animation.lumora.fist_bump": {
+			"loop": false,
+			"animation_length": 1.9,
+			"sound_effects": {
+				"0.5": {"effect": "minecraft:entity.player.attack.strong"}
+			},
+			"particle_effects": {
+				"0.5": {"effect": "minecraft:crit"}
+			},
+			"bones": {
+				"right_arm": {
+					"rotation": {
+						"0": {"vector": [-82, -20, 0], "easing": "easeInOutSine"},
+						"0.3": {"vector": [-58, -4, 0], "easing": "easeInOutSine"},
+						"0.5": {"vector": [-88, -30, 0], "easing": "easeInQuad"},
+						"0.62": {"vector": [-88, -30, 0], "easing": "easeInOutSine"},
+						"0.8": {"vector": [-98, 4, 0], "easing": "easeOutQuad"},
+						"1.05": {"vector": [-128, 14, 0], "easing": "easeInOutSine"},
+						"1.2": {"vector": [-120, 8, 0], "easing": "easeInOutSine"},
+						"1.35": {"vector": [-130, 16, 0], "easing": "easeInOutSine"},
+						"1.9": {"vector": [0, 0, 0], "easing": "easeInOutSine"}
+					}
+				},
+				"body": {
+					"rotation": {
+						"0": {"vector": [0, 0, 0], "easing": "easeInOutSine"},
+						"1": {"vector": [-3, 4, 0], "easing": "easeInOutSine"},
+						"0.3": {"vector": [0, 14, 0], "easing": "easeInOutSine"},
+						"0.5": {"vector": [2, -10, 0], "easing": "easeInQuad"},
+						"0.62": {"vector": [2, -10, 0], "easing": "easeInOutSine"},
+						"1.9": {"vector": [0, 0, 0], "easing": "easeInOutSine"}
+					}
+				},
+				"head": {
+					"rotation": {
+						"0": {"vector": [0, 0, 0], "easing": "easeInOutSine"},
+						"0.5": {"vector": [4, 8, 0], "easing": "easeInOutSine"},
+						"0.8": {"vector": [-6, 0, 0], "easing": "easeInOutSine"},
+						"1.05": {"vector": [-8, 0, 8], "easing": "easeInOutSine"},
+						"1.35": {"vector": [-8, 0, -4], "easing": "easeInOutSine"},
+						"1.9": {"vector": [0, 0, 0], "easing": "easeInOutSine"}
+					}
+				}
+			}
+		},
+		"animation.lumora.fist_bump_join": {
+			"loop": false,
+			"animation_length": 1.9,
+			"sound_effects": {
+				"0.5": {"effect": "minecraft:entity.player.attack.strong"}
+			},
+			"bones": {
+				"right_arm": {
+					"rotation": {
+						"0": {"vector": [0, 0, 0], "easing": "easeInOutSine"},
+						"0.3": {"vector": [-58, -4, 0], "easing": "easeInOutSine"},
+						"0.5": {"vector": [-88, -30, 0], "easing": "easeInQuad"},
+						"0.62": {"vector": [-88, -30, 0], "easing": "easeInOutSine"},
+						"0.8": {"vector": [-98, 4, 0], "easing": "easeOutQuad"},
+						"1.05": {"vector": [-128, 14, 0], "easing": "easeInOutSine"},
+						"1.2": {"vector": [-120, 8, 0], "easing": "easeInOutSine"},
+						"1.35": {"vector": [-130, 16, 0], "easing": "easeInOutSine"},
+						"1.9": {"vector": [0, 0, 0], "easing": "easeInOutSine"}
+					}
+				},
+				"body": {
+					"rotation": {
+						"0": {"vector": [0, 0, 0], "easing": "easeInOutSine"},
+						"1": {"vector": [-3, 4, 0], "easing": "easeInOutSine"},
+						"0.3": {"vector": [0, 14, 0], "easing": "easeInOutSine"},
+						"0.5": {"vector": [2, -10, 0], "easing": "easeInQuad"},
+						"0.62": {"vector": [2, -10, 0], "easing": "easeInOutSine"},
+						"1.9": {"vector": [0, 0, 0], "easing": "easeInOutSine"}
+					}
+				},
+				"head": {
+					"rotation": {
+						"0": {"vector": [0, 0, 0], "easing": "easeInOutSine"},
+						"0.5": {"vector": [4, 8, 0], "easing": "easeInOutSine"},
+						"0.8": {"vector": [-6, 0, 0], "easing": "easeInOutSine"},
+						"1.05": {"vector": [-8, 0, 8], "easing": "easeInOutSine"},
+						"1.35": {"vector": [-8, 0, -4], "easing": "easeInOutSine"},
+						"1.9": {"vector": [0, 0, 0], "easing": "easeInOutSine"}
+					}
+				}
+			}
+		},
+		"animation.lumora.rock_paper_scissors_wait": {
+			"loop": true,
+			"animation_length": 1.6,
+			"bones": {
+				"right_arm": {
+					"rotation": {
+						"0": {"vector": [-62, -22, 0], "easing": "easeInOutSine"},
+						"0.4": {"vector": [-84, -22, 0], "easing": "easeInOutSine"},
+						"0.8": {"vector": [-62, -22, 0], "easing": "easeInQuad"},
+						"1.6": {"vector": [-62, -22, 0], "easing": "easeInOutSine"}
+					}
+				},
+				"left_arm": {
+					"rotation": {
+						"0": {"vector": [-52, 34, 0], "easing": "easeInOutSine"},
+						"1.6": {"vector": [-52, 34, 0], "easing": "easeInOutSine"}
+					}
+				},
+				"head": {
+					"rotation": {
+						"0": {"vector": [4, 0, 0], "easing": "easeInOutSine"},
+						"0.8": {"vector": [0, 0, 6], "easing": "easeInOutSine"},
+						"1.6": {"vector": [4, 0, 0], "easing": "easeInOutSine"}
+					}
+				}
+			}
+		},
+		"animation.lumora.rock_paper_scissors": {
+			"loop": false,
+			"animation_length": 3.9,
+			"sound_effects": {
+				"0.45": {"effect": "minecraft:block.wood.hit"},
+				"0.9": {"effect": "minecraft:block.wood.hit"},
+				"1.4": {"effect": "pop"}
+			},
+			"bones": {
+				"right_arm": {
+					"rotation": {
+						"0": {"vector": [-62, -22, 0], "easing": "easeInOutSine"},
+						"0.25": {"vector": [-100, -22, 0], "easing": "easeInOutSine"},
+						"0.45": {"vector": [-58, -22, 0], "easing": "easeInQuad"},
+						"0.7": {"vector": [-100, -22, 0], "easing": "easeInOutSine"},
+						"0.9": {"vector": [-58, -22, 0], "easing": "easeInQuad"},
+						"1.15": {"vector": [-108, -18, 0], "easing": "easeInOutSine"},
+						"1.4": {"vector": [-78, -8, 0], "easing": "easeInQuad"},
+						"2.3": {"vector": [-80, -8, 0], "easing": "easeInOutSine"},
+						"2.7": {"vector": [-52, 38, 0], "easing": "easeInOutSine"},
+						"3.3": {"vector": [-52, 38, 0], "easing": "easeInOutSine"},
+						"3.9": {"vector": [0, 0, 0], "easing": "easeInOutSine"}
+					}
+				},
+				"left_arm": {
+					"rotation": {
+						"0": {"vector": [-52, 34, 0], "easing": "easeInOutSine"},
+						"1.15": {"vector": [-52, 34, 0], "easing": "easeInOutSine"},
+						"1.4": {"vector": [-20, 8, 0], "easing": "easeInOutSine"},
+						"2.3": {"vector": [-20, 8, 0], "easing": "easeInOutSine"},
+						"2.7": {"vector": [-52, -38, 0], "easing": "easeInOutSine"},
+						"3.3": {"vector": [-52, -38, 0], "easing": "easeInOutSine"},
+						"3.9": {"vector": [0, 0, 0], "easing": "easeInOutSine"}
+					}
+				},
+				"head": {
+					"rotation": {
+						"0": {"vector": [4, 0, 0], "easing": "easeInOutSine"},
+						"1.2": {"vector": [4, 0, 0], "easing": "easeInOutSine"},
+						"1.45": {"vector": [10, 0, 0], "easing": "easeInOutSine"},
+						"2.3": {"vector": [8, 0, 0], "easing": "easeInOutSine"},
+						"2.7": {"vector": [-6, 0, 16], "easing": "easeInOutSine"},
+						"3.3": {"vector": [-6, 0, 16], "easing": "easeInOutSine"},
+						"3.9": {"vector": [0, 0, 0], "easing": "easeInOutSine"}
+					}
+				},
+				"body": {
+					"rotation": {
+						"0": {"vector": [0, 0, 0], "easing": "easeInOutSine"},
+						"0.25": {"vector": [-3, 0, 0], "easing": "easeInOutSine"},
+						"0.45": {"vector": [4, 0, 0], "easing": "easeInQuad"},
+						"0.7": {"vector": [-3, 0, 0], "easing": "easeInOutSine"},
+						"0.9": {"vector": [4, 0, 0], "easing": "easeInQuad"},
+						"1.15": {"vector": [-5, 0, 0], "easing": "easeInOutSine"},
+						"1.4": {"vector": [6, 0, 0], "easing": "easeInQuad"},
+						"2.3": {"vector": [4, 0, 0], "easing": "easeInOutSine"},
+						"2.7": {"vector": [-2, 0, 0], "easing": "easeInOutSine"},
+						"3.9": {"vector": [0, 0, 0], "easing": "easeInOutSine"}
+					}
+				},
+				"choice": {
+					"position": {
+						"0": {"vector": [0, 0, 0], "easing": "linear"},
+						"1.33": {"vector": [0, 0, 0], "easing": "linear"},
+						"1.55": {"vector": [1, 0, 0], "easing": "easeOutBack"},
+						"2.6": {"vector": [1, 0, 0], "easing": "linear"},
+						"2.8000000000000003": {"vector": [0, 0, 0], "easing": "easeInQuad"}
+					}
+				}
+			}
+		},
+		"animation.lumora.rock_paper_scissors_win": {
+			"loop": false,
+			"animation_length": 4.4,
+			"sound_effects": {
+				"0.45": {"effect": "minecraft:block.wood.hit"},
+				"0.9": {"effect": "minecraft:block.wood.hit"},
+				"1.4": {"effect": "pop"},
+				"2.5": {"effect": "minecraft:entity.player.levelup"}
+			},
+			"particle_effects": {
+				"3": {"effect": "minecraft:happy_villager"},
+				"2.5": {"effect": "minecraft:happy_villager"}
+			},
+			"bones": {
+				"right_arm": {
+					"rotation": {
+						"0": {"vector": [-62, -22, 0], "easing": "easeInOutSine"},
+						"3": {"vector": [-98, -8, 0], "easing": "easeInOutSine"},
+						"0.25": {"vector": [-100, -22, 0], "easing": "easeInOutSine"},
+						"0.45": {"vector": [-58, -22, 0], "easing": "easeInQuad"},
+						"0.7": {"vector": [-100, -22, 0], "easing": "easeInOutSine"},
+						"0.9": {"vector": [-58, -22, 0], "easing": "easeInQuad"},
+						"1.15": {"vector": [-108, -18, 0], "easing": "easeInOutSine"},
+						"1.4": {"vector": [-78, -8, 0], "easing": "easeInQuad"},
+						"2.3": {"vector": [-80, -8, 0], "easing": "easeInOutSine"},
+						"2.5": {"vector": [-96, -8, 0], "easing": "easeInOutSine"},
+						"2.75": {"vector": [-76, -8, 0], "easing": "easeInOutSine"},
+						"3.25": {"vector": [-76, -8, 0], "easing": "easeInOutSine"},
+						"3.6": {"vector": [-90, -8, 0], "easing": "easeInOutSine"},
+						"4.4": {"vector": [0, 0, 0], "easing": "easeInOutSine"}
+					}
+				},
+				"left_arm": {
+					"rotation": {
+						"0": {"vector": [-52, 34, 0], "easing": "easeInOutSine"},
+						"3": {"vector": [-178, 0, -14], "easing": "easeInOutSine"},
+						"1.15": {"vector": [-52, 34, 0], "easing": "easeInOutSine"},
+						"1.4": {"vector": [-20, 8, 0], "easing": "easeInOutSine"},
+						"2.3": {"vector": [-20, 8, 0], "easing": "easeInOutSine"},
+						"2.5": {"vector": [-178, 0, -14], "easing": "easeOutBack"},
+						"2.75": {"vector": [-150, 0, -10], "easing": "easeInOutSine"},
+						"3.25": {"vector": [-150, 0, -10], "easing": "easeInOutSine"},
+						"3.6": {"vector": [-176, 0, -14], "easing": "easeInOutSine"},
+						"4.4": {"vector": [0, 0, 0], "easing": "easeInOutSine"}
+					}
+				},
+				"head": {
+					"rotation": {
+						"0": {"vector": [4, 0, 0], "easing": "easeInOutSine"},
+						"1.2": {"vector": [4, 0, 0], "easing": "easeInOutSine"},
+						"1.45": {"vector": [10, 0, 0], "easing": "easeInOutSine"},
+						"2.3": {"vector": [8, 0, 0], "easing": "easeInOutSine"},
+						"2.5": {"vector": [-16, 0, 0], "easing": "easeInOutSine"},
+						"3.6": {"vector": [-14, 0, 0], "easing": "easeInOutSine"},
+						"4.4": {"vector": [0, 0, 0], "easing": "easeInOutSine"}
+					}
+				},
+				"body": {
+					"rotation": {
+						"0": {"vector": [0, 0, 0], "easing": "easeInOutSine"},
+						"0.25": {"vector": [-3, 0, 0], "easing": "easeInOutSine"},
+						"0.45": {"vector": [4, 0, 0], "easing": "easeInQuad"},
+						"0.7": {"vector": [-3, 0, 0], "easing": "easeInOutSine"},
+						"0.9": {"vector": [4, 0, 0], "easing": "easeInQuad"},
+						"1.15": {"vector": [-5, 0, 0], "easing": "easeInOutSine"},
+						"1.4": {"vector": [6, 0, 0], "easing": "easeInQuad"},
+						"2.3": {"vector": [4, 0, 0], "easing": "easeInOutSine"},
+						"2.5": {"vector": [-5, 0, 0], "easing": "easeInOutSine"},
+						"3.6": {"vector": [-4, 0, 0], "easing": "easeInOutSine"},
+						"4.4": {"vector": [0, 0, 0], "easing": "easeInOutSine"}
+					}
+				},
+				"choice": {
+					"position": {
+						"0": {"vector": [0, 0, 0], "easing": "linear"},
+						"4": {"vector": [0, 0, 0], "easing": "easeInQuad"},
+						"1.33": {"vector": [0, 0, 0], "easing": "linear"},
+						"1.55": {"vector": [1, 0, 0], "easing": "easeOutBack"},
+						"3.8": {"vector": [1, 0, 0], "easing": "linear"}
+					}
+				},
+				"root": {
+					"position": {
+						"0": {"vector": [0, 0, 0], "easing": "easeInOutSine"},
+						"3": {"vector": [0, 4, 0], "easing": "easeOutQuad"},
+						"2.35": {"vector": [0, 0, 0], "easing": "easeInOutSine"},
+						"2.55": {"vector": [0, 4, 0], "easing": "easeOutQuad"},
+						"2.75": {"vector": [0, 0, 0], "easing": "easeInQuad"},
+						"3.25": {"vector": [0, 0, 0], "easing": "easeInQuad"},
+						"4.4": {"vector": [0, 0, 0], "easing": "easeInOutSine"}
+					}
+				}
+			}
+		},
+		"animation.lumora.rock_paper_scissors_lose": {
+			"loop": false,
+			"animation_length": 4.4,
+			"sound_effects": {
+				"0.45": {"effect": "minecraft:block.wood.hit"},
+				"0.9": {"effect": "minecraft:block.wood.hit"},
+				"1.4": {"effect": "pop"},
+				"2.6": {"effect": "minecraft:block.note_block.bass"}
+			},
+			"particle_effects": {
+				"2.7": {"effect": "minecraft:smoke"}
+			},
+			"bones": {
+				"right_arm": {
+					"rotation": {
+						"0": {"vector": [-62, -22, 0], "easing": "easeInOutSine"},
+						"0.25": {"vector": [-100, -22, 0], "easing": "easeInOutSine"},
+						"0.45": {"vector": [-58, -22, 0], "easing": "easeInQuad"},
+						"0.7": {"vector": [-100, -22, 0], "easing": "easeInOutSine"},
+						"0.9": {"vector": [-58, -22, 0], "easing": "easeInQuad"},
+						"1.15": {"vector": [-108, -18, 0], "easing": "easeInOutSine"},
+						"1.4": {"vector": [-78, -8, 0], "easing": "easeInQuad"},
+						"2.3": {"vector": [-80, -8, 0], "easing": "easeInOutSine"},
+						"2.8": {"vector": [-14, 0, 4], "easing": "easeInOutSine"},
+						"3.8": {"vector": [-10, 0, 4], "easing": "easeInOutSine"},
+						"4.4": {"vector": [0, 0, 0], "easing": "easeInOutSine"}
+					}
+				},
+				"left_arm": {
+					"rotation": {
+						"0": {"vector": [-52, 34, 0], "easing": "easeInOutSine"},
+						"1.15": {"vector": [-52, 34, 0], "easing": "easeInOutSine"},
+						"1.4": {"vector": [-20, 8, 0], "easing": "easeInOutSine"},
+						"2.3": {"vector": [-20, 8, 0], "easing": "easeInOutSine"},
+						"2.8": {"vector": [-14, 0, -4], "easing": "easeInOutSine"},
+						"3.8": {"vector": [-10, 0, -4], "easing": "easeInOutSine"},
+						"4.4": {"vector": [0, 0, 0], "easing": "easeInOutSine"}
+					}
+				},
+				"head": {
+					"rotation": {
+						"0": {"vector": [4, 0, 0], "easing": "easeInOutSine"},
+						"3": {"vector": [32, 16, 0], "easing": "easeInOutSine"},
+						"1.2": {"vector": [4, 0, 0], "easing": "easeInOutSine"},
+						"1.45": {"vector": [10, 0, 0], "easing": "easeInOutSine"},
+						"2.3": {"vector": [8, 0, 0], "easing": "easeInOutSine"},
+						"2.8": {"vector": [30, 0, 0], "easing": "easeInOutSine"},
+						"3.25": {"vector": [32, -16, 0], "easing": "easeInOutSine"},
+						"3.5": {"vector": [32, 12, 0], "easing": "easeInOutSine"},
+						"3.8": {"vector": [28, 0, 0], "easing": "easeInOutSine"},
+						"4.4": {"vector": [0, 0, 0], "easing": "easeInOutSine"}
+					}
+				},
+				"body": {
+					"rotation": {
+						"0": {"vector": [0, 0, 0], "easing": "easeInOutSine"},
+						"0.25": {"vector": [-3, 0, 0], "easing": "easeInOutSine"},
+						"0.45": {"vector": [4, 0, 0], "easing": "easeInQuad"},
+						"0.7": {"vector": [-3, 0, 0], "easing": "easeInOutSine"},
+						"0.9": {"vector": [4, 0, 0], "easing": "easeInQuad"},
+						"1.15": {"vector": [-5, 0, 0], "easing": "easeInOutSine"},
+						"1.4": {"vector": [6, 0, 0], "easing": "easeInQuad"},
+						"2.3": {"vector": [4, 0, 0], "easing": "easeInOutSine"},
+						"2.8": {"vector": [16, 0, 0], "easing": "easeInOutSine"},
+						"3.8": {"vector": [14, 0, 0], "easing": "easeInOutSine"},
+						"4.4": {"vector": [0, 0, 0], "easing": "easeInOutSine"}
+					}
+				},
+				"choice": {
+					"position": {
+						"0": {"vector": [0, 0, 0], "easing": "linear"},
+						"1.33": {"vector": [0, 0, 0], "easing": "linear"},
+						"1.55": {"vector": [1, 0, 0], "easing": "easeOutBack"},
+						"2.5": {"vector": [1, 0, 0], "easing": "linear"},
+						"2.7": {"vector": [0, 0, 0], "easing": "easeInQuad"}
+					}
+				}
+			}
+		},
+		"animation.lumora.light_painting": {
+			"loop": false,
+			"animation_length": 7.4,
+			"sound_effects": {
+				"0.5": {"effect": "minecraft:item.firecharge.use"},
+				"4.95": {"effect": "minecraft:entity.firework_rocket.blast"},
+				"5.45": {"effect": "minecraft:entity.firework_rocket.twinkle"}
+			},
+			"particle_effects": {
+				"4.95": {"effect": "minecraft:firework"},
+				"5.3": {"effect": "minecraft:firework"}
+			},
+			"bones": {
+				"paint": {
+					"position": {
+						"0": {"vector": [0, 0, 0], "easing": "linear"},
+						"0.5": {"vector": [0, 1, 0], "easing": "linear"},
+						"4.7": {"vector": [1, 1, 0], "easing": "linear"},
+						"6.5": {"vector": [1, 1, 0], "easing": "linear"},
+						"7.1": {"vector": [1, 0, 0], "easing": "linear"},
+						"7.4": {"vector": [1, 0, 0], "easing": "linear"}
+					}
+				},
+				"right_arm": {
+					"rotation": {
+						"0": {"vector": [0, 0, 0], "easing": "easeInOutSine"},
+						"5": {"vector": [-168, 0, 14], "easing": "easeOutBack"},
+						"0.5": {"vector": [-150, 0, -10], "easing": "easeInOutSine"},
+						"4.7": {"vector": [-150, 0, 10], "easing": "easeInOutSine"},
+						"5.3": {"vector": [-150, 0, 22], "easing": "easeInOutSine"},
+						"5.6000000000000005": {"vector": [-170, 0, 12], "easing": "easeInOutSine"},
+						"5.9": {"vector": [-150, 0, 22], "easing": "easeInOutSine"},
+						"6.7": {"vector": [-160, 0, 14], "easing": "easeInOutSine"},
+						"7.4": {"vector": [0, 0, 0], "easing": "easeInOutSine"}
+					}
+				},
+				"left_arm": {
+					"rotation": {
+						"0": {"vector": [0, 0, 0], "easing": "easeInOutSine"},
+						"5": {"vector": [-168, 0, -14], "easing": "easeOutBack"},
+						"0.5": {"vector": [14, 0, -12], "easing": "easeInOutSine"},
+						"4.7": {"vector": [14, 0, -12], "easing": "easeInOutSine"},
+						"5.3": {"vector": [-150, 0, -22], "easing": "easeInOutSine"},
+						"5.6000000000000005": {"vector": [-170, 0, -12], "easing": "easeInOutSine"},
+						"5.9": {"vector": [-150, 0, -22], "easing": "easeInOutSine"},
+						"6.7": {"vector": [-160, 0, -14], "easing": "easeInOutSine"},
+						"7.4": {"vector": [0, 0, 0], "easing": "easeInOutSine"}
+					}
+				},
+				"head": {
+					"rotation": {
+						"0": {"vector": [0, 0, 0], "easing": "easeInOutSine"},
+						"5": {"vector": [-18, 0, 0], "easing": "easeInOutSine"},
+						"0.92": {"vector": [-14, 25.2, 0], "easing": "easeInOutSine"},
+						"1.97": {"vector": [-14, 8.4, 0], "easing": "easeInOutSine"},
+						"3.02": {"vector": [-14, -8.4, 0], "easing": "easeInOutSine"},
+						"4.07": {"vector": [-14, -25.2, 0], "easing": "easeInOutSine"},
+						"5.4": {"vector": [-14, 0, 7], "easing": "easeInOutSine"},
+						"5.800000000000001": {"vector": [-14, 0, -7], "easing": "easeInOutSine"},
+						"6.7": {"vector": [-14, 0, 0], "easing": "easeInOutSine"},
+						"7.4": {"vector": [0, 0, 0], "easing": "easeInOutSine"}
+					}
+				},
+				"body": {
+					"rotation": {
+						"0": {"vector": [0, 0, 0], "easing": "easeInOutSine"},
+						"0.92": {"vector": [-3, 0, 0], "easing": "easeInOutSine"},
+						"1.97": {"vector": [-3, 0, 0], "easing": "easeInOutSine"},
+						"3.02": {"vector": [-3, 0, 0], "easing": "easeInOutSine"},
+						"4.07": {"vector": [-3, 0, 0], "easing": "easeInOutSine"},
+						"4.7": {"vector": [-3, 0, 0], "easing": "easeInOutSine"},
+						"7.4": {"vector": [0, 0, 0], "easing": "easeInOutSine"}
+					}
+				},
+				"root": {
+					"position": {
+						"0": {"vector": [0, 0, 0], "easing": "easeInOutSine"},
+						"4.8": {"vector": [0, 0, 0], "easing": "easeInOutSine"},
+						"5.05": {"vector": [0, 4, 0], "easing": "easeOutQuad"},
+						"5.3": {"vector": [0, 0, 0], "easing": "easeInQuad"},
+						"5.55": {"vector": [0, 3, 0], "easing": "easeOutQuad"},
+						"5.800000000000001": {"vector": [0, 0, 0], "easing": "easeInQuad"},
+						"7.4": {"vector": [0, 0, 0], "easing": "easeInOutSine"}
 					}
 				}
 			}

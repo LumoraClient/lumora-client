@@ -7,6 +7,7 @@ import dev.lumora.core.cosmetics.anim.Molang;
 import dev.lumora.core.cosmetics.anim.PoseBuffer;
 import dev.lumora.core.cosmetics.model.CosmeticMesh;
 import dev.lumora.core.cosmetics.model.MeshBuilder;
+import dev.lumora.social.PlayerSkins;
 
 import java.util.ArrayList;
 import java.util.Collection;
@@ -39,7 +40,10 @@ public final class Cosmetics {
     /** States of players not drawn for this long are dropped (ms). */
     static final long FORGET_MS = 10_000;
     private static final AttachPoint[] POINTS = AttachPoint.values();
-    private static final String[] EMOTE_BONES = {"head", "body", "right_arm", "left_arm", "right_leg", "left_leg", "root"};
+    private static final String[] EMOTE_BONES = {"head", "body", "right_arm", "left_arm", "right_leg", "left_leg", "root", EmotePose.FLASH, EmotePose.CHOICE,
+            EmotePose.PAINT};
+    /** How long two players take to turn to each other and step closer (seconds). */
+    private static final double APPROACH = 0.35;
 
     /** One worn cosmetic: id and its options (variant, offset). */
     public record Worn(String id, CosmeticsState.Options options) {
@@ -62,7 +66,7 @@ public final class Cosmetics {
             return null;
         }
 
-        /** Whether anybody has an emote that others can join ({@link SyncType}). */
+        /** Whether anybody has an emote that others can join ({@link EmoteDefinition#joinable}). */
         default boolean syncedEmotes() {
             return false;
         }
@@ -90,6 +94,8 @@ public final class Cosmetics {
     private RemoteSource remote = RemoteSource.NONE;
     private TextureUploader uploader;
     private final Map<String, String> uploaded = new HashMap<>();
+    private final Map<String, String> skinTextures = new HashMap<>();
+    private java.util.function.Function<String, PlayerSkins.Skin> skins = PlayerSkins::of;
     private final Set<String> failedUploads = new java.util.HashSet<>();
     private final Map<String, Tinted> tinted = new HashMap<>();
     /** Reads and prepares textures for picked colours away from the render thread. */
@@ -102,11 +108,14 @@ public final class Cosmetics {
     private volatile UUID selfId;
     private final Set<String> previewSet = new LinkedHashSet<>();
     private List<CosmeticDefinition> previewDefs = List.of();
+    private double previewYaw;
     private boolean showOwn = true;
     private boolean showOthers = true;
     private final List<CosmeticDefinition> defsBuf = new ArrayList<>();
     private final List<CosmeticsState.Options> optsBuf = new ArrayList<>();
     private boolean animate = true;
+    /** Shown is always this moment ({@link CosmeticPicture}), NaN: time goes on. */
+    private double moment = Double.NaN;
     private boolean stopOnMove = true;
     private Effects effects = (e, x, y, z) -> { };
     private final BeatClock beat = new BeatClock();
@@ -338,17 +347,22 @@ public final class Cosmetics {
         setPreview(next);
     }
 
+    /** How far the preview is turned (degrees, 0: the player looks at the viewer). */
+    public void previewYaw(double yaw) {
+        previewYaw = yaw;
+    }
+
     public void previewEmote(EmoteDefinition e) {
         if (e == null) {
             preview.stopEmote(now());
         } else {
             // the preview has nobody to wait for
-            preview.playEmote(e, new EmoteGroups.Part(e.keyframes(), now(), false));
+            preview.playEmote(chosen(e), new EmoteGroups.Part(e.keyframes(), now(), false));
         }
     }
 
     public EmoteDefinition previewEmote() {
-        return preview.emoteDef;
+        return preview.emoteDef == null ? null : preview.emoteDef.game();
     }
 
     /**
@@ -370,9 +384,16 @@ public final class Cosmetics {
         if (e == null || !e.unlocked()) {
             return false;
         }
-        self.playEmote(e, EmoteGroups.alone(e, now()));
-        emoteListener.accept(e);
+        EmoteDefinition plays = chosen(e);
+        self.playEmote(plays, EmoteGroups.alone(plays, now()));
+        emoteListener.accept(plays);
         return true;
+    }
+
+    /** In a game one of the choices, by chance; any other emote is played as it is. */
+    private EmoteDefinition chosen(EmoteDefinition e) {
+        List<EmoteDefinition> all = registry.choices(e);
+        return all.isEmpty() ? e : all.get(java.util.concurrent.ThreadLocalRandom.current().nextInt(all.size()));
     }
 
     /** Somebody close by with an emote the own player can join. */
@@ -394,12 +415,12 @@ public final class Cosmetics {
         return e != null && playEmote(e);
     }
 
-    /** Once per client tick: finds out who performs a synced emote with whom. */
+    /** Once per client tick: finds out who performs an emote with whom. */
     void tick(WorldAccess world) {
         invitation = null;
         me = world == null ? null : world.viewPoint().orElse(null);
-        EmoteDefinition own = currentEmote();
-        boolean synced = own != null && own.sync() != SyncType.NONE;
+        EmoteDefinition own = self.emote.current() == null ? null : self.emoteDef;
+        boolean synced = own != null && own.joinable();
         if (me == null || !synced && !(showOthers && remote.syncedEmotes())) {
             groups.clear();
             return;
@@ -411,7 +432,7 @@ public final class Cosmetics {
         }
         for (WorldAccess.PlayerInfo p : near) {
             EmoteDefinition e = remote.emote(p.id());
-            if (e != null && e.sync() != SyncType.NONE) {
+            if (e != null && e.joinable()) {
                 list.add(new EmoteGroups.Performer(p.id(), e, remote.emoteStart(p.id()), p.x(), p.y(), p.z()));
             }
         }
@@ -448,7 +469,7 @@ public final class Cosmetics {
 
     /** The emote the own player plays, {@code null} if none (also while it fades out). */
     public EmoteDefinition currentEmote() {
-        return self.emote.current() == null ? null : self.emoteDef;
+        return self.emote.current() == null ? null : self.emoteDef.game();
     }
 
     /** {@code true} while an own emote plays or fades out. */
@@ -578,7 +599,7 @@ public final class Cosmetics {
             return null;
         }
         long ms = System.currentTimeMillis();
-        double now = now();
+        double now = Double.isNaN(moment) ? now() : moment;
         PlayerAnimState st;
         defsBuf.clear();
         optsBuf.clear();
@@ -635,9 +656,16 @@ public final class Cosmetics {
         PlayerFrame frame = menu ? st.menuFrame : st.frame;
         if (!in.petsOnly) {
             emote(st, frame, in, now);
+            if (!in.preview && !menu) {
+                approach(st, frame.pose, in, now);
+            }
         }
         // cosmetics
         frame.clearItems();
+        if (!in.petsOnly) {
+            st.showChoice(frame);
+            paint(st, frame, in, menu, now);
+        }
         String playerState = in.state();
         boolean emoting = st.emote.current() != null;
         for (int i = 0; i < defsBuf.size(); i++) {
@@ -649,7 +677,9 @@ public final class Cosmetics {
                 continue;
             }
             CosmeticsState.Options opts = optsBuf.get(i);
-            String texture = d.skin() && in.skin != null ? in.skin : texture(d, opts);
+            // the skin of a named player as soon as it is there, else the wearer's
+            String named = d.skin() && opts.skin() != null ? skinTexture(opts.skin()) : null;
+            String texture = !d.skin() ? texture(d, opts) : named != null ? named : in.skin != null ? in.skin : d.texture();
             if (texture == null) {
                 continue;
             }
@@ -662,7 +692,8 @@ public final class Cosmetics {
             }
             c.used = ms;
             if (d.skin()) {
-                c.builder.without(in.slim ? "_wide" : "_slim");
+                boolean slim = named != null ? skins.apply(opts.skin()).slim() : in.slim;
+                c.builder.without(slim ? "_wide" : "_slim");
             }
             boolean still = in.preview || menu;
             if (follows && !still) {
@@ -673,35 +704,35 @@ public final class Cosmetics {
             }
             CosmeticMesh mesh = c.build(now, !follows ? playerState : still ? "idle" : c.follower.state(), emoting && !follows, animate,
                     opts.speed(), in.age / 20.0);
-            if (opts.hasShape()) {
-                c.shape(mesh, opts);
+            CosmeticMesh parts = c.parts();
+            CosmeticMesh sparks = c.sparks == null ? null : c.sparks(opts, in, frame.pose, still, viewer(in, menu), animate);
+            place(c, mesh, opts, in, frame, still);
+            if (parts != null) {
+                place(c, parts, opts, in, frame, still);
             }
-            if (opts.hasOffset()) {
-                mesh.translate(opts.x() / 16f, -opts.y() / 16f, opts.z() / 16f);
-            }
-            if (follows && still) {
-                Follower.applyStill(d.follow(), mesh);
-            } else if (follows && !in.petsOnly) {
-                c.follower.apply(mesh, in, frame.pose);
+            if (sparks != null) {
+                place(c, sparks, opts, in, frame, still);
             }
             RenderMode render = opts.render(d.render());
             if (render == RenderMode.EMISSIVE) {
                 mesh.glow();
+                if (parts != null) {
+                    parts.glow();
+                }
             }
             int alpha = opts.opacity() * 255 / 100 << 24;
-            if (opts.color() == 0 || d.skin()) { // a skin keeps its colours, whatever another client sends
-                frame.add(d.id(), mesh, texture, render, alpha | 0xFFFFFF, follows);
-                continue;
+            CosmeticDefinition.Variant v = d.variant(opts.variant());
+            int picked = d.skin() ? 0 : opts.color(); // a skin keeps its colours, whatever another client sends
+            boolean rgb = v != null && v.id().equals(Fireworks.RGB) && opts.color() == 0;
+            int rainbow = rgb ? 0xFF000000 | java.awt.Color.HSBtoRGB((float) (animate ? now * 0.12 * opts.speed() / 100 % 1 : 0), 0.8f, 1) : 0;
+            if (parts != null) {
+                add(frame, d, parts, v == null ? d.parts() : v.texture(), render, alpha, rainbow, follows);
             }
-            int color = alpha | opts.color() & 0xFFFFFF;
-            Tinted t = tinted(d, texture);
-            if (t.neutral == null) {
-                frame.add(d.id(), mesh, texture, render, color, follows); // not ready yet
-                continue;
+            if (!d.onlySparks()) {
+                add(frame, d, mesh, texture, render, alpha, rainbow != 0 && !d.skin() ? rainbow : picked, follows);
             }
-            frame.add(d.id(), mesh, t.neutral, render, color, follows);
-            if (t.details != null) {
-                frame.add(d.id(), mesh, t.details, render, alpha | 0xFFFFFF, follows);
+            if (sparks != null) {
+                add(frame, d, sparks, Fireworks.texture(v == null ? null : v.id()), RenderMode.EMISSIVE, alpha, picked, follows);
             }
         }
         if (st.cosmetics.size() > defsBuf.size()) {
@@ -715,14 +746,101 @@ public final class Cosmetics {
         return frame.isEmpty() ? null : frame;
     }
 
+    /** Adds a mesh in the colours of its texture ({@code color} 0) or in one the player picked. */
+    private void add(PlayerFrame frame, CosmeticDefinition d, CosmeticMesh mesh, String texture, RenderMode render, int alpha, int color, boolean follows) {
+        if (color == 0) {
+            frame.add(d.id(), mesh, texture, render, alpha | 0xFFFFFF, follows);
+            return;
+        }
+        int argb = alpha | color & 0xFFFFFF;
+        Tinted t = tinted(d, texture);
+        if (t.neutral == null) {
+            frame.add(d.id(), mesh, texture, render, argb, follows); // not ready yet
+            return;
+        }
+        frame.add(d.id(), mesh, t.neutral, render, argb, follows);
+        if (t.details != null) {
+            frame.add(d.id(), mesh, t.details, render, alpha | 0xFFFFFF, follows);
+        }
+    }
+
+    /** Where the viewer is, from the direction the player's body looks in (radians, clockwise from above; 0: in front). */
+    private double viewer(PlayerInput in, boolean menu) {
+        if (in.preview) {
+            return Math.toRadians(-previewYaw);
+        }
+        if (menu) {
+            return 0;
+        }
+        if (in.self || me == null) {
+            return Math.toRadians(in.seenFromFront ? in.headYaw : in.headYaw + 180);
+        }
+        return Math.atan2(-(me.x() - in.x), me.z() - in.z) - Math.toRadians(in.bodyYaw);
+    }
+
+    /** Light painting: the year in the air as far as it is written, and the arm that writes it. */
+    private void paint(PlayerAnimState st, PlayerFrame frame, PlayerInput in, boolean menu, double now) {
+        double done = frame.pose.painted();
+        double seen = frame.pose.paintSeen();
+        if (done <= 0 || seen <= 0) {
+            st.paintSide = 0;
+            return;
+        }
+        if (st.paintSide == 0 || in.preview) {
+            // written for whoever watches when it begins, and kept that way
+            st.paintSide = Math.cos(viewer(in, menu)) >= 0 ? 1 : -1;
+        }
+        if (st.painting == null) {
+            st.painting = new dev.lumora.core.cosmetics.model.SparkMesh(AttachPoint.ROOT);
+        }
+        dev.lumora.core.cosmetics.model.SparkMesh out = st.painting;
+        out.begin((int) Math.floor(now * 3));
+        float[] pen = new float[4];
+        Fireworks.paint(out, now, done, seen, st.paintSide < 0, pen);
+        if (done < 1) {
+            // from the raised arm to the pen and back again
+            double w = Math.min(1, Math.min(done / 0.03, (1 - done) / 0.03));
+            frame.pose.aim(AttachPoint.RIGHT_ARM, pen[0], 24 - pen[1], pen[2], w);
+            // a sparkler from the hand to where it writes
+            float dx = pen[0] + 5;
+            float dy = pen[1] - 22;
+            float len = (float) Math.sqrt(dx * dx + dy * dy + pen[2] * pen[2]);
+            float hand = 10 / len;
+            out.line(-5 + dx * hand, 22 + dy * hand, pen[2] * hand, pen[0], pen[1], pen[2], 0.45f, 0, 0.5f);
+            out.star(pen[0], pen[1], pen[2], (float) (pen[3] * 2.2 + 1.6 + 1.4 * Fireworks.noise((long) (now * 20), 1)), 0);
+            for (int s = 0; s < 8; s++) {
+                long step = (long) (now * 20);
+                float a = (float) (Fireworks.noise(step, s + 5) * Math.PI * 2);
+                float r = (float) (1.2 + 2.6 * Fireworks.noise(step, s + 20)) * (0.4f + 0.6f * pen[3]);
+                out.streak(pen[0] + (float) Math.cos(a) * r, pen[1] + (float) Math.sin(a) * r, pen[2], pen[0], pen[1], pen[2], 0.5f, s * 2, 0.1f);
+            }
+        }
+        frame.add("light_painting", out.mesh(), Fireworks.texture(Fireworks.RGB), RenderMode.EMISSIVE, -1, false);
+    }
+
+    /** Brings a mesh into the shape the player chose and to its place; {@code still}: beside the figure of a menu. */
+    private static void place(CosmeticInstance c, CosmeticMesh mesh, CosmeticsState.Options opts, PlayerInput in, PlayerFrame frame, boolean still) {
+        if (opts.hasShape()) {
+            c.shape(mesh, opts);
+        }
+        if (opts.hasOffset()) {
+            mesh.translate(opts.x() / 16f, -opts.y() / 16f, opts.z() / 16f);
+        }
+        if (c.follower != null && still) {
+            Follower.applyStill(c.def.follow(), mesh);
+        } else if (c.follower != null && !in.petsOnly) {
+            c.follower.apply(mesh, in, frame.pose);
+        }
+    }
+
     /** The emote layer of a frame. */
     private void emote(PlayerAnimState st, PlayerFrame frame, PlayerInput in, double now) {
-        if (!in.preview && st.emoteDef != null && st.emote.current() != null && st.emoteDef.sync() != SyncType.NONE) {
+        if (!in.preview && st.emoteDef != null && st.emote.current() != null && st.emoteDef.joinable()) {
             st.take(groups.part(in.id, st.started), now);
         }
         boolean playing = st.emote.current() != null;
         advance(st, in.preview ? null : in, now);
-        if (in.self && !in.preview && playing && st.emote.current() == null && st.emoteDef.sync() == SyncType.PARTNER) {
+        if (in.self && !in.preview && playing && st.emote.current() == null && st.emoteDef.synced()) {
             // others may not have seen the partner and would let this player wait on
             emoteListener.accept(null);
         }
@@ -741,6 +859,37 @@ public final class Cosmetics {
                 st.emoteDef = null;
             }
         }
+    }
+
+    /** Two players who perform a synced emote turn to each other and are drawn as close as it needs. */
+    private void approach(PlayerAnimState st, EmotePose pose, PlayerInput in, double now) {
+        EmoteDefinition e = st.emote.current() == null ? null : st.emoteDef;
+        EmoteGroups.Performer with = e == null || e.distance() <= 0 || st.part.waiting() ? null : groups.partner(in.id);
+        double step = Math.max(0, now - st.approachTime) / APPROACH;
+        st.approachTime = now;
+        st.near = Math.max(0, Math.min(1, with == null ? st.near - step : st.near + step));
+        if (with != null) {
+            double dx = with.x() - in.x;
+            double dz = with.z() - in.z;
+            double far = Math.sqrt(dx * dx + dz * dz);
+            if (far > 0.05) { // inside each other there is no direction
+                // into the space the body turn leaves: the player looks along -z
+                double b = Math.toRadians(180 - in.bodyYaw);
+                double x = (dx * Math.cos(b) - dz * Math.sin(b)) / far;
+                double z = (dx * Math.sin(b) + dz * Math.cos(b)) / far;
+                double go = (far - e.distance()) / 2 / in.scale;
+                double turn = Math.atan2(-x, -z);
+                st.toX = x * go;
+                st.toZ = z * go;
+                st.toTurn = turn + 2 * Math.PI * Math.round((st.toTurn - turn) / (2 * Math.PI)); // never the long way round
+            }
+        }
+        if (st.near <= 0) {
+            st.toTurn = 0;
+            return;
+        }
+        double w = st.near * st.near * (3 - 2 * st.near);
+        pose.approach((float) (st.toX * w), (float) (st.toZ * w), (float) (st.toTurn * w));
     }
 
     /** Moves an emote on, with the beat if there is one; {@code in}: whose effects are played, {@code null} for nobody's. */
@@ -787,6 +936,31 @@ public final class Cosmetics {
         return id;
     }
 
+    /** The uploaded skin of this player, {@code null} while it is loading or if there is none. */
+    private String skinTexture(String player) {
+        String done = skinTextures.get(player);
+        if (done != null || uploader == null || skinTextures.containsKey(player)) {
+            return done;
+        }
+        PlayerSkins.Skin s = skins.apply(player);
+        if (s.state() == PlayerSkins.State.READY) {
+            done = uploader.upload("player_skin_" + player.toLowerCase(java.util.Locale.ROOT), 64, 64, s.pixels());
+            skinTextures.put(player, done); // null: the version cannot, not asked again
+        }
+        return done;
+    }
+
+    /** How far the skin of this player is (for the menu). */
+    public PlayerSkins.State skinState(String player) {
+        return skins.apply(player).state();
+    }
+
+    /** Where skins of named players come from (tests). */
+    public void skins(java.util.function.Function<String, PlayerSkins.Skin> source) {
+        skins = source;
+        skinTextures.clear();
+    }
+
     /** The two textures a cosmetic in a picked colour is drawn with, {@code neutral} is {@code null} until they are there. */
     private static final class Tinted {
         java.util.concurrent.CompletableFuture<CosmeticTint> loading;
@@ -818,6 +992,15 @@ public final class Cosmetics {
             }
         }
         return t;
+    }
+
+    void moment(double t) {
+        moment = t;
+    }
+
+    /** The textures of a picked colour are still being made. */
+    boolean preparing() {
+        return tinted.values().stream().anyMatch(t -> t.loading != null);
     }
 
     private void cleanup(long ms) {
@@ -857,6 +1040,31 @@ public final class Cosmetics {
         /** Start of the remote emote being shown (to notice a replay of the same emote). */
         double remoteStart;
         private double lastAge = Double.NaN;
+        /** How far the player has come towards the partner of a synced emote (0 to 1), and where to (blocks, radians). */
+        double near;
+        double approachTime;
+        double toX;
+        double toZ;
+        double toTurn;
+        private MeshBuilder choice;
+        /** What is written into the air, and for whom: 1 for those in front, -1 for those behind, 0 while nothing is. */
+        dev.lumora.core.cosmetics.model.SparkMesh painting;
+        int paintSide;
+
+        /** What the hand holds up in a game. */
+        void showChoice(PlayerFrame frame) {
+            EmoteChoice c = emoteDef == null ? null : emoteDef.choice();
+            float size = frame.pose.choice();
+            if (c == null || size <= 0.01f) {
+                return;
+            }
+            if (choice == null || choice.model() != c.model()) {
+                choice = new MeshBuilder(c.model());
+            }
+            CosmeticMesh mesh = choice.build(null);
+            mesh.shape(AttachPoint.RIGHT_ARM, -1 / 16f, 10 / 16f, 0, size, 0, 0, 0); // grows out of the hand
+            frame.add(emoteDef.id(), mesh, c.texture(), RenderMode.CUTOUT, -1, false);
+        }
 
         void playEmote(EmoteDefinition e, EmoteGroups.Part p) {
             emoteDef = e;
@@ -900,6 +1108,7 @@ public final class Cosmetics {
             scope.set(Molang.Query.LIMB_SWING, in.limbSwing);
             scope.set(Molang.Query.LIMB_SWING_AMOUNT, in.limbAmount);
             scope.set(Molang.Query.IS_FIRST_PERSON, in.firstPerson ? 1 : 0);
+            scope.set(Molang.Query.IS_IN_WATER, in.underwater ? 1 : 0);
         }
     }
 
@@ -907,11 +1116,17 @@ public final class Cosmetics {
     static final class CosmeticInstance {
         final CosmeticDefinition def;
         final MeshBuilder builder;
+        /** What it wears with a texture of its own, {@code null} if there is nothing. */
+        private final MeshBuilder parts;
+        private boolean posed;
         final PoseBuffer pose;
         final AnimationController state;
         final AnimationController overlay;
         /** Its own movement, {@code null} if it hangs on the player. */
         final Follower follower;
+        /** The fireworks it is made of or has, {@code null} for none. */
+        final Fireworks sparks;
+        private final Fireworks.Moment moment = new Fireworks.Moment();
         private final Molang.Scope scope;
         long used;
         /** How far its own clock is ahead of the real one, because its animation runs at another speed (seconds). */
@@ -924,8 +1139,14 @@ public final class Cosmetics {
             this.def = def;
             // a pet's animations read its own speed, not the player's
             this.scope = def.follow() == null ? playerScope : new Molang.Scope();
-            this.follower = def.follow() == null ? null : new Follower(def.follow(), System.nanoTime());
+            this.follower = def.follow() == null ? null : new Follower(def.follow(), def.swims(), System.nanoTime());
+            this.sparks = def.sparks() == null ? null : new Fireworks(def.sparks());
             this.builder = new MeshBuilder(def.model());
+            this.parts = def.parts() == null ? null : new MeshBuilder(def.model());
+            if (parts != null) {
+                builder.part(CosmeticDefinition.PART, false);
+                parts.part(CosmeticDefinition.PART, true);
+            }
             this.pose = new PoseBuffer(def.model().boneNames());
             this.state = new AnimationController(scope);
             this.overlay = new AnimationController(scope);
@@ -935,10 +1156,26 @@ public final class Cosmetics {
             follower.update(in, now);
             scope.set(Molang.Query.LIFE_TIME, in.age / 20.0);
             scope.set(Molang.Query.GROUND_SPEED, follower.groundSpeed());
+            scope.set(Molang.Query.LIMB_SWING, follower.steps());
             scope.set(Molang.Query.VERTICAL_SPEED, follower.verticalSpeed());
             scope.set(Molang.Query.IS_ON_GROUND, follower.onGround() ? 1 : 0);
             scope.set(Molang.Query.IS_MOVING, follower.groundSpeed() > 0.25 ? 1 : 0);
             scope.set(Molang.Query.HEAD_Y_ROTATION, follower.look());
+            scope.set(Molang.Query.IS_IN_WATER, in.underwater ? 1 : 0);
+        }
+
+        /** Its fireworks, after {@link #build} because they can come from its bones. */
+        CosmeticMesh sparks(CosmeticsState.Options o, PlayerInput in, EmotePose pose, boolean still, double viewer, boolean animate) {
+            moment.time = animate ? lastBuild + ahead : 1.7;
+            moment.in = in;
+            moment.pose = in.petsOnly ? null : pose;
+            moment.still = still;
+            moment.viewer = viewer;
+            moment.model = builder;
+            moment.wet = !still && in.underwater;
+            CosmeticDefinition.Variant v = def.variant(o.variant());
+            moment.variant = v == null ? null : v.id();
+            return sparks.build(moment);
         }
 
         /** Size and direction chosen by the player. */
@@ -960,7 +1197,8 @@ public final class Cosmetics {
 
         /** @param age the player's age in seconds, which animations may read */
         CosmeticMesh build(double real, String playerState, boolean emoting, boolean animate, int speed, double age) {
-            if (!animate || !def.animated()) {
+            posed = animate && def.animated();
+            if (!posed) {
                 return builder.build(null);
             }
             if (speed != 100) {
@@ -971,6 +1209,11 @@ public final class Cosmetics {
             CosmeticMesh mesh = build(real + ahead, playerState, emoting);
             scope.set(Molang.Query.LIFE_TIME, age); // shared with the player's other cosmetics
             return mesh;
+        }
+
+        /** What it wears itself, in the pose of the last {@link #build}; {@code null} if there is nothing. */
+        CosmeticMesh parts() {
+            return parts == null ? null : parts.build(posed ? pose : null);
         }
 
         private CosmeticMesh build(double now, String playerState, boolean emoting) {

@@ -27,6 +27,13 @@ final class CosmeticPivot {
                 out[p.ordinal()] = d.follow() != null ? new float[] {0, 1.501f, 0} : of(CosmeticSlot.of(d.slot()), b);
             }
         }
+        if (d.sparks() != null) {
+            AttachPoint p = d.sparks().attach;
+            float[] box = {0, (24 - d.sparks().high) * PX, 0, 0, (24 - d.sparks().low) * PX, 0};
+            if (out[p.ordinal()] == null) {
+                out[p.ordinal()] = d.follow() != null ? new float[] {0, 1.501f, 0} : of(CosmeticSlot.of(d.slot()), box);
+            }
+        }
         return out;
     }
 

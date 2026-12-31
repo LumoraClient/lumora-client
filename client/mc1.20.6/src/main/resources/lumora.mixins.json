@@ -4,6 +4,7 @@
   "compatibilityLevel": "JAVA_21",
   "client": [
     "CosmeticsLayerInvoker",
+    "CosmeticsFlashMixin",
     "CosmeticsAvatarMixin",
     "CosmeticsModelMixin",
     "OwnPetsMixin",

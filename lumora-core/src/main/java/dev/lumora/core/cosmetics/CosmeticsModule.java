@@ -49,6 +49,9 @@ public final class CosmeticsModule implements LumoraAddon {
     /** The name decorator, registered only while someone wears a symbol or title. */
     private dev.lumora.api.Registration nameRegistration;
     private int nameTicks;
+    /** Pixels of the window per unit of a menu, as the last frame had it. */
+    private int guiScale = 3;
+    private dev.lumora.core.cosmetics.ui.CardPictures pictures;
     BooleanSetting showOwn;
     BooleanSetting showOthers;
     dev.lumora.api.config.ChoiceSetting visibility;
@@ -163,7 +166,10 @@ public final class CosmeticsModule implements LumoraAddon {
         context.keybinds().register("menu", K + "key.menu", Keys.J, this::openMenu);
         wheelKey = context.keybinds().register("wheel", K + "key.wheel", Keys.R, this::openWheel);
         joinKey = context.keybinds().register("join", K + "key.join", Keys.B, cosmetics::join);
-        context.events().subscribe(HudRenderEvent.class, e -> joinHint(e.graphics(), e.context()));
+        context.events().subscribe(HudRenderEvent.class, e -> {
+            guiScale = e.context().guiScale();
+            joinHint(e.graphics(), e.context());
+        });
         context.keybinds().register("beat", K + "key.beat", Keys.UNBOUND, this::tapBeat);
         context.events().subscribe(ClientTickEvent.class, e -> tick());
         context.events().subscribe(WorldLeaveEvent.class, e -> {
@@ -225,12 +231,13 @@ public final class CosmeticsModule implements LumoraAddon {
     /** While somebody close by has an emote to join: which key does it. */
     private void joinHint(HudGraphics g, RenderContext ctx) {
         Cosmetics.Invitation i = cosmetics.invitation();
-        if (i == null || !joinHint.get() || joinKey == null || joinKey.key() == Keys.UNBOUND) {
+        if (i == null || !joinHint.get() || joinKey == null) {
             return;
         }
         EmoteDefinition e = i.emote();
-        JoinHint.draw(g, context.keybinds().keyName(joinKey.key()),
-                translations.translate(K + "join.hint", e.translated() ? translations.translate(e.name()) : e.name()), i.name(),
+        boolean unbound = joinKey.key() == Keys.UNBOUND; // Minecraft or another module may use the usual key
+        JoinHint.draw(g, unbound ? "?" : context.keybinds().keyName(joinKey.key()),
+                translations.translate(K + (unbound ? "join.unbound" : "join.hint"), e.translated() ? translations.translate(e.name()) : e.name()), i.name(),
                 ctx.screenWidth(), ctx.screenHeight());
     }
 
@@ -279,6 +286,22 @@ public final class CosmeticsModule implements LumoraAddon {
 
     // --- views
 
+    /** The pictures of the menu, made when it is opened first and kept. */
+    private dev.lumora.core.cosmetics.ui.CardPictures pictures() {
+        if (pictures == null && platform != null) {
+            java.util.concurrent.ThreadPoolExecutor worker = new java.util.concurrent.ThreadPoolExecutor(1, 1, 10, java.util.concurrent.TimeUnit.SECONDS,
+                    new java.util.concurrent.LinkedBlockingQueue<>(), r -> {
+                Thread t = new Thread(r, "Lumora cosmetic pictures");
+                t.setDaemon(true);
+                t.setPriority(Thread.MIN_PRIORITY);
+                return t;
+            });
+            worker.allowCoreThreadTimeOut(true);
+            pictures = new dev.lumora.core.cosmetics.ui.CardPictures(registry, platform::uploadTexture, worker, () -> guiScale);
+        }
+        return pictures;
+    }
+
     private UiHost host() {
         return new UiHost() {
             @Override
@@ -307,7 +330,13 @@ public final class CosmeticsModule implements LumoraAddon {
 
             @Override
             public boolean drawPreview(dev.lumora.api.render.HudGraphics g, int x, int y, int w, int h, float yaw, float pitch, float zoom) {
+                cosmetics.previewYaw(yaw);
                 return platform != null && extras().drawPlayerPreview(g, x, y, w, h, yaw, pitch, zoom);
+            }
+
+            @Override
+            public dev.lumora.core.cosmetics.ui.CardPictures pictures() {
+                return CosmeticsModule.this.pictures();
             }
 
             @Override
@@ -328,6 +357,16 @@ public final class CosmeticsModule implements LumoraAddon {
             @Override
             public boolean wheelKeyDown() {
                 return platform != null && wheelKey != null && wheelKey.key() != Keys.UNBOUND && platform.keys().isDown(wheelKey.key());
+            }
+
+            @Override
+            public String joinKey() {
+                return joinKey == null ? "" : context.keybinds().keyName(joinKey.key());
+            }
+
+            @Override
+            public String bindJoinKey(int key) {
+                return joinKey == null || joinKey.setKey(key) ? null : joinKey.conflictWith(key).orElse("?");
             }
 
             @Override

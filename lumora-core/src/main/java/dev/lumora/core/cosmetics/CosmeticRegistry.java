@@ -30,17 +30,22 @@ import java.util.function.Consumer;
  * <ul>
  * <li>{@code config/lumora/cosmetics/<folder>/} with a {@code .geo.json} model, a {@code .png} texture, optionally an
  * {@code .animation.json} file and a {@code cosmetic.json} with name, category, slot, attach point, animations;</li>
- * <li>{@code config/lumora/emotes/*.animation.json}: every animation in it becomes an emote (category "special"); an
- * {@code .emotes.json} file with the same name says how they behave ({@code {"<animation>": {"movement": ...}}}).</li>
+ * <li>{@code config/lumora/emotes/*.animation.json}: every animation in it becomes an emote; an
+ * {@code .emotes.json} file with the same name says how they behave ({@code {"<animation>": {"type": ...}}}).</li>
  * </ul>
  * A {@code cosmetic.json} with {@code "symbol"} or {@code "title"} needs no model: it decorates the player's name.
  * {@code "options"} changes what the player can set for it, see {@link CosmeticOption}. A built-in one with
- * {@code "skin": true} is drawn with the skin of the player who has it on ({@link CosmeticDefinition#skin}).
+ * {@code "skin": true} is drawn with the skin of the player who has it on ({@link CosmeticDefinition#skin}); {@code "parts"}
+ * names the texture of what it wears itself ({@link CosmeticDefinition#parts}).
+ * {@code "sparks"} adds fireworks to a built-in one or, without a {@code "model"}, makes it of nothing else ({@link Fireworks.Kind}).
+ * {@code "season"} puts a cosmetic or an emote into a {@link Season} as well.
  * New content needs only these files, no code. Broken files are skipped with a warning.
  */
 public final class CosmeticRegistry {
     public static final String INDEX = "/assets/lumora/cosmetics/index.json";
     private static final String BASE = "/assets/lumora/cosmetics/";
+    /** The model of what consists of sparks only. */
+    private static final String NO_MODEL = "{\"minecraft:geometry\": [{\"bones\": []}]}";
     /** Largest own texture (the client's runtime texture limit). */
     static final int MAX_TEXTURE = 512;
     /** Largest own file read (models and animations are small text files). */
@@ -48,6 +53,9 @@ public final class CosmeticRegistry {
 
     private final Map<String, CosmeticDefinition> cosmetics = new LinkedHashMap<>();
     private final Map<String, EmoteDefinition> emotes = new LinkedHashMap<>();
+    /** What can be chosen in emotes that are games, by the emote and by the id that is sent. */
+    private final Map<String, List<EmoteDefinition>> choices = new HashMap<>();
+    private final Map<String, EmoteDefinition> chosen = new HashMap<>();
     private final Consumer<String> warn;
 
     public CosmeticRegistry(Consumer<String> warn) {
@@ -67,7 +75,7 @@ public final class CosmeticRegistry {
     }
 
     public EmoteDefinition emote(String id) {
-        return id == null ? null : emotes.get(id);
+        return id == null ? null : emotes.getOrDefault(id, chosen.get(id));
     }
 
     public void register(CosmeticDefinition d) {
@@ -123,10 +131,14 @@ public final class CosmeticRegistry {
                     NameStyle style = nameStyle(o);
                     if (id != null && style != null) {
                         register(new CosmeticDefinition(id, "lumora.cosmetics.item." + id, "lumora.cosmetics.item." + id + ".description",
-                                true, CosmeticCategory.NAMES, str(o, "type", ""), nameSlot(o, style), Rarity.of(str(o, "rarity", null)),
+                                true, CosmeticCategory.OTHER, str(o, "type", ""), nameSlot(o, style), Rarity.of(str(o, "rarity", null)),
                                 !o.has("unlocked") || o.get("unlocked").getAsBoolean(), null, null, null, 0, 0, Map.of(), null,
-                                RenderMode.CUTOUT, 0, false, variants(o, null), style, null, options(o, style, null, Map.of(), null), false));
+                                RenderMode.CUTOUT, 0, false, variants(o, null), style, null, options(o, style, null, Map.of(), null, false), false, null, null, false, season(o, id)));
                         continue;
+                    }
+                    Fireworks.Kind sparks = Fireworks.Kind.of(str(o, "sparks", null));
+                    if (modelText == null && sparks != null && !o.has("model")) {
+                        modelText = NO_MODEL;
                     }
                     if (id == null || modelText == null) {
                         warn.accept("cosmetic without id or model: " + o);
@@ -138,13 +150,16 @@ public final class CosmeticRegistry {
                     Map<String, Animation> states = stateAnimations(o, available, id);
                     Animation overlay = overlay(o, available, id);
                     String slot = CosmeticSlot.normalize(str(o, "slot", id));
+                    boolean skin = o.has("skin") && o.get("skin").getAsBoolean();
+                    String parts = skin ? str(o, "parts", null) : null;
                     register(new CosmeticDefinition(id, "lumora.cosmetics.item." + id, "lumora.cosmetics.item." + id + ".description",
-                            true, CosmeticCategory.of(str(o, "category", null)), str(o, "type", ""), slot,
+                            true, CosmeticCategory.of(str(o, "category", null), CosmeticSlot.of(slot)), str(o, "type", ""), slot,
                             Rarity.of(str(o, "rarity", null)), !o.has("unlocked") || o.get("unlocked").getAsBoolean(), model,
                             "lumora:textures/cosmetics/" + str(o, "texture", id) + ".png", null, 0, 0,
                             states, overlay, RenderMode.of(str(o, "render", null)),
-                            o.has("previewYaw") ? o.get("previewYaw").getAsFloat() : 0, false, variants(o, str(o, "texture", id)), null, follow(o),
-                            options(o, null, slot, states, overlay), o.has("skin") && o.get("skin").getAsBoolean()));
+                            o.has("previewYaw") ? o.get("previewYaw").getAsFloat() : 0, false, variants(o, parts != null ? parts : str(o, "texture", id)), null, follow(o),
+                            options(o, null, slot, states, overlay, skin), skin, parts == null ? null : "lumora:textures/cosmetics/" + parts + ".png",
+                            sparks, o.has("swims") && o.get("swims").getAsBoolean(), season(o, id)));
                 } catch (RuntimeException e) {
                     warn.accept("cosmetic skipped: " + e.getMessage());
                 }
@@ -160,9 +175,11 @@ public final class CosmeticRegistry {
                         warn.accept("emote without animation: " + id);
                         continue;
                     }
-                    register(emote(id, o, a, anim.apply(str(o, "file", "emotes")))
+                    EmoteDefinition e = emote(id, o, a, anim.apply(str(o, "file", "emotes")))
                             .translated("lumora.cosmetics.emote." + id, "lumora.cosmetics.emote." + id + ".description")
-                            .category(EmoteCategory.of(str(o, "category", null))).icon(str(o, "icon", "")).build());
+                            .icon(str(o, "icon", "")).build();
+                    register(e);
+                    choices(e, o, anim.apply(str(o, "file", "emotes")), files);
                 } catch (RuntimeException e) {
                     warn.accept("emote skipped: " + e.getMessage());
                 }
@@ -174,10 +191,12 @@ public final class CosmeticRegistry {
     private EmoteDefinition.Builder emote(String id, JsonObject o, Animation a, Map<String, Animation> available) {
         EmoteDefinition.Builder b = EmoteDefinition.builder().id(id).keyframes(canonical(a)).rarity(Rarity.of(str(o, "rarity", null)))
                 .unlocked(flag(o, "unlocked")).sound(flag(o, "sound")).particles(flag(o, "particles"))
-                .movement(choice(o, "movement", MovementType.class, null, id))
+                .type(choice(o, "type", EmoteType.class, null, id))
+                .duration(choice(o, "duration", EmoteDuration.class, null, id))
+                .season(season(o, id))
+                .together(o.has("together") && o.get("together").getAsBoolean())
+                .distance(o.has("distance") ? o.get("distance").getAsDouble() : 0)
                 .body(choice(o, "body", BodyType.class, BodyType.FULL_BODY, id))
-                .animation(choice(o, "playback", AnimationType.class, null, id))
-                .sync(choice(o, "sync", SyncType.class, SyncType.NONE, id))
                 .beats(o.has("beats") ? o.get("beats").getAsInt() : 0);
         Animation joins = available.get(str(o, "partner", ""));
         if (joins != null) {
@@ -185,6 +204,38 @@ public final class CosmeticRegistry {
             b.partner(canonical(joins), waits == null ? null : canonical(waits));
         }
         return b;
+    }
+
+    /** {@code "choices": ["rock", ...]}: the emote is a game, models and texture {@code <id>_<choice>} and {@code <id>}. */
+    private void choices(EmoteDefinition e, JsonObject o, Map<String, Animation> available, java.util.function.Function<String, String> files) {
+        if (!o.has("choices")) {
+            return;
+        }
+        JsonArray names = o.getAsJsonArray("choices");
+        Animation win = canonical(available.get(str(o, "win", null))).with(e.keyframes().loop());
+        Animation lose = canonical(available.get(str(o, "lose", null))).with(e.keyframes().loop());
+        List<EmoteDefinition> all = new ArrayList<>();
+        for (int i = 0; i < names.size(); i++) {
+            String name = names.get(i).getAsString();
+            GeoModel model = GeoModel.parse(files.apply(BASE + "models/" + e.id() + "_" + name + ".geo.json"), AttachPoint.RIGHT_ARM);
+            all.add(e.with(name, new EmoteChoice(e, i, names.size(), model, "lumora:textures/cosmetics/" + e.id() + ".png", win, lose)));
+        }
+        choices.put(e.id(), List.copyOf(all));
+        all.forEach(c -> chosen.put(c.id(), c));
+    }
+
+    /** What can be chosen in an emote that is a game, otherwise empty. */
+    public List<EmoteDefinition> choices(EmoteDefinition e) {
+        return choices.getOrDefault(e.id(), List.of());
+    }
+
+    private Season season(JsonObject o, String id) {
+        String name = str(o, "season", null);
+        Season s = Season.of(name);
+        if (name != null && s == null) {
+            warn.accept(id + ": season \"" + name + "\" unknown");
+        }
+        return s;
     }
 
     /** {@code true} unless switched off. */
@@ -208,9 +259,13 @@ public final class CosmeticRegistry {
     }
 
     /** What can be set for it: what suits its kind, changed by its own {@code "options"} block. */
-    private static List<CosmeticOption.Spec> options(JsonObject o, NameStyle style, String slot, Map<String, Animation> states, Animation overlay) {
-        return CosmeticOption.specs(CosmeticOption.defaults(style, slot, RenderMode.of(str(o, "render", null)),
-                overlay != null || !states.isEmpty(), follow(o)), o.get("options"));
+    private static List<CosmeticOption.Spec> options(JsonObject o, NameStyle style, String slot, Map<String, Animation> states, Animation overlay, boolean skin) {
+        java.util.Set<CosmeticOption> all = CosmeticOption.defaults(style, slot, RenderMode.of(str(o, "render", null)),
+                overlay != null || !states.isEmpty() || o.has("sparks"), follow(o));
+        if (skin) {
+            all.add(CosmeticOption.SKIN);
+        }
+        return CosmeticOption.specs(all, o.get("options"));
     }
 
     /** Built-in variants: the first uses the base texture, the others {@code <texture>_<variant>.png}. */
@@ -222,7 +277,9 @@ public final class CosmeticRegistry {
                 if (v == null || !v.matches("[a-z0-9_-]{1,32}")) {
                     continue;
                 }
-                String file = out.isEmpty() ? texture : texture + "_" + v;
+                // a model runs through the rainbow with its first texture, sparks have one with all colours
+                boolean first = out.isEmpty() || v.equals(Fireworks.RGB) && o.has("model");
+                String file = first ? texture : texture + "_" + v;
                 out.add(new CosmeticDefinition.Variant(v, "lumora.cosmetics.variant." + v,
                         texture == null ? null : "lumora:textures/cosmetics/" + file + ".png"));
             }
@@ -366,7 +423,7 @@ public final class CosmeticRegistry {
             JsonObject o = settings.has(anim) && settings.get(anim).isJsonObject() ? settings.getAsJsonObject(anim) : new JsonObject();
             try {
                 register(emote(id, o, e.getValue(), all).text(str(o, "name", pretty(shortName)), str(o, "description", fileName))
-                        .category(EmoteCategory.of(str(o, "category", null))).custom(true).build());
+                        .custom(true).build());
             } catch (RuntimeException ex) {
                 warn.accept("own emote " + id + " skipped: " + ex.getMessage());
             }
@@ -384,9 +441,9 @@ public final class CosmeticRegistry {
         NameStyle style = nameStyle(o);
         if (style != null) {
             register(new CosmeticDefinition(id, str(o, "name", style.text() != null ? style.text() : pretty(folder)),
-                    str(o, "description", ""), false, CosmeticCategory.NAMES, str(o, "type", ""), nameSlot(o, style),
+                    str(o, "description", ""), false, CosmeticCategory.OTHER, str(o, "type", ""), nameSlot(o, style),
                     Rarity.of(str(o, "rarity", null)), true, null, null, null, 0, 0, Map.of(), null, RenderMode.CUTOUT, 0, true,
-                    List.of(), style, null, options(o, style, null, Map.of(), null), false));
+                    List.of(), style, null, options(o, style, null, Map.of(), null, false), false, null, null, false, season(o, id)));
             return;
         }
         Path model = file(dir, str(o, "model", null), ".geo.json");
@@ -415,10 +472,10 @@ public final class CosmeticRegistry {
         Animation overlay = overlay(o, available, id);
         String slot = CosmeticSlot.normalize(str(o, "slot", id));
         register(new CosmeticDefinition(id, str(o, "name", pretty(folder)), str(o, "description", ""), false,
-                CosmeticCategory.of(str(o, "category", null)), str(o, "type", ""), slot, Rarity.of(str(o, "rarity", null)),
+                CosmeticCategory.of(str(o, "category", null), CosmeticSlot.of(slot)), str(o, "type", ""), slot, Rarity.of(str(o, "rarity", null)),
                 true, geo, null, pixels, size[0], size[1], states, overlay, RenderMode.of(str(o, "render", null)),
                 o.has("previewYaw") ? o.get("previewYaw").getAsFloat() : 0, true, List.of(), null, follow(o),
-                options(o, null, slot, states, overlay), false));
+                options(o, null, slot, states, overlay, false), false, null, null, false, season(o, id)));
     }
 
     private static Path file(Path dir, String named, String suffix) throws IOException {

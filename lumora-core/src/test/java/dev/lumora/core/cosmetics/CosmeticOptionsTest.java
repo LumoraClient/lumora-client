@@ -28,7 +28,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 /** The settings of single cosmetics: which there are, how they are stored and sent, and what they do. */
 class CosmeticOptionsTest {
     private static final double EPS = 1e-4;
-    private static final Options ALL = new Options("gold", 1.5f, -8, 0.5f, 125, -30, 180, 12, 0xFF12AB00, 60, 150, 1);
+    private static final Options ALL = new Options("gold", 1.5f, -8, 0.5f, 125, -30, 180, 12, 0xFF12AB00, 60, 150, 1, "Some_One");
 
     private final CosmeticRegistry registry = new CosmeticRegistry(null);
 
@@ -50,7 +50,7 @@ class CosmeticOptionsTest {
         c.equip(registry.cosmetic("angel_wings"));
         state.setOptions("angel_wings", ALL);
         JsonArray sent = Rules.cosmetics(new CosmeticsSync(c, () -> null, () -> null).ownLoadout());
-        assertEquals(ALL, CosmeticsSync.parse(sent).get(0).options());
+        assertEquals(ALL.withSkin(null), CosmeticsSync.parse(sent).get(0).options(), "wings have no skin");
         assertEquals(sent, Rules.cosmetics(sent), "cleaning twice changes nothing");
         // defaults are not sent
         state.setOptions("angel_wings", null);
@@ -71,20 +71,21 @@ class CosmeticOptionsTest {
         assertTrue(s.isEquipped("halo"));
     }
 
-    /** Only what does something is offered: height first for everything at the model. */
+    /** Only what does something is offered: height first for everything at the model, after whose skin it wears. */
     @Test
     void whatCanBeSet() {
         for (CosmeticDefinition d : registry.cosmetics()) {
             List<CosmeticOption> o = d.options().stream().map(CosmeticOption.Spec::option).toList();
             if (d.model() != null) {
-                assertEquals(CosmeticOption.HEIGHT, o.get(0), d.id());
+                assertEquals(CosmeticOption.HEIGHT, o.get(d.skin() ? 1 : 0), d.id());
+                assertEquals(d.skin(), o.contains(CosmeticOption.SKIN), d.id());
                 assertTrue(o.contains(CosmeticOption.SIZE), d.id());
                 assertEquals(!d.skin(), o.contains(CosmeticOption.COLOR), d.id());
                 assertEquals(d.animated(), o.contains(CosmeticOption.SPEED), d.id());
                 assertEquals(d.follow() == null, o.contains(CosmeticOption.SIDE), d.id());
             }
             for (CosmeticOption.Spec s : d.options()) {
-                if (s.option() == CosmeticOption.COLOR) {
+                if (s.option() == CosmeticOption.COLOR || s.option() == CosmeticOption.SKIN) {
                     continue;
                 }
                 assertFalse(s.option().changed(d, Options.DEFAULT), d.id() + " " + s);

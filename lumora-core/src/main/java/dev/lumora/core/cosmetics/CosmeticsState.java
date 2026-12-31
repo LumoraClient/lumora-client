@@ -40,9 +40,10 @@ public final class CosmeticsState {
      * @param opacity percent
      * @param speed   of the animation, percent
      * @param glow    1 drawn with full light, -1 not (although made to glow), 0 as it is made
+     * @param skin    name of the player whose skin a cosmetic with a skin shows, {@code null}: of the one who has it on
      */
     public record Options(String variant, float x, float y, float z, int scale, int lean, int turn, int tilt, int color,
-                          int opacity, int speed, int glow) {
+                          int opacity, int speed, int glow, String skin) {
         public static final Options DEFAULT = new Options(null, 0, 0, 0);
 
         public Options {
@@ -54,10 +55,15 @@ public final class CosmeticsState {
             opacity = Math.max(Rules.COSMETIC_OPACITY_MIN, Math.min(100, opacity));
             speed = Math.max(Rules.COSMETIC_SPEED_MIN, Math.min(Rules.COSMETIC_SPEED_MAX, speed));
             glow = Integer.signum(glow);
+            skin = dev.lumora.social.PlayerSkins.name(skin);
         }
 
         public Options(String variant, float x, float y, float z) {
-            this(variant, x, y, z, 100, 0, 0, 0, 0, 100, 100, 0);
+            this(variant, x, y, z, 100, 0, 0, 0, 0, 100, 100, 0, null);
+        }
+
+        public Options(String variant, float x, float y, float z, int scale, int lean, int turn, int tilt, int color, int opacity, int speed, int glow) {
+            this(variant, x, y, z, scale, lean, turn, tilt, color, opacity, speed, glow, null);
         }
 
         public boolean hasOffset() {
@@ -70,36 +76,40 @@ public final class CosmeticsState {
         }
 
         public Options withVariant(String v) {
-            return new Options(v, x, y, z, scale, lean, turn, tilt, color, opacity, speed, glow);
+            return new Options(v, x, y, z, scale, lean, turn, tilt, color, opacity, speed, glow, skin);
         }
 
         public Options withOffset(float nx, float ny, float nz) {
-            return new Options(variant, clamp(nx), clamp(ny), clamp(nz), scale, lean, turn, tilt, color, opacity, speed, glow);
+            return new Options(variant, clamp(nx), clamp(ny), clamp(nz), scale, lean, turn, tilt, color, opacity, speed, glow, skin);
         }
 
         public Options withScale(int percent) {
-            return new Options(variant, x, y, z, percent, lean, turn, tilt, color, opacity, speed, glow);
+            return new Options(variant, x, y, z, percent, lean, turn, tilt, color, opacity, speed, glow, skin);
         }
 
         public Options withRotation(int nlean, int nturn, int ntilt) {
-            return new Options(variant, x, y, z, scale, nlean, nturn, ntilt, color, opacity, speed, glow);
+            return new Options(variant, x, y, z, scale, nlean, nturn, ntilt, color, opacity, speed, glow, skin);
         }
 
         /** {@code rgb} 0 with alpha 0 takes the colour away again. */
         public Options withColor(int argb) {
-            return new Options(variant, x, y, z, scale, lean, turn, tilt, argb, opacity, speed, glow);
+            return new Options(variant, x, y, z, scale, lean, turn, tilt, argb, opacity, speed, glow, skin);
         }
 
         public Options withOpacity(int percent) {
-            return new Options(variant, x, y, z, scale, lean, turn, tilt, color, percent, speed, glow);
+            return new Options(variant, x, y, z, scale, lean, turn, tilt, color, percent, speed, glow, skin);
         }
 
         public Options withSpeed(int percent) {
-            return new Options(variant, x, y, z, scale, lean, turn, tilt, color, opacity, percent, glow);
+            return new Options(variant, x, y, z, scale, lean, turn, tilt, color, opacity, percent, glow, skin);
         }
 
         public Options withGlow(int g) {
-            return new Options(variant, x, y, z, scale, lean, turn, tilt, color, opacity, speed, g);
+            return new Options(variant, x, y, z, scale, lean, turn, tilt, color, opacity, speed, g, skin);
+        }
+
+        public Options withSkin(String player) {
+            return new Options(variant, x, y, z, scale, lean, turn, tilt, color, opacity, speed, glow, player);
         }
 
         /** How the texture is drawn with these options, for a cosmetic made for {@code made}. */
@@ -110,7 +120,7 @@ public final class CosmeticsState {
             return glow < 0 && made == RenderMode.EMISSIVE || opacity < 100 && made == RenderMode.CUTOUT ? RenderMode.TRANSLUCENT : made;
         }
 
-        /** Everything but the variant that is not the default, as the file and the server have it. */
+        /** Everything but the variant and the skin that is not the default, as the file and the server have it. */
         void write(JsonObject to) {
             if (hasOffset()) {
                 to.add("offset", numbers(x, y, z));
@@ -358,6 +368,9 @@ public final class CosmeticsState {
                     JsonObject op = e.getValue().getAsJsonObject();
                     String variant = op.has("variant") && op.get("variant").isJsonPrimitive() ? op.get("variant").getAsString() : null;
                     Options opt = Options.read(variant, op);
+                    if (op.has("skin") && op.get("skin").isJsonPrimitive()) {
+                        opt = opt.withSkin(op.get("skin").getAsString());
+                    }
                     if (!opt.equals(Options.DEFAULT)) {
                         options.put(e.getKey(), opt);
                     }
@@ -419,6 +432,9 @@ public final class CosmeticsState {
             JsonObject op = new JsonObject();
             if (e.getValue().variant() != null) {
                 op.addProperty("variant", e.getValue().variant());
+            }
+            if (e.getValue().skin() != null) {
+                op.addProperty("skin", e.getValue().skin());
             }
             e.getValue().write(op);
             opts.add(e.getKey(), op);

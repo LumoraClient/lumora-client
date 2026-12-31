@@ -202,6 +202,41 @@ class CosmeticsTest {
         assertEquals(-Math.PI / 2, pose.rootRotY(), EPS);
     }
 
+    /** Swells and flashes faster than it can be missed, is gone for a while and comes back as it was. */
+    @Test
+    void theCreeperFlashesAndVanishes() {
+        CosmeticRegistry r = new CosmeticRegistry(null);
+        r.loadBuiltIn();
+        EmoteDefinition e = r.emote("creeper");
+        assertTrue(e.stopOnMove());
+        assertEquals(EmoteDuration.ONE_TAKE, e.duration());
+        PoseBuffer buf = new PoseBuffer("head", "body", "right_arm", "left_arm", "right_leg", "left_leg", "root", EmotePose.FLASH);
+        AnimationController c = new AnimationController(new Molang.Scope());
+        c.play(e.keyframes(), 0, 0, false);
+        EmotePose pose = new EmotePose();
+        int flashes = 0;
+        boolean white = false;
+        for (double t = 0; t <= 4.19; t += 0.01) {
+            buf.clear();
+            c.sample(t, buf, 1);
+            pose.from(buf);
+            flashes += pose.flash() > 0 && !white ? 1 : 0;
+            white = pose.flash() > 0;
+            if (t > 2.16 && t < 3.39) {
+                assertTrue(pose.hasScale() && pose.scaleX() < 0.01f && pose.scaleY() < 0.01f && pose.scaleX() > 0, "still there at " + t);
+                assertFalse(white);
+            } else if (t < 2.1) {
+                assertTrue(pose.scaleX() > 0.98f && pose.scaleX() < 1.4f && pose.scaleY() < 1.2f, t + ": " + pose.scaleX());
+            }
+        }
+        assertEquals(6, flashes, "not more than three in a second");
+        assertEquals(1, pose.scaleX(), 0.01);
+        assertEquals(1, pose.scaleY(), 0.01);
+        pose.clear();
+        assertFalse(pose.hasScale());
+        assertEquals(0, pose.flash());
+    }
+
     @Test
     void bodyCarriesHeadAndArms() {
         Animation a = AnimationParser.parse("""
@@ -235,10 +270,8 @@ class CosmeticsTest {
         for (CosmeticCategory c : CosmeticCategory.values()) {
             assertTrue(r.cosmetics().stream().anyMatch(d -> d.category() == c), "something in " + c);
         }
-        for (EmoteCategory c : EmoteCategory.values()) {
-            if (c != EmoteCategory.SPECIAL) {
-                assertTrue(r.emotes().stream().anyMatch(d -> d.category() == c), "an emote in " + c);
-            }
+        for (EmoteType t : EmoteType.values()) {
+            assertTrue(r.emotes().stream().anyMatch(d -> d.type() == t), "an emote of type " + t);
         }
         // every cosmetic builds a mesh in every player state
         PlayerInput in = new PlayerInput();
@@ -255,8 +288,9 @@ class CosmeticsTest {
                 cos.setEquipped(List.of(id));
                 PlayerFrame f = cos.frame(in);
                 assertNotNull(f, id);
-                assertEquals(1, f.count(), id);
-                assertTrue(f.item(0).mesh().totalVertices() > 0 || id.equals("sparkle_trail"), id + " in " + state);
+                CosmeticDefinition d = r.cosmetic(id);
+                assertEquals((d.onlySparks() ? 0 : 1) + (d.parts() == null ? 0 : 1) + (d.sparks() == null ? 0 : 1), f.count(), id);
+                assertTrue(f.item(0).mesh().totalVertices() > 0 || id.endsWith("_trail"), id + " in " + state);
             }
         }
         assertTrue(r.emote("wave").keyframes().length() > 1);
@@ -342,7 +376,7 @@ class CosmeticsTest {
         CosmeticDefinition d = r.cosmetic("custom:pom_hat");
         assertNotNull(d);
         assertEquals("Bommelmütze", d.name());
-        assertEquals(CosmeticCategory.HATS, d.category());
+        assertEquals(CosmeticCategory.HEADWEAR, d.category());
         assertNull(d.texture(), "own textures are uploaded on first use");
         // the texture is uploaded once when it is first drawn
         Cosmetics c = new Cosmetics(r, new CosmeticsState(null));
@@ -506,7 +540,9 @@ class CosmeticsTest {
         PlayerInput in = new PlayerInput();
         in.self = true;
         in.id = UUID.randomUUID();
-        assertEquals(slots - 2, c.frame(in).count(), "all but effect and style of the name are drawn at the model");
+        // what a cosmetic with a skin wears itself is drawn apart
+        int drawn = slots - 2 + (int) c.equippedDefinitions().stream().filter(d -> d.parts() != null).count();
+        assertEquals(drawn, c.frame(in).count(), "all but effect and style of the name are drawn at the model");
         // the whole outfit survives the server's rules and shows on another client
         CosmeticsSync sync = new CosmeticsSync(c, () -> null, () -> null);
         com.google.gson.JsonArray sent = dev.lumora.social.Rules.cosmetics(sync.ownLoadout());
@@ -518,7 +554,7 @@ class CosmeticsTest {
         viewerSync.loadout("0f8fad5bd9cb469fa16570867728950e", sent);
         in.reset();
         in.id = other;
-        assertEquals(slots - 2, viewer.frame(in).count());
+        assertEquals(drawn, viewer.frame(in).count());
         assertEquals(2, viewer.names(other).size());
         assertTrue(viewerSync.anyNames());
         viewer.options(true, false, true, true);
@@ -609,6 +645,95 @@ class CosmeticsTest {
         assertEquals(Follower.Mode.AIR, r.cosmetic("spirit_orb").follow());
     }
 
+    /** The orb falls apart into blocks and gathers again: never both at once, and never nothing. */
+    @Test
+    void theOrbBuildsThingsAndGathersAgain() {
+        CosmeticRegistry r = new CosmeticRegistry(null);
+        r.loadBuiltIn();
+        CosmeticDefinition orb = r.cosmetic("spirit_orb");
+        List<String> names = List.of(orb.model().boneNames());
+        PoseBuffer pose = new PoseBuffer(orb.model().boneNames());
+        AnimationController c = new AnimationController(new Molang.Scope());
+        c.play(orb.overlay(), 0, 0, false);
+        int built = 0;
+        boolean before = false;
+        for (double t = 0; t < 50; t += 0.05) {
+            pose.clear();
+            c.sampleAdditive(t, pose, 1);
+            float core = pose.value(names.indexOf("orb"), PoseBuffer.SCALE, 0);
+            int blocks = 0;
+            for (int i = 0; i < 27; i++) {
+                blocks += pose.value(names.indexOf("block" + i), PoseBuffer.SCALE, 0) > 0.5 ? 1 : 0;
+            }
+            assertTrue(core > 0.2 || blocks > 0 || pose.value(names.indexOf("block9"), PoseBuffer.SCALE, 0) > 0.01, "nothing to see at " + t);
+            assertFalse(core > 0.9 && blocks > 3, "orb and building at " + t);
+            boolean now = blocks >= 18;
+            built += now && !before ? 1 : 0;
+            before = now;
+        }
+        assertTrue(built >= 2, "built " + built);
+    }
+
+    /** The elephant squirts now and then; before and after that the drops wait inside its trunk. */
+    @Test
+    void theElephantSquirtsWater() {
+        CosmeticRegistry r = new CosmeticRegistry(null);
+        r.loadBuiltIn();
+        CosmeticDefinition d = r.cosmetic("baby_elephant");
+        List<String> names = List.of(d.model().boneNames());
+        for (String state : List.of("idle", "sit")) {
+            Molang.Scope scope = new Molang.Scope();
+            AnimationController c = new AnimationController(scope);
+            c.play(d.animations().get(state), 0, 0, false);
+            PoseBuffer pose = new PoseBuffer(d.model().boneNames());
+            int most = 0;
+            double wet = 0;
+            for (double t = 0; t < 18; t += 0.05) {
+                scope.set(Molang.Query.LIFE_TIME, t);
+                pose.clear();
+                c.sample(t, pose, 1);
+                int flying = 0;
+                for (int i = 0; names.contains("drop" + i); i++) {
+                    int b = names.indexOf("drop" + i);
+                    flying += Math.abs(pose.value(b, PoseBuffer.POS, 1)) + Math.abs(pose.value(b, PoseBuffer.POS, 2)) > 0.01 ? 1 : 0;
+                }
+                most = Math.max(most, flying);
+                wet += flying > 0 ? 0.05 : 0;
+            }
+            assertTrue(most >= 10, state + ": " + most + " drops at once");
+            assertTrue(wet > 1.5 && wet < 5, state + ": " + wet + " s of 18");
+        }
+    }
+
+    /** Whatever they do, the animals stay on the ground instead of sinking into it. */
+    @Test
+    void walkingPetsDoNotSinkIntoTheGround() {
+        CosmeticRegistry r = new CosmeticRegistry(null);
+        r.loadBuiltIn();
+        for (String id : List.of("baby_elephant", "panda", "husky", "firework_peacock")) {
+            CosmeticDefinition d = r.cosmetic(id);
+            for (String state : List.of("idle", "walk", "run", "jump", "fall", "sit")) {
+                assertNotNull(d.animations().get(state), id + " " + state);
+                Molang.Scope scope = new Molang.Scope();
+                AnimationController c = new AnimationController(scope);
+                c.play(d.animations().get(state), 0, 0, false);
+                PoseBuffer pose = new PoseBuffer(d.model().boneNames());
+                MeshBuilder builder = new MeshBuilder(d.model());
+                for (double t = 0; t < 40; t += 0.1) {
+                    scope.set(Molang.Query.LIFE_TIME, t);
+                    pose.clear();
+                    c.sample(t, pose, 1);
+                    CosmeticMesh m = builder.build(pose);
+                    float[] v = m.data(AttachPoint.ROOT);
+                    for (int i = 0; i < m.vertices(AttachPoint.ROOT); i++) {
+                        double y = 24 - v[i * CosmeticMesh.STRIDE + 1] * 16;
+                        assertTrue(y > -0.6, id + " " + state + " at " + t + ": " + y);
+                    }
+                }
+            }
+        }
+    }
+
     /** The in-game check wears something at every place. */
     @Test
     void inGameCheckCoversEverySlot() {
@@ -651,10 +776,11 @@ class CosmeticsTest {
         List<NameFx.Effect> listed = r.cosmetics().stream().filter(d -> d.nameStyle() != null).map(d -> d.nameStyle().effect()).toList();
         assertEquals(NameFx.Effect.values().length, listed.size(), "only animated names are built in");
         assertEquals("[GRADIENT, SCROLLING, RAINBOW, GLOWING, SHIMMER, FADE, BLINKING, NEON, CHROMATIC, METALLIC, OUTLINE, SHADOW, AURORA, HEARTBEAT, STRIPES,"
-                + " LAVA, OPAL, DISCO]",
+                + " LAVA, OPAL, DISCO, MIDNIGHT, FIREWORK_GLOW]",
                 listed.stream().filter(NameFx.Effect::colorsOnly).toList().toString());
         assertEquals("[WAVE, BOUNCE, SHAKING, GLITCH, TYPEWRITER, RADAR, BINARY, ITERATING, FLIPPING, HOLOGRAM, GOLDEN_SHINE, FIRE, ICE,"
-                + " MATRIX, ELECTRIC, MAGIC, DRAGON, GALAXY, SAKURA, SNOWFALL, HEARTS, NOTES, BUBBLES, RAIN, CONFETTI, ORBIT, PENDULUM, BREATHING, ASSEMBLE, DECODE]",
+                + " MATRIX, ELECTRIC, MAGIC, DRAGON, GALAXY, SAKURA, SNOWFALL, HEARTS, NOTES, BUBBLES, RAIN, CONFETTI, ORBIT, PENDULUM, BREATHING, ASSEMBLE, DECODE,"
+                + " FIREWORKS, SPARKLER, COUNTDOWN, CHAMPAGNE, NEW_YEAR]",
                 listed.stream().filter(e -> !e.colorsOnly()).toList().toString());
     }
 

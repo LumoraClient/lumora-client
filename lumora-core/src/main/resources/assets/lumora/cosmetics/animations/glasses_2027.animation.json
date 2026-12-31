@@ -1,0 +1,15 @@
+{
+	"format_version": "1.8.0",
+	"animations": {
+		"animation.lumora.glasses_2027.wobble": {
+			"loop": true,
+			"animation_length": 4,
+			"bones": {
+				"year_0": {"position": [0, "math.clamp(math.sin(query.life_time * 150 - 0) - 0.55, 0, 1) * 1.6", 0], "rotation": [0, 0, "math.sin(query.life_time * 150 - 30) * 2.5"]},
+				"year_1": {"position": [0, "math.clamp(math.sin(query.life_time * 150 - 38) - 0.55, 0, 1) * 1.6", 0], "rotation": [0, 0, "math.sin(query.life_time * 150 - 68) * 2.5"]},
+				"year_2": {"position": [0, "math.clamp(math.sin(query.life_time * 150 - 76) - 0.55, 0, 1) * 1.6", 0], "rotation": [0, 0, "math.sin(query.life_time * 150 - 106) * 2.5"]},
+				"year_3": {"position": [0, "math.clamp(math.sin(query.life_time * 150 - 114) - 0.55, 0, 1) * 1.6", 0], "rotation": [0, 0, "math.sin(query.life_time * 150 - 144) * 2.5"]}
+			}
+		}
+	}
+}

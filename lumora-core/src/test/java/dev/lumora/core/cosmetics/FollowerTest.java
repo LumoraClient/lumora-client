@@ -72,6 +72,42 @@ class FollowerTest {
         }
     }
 
+    /** The steps follow the way it goes: none while it stands, and longer ones the faster it is. */
+    @Test
+    void stepsFollowTheWay() {
+        Follower f = new Follower(Follower.Mode.GROUND, 1);
+        PlayerInput in = player(FollowerTest::flat);
+        frame(f, in);
+        double before = 0;
+        for (double speed : new double[]{3, 5.6}) {
+            double way = 0;
+            double turned = 0;
+            for (int i = 0; i < 600; i++) {
+                in.z += speed * FRAME;
+                double x = f.x();
+                double z = f.z();
+                double steps = f.steps();
+                frame(f, in);
+                if (i > 200) {
+                    way += Math.hypot(f.x() - x, f.z() - z);
+                    turned += (f.steps() - steps + 720) % 720;
+                }
+            }
+            double length = way / (turned / 360);
+            assertTrue(length > before + 0.2 && length < 1.7, speed + ": " + length);
+            before = length;
+        }
+        for (int i = 0; i < 600; i++) {
+            double x = f.x();
+            double z = f.z();
+            double steps = f.steps();
+            frame(f, in);
+            if (f.x() == x && f.z() == z) {
+                assertEquals(steps, f.steps(), 1e-9);
+            }
+        }
+    }
+
     /** While the player stands it does not stand still like a statue, but stays near. */
     @Test
     void strollsAndSitsWhileThePlayerStands() {
@@ -348,7 +384,7 @@ class FollowerTest {
 
     /**
      * Minecraft's own steps for a player (turn by 180 - body yaw, mirror, scale, lift by 1.501) must bring the moved mesh
-     * to the pet's place and direction, whatever the player looks at and while an emote turns the whole player.
+     * to the pet's place and direction, whatever the player looks at and while an emote turns the whole player or makes it vanish.
      */
     @Test
     void theMeshEndsUpAtThePetsPlaceInTheWorld() {
@@ -358,7 +394,7 @@ class FollowerTest {
                 CosmeticMesh mesh = builder.build(null);
                 float unit = 0.9375f;
                 mesh.place(3 / unit, 1 / unit, -2 / unit, (float) Math.toRadians(yaw), (float) Math.toRadians(body), 1);
-                mesh.undoRoot(0.4f, -0.3f, 0.2f, 0.7f, -1.1f, 0.5f);
+                mesh.undoRoot(0.4f, -0.3f, 0.2f, 0.7f, -1.1f, 0.5f, 1.3f, 0.5f, 0.004f);
                 double sx = 0;
                 double sy = 0;
                 double sz = 0;
@@ -432,10 +468,10 @@ class FollowerTest {
 
     private static double[] world(double x, double y, double z, float body) {
         double s = 0.9375;
-        double px = -x * s;
-        double py = -(y - 1.501) * s;
-        double pz = z * s;
-        // the emote's move of the whole player: translation, then Z, Y, X
+        // the emote's move of the whole player: translation, then Z, Y, X, then size (almost gone in one direction)
+        double px = -x * s * 1.3;
+        double py = -(y - 1.501) * s * 0.5;
+        double pz = z * s * 0.004;
         double rx = 0.7;
         double ry = -1.1;
         double rz = 0.5;
