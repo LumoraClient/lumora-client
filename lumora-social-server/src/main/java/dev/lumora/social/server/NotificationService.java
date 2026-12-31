@@ -52,7 +52,11 @@ final class NotificationService {
         Set<Long> ids = new HashSet<>();
         for (JsonElement e : a != null && a.isJsonArray() && a.getAsJsonArray().size() <= Rules.NOTICES_MAX ? a.getAsJsonArray() : new JsonArray()) {
             if (e.isJsonPrimitive() && e.getAsJsonPrimitive().isNumber()) {
-                ids.add(e.getAsLong());
+                try {
+                    ids.add(e.getAsLong());
+                } catch (NumberFormatException ex) {
+                    // no time of an entry
+                }
             }
         }
         if (ids.isEmpty()) {

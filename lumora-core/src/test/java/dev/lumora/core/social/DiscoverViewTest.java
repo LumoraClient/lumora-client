@@ -96,6 +96,8 @@ class DiscoverViewTest {
     @Test
     void activitiesSayWhatHappened() {
         told(new Discover(Set.of(Activity.Kind.SERVER), false, false, List.of(ALEX), List.of(), 0));
+        SocialFixture.draw(view);
+        answer("discover.list", Js.op("ok").put("players", Js.array(List.of(), Suggestion::json))); // one question after the other
         SocialFixture.click(view, "Activities");
         SocialFixture.draw(view);
         long now = System.currentTimeMillis();

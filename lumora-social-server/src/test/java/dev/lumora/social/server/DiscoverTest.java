@@ -224,6 +224,8 @@ class DiscoverTest extends ServerFixture {
         TestPlayer.befriend(toby, mod);
         assertEquals(0, suggestions(toby).get(0).mutual());
         level(max, Key.FRIEND_LIST, "everyone");
+        assertEquals(0, suggestions(toby).get(0).mutual(), "both have to allow it");
+        level(toby, Key.FRIEND_LIST, "everyone");
         assertEquals(1, suggestions(toby).get(0).mutual());
         assertEquals(List.of(SARAH.name), suggested(mod), "a friend is no suggestion");
         // one player may more than the rest

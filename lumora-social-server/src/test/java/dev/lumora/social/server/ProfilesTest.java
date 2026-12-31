@@ -405,7 +405,7 @@ class ProfilesTest extends ServerFixture {
         max.ok("{'op':'notify.read','all':true}");
         assertEquals(List.of("party_invite " + TOBY.name + " read"), kinds(max));
         for (String bad : List.of("{'op':'notify.read'}", "{'op':'notify.delete','ids':[]}", "{'op':'notify.delete','all':'yes'}",
-                "{'op':'notify.delete','ids':['x']}")) {
+                "{'op':'notify.delete','ids':['x']}", "{'op':'notify.read','ids':[1E+999999999,-1E-999999999,-Infinity]}")) {
             assertEquals("notify.invalid", max.code(bad), bad);
         }
         max.ok("{'op':'notify.delete','all':true}");
