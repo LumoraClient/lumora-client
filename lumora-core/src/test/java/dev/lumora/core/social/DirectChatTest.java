@@ -53,7 +53,9 @@ class DirectChatTest {
 
     @AfterEach
     void close() {
-        f.close();
+        if (f != null) { // not every test opens a chat
+            f.close();
+        }
     }
 
     private void type(String s) {

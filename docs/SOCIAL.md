@@ -21,15 +21,16 @@ Adresse.
 | Bereich | Launcher | Im Spiel |
 |---|---|---|
 | Freunde | Liste mit Status (Online, Beschäftigt, Abwesend, Im Hauptmenü, Einzelspieler, „Auf mc.server.de“ mit Version, Offline), hinzufügen per Minecraft-Name, Anfragen annehmen/ablehnen/zurückziehen, entfernen, blockieren, „Server beitreten“ (Quick Play) | Liste mit Status, hinzufügen (+), Anfragen ✔/✖, entfernen |
-| Gruppen | erstellen mit Name, Beschreibung, Symbol und Farbe; Banner; Tabs Übersicht / Mitglieder / Einstellungen | Liste, erstellen (+, Name), Infos (Beschreibung, Rollen, Mitglieder), Mitglied hinzufügen/entfernen, verlassen |
-| Rollen | eigene Rollen (Name, Symbol, Farbe, „darf verwalten“), feste Rollen Owner und Mitglied, Rolle zuweisen, Gruppe übergeben | Anzeige (Symbol und Farbe neben dem Namen) |
+| Gruppen | verschlüsselt; erstellen mit Name, Beschreibung, Symbol und Farbe; Freunde einladen, Links mit Ablauf und Höchstzahl, mit Code beitreten; Tabs Übersicht / Mitglieder / Einstellungen | gleich, außer dass Beschreibung, Symbol und Farbe nur der Launcher ändert |
+| Rollen | Besitzer, Admin, Moderator, Mitglied und eigene Rollen (Name, Symbol, Farbe, 7 einzelne Rechte), Rolle zuweisen, Gruppe übergeben | zuweisen und übergeben |
 | Chat | Direkt- und Gruppenchat, Tagestrenner, Rollen-Tags, Uhrzeit, ✓ zugestellt / ✓✓ gelesen, ältere Nachrichten beim Hochscrollen, fehlgeschlagene Nachrichten erneut senden; eigene Nachrichten bearbeiten und löschen, Suche (Protokoll) | gleich, Eingabefeld mit Einfügen (Strg+V) |
 | Privatsphäre | Einstellungen unten links: Status (Online, Beschäftigt, Abwesend, Unsichtbar), wer Anfragen schicken darf (alle, Freunde von Freunden, niemand), blockierte Spieler, Server-Adresse für Freunde | Modul „Lumora Badge“: ob andere dein Badge sehen |
 | Lumora-Ränge | hinter dem Namen (Konto, Freunde, Gruppenmitglieder) | hinter dem Lumora-Stern, in der Freundesliste und im Spielermenü: Blitz (LAC+), Edelstein (Gremium), Schild (Team), Krone (Founder) |
 | Lumora-Badge | – | ein Lumora-Stern vor dem Namen anderer Lumora-Spieler, über dem Kopf und in der Tab-Liste (Modul „Lumora Badge“) |
 | Benachrichtigungen | Zähler an „Freunde“ in der Navigation, Ungelesen-Zähler je Freund und Gruppe, stummschalten | Lumora-Hinweise für neue Nachrichten, Anfragen und Freunde, die online kommen; stummschalten |
 
-Name, Symbol, Beschreibung und Rollen einer Gruppe bearbeitet man im Launcher. Im Spiel gibt es dafür einen Hinweis.
+Name, Symbol, Beschreibung und eigene Rollen einer Gruppe bearbeitet man im Launcher. Im Spiel gibt es dafür einen Hinweis. Gruppen aus der Zeit vor der
+Verschlüsselung kann man in beiden nur noch lesen. Einzelheiten: [social-e2ee/GROUPS.md](social-e2ee/GROUPS.md).
 
 ### Im Spiel
 
@@ -83,9 +84,9 @@ Die Ansicht (Taste **U**) hat vier Bereiche: Freunde, Nachrichten, Party und Sta
   ohne Namen), Meldungen an das Team, Gruppen mit Rollen, Lesepositionen, Nachrichten
   (bearbeitete mit Zeitpunkt, gelöschte ohne Text), Schlüssel und Geräte (Abschnitt 6) und ein Protokoll sicherheitsrelevanter Aktionen (Anmeldung,
   Blockieren, Meldungen, Strafen; keine Änderungen an Einstellungen und Privatsphäre).
-  IP-Adressen speichert und protokolliert der Server nicht. Gruppennachrichten und alte Direktnachrichten liegen **im Klartext** in der Datenbank. Neue
-  Direktnachrichten verlassen den PC nur verschlüsselt, der Server hält sie, bis jedes Gerät sie abgeholt hat, höchstens 30 Tage
-  ([social-e2ee/CHAT.md](social-e2ee/CHAT.md)). Er sieht, wer wem wann wie viel schreibt. Unabhängig geprüft ist das noch nicht. Cosmetics, Emotes und Statuszeilen hält der Server nur, solange die
+  IP-Adressen speichert und protokolliert der Server nicht. Nachrichten aus der Zeit vor der Verschlüsselung und die von Clients bis 0.4.6 liegen **im Klartext** in der Datenbank. Neue
+  Nachrichten, auch in Gruppen, verlassen den PC nur verschlüsselt, der Server hält sie, bis jedes Gerät sie abgeholt hat, höchstens 30 Tage
+  ([social-e2ee/CHAT.md](social-e2ee/CHAT.md)). Namen, Beschreibungen und Rollennamen neuer Gruppen kennt er nicht. Er sieht, wer in welcher Gruppe ist und wer wem wann wie viel schreibt. Unabhängig geprüft ist das noch nicht. Cosmetics, Emotes und Statuszeilen hält der Server nur, solange die
   Verbindung besteht.
 - **Status:** Freunde sehen, ob du im Launcher, im Hauptmenü, im Einzelspieler oder auf einem Server bist, dazu
   „Beschäftigt“ oder „Abwesend“, wenn du das wählst. „Unsichtbar“ wendet der Server selbst an: Freunde sehen dich
@@ -171,7 +172,8 @@ Die Ansicht (Taste **U**) hat vier Bereiche: Freunde, Nachrichten, Party und Sta
   Nachrichten pro Sekunde je Verbindung, 20 Badge-Abfragen und 60 Party-Aktionen pro Minute, 32 Statuszeilen je Verbindung. Frames über 64 KiB werden abgelehnt.
   Der Handshake hat insgesamt 10 Sekunden, nach 90 Sekunden ohne vollständigen Frame endet die Verbindung, und 5 Sekunden nach dem Schließen ist der
   Socket zu, auch wenn der Client nicht liest. Bis dahin zählt die Verbindung für ihre IP-Adresse.
-- **Rechte in Gruppen:** Der Owner darf alles. Rollen mit „darf verwalten“ dürfen Mitglieder hinzufügen und entfernen
+- **Rechte in verschlüsselten Gruppen** prüfen der Server und jedes Gerät, siehe [social-e2ee/GROUPS.md](social-e2ee/GROUPS.md).
+- **Rechte in alten Gruppen:** Der Owner darf alles. Rollen mit „darf verwalten“ dürfen Mitglieder hinzufügen und entfernen
   (keine anderen verwaltenden) sowie Name und Beschreibung ändern. Hinzufügen kann man nur eigene Freunde. Verlässt
   der Owner die Gruppe, geht sie an das dienstälteste verwaltende Mitglied, sonst an das dienstälteste Mitglied.
 - Direktnachrichten gehen nur an Freunde. Nach dem Entfernen bleibt der Verlauf lesbar.
@@ -463,13 +465,14 @@ denselben Spieler.
 - `KeyFormatTest`, `DeviceServiceTest`: die gemeinsamen Testwerte aus `social-e2ee/cases.json`, gleichzeitige Listen und Identitäten, eine
   Datenbank, die ausfällt oder deren Antwort verloren geht, PCs und Verbindungen über die REST-Schnittstelle.
 - `ChatTest`: der verschlüsselte Direktchat aus Sicht des Servers. `E2eeTalkTest`: zwei echte Geräte über den echten Server, danach die Suche nach Klartext.
-- `ChatsTest`, `DirectChatTest`: derselbe Chat im Spiel, ohne die native Bibliothek.
+- `GroupChatTest`: verschlüsselte Gruppen aus Sicht des Servers, auch mit 100 Spielern.
+- `ChatsTest`, `DirectChatTest`: Direkt- und Gruppenchat im Spiel, ohne die native Bibliothek.
 - Im Spiel: `.t/social-smoke.sh` startet einen Testserver mit Bots. Der Smoke-Test jeder Version schickt eine
-  Freundschaftsanfrage, öffnet den Gruppenchat, sendet eine Nachricht und prüft Zustellung und Antwort
+  Freundschaftsanfrage. Ist das Konto in einer verschlüsselten Gruppe, sendet er dort eine Nachricht und prüft die Zustellung
   (Ergebnis `social` im Smoke-Bericht).
 
 ## 8. Grenzen
 
-- Verschlüsselt sind nur Direktnachrichten, Gruppen noch nicht. Kein Dateiversand, keine Sprachkanäle (dafür LabyVoice).
-- Rollen und Gruppendetails bearbeitet man im Launcher, im Spiel nur ansehen.
+- Kein Dateiversand, keine Sprachkanäle (dafür LabyVoice).
+- Eigene Rollen und Gruppendetails bearbeitet man im Launcher, im Spiel nur ansehen.
 - Ohne Mojang-Konto (z. B. Demo-Modus) keine Anmeldung, außer bei einem Testserver mit `--dev-auth`.

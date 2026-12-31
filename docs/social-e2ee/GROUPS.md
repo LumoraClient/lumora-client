@@ -44,7 +44,7 @@ Der Server kennt dieselben Rollen als Zahlen mit Rechten und setzt sie ebenfalls
 
 ## Gruppe
 
-- Höchstens 100 Spieler und 800 Geräte. Commit und Welcome bis 256 KB.
+- Höchstens 100 Spieler und 800 Geräte. Commit und Welcome bis 256 KB. Ein Commit nimmt deshalb höchstens 400 Geräte auf, warten mehr, folgt der nächste.
 - Erlaubt sind `Add`, `Remove` und `GroupContextExtensions`. Im GroupContext stehen immer genau zwei Erweiterungen: `required_capabilities` mit `0xF1A0` und die Liste.
 - Jedes Blatt gehört zu einem Spieler der Liste, der dabei ist. Für seine Geräte gilt dasselbe wie im Direktchat.
 - Hat ein Mitglied eine neue Identität, die der Spieler noch nicht angenommen hat, kann er nicht senden, bis er sie annimmt oder der andere nicht mehr dabei ist. Die Oberfläche nennt den Namen.
@@ -60,7 +60,7 @@ hat die Gruppe neue Schlüssel.
 annimmt, kommen seine Geräte dazu. **Früheres kann er nicht lesen.**
 
 **Aufräumen (`mls.tidy`):** Nach einer Änderung bittet der Server ein Gerät, sie sofort umzusetzen, damit niemand auf die nächste Nachricht warten muss. Er fragt nur Geräte, deren Spieler gerade nicht
-unsichtbar ist, eines nach dem anderen mit je 15 Sekunden Zeit, höchstens drei. Tut es keines, erledigt es der Nächste, der schreibt. War niemand da, fragt er das nächste Gerät, das sich verbindet.
+unsichtbar ist, eines nach dem anderen mit je 15 Sekunden Zeit, höchstens drei. Geht eines davon offline, ist sofort das nächste dran. Tut es keines, erledigt es der Nächste, der schreibt. War niemand da, fragt er das nächste Gerät, das sich verbindet.
 
 **Links:** Ein Link ist ein Code aus 16 Zufallsbytes (`lumi1…`, bech32). Daraus leitet HKDF drei Werte ab:
 
@@ -110,6 +110,41 @@ Wer eine Gruppe mit jemandem teilt, darf dessen Identität und Pakete abrufen, a
 
 Clients bis 0.4.6 sehen verschlüsselte Gruppen nicht und behalten ihre eigenen. Neue Clients zeigen diese nur zum Lesen, gekennzeichnet als „Nicht verschlüsselt“. Die Einstellung `chat.plain.group`
 (Standard 1) schaltet das Schreiben dort für alle ab.
+
+## Launcher und Spiel
+
+Beide benutzen dieselbe Bibliothek und dasselbe Protokoll. Verlauf und Schlüssel hat jeder für sich.
+
+| | Launcher | Spiel |
+|---|---|---|
+| Schreiben, antworten, reagieren, bearbeiten, löschen, anheften, weiterleiten, suchen, melden | ja | ja |
+| Erwähnen | `@` und Auswahl | `@` und Tab |
+| Gruppe erstellen | mit Beschreibung, Symbol und Farbe | nur mit Namen |
+| Einladen, annehmen, zurückziehen, Rolle geben, entfernen, übergeben, verlassen, löschen | ja | ja |
+| Links erstellen, kopieren, schließen, mit Code beitreten | ja | ja |
+| Name, Symbol, Beschreibung ändern, eigene Rollen anlegen | ja | nein, mit Hinweis auf den Launcher |
+
+Eine Meldung ans Team geht immer nur über einen Spieler und enthält nur die ausgewählten Nachrichten.
+
+## Prüfungen
+
+| Wo | Was |
+|---|---|
+| `roster.rs`, `groups.rs` (Crate) | wer was ändern darf, gefälschte Änderungen, ein Server, der jemanden dazuerfindet, Links, ein Besitzer, der verschwindet, abgerissene Verbindungen an jeder Stelle |
+| `GroupChatTest` | dieselben Rechte am Server; wer neu ist, bekommt nichts Altes, wer weg ist, nichts Neues; 100 Spieler schreiben gleichzeitig |
+| `E2eeTalkTest` | eine Gruppe aus echten Geräten über den echten Server, danach die Suche nach Klartext, auch nach dem Gruppennamen |
+| `ChatsTest`, `SocialClientStateTest`, `DirectChatTest` | die Seite des Spiels, ohne die native Bibliothek |
+| `crowd.rs` | 100 Spieler mit echten Schlüsseln und je 1, 3 und 8 Geräten |
+
+Gemessen mit `crowd.rs` auf dem Linux-Rechner von GitHub (31.12.2026):
+
+| Geräte je Spieler | 98 Spieler auf einmal aufnehmen | größter Commit | größtes Welcome | Nachricht verschlüsseln | jemanden entfernen |
+|---|---|---|---|---|---|
+| 1 | 0,4 s | 38 KB | 43 KB | 2 ms | 8 KB |
+| 3 | 1,3 s | 97 KB | 111 KB | 4 ms | 16 KB |
+| 8 (785 Geräte) | 1,1 s für die erste Hälfte | 153 KB | 219 KB | 8 ms | 45 KB |
+
+Damit bleiben 800 Geräte in einer Gruppe möglich, die Gerätezahl je Konto muss nicht sinken.
 
 ## Grenzen
 

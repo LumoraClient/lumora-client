@@ -238,10 +238,11 @@ final class ChatPane {
         if (c.chats() != null) {
             c.chats().all().stream().filter(Chats.Chat::group).forEach(x -> chats.put(x.uuid(), x));
         }
-        Set<String> ids = new HashSet<>(c.circles().keySet());
+        Map<String, Circle> circles = c.circles(); // another thread may replace them meanwhile
+        Set<String> ids = new HashSet<>(circles.keySet());
         ids.addAll(chats.keySet());
         for (String id : ids) {
-            Circle circle = c.circle(id);
+            Circle circle = circles.get(id);
             Chats.Chat chat = chats.get(id);
             String conv = Conv.group(id);
             ConversationInfo ci = c.conversation(conv);

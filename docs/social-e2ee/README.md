@@ -1,7 +1,7 @@
 # Schlüssel und Geräte: Formate und Regeln
 
 Grundlage für den verschlüsselten Chat ([Plan](../SOCIAL_SYSTEM_PLAN.md), Abschnitt 6): Identitäten, Geräte und KeyPackages. Gruppen, Nachrichten und
-das Protokoll des Direktchats stehen in [CHAT.md](CHAT.md). Gruppen- und Party-Chats sind noch nicht verschlüsselt.
+das Protokoll des Direktchats stehen in [CHAT.md](CHAT.md), was in Gruppen anders ist, in [GROUPS.md](GROUPS.md). Party-Chats gibt es noch nicht.
 
 Der Kern ist die Rust-Crate `launcher-tauri/src-tauri/crates/lumora-e2ee`. Der Launcher nutzt sie direkt, das Spiel über
 `lumora-e2ee-jni` (Klasse `dev.lumora.social.e2ee.Native`). Der Server prüft dieselben Bytes in Java.
@@ -264,4 +264,4 @@ Einzelheiten in [CHAT.md](CHAT.md):
 Die Tests der Crate (`src/tests/`) decken jede Regel oben ab, dazu zufällige Eingaben für alle Formate. `crash.rs` beendet einen eigenen Prozess vor jedem einzelnen
 Schreibvorgang der Datenbank und prüft, dass danach der alte oder der neue Stand da ist. `leftovers.rs` sucht in der entsperrten Datenbank nach
 privaten Schlüsseln, die weg sein müssen, auch nach einem Schlüsselwechsel in einer Gruppe. `courier.rs` lässt mehrere Geräte über einen nachgestellten Server reden, dessen
-Verbindungen an jeder Stelle abreißen.
+Verbindungen an jeder Stelle abreißen. `groups.rs` tut dasselbe mit Gruppen.

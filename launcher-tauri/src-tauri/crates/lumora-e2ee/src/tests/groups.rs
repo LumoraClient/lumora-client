@@ -25,7 +25,7 @@ impl Net {
 
     fn found(&mut self, i: usize) -> ChatId {
         let client = &mut self.clients[i];
-        let (chat, wish) = client.courier.found(&mut client.store, info("Bau")).unwrap();
+        let (chat, wish) = client.courier.found(&mut client.store, info("Baugruppe")).unwrap();
         assert_eq!(self.result(i, wish), None);
         chat
     }
@@ -132,14 +132,17 @@ fn story(cut: Option<usize>) -> (Net, ChatId) {
 #[test]
 fn whoever_comes_and_goes() {
     let (mut net, chat) = story(None);
-    assert_eq!(net.seen(0, chat), ["Created Bau", "one", "two", "Joined b0", "three", "Joined c0", "four", "Gone b0", "five", "six"]);
+    assert_eq!(net.seen(0, chat), ["Created Baugruppe", "one", "two", "Joined b0", "three", "Joined c0", "four", "Gone b0", "five", "six"]);
     assert_eq!(net.seen(1, chat), net.seen(0, chat)[1..]);
     assert_eq!(net.seen(2, chat), ["Joined b0", "three", "Joined c0", "four"], "nothing before and nothing after");
     assert_eq!(net.seen(3, chat), ["Joined c0", "four", "Gone b0", "five", "six"]);
     // the name came from the friend, not from the server
     let invitation = net.clients[2].store.messages(&ALICE, i64::MAX, 10).unwrap().remove(0);
-    assert!(invitation.kind == Kind::Invite && invitation.invite == Some(chat) && invitation.text.as_deref() == Some("Bau"));
-    assert!(net.sent.iter().all(|entry| !entry.to_string().contains("Bau")));
+    assert!(invitation.kind == Kind::Invite && invitation.invite == Some(chat) && invitation.text.as_deref() == Some("Baugruppe"));
+    for entry in &net.sent {
+        let data = B64.decode(entry["data"].as_str().unwrap()).unwrap();
+        assert!(!entry.to_string().contains("Baugruppe") && !data.windows(9).any(|part| part == b"Baugruppe"));
+    }
     // it stays readable, but nothing can be written there
     assert!(net.info(2, chat).gone && !net.info(0, chat).gone);
     assert!(net.clients[2].store.write(&chat, words("x")).err() == Some(Error::Invalid));
@@ -310,7 +313,7 @@ fn links_let_somebody_in() {
     let link = make(&mut net);
     let act = net.chats[&name(&chat)].acts.last().unwrap()["link"].clone();
     assert_eq!((&act["id"], &act["uses"], &act["until"]), (&json!(name(&link.id())), &json!(5), &json!(99)));
-    assert!(link.open(&chat, &B64.decode(act["data"].as_str().unwrap()).unwrap()).unwrap().name == "Bau");
+    assert!(link.open(&chat, &B64.decode(act["data"].as_str().unwrap()).unwrap()).unwrap().name == "Baugruppe");
     let join = |net: &mut Net, who: Account, sig: [u8; 64]| {
         net.chats.get_mut(&name(&chat)).unwrap().joins.push((who, B64.encode(sig)));
         net.enter(chat, who);
@@ -452,11 +455,11 @@ fn groups_as_commands() {
     };
     let id = name(&chat);
     let group = ask(&mut net, 1, json!({"do": "group", "uuid": id})).unwrap()["result"].clone();
-    assert_eq!((&group["name"], &group["owner"], &group["rights"]), (&json!("Bau"), &json!(name(&ALICE)), &json!(0)));
+    assert_eq!((&group["name"], &group["owner"], &group["rights"]), (&json!("Baugruppe"), &json!(name(&ALICE)), &json!(0)));
     assert_eq!(group["players"][1], json!({"uuid": name(&BOB), "role": MEMBER, "joined": true, "under": false}));
     let chats = ask(&mut net, 1, json!({"do": "chats"})).unwrap()["result"].clone();
     let shown = chats.as_array().unwrap().iter().find(|shown| shown["uuid"] == id).unwrap();
-    assert_eq!((&shown["group"], &shown["name"], &shown["members"], &shown["gone"]), (&json!(true), &json!("Bau"), &json!(2), &json!(false)));
+    assert_eq!((&shown["group"], &shown["name"], &shown["members"], &shown["gone"]), (&json!(true), &json!("Baugruppe"), &json!(2), &json!(false)));
     for bad in [
         json!({"do": "edit", "uuid": id, "kind": "nothing"}),
         json!({"do": "edit", "uuid": id, "kind": "invite", "who": "Carla"}),
@@ -467,8 +470,8 @@ fn groups_as_commands() {
         assert_eq!(ask(&mut net, 0, bad.clone()).unwrap_err(), Error::Invalid, "{bad}");
     }
     let link = Link::create().unwrap();
-    let data = B64.encode(link.seal(&chat, &info("Bau")).unwrap());
+    let data = B64.encode(link.seal(&chat, &info("Baugruppe")).unwrap());
     let look = ask(&mut net, 1, json!({"do": "code", "code": link.text(), "chat": id, "data": data})).unwrap()["result"].clone();
-    assert_eq!((&look["lookup"], &look["info"]["name"]), (&json!(B64.encode(link.lookup())), &json!("Bau")));
+    assert_eq!((&look["lookup"], &look["info"]["name"]), (&json!(B64.encode(link.lookup())), &json!("Baugruppe")));
     assert_eq!(look["sig"], B64.encode(link.join(&chat, &BOB)));
 }

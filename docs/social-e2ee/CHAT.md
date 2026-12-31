@@ -156,7 +156,6 @@ jede Spalte. Im Launcher prüft `a_message_leaves_this_pc_only_encrypted` dassel
 
 ## Grenzen
 
-- Im Spiel lässt sich kein Text kopieren, weil die Minecraft-Schnittstelle von Lumora die Zwischenablage nur lesen kann. Im Launcher geht es.
 - Der Server sieht, wer wem wann wie viel schreibt, und kann Einträge zurückhalten, verwerfen oder umordnen. Fälschen oder lesen kann er sie nicht.
 - Wer die Sicherheitsnummer nicht vergleicht, vertraut darauf, dass der Server beim ersten Mal die richtige Identität gezeigt hat.
 - Der andere Spieler kann alles weitergeben, was er lesen kann. „Gelöscht“ ist eine Bitte an seinen Client.

@@ -387,7 +387,7 @@ Spiel- oder Zeichen-Thread. Ziele, jeweils gemessen: 500 Freunde und 10.000 Nach
 | **9 Anhänge und Nachweis** | Dateien, Bilder, GIFs, Emotes, Link-Vorschau, Message Franking | Kontingente halten, gefälschte Meldung wird erkannt |
 | **10 Härtung** | externe Prüfung, Lasttests, Penetrationstest, Bewertung des Schlüsselverzeichnisses | offene Befunde behoben |
 
-**Stand 30.12.2026:** Phase 0 bis 4 sind fertig. Phase 0 und 1: Tests grün (Linux und Windows, mit Last-, Absturz- und Fuzz-Test), Phase 1 unabhängig geprüft und die Befunde
+**Stand 31.12.2026:** Phase 0 bis 5 sind fertig. Phase 0 und 1: Tests grün (Linux und Windows, mit Last-, Absturz- und Fuzz-Test), Phase 1 unabhängig geprüft und die Befunde
 behoben. Für Phase 2 gilt dasselbe, dazu grün auf macOS (Intel und Apple Silicon). Noch nicht geprüft: die neue Ansicht im laufenden Spiel und die Zeit des Freunde-HUDs je Bild.
 
 **Phase 3:** Tests grün auf Windows, Linux und macOS (Intel und Apple Silicon), der Server auch mit Java 21. Die Bibliothek lädt in Java 21 und 25 auf Windows und beiden Arten von Mac. Offizielle
@@ -397,7 +397,12 @@ geprüft: das Zusammenspiel von Launcher, Spiel und Server von Hand, Drucken und
 
 **Phase 4:** Direktnachrichten verlassen Spiel und Launcher nur noch verschlüsselt, alles aus der Tabelle ist umgesetzt ([social-e2ee/CHAT.md](social-e2ee/CHAT.md)). Der Nachweis läuft bei jedem Push:
 Zwei echte Geräte schreiben sich über den echten Server, danach wird in Datenbank, Änderungsprotokoll, Log und Anfragen nach dem Text gesucht. Die Sicherheitsprüfung war eine eigene Durchsicht ohne
-zweiten Prüfer. Noch nicht geprüft: Launcher, Spiel und Server zusammen von Hand und das Aussehen im laufenden Spiel. Phase 5 beginnt erst nach Freigabe.
+zweiten Prüfer. Noch nicht geprüft: Launcher, Spiel und Server zusammen von Hand und das Aussehen im laufenden Spiel.
+
+**Phase 5:** Gruppen sind samt Name, Beschreibung und Rollen verschlüsselt, alles aus der Tabelle ist in Launcher und Spiel umgesetzt ([social-e2ee/GROUPS.md](social-e2ee/GROUPS.md)). Bei jedem Push
+geprüft: Entfernte lesen nichts Neues, Neue nichts Altes, 100 Spieler schreiben gleichzeitig, und eine Gruppe aus echten Geräten hinterlässt auf dem Server keinen Klartext. 800 Geräte in einer Gruppe
+sind gemessen, die Gerätezahl je Konto bleibt. Die Sicherheitsprüfung war wieder eine eigene Durchsicht ohne zweiten Prüfer. Noch nicht geprüft: Launcher, Spiel und Server zusammen von Hand und das
+Aussehen im laufenden Spiel. Phase 6 beginnt erst nach Freigabe.
 
 Jede Phase wird einzeln auf GitHub getestet und dokumentiert, bevor die nächste beginnt. Der Server bekommt **ein** Update nach Phase 10, mit Backup
 (Entscheidung des Betreibers vom 26.12.2026). Bis dahin bleibt alles auf dem Branch `social-system`; Snapshot und Production folgen danach, jeweils nach Freigabe. **Öffentlich mit
@@ -410,8 +415,7 @@ Gültigkeit, 50 Ordner, 10 Tags, 500 Zeichen Notiz, 4.000/8.000 Zeichen Nachrich
 Gruppenmitglieder, 100 Gruppen, 10 Links, 30 Tage Aufbewahrung.
 
 Nachrichtenlänge, Anhangzahl, Notizen und angeheftete Nachrichten kann der Server bei Verschlüsselung nur über die **Größe** begrenzen, den Rest prüfen die Clients. Ergänzt
-werden: 4 Geräte je Konto (je Launcher und Spiel) und 250 MB Uploads am Tag. Bestätigt der Lasttest 800 Schlüssel in einer Gruppe nicht, sinkt
-die Gerätezahl.
+werden: 4 Geräte je Konto (je Launcher und Spiel) und 250 MB Uploads am Tag. Der Lasttest aus Phase 5 bestätigt 800 Schlüssel in einer Gruppe.
 
 ## 11. Teststrategie
 

@@ -65,6 +65,17 @@ Verschlüsselt, Regeln und Protokoll: [social-e2ee/CHAT.md](social-e2ee/CHAT.md)
 - Die Seite kann nur, was ein Spieler kann (`Write` in `src/social/chats.rs`): Was der Server gesagt haben soll, kann sie dem Kern nicht unterschieben.
 - Die Datenbanken bleiben zwischen zwei Schritten offen. Braucht ein anderer Schritt die Dateien (Spielstart, neue Identität), schließt er sie vorher (`files::lock`).
 
+## Gruppen
+
+Ende-zu-Ende-verschlüsselt, samt Name, Beschreibung und Rollen. Regeln und Protokoll: [social-e2ee/GROUPS.md](social-e2ee/GROUPS.md).
+
+- **Erstellen und beitreten:** „+“ neben den Gruppen, auch „Mit Code beitreten“. Vor dem Beitritt zeigt der Launcher Name und Mitgliederzahl.
+- **Einladen:** nur Freunde. Die Einladung steht oben in der Liste und als Nachricht im Direktchat, sie gilt 7 Tage.
+- **Links:** höchstens 10, mit Ablauf (bis 30 Tage) und auf Wunsch mit Höchstzahl. Den Code zeigt nur der PC, auf dem der Link erstellt wurde.
+- **Rollen:** Besitzer, Admin, Moderator, Mitglied und bis zu 8 eigene. Man vergibt nur Rechte unter den eigenen.
+- **Erwähnungen:** `@` und Auswahl. Sie melden sich auch in stummen Gruppen.
+- **Alte Gruppen** aus der Zeit vor der Verschlüsselung kann man nur noch lesen, sie heißen „Nicht verschlüsselt“.
+
 ## Geräte und Schlüssel
 
 Einstellungen neben dem eigenen Namen → „Geräte und Schlüssel“. Freiwillig, aber ohne sie gibt es keine neuen
