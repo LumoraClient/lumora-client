@@ -69,7 +69,7 @@ class PlayerSkinTest {
         // a skin cannot be coloured, everything else is as for the other pets
         assertEquals(List.of(CosmeticOption.SKIN, CosmeticOption.HEIGHT, CosmeticOption.SIZE, CosmeticOption.GLOW, CosmeticOption.SPEED),
                 d.options().stream().map(CosmeticOption.Spec::option).toList());
-        assertEquals(List.of("mini_me", "king_mini_me", "shoulder_mini_me", "angel_mini_me", "devil_mini_me"),
+        assertEquals(List.of("mini_me", "king_mini_me", "shoulder_mini_me", "angel_mini_me", "devil_mini_me", "rocket_mini_me"),
                 registry.cosmetics().stream().filter(CosmeticDefinition::skin).map(CosmeticDefinition::id).toList());
     }
 

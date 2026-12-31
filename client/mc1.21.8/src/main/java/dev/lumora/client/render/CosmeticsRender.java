@@ -88,6 +88,8 @@ public final class CosmeticsRender {
         in.gliding = p.isFallFlying();
         in.invisible = p.isInvisible();
         in.firstPerson = in.self && mc.options.getCameraType().isFirstPerson();
+        in.seenFromFront = in.self && mc.options.getCameraType().isMirrored();
+        in.underwater = p.isUnderWater();
         in.bodyYaw = Mth.rotLerp(partial, p.yBodyRotO, p.yBodyRot);
         in.headYaw = Mth.wrapDegrees(Mth.rotLerp(partial, p.yHeadRotO, p.yHeadRot) - in.bodyYaw);
         in.headPitch = p.getViewXRot(partial);

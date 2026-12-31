@@ -27,7 +27,7 @@ class WingHeightTest {
     void wingsStayBelowTheTopOfTheHead() throws Exception {
         CosmeticRegistry r = new CosmeticRegistry(null);
         r.loadBuiltIn();
-        List<CosmeticDefinition> wings = r.cosmetics().stream().filter(d -> d.slot().equals("wings")).toList();
+        List<CosmeticDefinition> wings = r.cosmetics().stream().filter(d -> d.slot().equals("wings") && !d.onlySparks()).toList(); // sparks: FireworksTest
         assertTrue(wings.size() >= 9, "wings: " + wings.size());
         for (CosmeticDefinition d : wings) {
             MeshBuilder builder = new MeshBuilder(d.model());

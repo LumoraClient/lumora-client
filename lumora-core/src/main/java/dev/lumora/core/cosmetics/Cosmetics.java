@@ -40,7 +40,8 @@ public final class Cosmetics {
     /** States of players not drawn for this long are dropped (ms). */
     static final long FORGET_MS = 10_000;
     private static final AttachPoint[] POINTS = AttachPoint.values();
-    private static final String[] EMOTE_BONES = {"head", "body", "right_arm", "left_arm", "right_leg", "left_leg", "root", EmotePose.FLASH, EmotePose.CHOICE};
+    private static final String[] EMOTE_BONES = {"head", "body", "right_arm", "left_arm", "right_leg", "left_leg", "root", EmotePose.FLASH, EmotePose.CHOICE,
+            EmotePose.PAINT};
     /** How long two players take to turn to each other and step closer (seconds). */
     private static final double APPROACH = 0.35;
 
@@ -107,6 +108,7 @@ public final class Cosmetics {
     private volatile UUID selfId;
     private final Set<String> previewSet = new LinkedHashSet<>();
     private List<CosmeticDefinition> previewDefs = List.of();
+    private double previewYaw;
     private boolean showOwn = true;
     private boolean showOthers = true;
     private final List<CosmeticDefinition> defsBuf = new ArrayList<>();
@@ -341,6 +343,11 @@ public final class Cosmetics {
             next.add(d.id());
         }
         setPreview(next);
+    }
+
+    /** How far the preview is turned (degrees, 0: the player looks at the viewer). */
+    public void previewYaw(double yaw) {
+        previewYaw = yaw;
     }
 
     public void previewEmote(EmoteDefinition e) {
@@ -655,6 +662,7 @@ public final class Cosmetics {
         frame.clearItems();
         if (!in.petsOnly) {
             st.showChoice(frame);
+            paint(st, frame, in, menu, now);
         }
         String playerState = in.state();
         boolean emoting = st.emote.current() != null;
@@ -695,9 +703,13 @@ public final class Cosmetics {
             CosmeticMesh mesh = c.build(now, !follows ? playerState : still ? "idle" : c.follower.state(), emoting && !follows, animate,
                     opts.speed(), in.age / 20.0);
             CosmeticMesh parts = c.parts();
+            CosmeticMesh sparks = c.sparks == null ? null : c.sparks(opts, in, frame.pose, still, viewer(in, menu), animate);
             place(c, mesh, opts, in, frame, still);
             if (parts != null) {
                 place(c, parts, opts, in, frame, still);
+            }
+            if (sparks != null) {
+                place(c, sparks, opts, in, frame, still);
             }
             RenderMode render = opts.render(d.render());
             if (render == RenderMode.EMISSIVE) {
@@ -707,23 +719,18 @@ public final class Cosmetics {
                 }
             }
             int alpha = opts.opacity() * 255 / 100 << 24;
+            CosmeticDefinition.Variant v = d.variant(opts.variant());
+            int picked = d.skin() ? 0 : opts.color(); // a skin keeps its colours, whatever another client sends
+            boolean rgb = v != null && v.id().equals(Fireworks.RGB) && opts.color() == 0;
+            int rainbow = rgb ? 0xFF000000 | java.awt.Color.HSBtoRGB((float) (animate ? now * 0.12 * opts.speed() / 100 % 1 : 0), 0.8f, 1) : 0;
             if (parts != null) {
-                CosmeticDefinition.Variant v = d.variant(opts.variant());
-                frame.add(d.id(), parts, v == null ? d.parts() : v.texture(), render, alpha | 0xFFFFFF, follows);
+                add(frame, d, parts, v == null ? d.parts() : v.texture(), render, alpha, rainbow, follows);
             }
-            if (opts.color() == 0 || d.skin()) { // a skin keeps its colours, whatever another client sends
-                frame.add(d.id(), mesh, texture, render, alpha | 0xFFFFFF, follows);
-                continue;
+            if (!d.onlySparks()) {
+                add(frame, d, mesh, texture, render, alpha, rainbow != 0 && !d.skin() ? rainbow : picked, follows);
             }
-            int color = alpha | opts.color() & 0xFFFFFF;
-            Tinted t = tinted(d, texture);
-            if (t.neutral == null) {
-                frame.add(d.id(), mesh, texture, render, color, follows); // not ready yet
-                continue;
-            }
-            frame.add(d.id(), mesh, t.neutral, render, color, follows);
-            if (t.details != null) {
-                frame.add(d.id(), mesh, t.details, render, alpha | 0xFFFFFF, follows);
+            if (sparks != null) {
+                add(frame, d, sparks, Fireworks.texture(v == null ? null : v.id()), RenderMode.EMISSIVE, alpha, picked, follows);
             }
         }
         if (st.cosmetics.size() > defsBuf.size()) {
@@ -735,6 +742,78 @@ public final class Cosmetics {
         frame.glowLast();
         frames++;
         return frame.isEmpty() ? null : frame;
+    }
+
+    /** Adds a mesh in the colours of its texture ({@code color} 0) or in one the player picked. */
+    private void add(PlayerFrame frame, CosmeticDefinition d, CosmeticMesh mesh, String texture, RenderMode render, int alpha, int color, boolean follows) {
+        if (color == 0) {
+            frame.add(d.id(), mesh, texture, render, alpha | 0xFFFFFF, follows);
+            return;
+        }
+        int argb = alpha | color & 0xFFFFFF;
+        Tinted t = tinted(d, texture);
+        if (t.neutral == null) {
+            frame.add(d.id(), mesh, texture, render, argb, follows); // not ready yet
+            return;
+        }
+        frame.add(d.id(), mesh, t.neutral, render, argb, follows);
+        if (t.details != null) {
+            frame.add(d.id(), mesh, t.details, render, alpha | 0xFFFFFF, follows);
+        }
+    }
+
+    /** Where the viewer is, from the direction the player's body looks in (radians, clockwise from above; 0: in front). */
+    private double viewer(PlayerInput in, boolean menu) {
+        if (in.preview) {
+            return Math.toRadians(-previewYaw);
+        }
+        if (menu) {
+            return 0;
+        }
+        if (in.self || me == null) {
+            return Math.toRadians(in.seenFromFront ? in.headYaw : in.headYaw + 180);
+        }
+        return Math.atan2(-(me.x() - in.x), me.z() - in.z) - Math.toRadians(in.bodyYaw);
+    }
+
+    /** Light painting: the year in the air as far as it is written, and the arm that writes it. */
+    private void paint(PlayerAnimState st, PlayerFrame frame, PlayerInput in, boolean menu, double now) {
+        double done = frame.pose.painted();
+        double seen = frame.pose.paintSeen();
+        if (done <= 0 || seen <= 0) {
+            st.paintSide = 0;
+            return;
+        }
+        if (st.paintSide == 0 || in.preview) {
+            // written for whoever watches when it begins, and kept that way
+            st.paintSide = Math.cos(viewer(in, menu)) >= 0 ? 1 : -1;
+        }
+        if (st.painting == null) {
+            st.painting = new dev.lumora.core.cosmetics.model.SparkMesh(AttachPoint.ROOT);
+        }
+        dev.lumora.core.cosmetics.model.SparkMesh out = st.painting;
+        out.begin((int) Math.floor(now * 3));
+        float[] pen = new float[4];
+        Fireworks.paint(out, now, done, seen, st.paintSide < 0, pen);
+        if (done < 1) {
+            // from the raised arm to the pen and back again
+            double w = Math.min(1, Math.min(done / 0.03, (1 - done) / 0.03));
+            frame.pose.aim(AttachPoint.RIGHT_ARM, pen[0], 24 - pen[1], pen[2], w);
+            // a sparkler from the hand to where it writes
+            float dx = pen[0] + 5;
+            float dy = pen[1] - 22;
+            float len = (float) Math.sqrt(dx * dx + dy * dy + pen[2] * pen[2]);
+            float hand = 10 / len;
+            out.line(-5 + dx * hand, 22 + dy * hand, pen[2] * hand, pen[0], pen[1], pen[2], 0.45f, 0, 0.5f);
+            out.star(pen[0], pen[1], pen[2], (float) (pen[3] * 2.2 + 1.6 + 1.4 * Fireworks.noise((long) (now * 20), 1)), 0);
+            for (int s = 0; s < 8; s++) {
+                long step = (long) (now * 20);
+                float a = (float) (Fireworks.noise(step, s + 5) * Math.PI * 2);
+                float r = (float) (1.2 + 2.6 * Fireworks.noise(step, s + 20)) * (0.4f + 0.6f * pen[3]);
+                out.streak(pen[0] + (float) Math.cos(a) * r, pen[1] + (float) Math.sin(a) * r, pen[2], pen[0], pen[1], pen[2], 0.5f, s * 2, 0.1f);
+            }
+        }
+        frame.add("light_painting", out.mesh(), Fireworks.texture(Fireworks.RGB), RenderMode.EMISSIVE, -1, false);
     }
 
     /** Brings a mesh into the shape the player chose and to its place; {@code still}: beside the figure of a menu. */
@@ -957,6 +1036,9 @@ public final class Cosmetics {
         double toZ;
         double toTurn;
         private MeshBuilder choice;
+        /** What is written into the air, and for whom: 1 for those in front, -1 for those behind, 0 while nothing is. */
+        dev.lumora.core.cosmetics.model.SparkMesh painting;
+        int paintSide;
 
         /** What the hand holds up in a game. */
         void showChoice(PlayerFrame frame) {
@@ -1015,6 +1097,7 @@ public final class Cosmetics {
             scope.set(Molang.Query.LIMB_SWING, in.limbSwing);
             scope.set(Molang.Query.LIMB_SWING_AMOUNT, in.limbAmount);
             scope.set(Molang.Query.IS_FIRST_PERSON, in.firstPerson ? 1 : 0);
+            scope.set(Molang.Query.IS_IN_WATER, in.underwater ? 1 : 0);
         }
     }
 
@@ -1030,6 +1113,9 @@ public final class Cosmetics {
         final AnimationController overlay;
         /** Its own movement, {@code null} if it hangs on the player. */
         final Follower follower;
+        /** The fireworks it is made of or has, {@code null} for none. */
+        final Fireworks sparks;
+        private final Fireworks.Moment moment = new Fireworks.Moment();
         private final Molang.Scope scope;
         long used;
         /** How far its own clock is ahead of the real one, because its animation runs at another speed (seconds). */
@@ -1042,7 +1128,8 @@ public final class Cosmetics {
             this.def = def;
             // a pet's animations read its own speed, not the player's
             this.scope = def.follow() == null ? playerScope : new Molang.Scope();
-            this.follower = def.follow() == null ? null : new Follower(def.follow(), System.nanoTime());
+            this.follower = def.follow() == null ? null : new Follower(def.follow(), def.swims(), System.nanoTime());
+            this.sparks = def.sparks() == null ? null : new Fireworks(def.sparks());
             this.builder = new MeshBuilder(def.model());
             this.parts = def.parts() == null ? null : new MeshBuilder(def.model());
             if (parts != null) {
@@ -1063,6 +1150,21 @@ public final class Cosmetics {
             scope.set(Molang.Query.IS_ON_GROUND, follower.onGround() ? 1 : 0);
             scope.set(Molang.Query.IS_MOVING, follower.groundSpeed() > 0.25 ? 1 : 0);
             scope.set(Molang.Query.HEAD_Y_ROTATION, follower.look());
+            scope.set(Molang.Query.IS_IN_WATER, in.underwater ? 1 : 0);
+        }
+
+        /** Its fireworks, after {@link #build} because they can come from its bones. */
+        CosmeticMesh sparks(CosmeticsState.Options o, PlayerInput in, EmotePose pose, boolean still, double viewer, boolean animate) {
+            moment.time = animate ? lastBuild + ahead : 1.7;
+            moment.in = in;
+            moment.pose = in.petsOnly ? null : pose;
+            moment.still = still;
+            moment.viewer = viewer;
+            moment.model = builder;
+            moment.wet = !still && in.underwater;
+            CosmeticDefinition.Variant v = def.variant(o.variant());
+            moment.variant = v == null ? null : v.id();
+            return sparks.build(moment);
         }
 
         /** Size and direction chosen by the player. */

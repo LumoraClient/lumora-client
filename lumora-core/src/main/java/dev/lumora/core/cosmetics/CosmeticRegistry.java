@@ -37,11 +37,14 @@ import java.util.function.Consumer;
  * {@code "options"} changes what the player can set for it, see {@link CosmeticOption}. A built-in one with
  * {@code "skin": true} is drawn with the skin of the player who has it on ({@link CosmeticDefinition#skin}); {@code "parts"}
  * names the texture of what it wears itself ({@link CosmeticDefinition#parts}).
+ * {@code "sparks"} adds fireworks to a built-in one or, without a {@code "model"}, makes it of nothing else ({@link Fireworks.Kind}).
  * New content needs only these files, no code. Broken files are skipped with a warning.
  */
 public final class CosmeticRegistry {
     public static final String INDEX = "/assets/lumora/cosmetics/index.json";
     private static final String BASE = "/assets/lumora/cosmetics/";
+    /** The model of what consists of sparks only. */
+    private static final String NO_MODEL = "{\"minecraft:geometry\": [{\"bones\": []}]}";
     /** Largest own texture (the client's runtime texture limit). */
     static final int MAX_TEXTURE = 512;
     /** Largest own file read (models and animations are small text files). */
@@ -129,8 +132,12 @@ public final class CosmeticRegistry {
                         register(new CosmeticDefinition(id, "lumora.cosmetics.item." + id, "lumora.cosmetics.item." + id + ".description",
                                 true, CosmeticCategory.NAMES, str(o, "type", ""), nameSlot(o, style), Rarity.of(str(o, "rarity", null)),
                                 !o.has("unlocked") || o.get("unlocked").getAsBoolean(), null, null, null, 0, 0, Map.of(), null,
-                                RenderMode.CUTOUT, 0, false, variants(o, null), style, null, options(o, style, null, Map.of(), null, false), false, null));
+                                RenderMode.CUTOUT, 0, false, variants(o, null), style, null, options(o, style, null, Map.of(), null, false), false, null, null, false));
                         continue;
+                    }
+                    Fireworks.Kind sparks = Fireworks.Kind.of(str(o, "sparks", null));
+                    if (modelText == null && sparks != null && !o.has("model")) {
+                        modelText = NO_MODEL;
                     }
                     if (id == null || modelText == null) {
                         warn.accept("cosmetic without id or model: " + o);
@@ -150,7 +157,8 @@ public final class CosmeticRegistry {
                             "lumora:textures/cosmetics/" + str(o, "texture", id) + ".png", null, 0, 0,
                             states, overlay, RenderMode.of(str(o, "render", null)),
                             o.has("previewYaw") ? o.get("previewYaw").getAsFloat() : 0, false, variants(o, parts != null ? parts : str(o, "texture", id)), null, follow(o),
-                            options(o, null, slot, states, overlay, skin), skin, parts == null ? null : "lumora:textures/cosmetics/" + parts + ".png"));
+                            options(o, null, slot, states, overlay, skin), skin, parts == null ? null : "lumora:textures/cosmetics/" + parts + ".png",
+                            sparks, o.has("swims") && o.get("swims").getAsBoolean()));
                 } catch (RuntimeException e) {
                     warn.accept("cosmetic skipped: " + e.getMessage());
                 }
@@ -242,7 +250,7 @@ public final class CosmeticRegistry {
     /** What can be set for it: what suits its kind, changed by its own {@code "options"} block. */
     private static List<CosmeticOption.Spec> options(JsonObject o, NameStyle style, String slot, Map<String, Animation> states, Animation overlay, boolean skin) {
         java.util.Set<CosmeticOption> all = CosmeticOption.defaults(style, slot, RenderMode.of(str(o, "render", null)),
-                overlay != null || !states.isEmpty(), follow(o));
+                overlay != null || !states.isEmpty() || o.has("sparks"), follow(o));
         if (skin) {
             all.add(CosmeticOption.SKIN);
         }
@@ -258,7 +266,9 @@ public final class CosmeticRegistry {
                 if (v == null || !v.matches("[a-z0-9_-]{1,32}")) {
                     continue;
                 }
-                String file = out.isEmpty() ? texture : texture + "_" + v;
+                // a model runs through the rainbow with its first texture, sparks have one with all colours
+                boolean first = out.isEmpty() || v.equals(Fireworks.RGB) && o.has("model");
+                String file = first ? texture : texture + "_" + v;
                 out.add(new CosmeticDefinition.Variant(v, "lumora.cosmetics.variant." + v,
                         texture == null ? null : "lumora:textures/cosmetics/" + file + ".png"));
             }
@@ -422,7 +432,7 @@ public final class CosmeticRegistry {
             register(new CosmeticDefinition(id, str(o, "name", style.text() != null ? style.text() : pretty(folder)),
                     str(o, "description", ""), false, CosmeticCategory.NAMES, str(o, "type", ""), nameSlot(o, style),
                     Rarity.of(str(o, "rarity", null)), true, null, null, null, 0, 0, Map.of(), null, RenderMode.CUTOUT, 0, true,
-                    List.of(), style, null, options(o, style, null, Map.of(), null, false), false, null));
+                    List.of(), style, null, options(o, style, null, Map.of(), null, false), false, null, null, false));
             return;
         }
         Path model = file(dir, str(o, "model", null), ".geo.json");
@@ -454,7 +464,7 @@ public final class CosmeticRegistry {
                 CosmeticCategory.of(str(o, "category", null)), str(o, "type", ""), slot, Rarity.of(str(o, "rarity", null)),
                 true, geo, null, pixels, size[0], size[1], states, overlay, RenderMode.of(str(o, "render", null)),
                 o.has("previewYaw") ? o.get("previewYaw").getAsFloat() : 0, true, List.of(), null, follow(o),
-                options(o, null, slot, states, overlay, false), false, null));
+                options(o, null, slot, states, overlay, false), false, null, null, false));
     }
 
     private static Path file(Path dir, String named, String suffix) throws IOException {

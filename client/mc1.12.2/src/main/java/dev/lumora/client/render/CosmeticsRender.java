@@ -80,6 +80,8 @@ public final class CosmeticsRender {
         in.gliding = p.method_13055();
         in.invisible = p.isInvisible();
         in.firstPerson = in.self && mc.options.perspective == 0;
+        in.seenFromFront = in.self && mc.options.perspective == 2;
+        in.underwater = p.isSubmergedIn(net.minecraft.block.material.Material.WATER);
         float body = p.prevBodyYaw + (p.bodyYaw - p.prevBodyYaw) * partial;
         float head = p.prevHeadYaw + (p.headYaw - p.prevHeadYaw) * partial;
         in.headYaw = wrap(head - body);

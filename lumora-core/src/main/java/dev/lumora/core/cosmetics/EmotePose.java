@@ -22,6 +22,8 @@ public final class EmotePose {
     static final String FLASH = "flash";
     /** Bone without a body part: its position x says how large the hand shows its choice, 0 (not at all) to 1. */
     static final String CHOICE = "choice";
+    /** Bone without a body part: its position x says how much of the year is written into the air, y how bright it is (0 to 1). */
+    static final String PAINT = "paint";
     /** Smallest size: nobody sees it, but matrices can still be inverted (the pets stay as large as they are). */
     private static final float GONE = 0.004f;
     private static final int PARTS = 6;
@@ -41,6 +43,8 @@ public final class EmotePose {
     private float scaleZ = 1;
     private float flash;
     private float choice;
+    private float painted;
+    private float paintSeen;
 
     public boolean active() {
         return active;
@@ -120,6 +124,42 @@ public final class EmotePose {
         return active ? choice : 0;
     }
 
+    /** How much is written into the air, 0 to 1. */
+    float painted() {
+        return active ? painted : 0;
+    }
+
+    /** How bright that is, 0 to 1. */
+    float paintSeen() {
+        return active ? paintSeen : 0;
+    }
+
+    /**
+     * Points an arm at a place instead of what the emote does with it.
+     *
+     * @param weight 0 leaves the arm as it is, 1 points exactly there
+     * @param x      from the player's middle in model pixels, y down from the neck, z to the back
+     */
+    void aim(AttachPoint arm, float x, float y, float z, double weight) {
+        int p = arm.ordinal();
+        double dx = x - arm.pivotX - pos[p * 3];
+        double dy = y - (24 - arm.pivotY) - pos[p * 3 + 1];
+        double dz = z - arm.pivotZ - pos[p * 3 + 2];
+        double len = Math.sqrt(dx * dx + dy * dy + dz * dz);
+        if (weight <= 0 || len < 1e-3) {
+            return;
+        }
+        // the arm hangs along +y: first forward (x) and over the top, then to the side (z)
+        double back = Math.asin(Math.max(-1, Math.min(1, dz / len)));
+        double[] to = dy < 0 ? new double[] {-Math.PI - back, 0, Math.atan2(dx, -dy)} : new double[] {back, 0, Math.atan2(-dx, dy)};
+        double w = Math.min(1, weight);
+        for (int a = 0; a < 3; a++) {
+            rot[p * 3 + a] += (float) ((to[a] - rot[p * 3 + a]) * w);
+        }
+        rotWeight[p] = (float) Math.max(rotWeight[p], w);
+        active = true;
+    }
+
     void clear() {
         active = false;
         root = false;
@@ -130,6 +170,8 @@ public final class EmotePose {
         scaleX = scaleY = scaleZ = 1;
         flash = 0;
         choice = 0;
+        painted = 0;
+        paintSeen = 0;
     }
 
     /** Fills this pose from an emote layer sampled into {@code buffer} (bones in {@link AttachPoint} order). */
@@ -178,6 +220,9 @@ public final class EmotePose {
         }
         int c = buffer.indexOf(CHOICE);
         choice = c < 0 ? 0 : Math.max(0, buffer.blended(c, PoseBuffer.POS, 0));
+        int w = buffer.indexOf(PAINT);
+        painted = w < 0 ? 0 : Math.max(0, Math.min(1, buffer.blended(w, PoseBuffer.POS, 0)));
+        paintSeen = w < 0 ? 0 : Math.max(0, Math.min(1, buffer.blended(w, PoseBuffer.POS, 1)));
     }
 
     /**

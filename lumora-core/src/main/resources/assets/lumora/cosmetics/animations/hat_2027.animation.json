@@ -1,0 +1,12 @@
+{
+	"format_version": "1.8.0",
+	"animations": {
+		"animation.lumora.hat_2027.wobble": {
+			"loop": true,
+			"animation_length": 4,
+			"bones": {
+				"pompom": {"rotation": ["math.sin(query.life_time * 190) * 5 - math.clamp(query.ground_speed * 60, 0, 16)", 0, "math.sin(query.life_time * 150 + 40) * 6"]}
+			}
+		}
+	}
+}

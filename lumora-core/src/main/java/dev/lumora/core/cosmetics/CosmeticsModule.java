@@ -308,6 +308,7 @@ public final class CosmeticsModule implements LumoraAddon {
 
             @Override
             public boolean drawPreview(dev.lumora.api.render.HudGraphics g, int x, int y, int w, int h, float yaw, float pitch, float zoom) {
+                cosmetics.previewYaw(yaw);
                 return platform != null && extras().drawPlayerPreview(g, x, y, w, h, yaw, pitch, zoom);
             }
 

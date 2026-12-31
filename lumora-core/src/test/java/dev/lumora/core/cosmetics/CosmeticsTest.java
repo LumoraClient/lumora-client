@@ -288,8 +288,9 @@ class CosmeticsTest {
                 cos.setEquipped(List.of(id));
                 PlayerFrame f = cos.frame(in);
                 assertNotNull(f, id);
-                assertEquals(r.cosmetic(id).parts() == null ? 1 : 2, f.count(), id);
-                assertTrue(f.item(0).mesh().totalVertices() > 0 || id.equals("sparkle_trail"), id + " in " + state);
+                CosmeticDefinition d = r.cosmetic(id);
+                assertEquals((d.onlySparks() ? 0 : 1) + (d.parts() == null ? 0 : 1) + (d.sparks() == null ? 0 : 1), f.count(), id);
+                assertTrue(f.item(0).mesh().totalVertices() > 0 || id.endsWith("_trail"), id + " in " + state);
             }
         }
         assertTrue(r.emote("wave").keyframes().length() > 1);
@@ -709,7 +710,7 @@ class CosmeticsTest {
     void walkingPetsDoNotSinkIntoTheGround() {
         CosmeticRegistry r = new CosmeticRegistry(null);
         r.loadBuiltIn();
-        for (String id : List.of("baby_elephant", "panda", "husky")) {
+        for (String id : List.of("baby_elephant", "panda", "husky", "firework_peacock")) {
             CosmeticDefinition d = r.cosmetic(id);
             for (String state : List.of("idle", "walk", "run", "jump", "fall", "sit")) {
                 assertNotNull(d.animations().get(state), id + " " + state);
@@ -775,10 +776,11 @@ class CosmeticsTest {
         List<NameFx.Effect> listed = r.cosmetics().stream().filter(d -> d.nameStyle() != null).map(d -> d.nameStyle().effect()).toList();
         assertEquals(NameFx.Effect.values().length, listed.size(), "only animated names are built in");
         assertEquals("[GRADIENT, SCROLLING, RAINBOW, GLOWING, SHIMMER, FADE, BLINKING, NEON, CHROMATIC, METALLIC, OUTLINE, SHADOW, AURORA, HEARTBEAT, STRIPES,"
-                + " LAVA, OPAL, DISCO]",
+                + " LAVA, OPAL, DISCO, MIDNIGHT, FIREWORK_GLOW]",
                 listed.stream().filter(NameFx.Effect::colorsOnly).toList().toString());
         assertEquals("[WAVE, BOUNCE, SHAKING, GLITCH, TYPEWRITER, RADAR, BINARY, ITERATING, FLIPPING, HOLOGRAM, GOLDEN_SHINE, FIRE, ICE,"
-                + " MATRIX, ELECTRIC, MAGIC, DRAGON, GALAXY, SAKURA, SNOWFALL, HEARTS, NOTES, BUBBLES, RAIN, CONFETTI, ORBIT, PENDULUM, BREATHING, ASSEMBLE, DECODE]",
+                + " MATRIX, ELECTRIC, MAGIC, DRAGON, GALAXY, SAKURA, SNOWFALL, HEARTS, NOTES, BUBBLES, RAIN, CONFETTI, ORBIT, PENDULUM, BREATHING, ASSEMBLE, DECODE,"
+                + " FIREWORKS, SPARKLER, COUNTDOWN, CHAMPAGNE, NEW_YEAR]",
                 listed.stream().filter(e -> !e.colorsOnly()).toList().toString());
     }
 

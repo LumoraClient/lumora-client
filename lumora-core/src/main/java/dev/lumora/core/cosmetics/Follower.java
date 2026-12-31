@@ -38,6 +38,7 @@ public final class Follower {
     private static final float MODEL_SCALE = 0.9375f;
 
     private final Mode mode;
+    private final boolean swims;
     private final Random random;
     private boolean placed;
     private double last;
@@ -79,7 +80,13 @@ public final class Follower {
     private double room = 1;
 
     Follower(Mode mode, long seed) {
+        this(mode, false, seed);
+    }
+
+    /** @param swims it stays while the player swims */
+    Follower(Mode mode, boolean swims, long seed) {
         this.mode = mode;
+        this.swims = swims;
         this.random = new Random(seed);
     }
 
@@ -103,7 +110,7 @@ public final class Follower {
         }
         frame = in.frame;
         double dt = placed ? Math.max(0, Math.min(0.25, now - last)) : 0;
-        boolean away = in.swimming || in.gliding || in.riding;
+        boolean away = in.swimming && !swims || in.gliding || in.riding;
         if (!placed) {
             placed = true;
             px = in.x;
@@ -370,7 +377,7 @@ public final class Follower {
     private void hover(PlayerInput in, double dt, double now) {
         double wander = Math.sin(now * 0.37 + side) * 0.35;
         double sway = Math.sin(now * 0.53);
-        double ty = in.y + (in.sneaking ? 1.35 : 1.65) + Math.sin(now * 0.8) * 0.12;
+        double ty = in.y + (in.swimming ? 0.7 : in.sneaking ? 1.35 : 1.65) + Math.sin(now * 0.8) * 0.12;
         double behind = 0.55 + wander * 0.6;
         double aside = 0.85 + 0.2 * sway;
         if (in.firstPerson) {

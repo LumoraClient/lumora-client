@@ -75,15 +75,16 @@ höchstens 128).
 
 | Art | Ids |
 | --- | --- |
-| Flügel | `angel_wings`, `dragon_wings`, `butterfly_wings`, `fairy_wings`, `crystal_wings`, `phoenix_wings`, `thorn_wings`, `mech_wings`, `shadow_wings` |
-| Neue Kopfbedeckungen | `straw_hat`, `propeller_cap`, `bucket_hat`, `safari_hat`, `flower_crown`, `pumpkin_head`, `mushroom_cap`, `panda_hat`, `fox_hat`, `frog_hat`, `sand_castle`, `miner_helmet`, `steampunk_goggles_hat`, `pirate_hat`, `viking_helmet`, `santa_hat`, `snow_beanie`, `turkey_hat`, `chef_hat` |
-| Augen und Taille | `cyber_visor`, `beach_sunglasses`, `swim_ring` |
-| Haustiere am Boden | `puppy`, `kitten`, `bunny`, `baby_penguin`, `panda`, `baby_elephant`, `husky`, `mini_me`, `king_mini_me`, `slime` |
-| Boden, Aura und Effekte | `underglow`, `flame_aura` („Flammen-Underglow“, Platz `ground`), `rune_circle`, `enchanted_aura` („Verzauberter Effekt“, Platz `particles`), `sparkle_trail` |
-| Schwebende Begleiter | `spirit_orb`, `mini_dragon`, `ghost`, `bee`, `tiny_ufo`, `angel_mini_me`, `devil_mini_me` |
+| Flügel | `angel_wings`, `dragon_wings`, `butterfly_wings`, `fairy_wings`, `crystal_wings`, `phoenix_wings`, `thorn_wings`, `mech_wings`, `shadow_wings`, `firework_wings` |
+| Neue Kopfbedeckungen | `straw_hat`, `propeller_cap`, `bucket_hat`, `safari_hat`, `flower_crown`, `pumpkin_head`, `mushroom_cap`, `panda_hat`, `fox_hat`, `frog_hat`, `sand_castle`, `miner_helmet`, `steampunk_goggles_hat`, `pirate_hat`, `viking_helmet`, `santa_hat`, `snow_beanie`, `turkey_hat`, `chef_hat`, `hat_2027`, `wiggly_2027` (Platz `ears`), `firework_halo` (Platz `above_head`) |
+| Augen und Taille | `cyber_visor`, `beach_sunglasses`, `glasses_2027`, `swim_ring` |
+| Rücken | `backpack`, `firework_backpack` |
+| Haustiere am Boden | `puppy`, `kitten`, `bunny`, `baby_penguin`, `panda`, `baby_elephant`, `husky`, `firework_peacock`, `mini_me`, `king_mini_me`, `slime` |
+| Boden, Aura und Effekte | `underglow`, `flame_aura` („Flammen-Underglow“, Platz `ground`), `rune_circle`, `enchanted_aura` („Verzauberter Effekt“, Platz `particles`), `sparkle_trail`, `firework_underglow`, `firework_aura`, `rocket_aura`, `firework_trail` |
+| Schwebende Begleiter | `spirit_orb`, `mini_dragon`, `ghost`, `bee`, `tiny_ufo`, `angel_mini_me`, `devil_mini_me`, `rocket_mini_me` |
 | Auf der Schulter | `shoulder_fox`, `shoulder_mini_me` |
 
-**Mini-Mes (`mini_me`, `king_mini_me`, `angel_mini_me`, `devil_mini_me`, `shoulder_mini_me`):** Mit `"skin": true` im Index zeichnet der Client das Modell mit dem Skin des Trägers statt mit der
+**Mini-Mes (`mini_me`, `king_mini_me`, `angel_mini_me`, `devil_mini_me`, `rocket_mini_me`, `shoulder_mini_me`):** Mit `"skin": true` im Index zeichnet der Client das Modell mit dem Skin des Trägers statt mit der
 eigenen Textur (`PlayerInput.skin`). Die eigene Textur springt ein, solange der Skin nicht bekannt ist. Knochen, deren Name auf
 `_wide` oder `_slim` endet, erscheinen nur bei Skins mit breiten oder schmalen Armen. Eine eigene Farbe gibt es hier nicht.
 Was die Figur selbst trägt (Flügel, Krone, Dreizack), liegt in Knochen, deren Name auf `_part` endet. Sie nehmen die Textur aus
@@ -102,6 +103,15 @@ und ältere Versionen zeigen einfach den Skin des Trägers.
 bauen: Block, Baum, Herz und in der Runde danach Haus, Kristall, Burg. Das läuft als `overlay` neben `idle`, `walk` und `run`, darum
 unterbricht Weiterfliegen es nicht. Danach ist sie wieder 8 Sekunden lang Kugel. Die Farbe kommt aus der Textur und bleibt die der Variante.
 
+**Feuerwerk (`"sparks"`, nur eingebaute Cosmetics):** `Fireworks` rechnet aus der Zeit aus, wo jeder Funke ist, und zeichnet ihn in ein `SparkMesh`.
+Ohne `model` besteht das Cosmetic nur aus Funken (`wings`, `halo`, `aura`, `ground`, `trail`, `rockets`), mit `model` kommen sie
+aus dessen Knochen `spark_0`, `spark_1` … (`backpack`, `fan` für den Pfau, `jet` für die Rakete). Alle teilen sich eine Textur je Stil,
+`firework.png` (Gold) und `firework_<stil>.png`: 16 Spalten sind die Farben, die Zeilen Stern, Licht von hell bis erloschen, Schein und
+feste Farbe. Die 14 Stile heißen `gold`, `silver`, `red`, `sunset`, `green`, `ocean`, `cyan`, `purple`, `pink`, `candy`, `toxic`, `galaxy`,
+`lumora` und `confetti`. Einige haben eigene Formen, zum Beispiel Goldregen oder Herzen. Bei `rgb` wandern die Farben durch den Regenbogen,
+bei Cosmetics mit Modell wird dafür die erste Textur eingefärbt. Die Spur merkt sich, wo der Spieler war. Die Zahl der Funken ist begrenzt
+(`FireworksTest`). Das Jahr steht in `Fireworks.YEAR`; Brille, Hut und Haarreif haben es im Modell.
+
 **Leuchtende Cosmetics (`"render": "emissive"`):** Sie mischen sich in allen Versionen gleich mit dem Hintergrund und sind überall
 gleich hell. Der Kern richtet dafür ihre Normalen nach oben (`CosmeticMesh.glow`) und zeichnet sie zuletzt.
 
@@ -116,7 +126,7 @@ gemischten Farben, und lassen sich mit Symbol und Titel kombinieren. Ein solches
 
 | Art | `effect` |
 |---|---|
-| Neu nach 0.4.6 | Effekte: `aurora`, `heartbeat`, `stripes`, `lava`, `opal`, `disco`. Styles: `hearts`, `notes`, `bubbles`, `rain`, `confetti`, `orbit`, `pendulum`, `breathing`, `assemble`, `decode` |
+| Neu nach 0.4.6 | Effekte: `aurora`, `heartbeat`, `stripes`, `lava`, `opal`, `disco`, `midnight`, `firework_glow`. Styles: `hearts`, `notes`, `bubbles`, `rain`, `confetti`, `orbit`, `pendulum`, `breathing`, `assemble`, `decode`, `fireworks`, `sparkler`, `countdown`, `champagne`, `new_year` |
 | Farben | `gradient` (Verlauf, steht still), `scrolling`, `rainbow`, `shimmer`, `metallic`, `golden_shine`, `glowing`, `neon`, `fade`, `blinking`, `outline`, `shadow` |
 | Bewegung | `wave`, `bounce`, `shaking`, `iterating`, `flipping` |
 | Technik | `typewriter`, `glitch`, `chromatic`, `hologram`, `radar`, `binary`, `matrix`, `electric` |
@@ -124,7 +134,7 @@ gemischten Farben, und lassen sich mit Symbol und Titel kombinieren. Ein solches
 
 - **Farben:** Die Variante ist eine Palette: `lumora`, `mint`, `crimson`, `forest`, `sunrise`, `aqua`, `sunset`, `galaxy`,
   `candy`, `ocean`, `toxic`, `silver`, `gold`. Eigene feste Farben haben `rainbow`, `golden_shine`, `fire`, `ice`,
-  `dragon`, `sakura`, `aurora`, `lava`, `opal`, `disco` und `hearts`.
+  `dragon`, `sakura`, `aurora`, `lava`, `opal`, `disco`, `hearts`, `midnight` und `champagne`.
 - **Tempo und Stärke:** 25–400 % und 10–100 %, Standard 100 % und 50 %. Sie stehen in den ersten beiden Zahlen des
   Versatzes (±8).
 - **Eigene Farbe:** Aus der gewählten Farbe entsteht eine Palette (nicht bei `rainbow`, `dragon`, `opal` und `disco`).
@@ -150,7 +160,7 @@ Welt (`Follower` im Kern):
   bleibt vor Wänden stehen. Steht der Spieler, streift es umher, schaut ihn an oder setzt sich.
 - **In der Luft (`air`):** schwebt neben dem Kopf und schwingt weich nach.
 - **Weg und wieder da:** Es verschwindet kurz und erscheint wieder neben dem Spieler, wenn es weiter als 12 Blöcke weg ist oder
-  nicht vorbeikommt. Solange der Spieler schwimmt, mit Elytra fliegt, reitet oder schläft, ist es nicht da, ein Bodentier auch
+  nicht vorbeikommt. Solange der Spieler schwimmt (außer mit `"swims": true`), mit Elytra fliegt, reitet oder schläft, ist es nicht da, ein Bodentier auch
   nicht ohne Boden in der Nähe.
 - **Zustände:** `idle`, `walk`, `run`, `jump`, `fall`, `sit` nach der Bewegung des Tiers, nicht des Spielers (`air`: nur
   `idle`, `walk`, `run`). Fehlt `sit`, gilt `idle`. Auch die Abfragen `ground_speed`, `vertical_speed`, `is_on_ground`
@@ -177,9 +187,9 @@ Welt (`Follower` im Kern):
 - **Kern** (`lumora-core`, `dev.lumora.core.cosmetics`), versionsunabhängig und mit Unit-Tests:
   - `anim/`: Molang, `Track`, `Animation`, `AnimationParser`, `AnimationController` (Übergänge, mehrere Controller
     gleichzeitig, additive Overlays, Events), `PoseBuffer`;
-  - `model/`: `GeoModel`, `MeshBuilder`, `CosmeticMesh`;
+  - `model/`: `GeoModel`, `MeshBuilder`, `CosmeticMesh`, `SparkMesh` (Funken statt Modell);
   - `CosmeticRegistry` (eingebaute und eigene Inhalte), `CosmeticsState` (Speicherstand), `Cosmetics` (Laufzeit pro
-    gezeichnetem Spieler), `NameFx` (animierte Namen), `Follower` (Haustiere), `EmotePose`, `PlayerFrame`, `CosmeticsModule`;
+    gezeichnetem Spieler), `NameFx` (animierte Namen), `Follower` (Haustiere), `Fireworks` (Feuerwerk), `EmotePose`, `PlayerFrame`, `CosmeticsModule`;
   - `ui/`: Menü, Emote-Menü, Rad, Vorschau.
 - **Pro Version** nur ein kleiner Adapter (`render/CosmeticsRender`, `render/CosmeticsLayer`, Mixins `Cosmetics*`,
   `McExtras.drawPlayerPreview`/`playSoundEvent`):
@@ -332,6 +342,10 @@ und schickt die Wahl in der ID mit (`rock_paper_scissors/paper`). So kennen alle
 Jede Wahl schlägt die davor, die erste die letzte. `win` und `lose` sind die Animationen danach, bei Gleichstand läuft `animation`.
 Der Bone `choice` (`position` x von 0 bis 1) lässt das Modell `<id>_<wahl>` in der rechten Hand erscheinen.
 
+**Lichtmalerei (`light_painting`):** Der Bone `paint` schreibt die Jahreszahl vor den Spieler (`Fireworks.paint`): `position` x ist, wie viel davon
+steht, y die Helligkeit, beides von 0 bis 1. Solange geschrieben wird, zeigt der rechte Arm auf die Stelle (`EmotePose.aim`). Jeder Client
+schreibt so herum, dass sein Spieler es von seinem Platz aus lesen kann.
+
 **Beat:** Lumora spielt selbst keine Musik ab und kennt daher das Tempo nicht. Man tippt es mit: Taste „Beat mittippen“
 (ab Werk nicht belegt) oder der Knopf im Emote-Menü, viermal im Takt, ab dann läuft die Uhr weiter (40 bis 240 BPM). Ein Rechtsklick auf
 den Knopf schaltet sie aus. Ohne Beat läuft ein Emote in seinem eigenen Tempo. Ein Musik-Player kann die Uhr mit `BeatClock.play(bpm, ersterSchlag)`
@@ -343,7 +357,8 @@ Zahlen, `+ - * / %`, Vergleiche, `&& || !`, `?:`, `??`, Klammern, `math.*` (`sin
 `lerp`, `lerprotate`, `min`, `max`, `pow`, `sqrt`, `floor`, `ceil`, `round`, `mod`, `random` …), Variablen
 `v.name = …;` und diese Abfragen: `query.anim_time`, `life_time`, `delta_time`, `ground_speed` (Blöcke/s),
 `vertical_speed`, `is_on_ground`, `is_sneaking`, `is_sprinting`, `is_swimming`, `is_gliding`, `is_moving`,
-`head_x_rotation`, `head_y_rotation`, `body_y_rotation`, `limb_swing`, `limb_swing_amount`, `is_first_person`.
+`head_x_rotation`, `head_y_rotation`, `body_y_rotation`, `limb_swing`, `limb_swing_amount`, `is_first_person`,
+`is_in_water` (Augen unter Wasser).
 Unbekannte Abfragen und Funktionen sind 0 (wie bei GeckoLib).
 
 Sound-Keyframes (`sound_effects`) spielen beim eigenen Emote einen Minecraft-Sound (`minecraft:…` oder `clap`,

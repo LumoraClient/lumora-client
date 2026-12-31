@@ -6,6 +6,13 @@
 Alles gilt für 1.8.9 bis 26.3.
 
 **Cosmetics & Emotes**
+- **Silvester: das Feuerwerk-Set:** Flügel nur aus Funken, ein Heiligenschein, der die 2027 über deinem Kopf aufleuchten lässt, eine Aura mit Raketen rundherum, ein Underglow, der sprüht, wenn du stehen bleibst, und eine Spur aus Funken und kleinen Raketen. Jedes in 14 Stilen und RGB.
+- **Raketen-Mini-Me:** Fliegt auf seiner eigenen Rakete neben dir und setzt unter Wasser einen Schnorchel auf. In 8 Stilen und RGB, mit deinem Skin oder dem eines anderen Spielers.
+- **Neues Haustier „Feuerwerk-Pfau“:** Läuft neben dir her und schlägt ein Rad voller Feuerwerk. In 8 Farben und RGB.
+- **Feuerwerk-Rucksack und Raketen-Aura:** Der Rucksack schießt Raketen von deinem Rücken (8 Stile und RGB), bei der Aura jagen sich zwei Raketen um dich herum.
+- **Neues Emote „Lichtmalerei“:** Du schreibst mit einer Wunderkerze 2027 in die Luft, für jeden Zuschauer richtig herum.
+- **Bereit für 2027:** Brille, Partyhut und Wackelhaarreif mit der neuen Zahl, je in 8 Farben und RGB.
+- **Sieben Silvester-NameTags:** Als Effekt Mitternacht und Feuerwerksschein. Als Style Feuerwerk, Wunderkerze, Countdown, Sekt und Neujahr.
 - **Neues Haustier „Baby-Elefant“:** Er stapft dir hinterher, wedelt mit den großen Ohren, trompetet mit erhobenem Rüssel und setzt sich hin, wenn du stehen bleibst. Ab und zu spritzt er Wasser. In Silber, Blau, Rosa und Weiß.
 - **Neues Haustier „Husky“:** Er trabt dir hechelnd hinterher, legt den Kopf schief, fordert dich zum Spielen auf und heult manchmal. Mit weißer Gesichtsmaske, blauen Augen, Halskrause und buschigem Ringelschwanz. In Silber, Schwarz, Braun und Weiß, der schwarze mit zwei verschiedenen Augenfarben.
 - **Vier neue Mini-Mes:** Engel (fliegt mit Federflügeln und Heiligenschein), Teufel (fliegt mit Hörnern, Schwanz und Dreizack), König (läuft mit Krone und Umhang) und Schulter-Mini-Me (sitzt auf deiner Schulter und winkt).

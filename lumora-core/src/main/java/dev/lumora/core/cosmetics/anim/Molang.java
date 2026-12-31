@@ -45,7 +45,9 @@ public final class Molang {
         LIMB_SWING_AMOUNT("limb_swing_amount"),
         BODY_Y_ROTATION("body_y_rotation"),
         IS_FIRST_PERSON("is_first_person"),
-        DELTA_TIME("delta_time");
+        DELTA_TIME("delta_time"),
+        /** The eyes are under water. */
+        IS_IN_WATER("is_in_water");
 
         final String id;
 

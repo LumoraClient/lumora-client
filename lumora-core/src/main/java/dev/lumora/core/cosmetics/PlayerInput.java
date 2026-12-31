@@ -24,6 +24,10 @@ public final class PlayerInput {
     public boolean gliding;
     public boolean invisible;
     public boolean firstPerson;
+    /** The own player is seen from the front (F5 pressed twice). */
+    public boolean seenFromFront;
+    /** The eyes are under water. */
+    public boolean underwater;
     /** Head turn relative to the body (degrees). */
     public float headYaw;
     public float headPitch;
@@ -72,6 +76,8 @@ public final class PlayerInput {
         gliding = false;
         invisible = false;
         firstPerson = false;
+        seenFromFront = false;
+        underwater = false;
         headYaw = 0;
         headPitch = 0;
         bodyYaw = 0;

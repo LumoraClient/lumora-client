@@ -47,6 +47,20 @@ public final class MeshBuilder {
         onlyPart = only;
     }
 
+    /** The bones whose name begins like this, in the order of the model. */
+    public int[] bones(String prefix) {
+        return java.util.stream.IntStream.range(0, model.bones.length).filter(i -> model.bones[i].name.startsWith(prefix)).toArray();
+    }
+
+    /** Where a bone's pivot was in the last {@link #build}, {@code up} pixels further along the bone (places as in {@link SparkMesh}). */
+    public void point(int bone, float up, float[] into) {
+        GeoModel.Bone b = model.bones[bone];
+        Mat4 m = matrices[bone];
+        into[0] = -m.px(b.pivotX, b.pivotY + up, b.pivotZ);
+        into[1] = m.py(b.pivotX, b.pivotY + up, b.pivotZ);
+        into[2] = m.pz(b.pivotX, b.pivotY + up, b.pivotZ);
+    }
+
     private boolean draws(String bone) {
         return (without == null || !bone.endsWith(without)) && (part == null || bone.endsWith(part) == onlyPart);
     }

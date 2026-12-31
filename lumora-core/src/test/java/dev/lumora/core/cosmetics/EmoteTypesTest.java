@@ -96,7 +96,7 @@ class EmoteTypesTest {
         CosmeticRegistry r = new CosmeticRegistry(warnings::add);
         r.loadBuiltIn();
         assertEquals(List.of(), warnings);
-        assertEquals(49, r.emotes().size());
+        assertEquals(50, r.emotes().size());
         EmoteDefinition walk = r.emote("moonwalk");
         assertFalse(walk.stopOnMove());
         assertEquals(BodyType.FULL_BODY, walk.body());
