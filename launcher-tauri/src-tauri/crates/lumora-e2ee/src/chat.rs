@@ -208,10 +208,10 @@ fn peers(members: impl Iterator<Item = Member>, me: &Account, partner: &Account,
 /// Nothing in the group we do not know: in a chat of two nothing at all, else the roster of exactly this chat.
 fn roster_of(suite: Ciphersuite, extensions: &Extensions<GroupContext>, partner: &Account, grouped: bool) -> Result<Option<Roster>> {
     let mut all = extensions.iter();
-    match (grouped, all.next(), all.next()) {
+    match (grouped, all.next(), all.next(), all.next()) {
         _ if suite != SUITE => Err(Error::Invalid),
-        (false, None, _) => Ok(None),
-        (true, Some(Extension::Unknown(ROSTER, data)), None) => {
+        (false, None, ..) => Ok(None),
+        (true, Some(Extension::RequiredCapabilities(needed)), Some(Extension::Unknown(ROSTER, data)), None) if *needed == required() => {
             let roster = Roster::parse(&data.0)?;
             if roster.chat == *partner { Ok(Some(roster)) } else { Err(Error::Invalid) }
         }
@@ -224,8 +224,14 @@ fn own_roster(group: &MlsGroup, partner: &Account, grouped: bool) -> Result<Opti
     roster_of(group.ciphersuite(), group.extensions(), partner, grouped).map_err(|_| Error::Corrupt)
 }
 
+/// Every device in a group has to know rosters. Without this the roster could not be changed (RFC 9420, 12.1.7).
+fn required() -> RequiredCapabilitiesExtension {
+    RequiredCapabilitiesExtension::new(&[ExtensionType::Unknown(ROSTER)], &[], &[])
+}
+
 fn extension(roster: &Roster) -> Result<Extensions<GroupContext>> {
-    Extensions::from_vec(vec![Extension::Unknown(ROSTER, UnknownExtension(roster.bytes()))]).map_err(|_| Error::Invalid)
+    let roster = Extension::Unknown(ROSTER, UnknownExtension(roster.bytes()));
+    Extensions::from_vec(vec![Extension::RequiredCapabilities(required()), roster]).map_err(|_| Error::Invalid)
 }
 
 fn join_config() -> MlsGroupJoinConfig {

@@ -45,7 +45,7 @@ Der Server kennt dieselben Rollen als Zahlen mit Rechten und setzt sie ebenfalls
 ## Gruppe
 
 - Höchstens 100 Spieler und 800 Geräte. Commit und Welcome bis 256 KB.
-- Erlaubt sind `Add`, `Remove` und `GroupContextExtensions` mit genau dieser einen Erweiterung.
+- Erlaubt sind `Add`, `Remove` und `GroupContextExtensions`. Im GroupContext stehen immer genau zwei Erweiterungen: `required_capabilities` mit `0xF1A0` und die Liste.
 - Jedes Blatt gehört zu einem Spieler der Liste, der dabei ist. Für seine Geräte gilt dasselbe wie im Direktchat.
 - Hat ein Mitglied eine neue Identität, die der Spieler noch nicht angenommen hat, kann er nicht senden, bis er sie annimmt oder der andere nicht mehr dabei ist. Die Oberfläche nennt den Namen.
 - Wer keine Gruppe mehr hat, aber noch Mitglied ist, wird von einem anderen Gerät wieder hineingelassen. Nur wenn der Server **kein** Gerät mehr als Mitglied führt, macht der Nächste, der die Liste
