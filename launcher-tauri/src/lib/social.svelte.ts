@@ -5,6 +5,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import type { UiError } from "./api";
 import type { DevicesView } from "./devices";
+import type { GroupEntry } from "./friendList";
 import type { IconKind } from "./icons";
 import { ago, playTime } from "./instanceUi";
 import { dateTime, language, t, te } from "./i18n";
@@ -480,6 +481,11 @@ class Social {
   panel = $state<Panel | null>(null);
   /** null: not loaded yet. */
   notes = $state.raw<Notes | null>(null);
+  /** What waits for an answer of this player: requests and invitations into groups. */
+  get waiting(): number {
+    return (this.state?.requests.filter((r) => r.incoming).length ?? 0) + (this.state?.groupInvites.length ?? 0);
+  }
+
   /** What this account may do for the Lumora team; the server checks every request again. */
   rights = $state.raw({ moderate: false, limits: false });
   /** The time as the page shows it. */
@@ -592,7 +598,6 @@ class Social {
         this.#loadRights();
         await this.#loadChat();
         if (this.selected && !this.#exists(this.selected)) this.select(null);
-        if (!this.selected) this.#selectFirst();
       } while (this.#again);
     } finally {
       this.#loading = null;
@@ -636,12 +641,6 @@ class Social {
     return !!this.group(conv) || !!this.friend(secret) || !!this.directOf(secret) || !!this.state.circles[secret] || this.chat.messages.length > 0;
   }
 
-  #selectFirst() {
-    if (!this.state || !this.online) return;
-    const chat = this.state.chats.find((c) => !("gone" in c && c.gone));
-    const first = chat ? this.convOf(chat) : this.state.friends[0] && this.dm(this.state.friends[0].uuid);
-    if (first) this.select(first);
-  }
 
   select(conv: string | null) {
     if (conv !== this.selected) {
@@ -973,6 +972,23 @@ class Social {
     return (this.state?.chats ?? []).filter((c): c is GroupChat => c.group && !(c as GroupChat).gone);
   }
 
+  /** The groups among the chats: encrypted ones and those from before encryption. */
+  get groupChats(): GroupEntry[] {
+    const entry = (g: GroupChat) => ({
+      conv: this.convOf(g),
+      name: this.groupName(g),
+      at: g.last?.at ?? this.state?.circles[g.uuid]?.created ?? 0,
+    });
+    return [...this.myGroups.map(entry), ...(this.state?.groups ?? []).map((g) => ({ conv: g.conv, name: g.name, at: 0 }))].filter(
+      (g) => !this.archived(g.conv),
+    );
+  }
+
+  /** When the newest message of an encrypted chat came, 0 for never. */
+  lastAt(uuid: string): number {
+    return this.directOf(uuid)?.last?.at ?? 0;
+  }
+
   /** What an encrypted group is called; it has no name here before its members let this computer in. */
   groupName(g: GroupChat | undefined): string {
     return g?.name ?? t("chat.group.unnamed");
@@ -1105,18 +1121,16 @@ export function nameColor(uuid: string): string {
   return NAME_COLORS[((h % 8) + 8) % 8];
 }
 
-export function presenceColor(p: Presence): string {
-  if (p.state === "offline") return "#6b7280";
-  return p.state === "launcher" || p.state === "menu" ? "var(--ok)" : "var(--warn)";
-}
 
 /** Chosen, or because nobody touches the game. */
 const isAway = (p: Presence) => p.state !== "offline" && (p.mode === "away" || p.afk > 0);
 
 /** Colour of the status a friend chose: online, away or busy. */
+export const MODE_COLORS: Record<PresenceMode, string> = { online: "var(--ok)", away: "var(--warn)", busy: "var(--fail)", invisible: "#6b7280" };
+
 export function modeColor(p: Presence): string {
-  if (p.state === "offline") return "#6b7280";
-  return p.mode === "busy" ? "var(--fail)" : isAway(p) ? "var(--warn)" : "var(--ok)";
+  if (p.state === "offline") return MODE_COLORS.invisible;
+  return MODE_COLORS[p.mode === "online" && isAway(p) ? "away" : p.mode];
 }
 
 /** What a friend is doing, for the start page: "spielt auf" and the server, "Im Launcher aktiv", "abwesend" … */
@@ -1125,6 +1139,9 @@ export function activity(p: Presence): { text: string; server: string | null } {
   if (isAway(p)) return { text: t(server ? "friends.sidebar.away_on" : "friends.sidebar.away"), server };
   return { text: p.state === "launcher" && p.activity ? t("friends.sidebar.launcher") : listText(p), server };
 }
+
+/** Runs the game, as far as the friend tells it. */
+export const playing = (p: Presence) => p.activity && ["menu", "singleplayer", "multiplayer"].includes(p.state);
 
 const RANK_ORDER: Rank[] = ["founder", "team", "gremium", "lac_plus", ""];
 
@@ -1174,6 +1191,18 @@ const locale = language.replace("_", "-");
 const time = new Intl.DateTimeFormat(locale, { hour: "2-digit", minute: "2-digit" });
 
 export const clock = (at: number) => time.format(at);
+
+/** When a chat had its newest message: the time today, "Gestern", "29. Dez." or with the year; "" for never. */
+export function chatDate(at: number, now: number): string {
+  if (!at) return "";
+  const [d, today] = [new Date(at), new Date(now)];
+  if (d.toDateString() === today.toDateString()) return clock(at);
+  if (d.toDateString() === new Date(today.getFullYear(), today.getMonth(), today.getDate() - 1).toDateString()) return upperFirst(t("time.yesterday"));
+  const year = d.getFullYear() === today.getFullYear() ? undefined : "2-digit";
+  return d.toLocaleDateString(locale, year ? { day: "2-digit", month: "2-digit", year } : { day: "numeric", month: "short" });
+}
+
+export const upperFirst = (s: string) => s.slice(0, 1).toLocaleUpperCase(locale) + s.slice(1);
 
 /** "27. November 2026" (format.date_long) */
 export const longDay = (at: number) => new Date(at).toLocaleDateString(locale, { day: "numeric", month: "long", year: "numeric" });

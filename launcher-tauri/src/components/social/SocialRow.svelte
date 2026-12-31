@@ -30,6 +30,8 @@
     subtitleColor = "var(--muted)",
     height = 58,
     badge = 0,
+    time = undefined,
+    playing = false,
     selected = false,
     actions = [],
     tip = undefined,
@@ -53,6 +55,11 @@
     subtitleColor?: string;
     height?: number;
     badge?: number;
+    /** A row of the chats: when the newest message came ("" for never). The counter goes below it, and the buttons come only
+     *  with the mouse or the keyboard. */
+    time?: string;
+    /** A small gamepad behind the name. */
+    playing?: boolean;
     selected?: boolean;
     actions?: RowAction[];
     tip?: string;
@@ -66,6 +73,7 @@
   class="row stepped"
   class:selected
   class:link={!!onclick}
+  class:chat={time !== undefined}
   style:height="{height}px"
   title={tip}
   role="listitem"
@@ -76,22 +84,27 @@
     e.preventDefault();
     onmenu(e.clientX, e.clientY);
   }}>
-  {#if onclick}<button class="hit" aria-label={title} aria-current={selected} {onclick}></button>{/if}
+  {#if onclick}<button class="hit plain" aria-label={title} aria-current={selected} {onclick}></button>{/if}
   {@render picture()}
   <div class="texts">
     <div class="head">
       <span class="title" style:color={titleColor}>{title}</span><RankBadge {rank} />
       {#if mark}<span class="mark" style:background={mark}></span>{/if}
+      {#if playing}<span class="playing"><Icon kind="gamepad" size={14} /></span>{/if}
+      {#if time}<span class="time">{time}</span>{/if}
     </div>
-    {#if subtitle}
-      <div class="sub" style:color={subtitleColor}>
-        {subtitle}{#if strong}{" "}<b>{strong}</b>{/if}{#if status}{" · "}<EmojiIcon name={status.emoji} size={15} /> {status.text}{/if}
+    {#if subtitle || (badge > 0 && time !== undefined)}
+      <div class="below">
+        <div class="sub" style:color={subtitleColor}>
+          {subtitle}{#if strong}{" "}<b>{strong}</b>{/if}{#if status}{" · "}<EmojiIcon name={status.emoji} size={15} /> {status.text}{/if}
+        </div>
+        {#if badge > 0 && time !== undefined}<span class="badge">{badge > 99 ? "99+" : badge}</span>{/if}
       </div>
     {/if}
   </div>
-  {#if badge > 0}<span class="badge">{badge > 99 ? "99+" : badge}</span>{/if}
+  {#if badge > 0 && time === undefined}<span class="badge">{badge > 99 ? "99+" : badge}</span>{/if}
   {#each actions as a (a.icon)}
-    <button class="action" style:--c={a.color} title={a.tip} aria-label={a.tip} onclick={a.run}><Icon kind={a.icon} size={16} /></button>
+    <button class="action plain" style:--c={a.color} title={a.tip} aria-label={a.tip} onclick={a.run}><Icon kind={a.icon} size={16} /></button>
   {/each}
 </div>
 
@@ -145,8 +158,27 @@
     overflow: hidden;
     text-overflow: ellipsis;
   }
-  .sub {
+  .playing {
+    flex: none;
+    display: grid;
+    color: var(--muted);
+  }
+  .time {
+    flex: none;
+    margin-left: auto;
+    padding-left: 6px;
+    font-size: 11.5px;
+    color: var(--muted);
+  }
+  .below {
+    display: flex;
+    align-items: center;
+    gap: 8px;
     margin-top: 2px;
+  }
+  .sub {
+    flex: 1;
+    min-width: 0;
     font-size: 12.5px;
     white-space: nowrap;
     overflow: hidden;
@@ -174,6 +206,16 @@
     background: var(--accent);
     color: var(--on-accent);
     pointer-events: none;
+  }
+  .chat .badge {
+    min-width: 18px;
+    height: 18px;
+    padding: 0 5px;
+    font-size: 11px;
+    line-height: 18px;
+  }
+  .chat:not(:hover, :focus-within) .action {
+    display: none;
   }
   .action {
     position: relative;

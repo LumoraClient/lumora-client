@@ -1,6 +1,6 @@
 <script lang="ts">
   // A player's head in the chat lists (SocialPaint.face), with the status dot at its corner where the status is known.
-  import { nameColor, presenceColor, type Presence } from "../../lib/social.svelte";
+  import { nameColor, modeColor, type Presence } from "../../lib/social.svelte";
   import Avatar from "../Avatar.svelte";
 
   let {
@@ -15,7 +15,7 @@
 <span class="face">
   <Avatar {uuid} {name} {size} tint={nameColor(uuid)} />
   {#if presence}
-    <span class="dot" style:background={presenceColor(presence)} style:border-color={ring}></span>
+    <span class="dot" class:small={size < 32} style:background={modeColor(presence)} style:border-color={ring}></span>
   {/if}
 </span>
 
@@ -33,5 +33,11 @@
     height: 14px;
     border: 2px solid;
     border-radius: 50%;
+  }
+  .dot.small {
+    right: -3px;
+    bottom: -3px;
+    width: 11px;
+    height: 11px;
   }
 </style>

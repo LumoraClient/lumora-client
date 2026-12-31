@@ -1,27 +1,29 @@
 <script lang="ts">
-  // Friends and requests of the Social page: sections (pinned, favourites, folders, the rest), sorted by dragging or
-  // with Alt + arrow keys. Only the rows in sight exist.
+  // The chats of the Social page: friends and groups, the newest first. Pinned and favourite friends and folders have their
+  // own sections above, sorted by dragging or with Alt + arrow keys. Only the rows in sight exist.
   import { tick, untrack } from "svelte";
-  import { dateTime, t, te } from "../../lib/i18n";
-  import { between, folderOf, moved, rows, type Place, type Row, type Section } from "../../lib/friendList";
+  import { t, te, tn } from "../../lib/i18n";
+  import { between, byTime, folderOf, moved, rows, type Place, type Row, type Section } from "../../lib/friendList";
   import {
-    afkText,
+    activity,
+    chatDate,
+    COLORS,
     lastSeenText,
-    listText,
-    presenceColor,
+    playing,
     rgb,
     sharedServer,
     social,
     symbol,
+    upperFirst,
     type Folder,
     type Friend,
-    type FriendRequest,
     type Presence,
   } from "../../lib/social.svelte";
   import Icon from "../Icon.svelte";
   import VirtualList from "../VirtualList.svelte";
   import PlayerFace from "./PlayerFace.svelte";
   import SocialRow, { type RowAction } from "./SocialRow.svelte";
+  import Symbol from "./Symbol.svelte";
 
   let {
     scroller,
@@ -40,7 +42,10 @@
     onfolder: (x: number, y: number, f: Folder) => void;
   } = $props();
 
-  const HEIGHTS = { request: 58, friend: 58, section: 32, empty: 36 };
+  /** New messages in a group; muted ones only count when they name the player. */
+  const news = (conv: string) => (social.muted(conv) ? (social.groupOf(social.secret(conv))?.mentions ?? 0) : social.unread(conv));
+
+  const HEIGHTS = { friend: 64, group: 64, section: 32, empty: 36 };
   /** The pointer has to go so far before a click becomes a drag. */
   const DRAG_FROM = 8;
   /** Near an edge of the list a drag scrolls it. */
@@ -70,16 +75,20 @@
   const searching = $derived(social.search.trim() !== "");
   const items = $derived(
     s
-      ? rows(s.friends, s.requests, s.folders, {
+      ? rows(s.friends, s.folders, {
           sections,
           onlineFirst,
           search: social.search,
           closed: social.closed,
           notes: social.notes,
+          groups: social.groupChats,
+          last: (uuid) => social.lastAt(uuid),
         })
       : [],
   );
-  const movable = $derived(sections && social.online && !searching);
+  const movable = $derived(sections && social.online && !searching && items.some((r) => r.kind === "section"));
+  /** The player has no say in the order there. */
+  const fixed = (section: Section) => onlineFirst || byTime(section);
 
   function actions(f: Friend): RowAction[] {
     const server = sharedServer(f.presence);
@@ -87,31 +96,9 @@
     return [{ icon: "play", tip: t("social.join_server", server), color: "var(--accent-hover)", run: () => onjoin(f.presence) }];
   }
 
-  function requestActions(r: FriendRequest): RowAction[] {
-    const accept: RowAction[] = r.incoming
-      ? [
-          {
-            icon: "check",
-            tip: t("social.request.accept"),
-            color: "var(--ok)",
-            run: () => social.run({ do: "acceptFriend", uuid: r.uuid }),
-          },
-        ]
-      : [];
-    return [
-      ...accept,
-      {
-        icon: "x",
-        tip: r.incoming ? t("social.request.decline") : t("social.request.withdraw"),
-        color: "var(--fail)",
-        run: () => social.run({ do: "declineFriend", uuid: r.uuid }),
-      },
-    ];
-  }
-
   function line(f: Friend): string {
-    const now = [listText(f.presence), afkText(f.presence, social.now)].filter(Boolean).join(" · ");
-    return lastSeenText(f, social.now) || now;
+    const now = activity(f.presence);
+    return upperFirst(social.typingText(f.uuid) || lastSeenText(f, social.now) || [now.text, now.server].filter(Boolean).join(" "));
   }
 
   function title(section: Section): string {
@@ -161,10 +148,10 @@
     if (!box || x < box.left || x > box.right || y < box.top || y > box.bottom) return null;
     const at = list?.rowAt(y);
     const row = at && items[at.index];
-    if (!row || row.kind === "request") return null;
-    if (onlineFirst || row.kind !== "friend") {
-      if (row.section === from && onlineFirst) return null;
-      const place = onlineFirst ? null : between(members(row.section), friend.uuid, 0);
+    if (!row) return null;
+    if (fixed(row.section) || row.kind !== "friend") {
+      if (row.section === from && fixed(from)) return null;
+      const place = fixed(row.section) ? null : between(members(row.section), friend.uuid, 0);
       return { section: row.section, place, line: null };
     }
     const after = at.part > 0.5 ? 1 : 0;
@@ -229,7 +216,7 @@
     } else if (movable && row.kind === "section" && row.folder) {
       follow = { key: row.key, until: performance.now() + FOLLOW_MS };
       social.moveFolder(row.folder.id, step < 0);
-    } else if (movable && row.kind === "friend") {
+    } else if (movable && row.kind === "friend" && !byTime(row.section)) {
       if (onlineFirst) {
         told = t("social.sort.online_first_hint");
         social.say(told);
@@ -273,19 +260,30 @@
     {#snippet row(r, index)}
       <!-- svelte-ignore a11y_no_static_element_interactions (the keys belong to the button inside) -->
       <div class="row" data-key={r.key} onkeydown={(e) => key(e, index)}>
-        {#if r.kind === "request"}
-          {@const q = r.request}
-          {@const text = q.incoming ? t("social.request.incoming") : t("social.request.outgoing")}
+        {#if r.kind === "group"}
+          {@const old = social.group(r.conv)}
+          {@const g = social.groupOf(social.secret(r.conv))}
+          {@const muted = social.muted(r.conv)}
           <SocialRow
-            title={q.name}
-            subtitle={text}
-            tip={q.expires ? `${text}\n${t("social.request.expires", dateTime(q.expires))}` : text}
-            subtitleColor={q.incoming ? "var(--accent-hover)" : "var(--muted)"}
-            actions={requestActions(q)}>
-            {#snippet picture()}<PlayerFace uuid={q.uuid} name={q.name} size={40} />{/snippet}
+            title={old ? old.name : social.groupName(g)}
+            height={HEIGHTS.group}
+            subtitle={old
+              ? t("chat.group.old")
+              : social.typingText(g?.uuid ?? "") ||
+                tn("social.members", s?.circles[g?.uuid ?? ""]?.members.length ?? 0) + (muted ? ` · ${t("social.muted")}` : "")}
+            time={chatDate(g?.last?.at ?? 0, social.now)}
+            place={{ pos: r.pos, count: r.count }}
+            selected={!social.panel && social.selected === r.conv}
+            badge={news(r.conv)}
+            onclick={() => onselect(r.conv)}>
+            {#snippet picture()}
+              <Symbol icon={(old ?? g)?.icon ?? "circle"} color={(old ?? g)?.color ?? COLORS[8]} size={40} />
+            {/snippet}
           </SocialRow>
         {:else if r.kind === "section"}
-          {@const unread = r.open ? 0 : r.friends.reduce((n, f) => n + social.unread(social.dm(f.uuid)), 0)}
+          {@const unread = r.open
+            ? 0
+            : r.friends.reduce((n, f) => n + social.unread(social.dm(f.uuid)), 0) + r.convs.reduce((n, conv) => n + news(conv), 0)}
           <div
             class="section"
             class:over={drag?.to?.section === r.section && drag.to.section !== drag.from}
@@ -327,14 +325,15 @@
             <SocialRow
               title={f.name}
               rank={f.rank}
-              titleColor={online ? presenceColor(f.presence) : "var(--text)"}
+              height={HEIGHTS.friend}
+              playing={playing(f.presence)}
+              time={chatDate(social.lastAt(f.uuid), social.now)}
               subtitle={line(f)}
-              strong={sharedServer(f.presence) ?? ""}
               status={online ? social.valid(f.statusText) : null}
               mark={f.meta.color ? rgb(f.meta.color) : ""}
               tip={social.notes?.friends[f.uuid]?.note || undefined}
               place={{ pos: r.pos, count: r.count }}
-              subtitleColor={online ? "var(--muted)" : "#6b7280"}
+
               selected={!social.panel && social.selected === conv}
               badge={social.unread(conv)}
               actions={actions(f)}
@@ -349,6 +348,11 @@
   </VirtualList>
   {#if drag?.to && drag.to.line !== null}<div class="line" style:top="{drag.to.line}px"></div>{/if}
   <div class="told" aria-live="polite">{told}</div>
+  {#if items.length === 0 && s}
+    <div class="none">
+      {searching ? t("social.search.none") : social.online ? t("social.no_friends") : t("social.not_connected")}
+    </div>
+  {/if}
 </div>
 
 {#if drag}
@@ -442,6 +446,12 @@
     height: 36px;
     padding: 6px 12px 0 30px;
     font-size: 12px;
+    color: var(--muted);
+  }
+  .none {
+    padding: 10px 12px;
+    font-size: 13px;
+    line-height: 1.45;
     color: var(--muted);
   }
   .line {

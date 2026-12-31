@@ -2,9 +2,19 @@
 
 Ergänzt [SOCIAL.md](SOCIAL.md). Die Adressen und Codes der REST-API stehen in SOCIAL_API.md.
 
+## Aufbau der Seite
+
+Ein Rahmen: links die Chats, rechts der gewählte Chat, daneben die Infospalte (abschaltbar, erst ab 940 px Breite).
+
+- **Statuspunkt oben links:** Online, Abwesend, Nicht stören, Unsichtbar, darunter „Statustext …“ und „Einstellungen …“ (Konto,
+  Privatsphäre, Geräte, Moderation, Anfragen, Blockierte, neuer Ordner).
+- **Chats:** Freunde und Gruppen in einer Liste, der neueste oben. Ohne Auswahl bleibt die rechte Seite leer, denn ein geöffneter Chat gilt als gelesen.
+- **„Freunde“** (Knopf mit dem Plus): hinzufügen über den Namen, dazu offene Anfragen und Einladungen in Gruppen. Die Zahl am Knopf zählt, was auf eine Antwort wartet.
+- **Verbindung:** Nur wenn sie fehlt, steht oben eine Anzeige. Ein Klick verbindet neu.
+
 ## Mein Social-Konto
 
-Seite „Freunde“, Klick auf den eigenen Namen unten links (oder Einstellungen daneben). Der Abschnitt ersetzt den Chat, solange er offen
+Seite „Freunde“, Statuspunkt → „Einstellungen …“. Der Abschnitt ersetzt den Chat, solange er offen
 ist. Erst beim Öffnen fragt der Launcher den Server.
 
 - **Übersicht:** Name, Rang, dabei seit, geltende Verwarnungen und Strafen mit Grund und Ende.
@@ -17,11 +27,12 @@ Bei einem gesperrten Konto gibt es keine Verbindung zum Chat. Übersicht, Export
 
 ## Freunde ordnen
 
-- **Abschnitte:** Angeheftet, Favoriten, eigene Ordner, weitere Freunde. Jeder Abschnitt lässt sich einklappen. Ohne Ordner, Favoriten und
+- **Abschnitte:** Angeheftet, Favoriten, eigene Ordner, weitere Chats. Jeder Abschnitt lässt sich einklappen. Ohne Ordner, Favoriten und
   Angeheftete bleibt es eine einfache Liste.
 - **Sortieren:** mit der Maus ziehen, auch in einen anderen Abschnitt, oder mit `Alt` + `↑`/`↓` auf der ausgewählten Zeile. Ordner
-  verschiebt man genauso oder über ihr Menü. `↑`/`↓` allein geht durch die Liste. „Online zuerst“ (Einstellungen neben dem eigenen
-  Namen) übergeht die eigene Reihenfolge, ohne sie zu ändern.
+  verschiebt man genauso oder über ihr Menü. `↑`/`↓` allein geht durch die Liste. „Weitere Chats“ und
+  die einfache Liste ordnen sich nach der neuesten Nachricht. „Online zuerst“ (Statuspunkt → „Einstellungen …“) übergeht die eigene
+  Reihenfolge, ohne sie zu ändern.
 - **Suche:** in Namen, Notizen und Tags, nur auf diesem PC.
 - **Notiz, Tags, Farbe:** Rechtsklick auf einen Freund oder die Infospalte. Die Farbe kennt der Server, Notiz und Tags nicht.
 - Lange Listen zeichnen nur, was zu sehen ist (`components/VirtualList.svelte`).
@@ -69,8 +80,8 @@ Verschlüsselt, Regeln und Protokoll: [social-e2ee/CHAT.md](social-e2ee/CHAT.md)
 
 Ende-zu-Ende-verschlüsselt, samt Name, Beschreibung und Rollen. Regeln und Protokoll: [social-e2ee/GROUPS.md](social-e2ee/GROUPS.md).
 
-- **Erstellen und beitreten:** „+“ neben den Gruppen, auch „Mit Code beitreten“. Vor dem Beitritt zeigt der Launcher Name und Mitgliederzahl.
-- **Einladen:** nur Freunde. Die Einladung steht oben in der Liste und als Nachricht im Direktchat, sie gilt 7 Tage.
+- **Erstellen und beitreten:** Knopf oben rechts in der Liste. Name eingeben, Freunde ankreuzen, sie werden sofort eingeladen. Dort steht auch „Mit Code beitreten“. Vor dem Beitritt zeigt der Launcher Name und Mitgliederzahl.
+- **Einladen:** nur Freunde. Die Einladung steht unter „Freunde“ und als Nachricht im Direktchat, sie gilt 7 Tage.
 - **Links:** höchstens 10, mit Ablauf (bis 30 Tage) und auf Wunsch mit Höchstzahl. Den Code zeigt nur der PC, auf dem der Link erstellt wurde.
 - **Rollen:** Besitzer, Admin, Moderator, Mitglied und bis zu 8 eigene. Man vergibt nur Rechte unter den eigenen.
 - **Erwähnungen:** `@` und Auswahl. Sie melden sich auch in stummen Gruppen.
@@ -78,7 +89,7 @@ Ende-zu-Ende-verschlüsselt, samt Name, Beschreibung und Rollen. Regeln und Prot
 
 ## Geräte und Schlüssel
 
-Einstellungen neben dem eigenen Namen → „Geräte und Schlüssel“. Freiwillig, aber ohne sie gibt es keine neuen
+Statuspunkt → „Einstellungen …“ → „Geräte und Schlüssel“. Freiwillig, aber ohne sie gibt es keine neuen
 Direktnachrichten. Formate: [social-e2ee/README.md](social-e2ee/README.md), Protokoll: Abschnitt 6 in
 [SOCIAL.md](SOCIAL.md).
 
@@ -159,7 +170,8 @@ Limits heißen `social.limit.<Schlüssel>` in den Sprachdateien. Ein Limit ohne 
 | Teil | Ort |
 |---|---|
 | Reihenfolge und Ordner | `src/social/sort.rs`, `src/social/client.rs` |
-| Freundesliste | `lib/friendList.ts`, `components/social/FriendList.svelte` |
+| Chat-Liste | `lib/friendList.ts`, `components/social/FriendList.svelte` |
+| „Freunde“, „Neuer Gruppenchat“ | `components/social/FriendsDialog.svelte`, `GroupDialog.svelte`, Rahmen `SocialModal.svelte` |
 | Notizdatei | `src/social/notes.rs` |
 | Moderation | `crates/lumora-builds/src/admin.rs`, `src/social/moderation.rs`, `components/social/SocialModeration.svelte` |
 | Privatsphäre | `components/social/SocialPrivacy.svelte` |

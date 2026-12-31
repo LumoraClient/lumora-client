@@ -13,7 +13,7 @@
     longDay,
     nameColor,
     OWNER,
-    presenceColor,
+    modeColor,
     presenceText,
     rgb,
     roleById,
@@ -309,7 +309,7 @@
     <div class="titles">
       <div class="grow">
         <div class="big">{social.nameOf(partner)} <RankBadge rank={f?.rank ?? ""} named /></div>
-        <div class="under" style:color={presenceColor(p)}>● {[presenceText(p), afkText(p, social.now)].filter(Boolean).join(" · ")}</div>
+        <div class="under" style:color={modeColor(p)}>● {[presenceText(p), afkText(p, social.now)].filter(Boolean).join(" · ")}</div>
         {#if f && lastSeenText(f, social.now)}<div class="under" title={dateTime(f.lastSeen)}>{lastSeenText(f, social.now)}</div>{/if}
       </div>
     </div>

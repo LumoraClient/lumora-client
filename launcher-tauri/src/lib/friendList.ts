@@ -1,15 +1,23 @@
-// The friends list as rows: requests, then the friends by section (pinned, favourites, folders, the rest), and what
-// moving a friend to another place means. A server without folders gives one plain list, as before.
-import type { Folder, Friend, FriendMeta, FriendRequest, Notes } from "./social.svelte";
+// The chats as rows: friends by section (pinned, favourites, folders) and all others together with the groups, the newest
+// chat first; and what moving a friend to another place means. A server without folders gives one plain list.
+import type { Folder, Friend, FriendMeta, Notes } from "./social.svelte";
 
 /** "pinned", "favorites", "rest" or "folder:3"; "" for the plain list. */
 export type Section = "" | "pinned" | "favorites" | "rest" | `folder:${number}`;
 
+/** A group among the chats; `at`: its newest message. */
+export interface GroupEntry {
+  conv: string;
+  name: string;
+  at: number;
+}
+
 export type Row =
-  | { kind: "request"; key: string; request: FriendRequest }
-  | { kind: "section"; key: string; section: Section; folder: Folder | null; friends: Friend[]; online: number; open: boolean }
+  /** `convs`: the groups in it. */
+  | { kind: "section"; key: string; section: Section; folder: Folder | null; friends: Friend[]; convs: string[]; online: number; open: boolean }
   /** `pos` of `count`: the place in its section, for the keyboard and screen readers. */
   | { kind: "friend"; key: string; section: Section; friend: Friend; pos: number; count: number }
+  | { kind: "group"; key: string; section: Section; conv: string; pos: number; count: number }
   | { kind: "empty"; key: string; section: Section };
 
 export interface ListOptions {
@@ -19,7 +27,13 @@ export interface ListOptions {
   search: string;
   closed: ReadonlySet<string>;
   notes: Notes | null;
+  groups: GroupEntry[];
+  /** When a friend's chat had its newest message, 0 for never. */
+  last: (uuid: string) => number;
 }
+
+/** Sorted by the newest message instead of by the player. */
+export const byTime = (s: Section): boolean => s === "" || s === "rest";
 
 export const folderOf = (s: Section): number | null => (s.startsWith("folder:") ? Number(s.slice(7)) : null);
 
@@ -39,19 +53,28 @@ function sectionsOf(m: FriendMeta, known: ReadonlySet<number>): Section[] {
   return folders.length ? folders.map((id) => `folder:${id}` as const) : ["rest"];
 }
 
-/** `friends` come online first and by name, which stays the order of those with the same position. */
-export function rows(friends: Friend[], requests: FriendRequest[], folders: Folder[], o: ListOptions): Row[] {
+/** `friends` come online first and by name, which stays the order of those with the same position or without a chat. */
+export function rows(friends: Friend[], folders: Folder[], o: ListOptions): Row[] {
   const search = lower(o.search.trim());
   const shown = search ? friends.filter((f) => matches(f, search, o.notes)) : friends;
-  const out: Row[] = requests
-    .filter((r) => !search || lower(r.name).includes(search))
-    .map((request) => ({ kind: "request", key: `r/${request.uuid}`, request }));
+  const groups = search ? o.groups.filter((g) => lower(g.name).includes(search)) : o.groups;
+  const out: Row[] = [];
   const add = (section: Section, list: Friend[]) =>
     list.forEach((friend, i) => {
       out.push({ kind: "friend", key: `${section}/${friend.uuid}`, section, friend, pos: i + 1, count: list.length });
     });
+  const addByTime = (section: Section, list: Friend[]) => {
+    const all = [
+      ...list.map((friend) => ({ friend, conv: "", at: o.last(friend.uuid), off: o.onlineFirst && friend.presence.state === "offline" })),
+      ...groups.map((g) => ({ friend: null, conv: g.conv, at: g.at, off: false })),
+    ].sort((a, b) => Number(a.off) - Number(b.off) || b.at - a.at);
+    all.forEach(({ friend, conv }, i) => {
+      const place = { section, pos: i + 1, count: all.length };
+      out.push(friend ? { kind: "friend", key: `${section}/${friend.uuid}`, friend, ...place } : { kind: "group", key: `g/${conv}`, conv, ...place });
+    });
+  };
   if (!o.sections) {
-    add("", shown);
+    addByTime("", shown);
     return out;
   }
   const sorted = o.onlineFirst ? shown : [...shown].sort((a, b) => a.meta.position - b.meta.position);
@@ -73,15 +96,17 @@ export function rows(friends: Friend[], requests: FriendRequest[], folders: Fold
   const only = folders.length === 0 && !by.has("pinned") && !by.has("favorites");
   for (const [section, folder] of all) {
     const list = by.get(section) ?? [];
-    if (list.length === 0 && (!folder || search)) continue;
+    const convs = section === "rest" ? groups.map((g) => g.conv) : [];
+    if (list.length + convs.length === 0 && (!folder || search)) continue;
     const open = !!search || !o.closed.has(section);
     if (!only) {
       const online = list.filter((f) => f.presence.state !== "offline").length;
-      out.push({ kind: "section", key: `s/${section}`, section, folder, friends: list, online, open });
+      out.push({ kind: "section", key: `s/${section}`, section, folder, friends: list, convs, online, open });
     }
     if (!open && !only) continue;
-    add(section, list);
-    if (list.length === 0) out.push({ kind: "empty", key: `e/${section}`, section });
+    if (section === "rest") addByTime(section, list);
+    else add(section, list);
+    if (list.length + convs.length === 0) out.push({ kind: "empty", key: `e/${section}`, section });
   }
   return out;
 }

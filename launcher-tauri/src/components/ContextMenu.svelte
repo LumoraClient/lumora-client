@@ -10,6 +10,10 @@
         disabled?: boolean;
         /** Radio or check entry: a tick when true, room for it when false. */
         checked?: boolean;
+        /** Colour of a round mark before the text; the tick goes to the end then. */
+        dot?: string;
+        /** Small line below the text. */
+        hint?: string;
         /** Opens beside the entry instead of an action. */
         children?: MenuEntry[];
       }
@@ -97,12 +101,15 @@
           onclose();
           e.action?.();
         }}>
-        {#if e.checked !== undefined}
+        {#if e.dot}
+          <span class="dot" style:background={e.dot}></span>
+        {:else if e.checked !== undefined}
           <span class="tick">{#if e.checked}<Icon kind="check" size={15} />{/if}</span>
         {:else if e.icon}
           <Icon kind={e.icon} size={15} />
         {/if}
-        <span class="text">{e.text}</span>
+        <span class="text">{e.text}{#if e.hint}<span class="small">{e.hint}</span>{/if}</span>
+        {#if e.dot && e.checked}<Icon kind="check" size={15} color="var(--muted)" />{/if}
         {#if e.children}<span class="arrow"><Icon kind="chevron_down" size={13} /></span>{/if}
       </button>
     {/if}
@@ -160,6 +167,19 @@
   }
   .text {
     flex: 1;
+  }
+  .small {
+    display: block;
+    margin-top: 1px;
+    font-size: 11.5px;
+    color: var(--muted);
+  }
+  .dot {
+    flex: none;
+    width: 10px;
+    height: 10px;
+    margin-right: 2px;
+    border-radius: 50%;
   }
   .tick {
     width: 15px;

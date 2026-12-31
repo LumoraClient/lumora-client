@@ -7,7 +7,7 @@ export type IconKind =
   | "copy" | "archive" | "users" | "user_plus" | "news" | "chat" | "send" | "info" | "bell" | "bell_off" | "more" | "x"
   | "trash" | "edit" | "logout" | "home" | "gear" | "bolt" | "palette" | "bug" | "chevron_down" | "chart" | "discord"
   | "broom" | "harddrive" | "rocket" | "shirt" | "download" | "calendar" | "timer" | "compass" | "flame"
-  | "folder_open" | "flask" | "cloud_download" | "power" | "minimize" | "gears"
+  | "folder_open" | "flask" | "cloud_download" | "power" | "minimize" | "gears" | "users_plus" | "chats" | "gamepad"
   | "r_circle" | "r_crown" | "r_shield" | "r_sword" | "r_star" | "r_bow" | "r_pickaxe" | "r_heart" | "r_flame"
   | "r_bolt" | "r_gem" | "r_flag";
 
@@ -102,6 +102,15 @@ const OUTLINE: Record<IconKind, () => string> = {
   // ---- social icons
   users: () =>
     s(el(5.5, 4.5, 7, 7)) + s(arc(2.5, 13.5, 13, 11, 0, 180)) + s(arc(13, 5, 6, 6, -90, 220)) + s(arc(14, 14, 8, 8, 0, 150)),
+  users_plus: () =>
+    s(el(4.5, 6.5, 7, 7)) + s(arc(1.5, 15.5, 13, 11, 0, 180)) + s(arc(12.5, 7.5, 6, 6, -90, 130)) + s(arc(13.5, 16, 8, 8, 0, 130)) +
+    s(line(20, 2.5, 20, 7.5)) + s(line(17.5, 5, 22.5, 5)),
+  chats: () =>
+    s("M5 3.5L13.5 3.5Q15.5 3.5 15.5 5.5L15.5 10.5Q15.5 12.5 13.5 12.5L6.5 12.5L3 15.5L3 5.5Q3 3.5 5 3.5") +
+    s("M18.5 9L19 9Q21 9 21 11L21 20.5L17.5 17.5L11 17.5Q9 17.5 9 15.8"),
+  gamepad: () =>
+    s("M8 7L16 7Q20 7 20.8 11.5L21.5 15.5Q21.7 18 19.5 18Q18 18 17 16.5L16 15L8 15L7 16.5Q6 18 4.5 18Q2.3 18 2.5 15.5L3.2 11.5Q4 7 8 7") +
+    s(line(8.5, 9.5, 8.5, 12.5)) + s(line(7, 11, 10, 11)) + f(el(14, 9.8, 2.4, 2.4)),
   news: () =>
     s(rr(3.5, 4.5, 14, 15, 2.5)) + s(line(17.5, 8, 20.5, 8)) + s(line(20.5, 8, 20.5, 17)) + s(arc(17.5, 15, 3, 4.5, 180, 180)) +
     f(rr(6.5, 7.5, 8, 4, 1)) + s(line(6.5, 14, 14.5, 14)) + s(line(6.5, 16.8, 12, 16.8)),

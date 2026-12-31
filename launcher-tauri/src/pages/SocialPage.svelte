@@ -1,17 +1,16 @@
 <script lang="ts">
-  // "Freunde" page (SocialPage.java): friends with their live status and requests, groups with roles, direct and group
-  // chat. Three columns as in the game: list | information about the group or friend (can be hidden) | chat.
+  // "Freunde" page: one frame with the chats (friends and groups, the newest first) on the left and the chosen chat on the
+  // right, with information about the friend or group beside it (can be hidden).
   import { onMount, tick } from "svelte";
-  import { matches } from "../lib/friendList";
   import { dateTime, t, te, tn } from "../lib/i18n";
   import { settings } from "../lib/settings";
   import {
     afkText,
+    chatDate,
     COLORS,
     FOLDERS_MAX,
-    LAUNCHER,
     lastSeenText,
-    OFFLINE,
+    MODE_COLORS,
     presenceText,
     RIGHTS,
     sharedServer,
@@ -30,6 +29,8 @@
   import ChatView from "../components/social/ChatView.svelte";
   import DirectChat, { type DirectMode } from "../components/social/DirectChat.svelte";
   import FriendList from "../components/social/FriendList.svelte";
+  import FriendsDialog from "../components/social/FriendsDialog.svelte";
+  import GroupDialog from "../components/social/GroupDialog.svelte";
   import PlayerFace from "../components/social/PlayerFace.svelte";
   import SocialAccount from "../components/social/SocialAccount.svelte";
   import SocialDevices from "../components/social/SocialDevices.svelte";
@@ -48,6 +49,7 @@
   let width = $state(0);
   let menu = $state.raw<{ x: number; y: number; flip?: number; entries: MenuEntry[] } | null>(null);
   let form = $state.raw<SocialForm | null>(null);
+  let dialog = $state<"friends" | "group" | null>(null);
   let directChat = $state<DirectChat>();
   let lists = $state<HTMLDivElement>();
   let shareServer = $state(true);
@@ -99,25 +101,22 @@
   });
   const banned = $derived(s?.status === "rejected" && s.statusText?.key === "social.server.account.banned");
 
+  /** The pill above the chat while there is no connection. */
   const connection = $derived.by(() => {
-    if (!s) return { text: "", color: "" };
+    if (!s || s.status === "online") return null;
     const reason = s.statusText ? te(s.statusText) : "";
-    switch (s.status) {
-      case "online":
-        return { text: t("social.online_at", s.server), color: "var(--ok)" };
-      case "connecting":
-        return { text: t("social.connecting", s.server), color: "var(--warn)" };
-      case "rejected":
-        return { text: reason, color: "var(--fail)" };
-      case "offline":
-        return { text: reason ? t("social.disconnected_reason", reason) : t("social.disconnected"), color: "var(--warn)" };
-    }
+    if (s.status === "connecting") return { text: t("social.connecting_short"), tip: t("social.connecting", s.server), color: "var(--warn)" };
+    const tip = [reason, t("social.reconnect")].filter(Boolean).join("\n");
+    return s.status === "rejected"
+      ? { text: reason || t("social.connection_lost"), tip, color: "var(--fail)" }
+      : { text: t("social.connection_lost"), tip, color: "var(--warn)" };
   });
 
   // what is open was meant for the account from before
   $effect.pre(() => {
     void me;
     form = null;
+    dialog = null;
     menu = null;
     keepError = "";
   });
@@ -146,46 +145,18 @@
   }
 
   /** New groups are always encrypted: without keys on this computer, or with an older server, there are none. */
-  function groupMenu(): MenuEntry[] | null {
-    if (!social.can("e2ee.groups") || s?.devices.standing !== "active") {
-      if (s?.devices.available && s.devices.standing !== "active") {
-        social.say(t("chat.group.keys_needed"));
-        social.open("devices");
-      } else social.say(t(s?.devices.available ? "chat.old_server" : "devices.unavailable"));
-      return null;
-    }
-    const go = (who: string, id: string) => me === who && select(`g:${id}`);
-    return [
-      {
-        icon: "plus",
-        text: t("social.group.create"),
-        action: () =>
-          (form = {
-            kind: "group",
-            title: t("social.group.create"),
-            value: { name: "", description: "", icon: "flag", color: COLORS[2] },
-            action: t("common.create"),
-            save: async (look) => {
-              const who = me;
-              const id = await social.foundGroup(look);
-              await social.refresh();
-              go(who, id);
-            },
-          }),
-      },
-      {
-        icon: "user_plus",
-        text: t("chat.link.join"),
-        action: () => {
-          const who = me;
-          form = { kind: "join", title: t("chat.link.join"), action: t("chat.link.join.button"), joined: (id) => go(who, id) };
-        },
-      },
-    ];
+  function newGroup() {
+    if (!social.online || (social.can("e2ee.groups") && s?.devices.standing === "active")) dialog = "group";
+    else if (s?.devices.available && s.devices.standing !== "active") {
+      social.say(t("chat.group.keys_needed"));
+      social.open("devices");
+    } else social.say(t(s?.devices.available ? "chat.old_server" : "devices.unavailable"));
   }
 
-  function answer(id: string, accept: boolean) {
-    social.run({ do: accept ? "acceptInvite" : "declineInvite", id });
+  function joinGroup() {
+    const who = me;
+    dialog = null;
+    form = { kind: "join", title: t("chat.link.join"), action: t("chat.link.join.button"), joined: (id) => me === who && select(`g:${id}`) };
   }
 
   function join(p: Presence) {
@@ -367,6 +338,36 @@
     ];
   }
 
+  /** Below the coloured dot: the own status, then everything else about the own account. */
+  function statusMenu(button: HTMLElement): MenuEntry[] {
+    if (!s) return [];
+    const modes: PresenceMode[] = ["online", "away", "busy", "invisible"];
+    const hints: Partial<Record<PresenceMode, string>> = { online: t("social.status_mode.online.hint"), invisible: t("social.status_mode.invisible.hint") };
+    return [
+      ...modes.map((value) => ({
+        text: t(`social.status_mode.${value}`),
+        dot: MODE_COLORS[value],
+        hint: hints[value],
+        checked: s.presenceMode === value,
+        disabled: !social.online,
+        action: () => social.run({ do: "presenceMode", value }),
+      })),
+      "separator",
+      ...(social.can("status")
+        ? [
+            {
+              icon: "chat" as const,
+              text: t("social.status_text_dots"),
+              hint: social.valid(s.ownStatus)?.text || undefined,
+              disabled: !social.online,
+              action: () => (form = { kind: "status", title: t("social.status_text"), action: t("common.save") }),
+            },
+          ]
+        : []),
+      { icon: "sliders", text: t("social.settings_dots"), action: () => openMenu(button, settingsMenu()) },
+    ];
+  }
+
   function settingsMenu(): MenuEntry[] {
     if (!s) return [];
     return [
@@ -379,25 +380,6 @@
         ? [{ icon: "r_shield" as const, text: t("social.moderation.title"), action: () => social.open("moderation") }]
         : []),
       "separator",
-      ...(social.can("status")
-        ? [
-            {
-              icon: "chat" as const,
-              text: t("social.status_text_dots"),
-              disabled: !social.online,
-              action: () => (form = { kind: "status", title: t("social.status_text"), action: t("common.save") }),
-            },
-          ]
-        : []),
-      {
-        icon: "user",
-        text: t("social.status_mode"),
-        children: (["online", "busy", "away", "invisible"] as PresenceMode[]).map((value) => ({
-          text: t(`social.status_mode.${value}`),
-          checked: s.presenceMode === value,
-          action: () => social.run({ do: "presenceMode", value }),
-        })),
-      },
       {
         icon: "user_plus",
         text: t("social.request_policy"),
@@ -416,7 +398,16 @@
       "separator",
       { text: t("settings.chat.share_server.title"), checked: shareServer, action: () => setShareServer(!shareServer) },
       ...(social.can("friend.meta")
-        ? [{ text: t("settings.chat.online_first.title"), checked: onlineFirst, action: () => setOnlineFirst(!onlineFirst) }]
+        ? [
+            { text: t("settings.chat.online_first.title"), checked: onlineFirst, action: () => setOnlineFirst(!onlineFirst) },
+            "separator" as const,
+            {
+              icon: "folder" as const,
+              text: t("social.folder.create_dots"),
+              disabled: !social.online || s.folders.length >= FOLDERS_MAX,
+              action: () => createFolder(null),
+            },
+          ]
         : []),
     ];
   }
@@ -438,8 +429,10 @@
   }
 
   /** Opens a menu below a button (the menu itself stays inside the window). */
-  function menuAt(e: MouseEvent, entries: MenuEntry[]) {
-    const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
+  const menuAt = (e: MouseEvent, entries: MenuEntry[]) => openMenu(e.currentTarget as HTMLElement, entries);
+
+  function openMenu(button: HTMLElement, entries: MenuEntry[]) {
+    const r = button.getBoundingClientRect();
     menu = { x: r.left, y: r.bottom + 4, flip: r.top - 4, entries };
   }
 </script>
@@ -486,53 +479,51 @@
       </div>
     {/if}
     {#key me}
-      <div class="social" bind:clientWidth={width}>
-        <div class="side card">
-          <div class="lists" bind:this={lists}>
-            <div class="caption">
-              <span title={t("social.friends.count", s.friends.length, s.limits.friends)}>{t("social.friends")}</span>
-              <span class="tools">
-                {#if social.can("friend.meta")}
-                  {@const tip = t("social.folder.create")}
-                  <button
-                    class="tool borderless"
-                    title={tip}
-                    aria-label={tip}
-                    disabled={!social.online || s.folders.length >= FOLDERS_MAX}
-                    onclick={() => createFolder(null)}>
-                    <Icon kind="folder" size={18} />
-                  </button>
-                {/if}
+      <div class="social frame" bind:clientWidth={width}>
+        <div class="side">
+          <div class="top opts">
+            <button
+              class="square"
+              title={t(`social.status_mode.${s.presenceMode}`)}
+              aria-label="{t('social.status_mode')}: {t(`social.status_mode.${s.presenceMode}`)}"
+              aria-haspopup="menu"
+              onclick={(e) => menuAt(e, statusMenu(e.currentTarget))}>
+              <span class="dot" style:background={MODE_COLORS[s.presenceMode]}></span>
+            </button>
+            <div class="find">
+              <span class="glass"><Icon kind="search" size={14} color="var(--muted)" /></span>
+              <input
+                class:filled={social.search}
+                bind:value={social.search}
+                maxlength="40"
+                spellcheck="false"
+                autocomplete="off"
+                aria-label={t("social.search")}
+                placeholder={t("social.search")}
+                onkeydown={(e) => e.key === "Escape" && (social.search = "")} />
+              {#if social.search}
                 <button
-                  class="tool borderless"
-                  title={t("social.add_friend")}
-                  aria-label={t("social.add_friend")}
-                  disabled={!social.online}
-                  onclick={() => (form = { kind: "friend" })}><Icon kind="user_plus" size={20} /></button>
-              </span>
+                  class="clear plain borderless"
+                  title={t("social.search.clear")}
+                  aria-label={t("social.search.clear")}
+                  onclick={() => (social.search = "")}>
+                  <Icon kind="x" size={12} />
+                </button>
+              {/if}
             </div>
-            {#if s.friends.length > 0}
-              <div class="find">
-                <Icon kind="search" size={14} color="var(--muted)" />
-                <input
-                  bind:value={social.search}
-                  maxlength="40"
-                  spellcheck="false"
-                  autocomplete="off"
-                  aria-label={t("social.search")}
-                  placeholder={t("social.search")}
-                  onkeydown={(e) => e.key === "Escape" && (social.search = "")} />
-                {#if social.search}
-                  <button
-                    class="clear borderless"
-                    title={t("social.search.clear")}
-                    aria-label={t("social.search.clear")}
-                    onclick={() => (social.search = "")}>
-                    <Icon kind="x" size={12} />
-                  </button>
-                {/if}
-              </div>
-            {/if}
+            <span class="waits">
+              <button
+                class="square"
+                title="{t('social.add_friend')} ({t('social.friends.count', s.friends.length, s.limits.friends)})"
+                aria-label={social.waiting ? `${t("social.add_friend")}, ${tn("social.requests.waiting", social.waiting)}` : t("social.add_friend")}
+                onclick={() => (dialog = "friends")}><Icon kind="user_plus" size={18} /></button>
+              {#if social.waiting > 0}<span class="count" aria-hidden="true">{social.waiting > 9 ? "9+" : social.waiting}</span>{/if}
+            </span>
+            <button class="square" title={t("social.group.new")} aria-label={t("social.group.new")} onclick={newGroup}>
+              <Icon kind="users_plus" size={19} />
+            </button>
+          </div>
+          <div class="lists" bind:this={lists}>
             {#if social.notes && (social.notes.waiting || social.notes.readOnly || social.notes.unreadable)}
               {@const n = social.notes}
               <div class="empty" role="status">
@@ -546,67 +537,9 @@
               onjoin={join}
               onmenu={(x, y, f) => (menu = { x, y, entries: friendMenu(f) })}
               onfolder={(x, y, f) => (menu = { x, y, entries: folderMenu(f) })} />
-            {#if social.search.trim() && !s.friends.some((f) => matches(f, social.search.trim().toLocaleLowerCase(), social.notes))}
-              <div class="empty">{t("social.search.none")}</div>
-            {/if}
-            {#if s.friends.length === 0 && s.requests.length === 0}
-              <div class="empty">{social.online ? t("social.no_friends") : t("social.not_connected")}</div>
-            {/if}
-            <div class="gap"></div>
-            <div class="caption">
-              <span>{t("social.groups")}</span>
-              <button
-                class="tool borderless"
-                title={t("chat.group.add")}
-                aria-label={t("chat.group.add")}
-                disabled={!social.online}
-                onclick={(e) => {
-                  const entries = groupMenu();
-                  if (entries) menuAt(e, entries);
-                }}><Icon kind="plus" size={20} /></button>
-            </div>
-            <div role="list">
-              {#each s.groupInvites as i (i.id)}
-                {@const told = i.from && s.chats.find((c) => c.uuid === i.from!.uuid)?.last}
-                <SocialRow
-                  title={told && told.invite === i.id && told.text ? told.text : t("social.invite.title")}
-                  subtitle={i.from ? t("social.invite.from", i.from.name) : tn("social.members", i.members)}
-                  tip={tn("social.members", i.members)}
-                  actions={[
-                    { icon: "check", tip: t("social.invite.accept"), color: "var(--ok)", run: () => answer(i.id, true) },
-                    { icon: "x", tip: t("social.invite.decline"), color: "var(--fail)", run: () => answer(i.id, false) },
-                  ]}>
-                  {#snippet picture()}<Symbol icon="flag" color={COLORS[8]} size={40} />{/snippet}
-                </SocialRow>
-              {/each}
-              {#each social.myGroups.filter((g) => !social.archived(social.convOf(g))) as g (g.uuid)}
-                {@const conv = social.convOf(g)}
-                {@const muted = social.muted(conv)}
-                <SocialRow
-                  title={social.groupName(g)}
-                  subtitle={social.typingText(g.uuid) ||
-                    tn("social.members", s.circles[g.uuid]?.members.length ?? 0) + (muted ? ` · ${t("social.muted")}` : "")}
-                  selected={!social.panel && social.selected === conv}
-                  badge={muted ? g.mentions : g.unread}
-                  onclick={() => select(conv)}>
-                  {#snippet picture()}<Symbol icon={g.icon ?? "circle"} color={g.color ?? COLORS[8]} size={40} />{/snippet}
-                </SocialRow>
-              {/each}
-              {#each s.groups.filter((g) => !social.archived(g.conv)) as g (g.id)}
-                {@const muted = social.muted(g.conv)}
-                <SocialRow
-                  title={g.name}
-                  subtitle={t("chat.group.old")}
-                  selected={!social.panel && social.selected === g.conv}
-                  badge={muted ? 0 : social.unread(g.conv)}
-                  onclick={() => select(g.conv)}>
-                  {#snippet picture()}<Symbol icon={g.icon} color={g.color} size={40} />{/snippet}
-                </SocialRow>
-              {/each}
-            </div>
-            {#if s.groups.length + social.myGroups.length + s.groupInvites.length === 0}<div class="empty">{t("social.no_groups")}</div>{/if}
             {#if elsewhere.length > 0}
-              <button class="caption archive borderless" aria-expanded={archiveOpen} onclick={() => (archiveOpen = !archiveOpen)}>
+              <button class="archive borderless" aria-expanded={archiveOpen} onclick={() => (archiveOpen = !archiveOpen)}>
+                <span class="arrow" class:shut={!archiveOpen}><Icon kind="chevron_down" size={13} /></span>
                 {t("chat.archived", elsewhere.length)}
               </button>
               {#if archiveOpen}
@@ -618,6 +551,8 @@
                     <SocialRow
                       title={old ? old.name : mine ? social.groupName(mine) : social.nameOf(uuid)}
                       subtitle={old ? t("chat.group.old") : mine?.gone ? t("chat.group.left") : ""}
+                      height={64}
+                      time={chatDate((mine ? mine.last?.at : social.lastAt(uuid)) ?? 0, social.now)}
                       selected={!social.panel && social.selected === conv}
                       badge={social.unread(conv)}
                       onclick={() => select(conv)}>
@@ -630,27 +565,6 @@
               {/if}
             {/if}
           </div>
-          <div class="self">
-            <SocialRow
-              title={s.me.name}
-              rank={s.me.rank}
-              subtitle={connection.text}
-              subtitleColor={connection.color}
-              tip={connection.text}
-              status={social.online ? social.valid(s.ownStatus) : null}
-              selected={social.panel === "account"}
-              onclick={() => social.open("account")}
-              actions={[
-                ...(s.status === "rejected" || s.status === "offline"
-                  ? [{ icon: "refresh" as const, tip: t("social.reconnect"), color: "var(--text)", run: () => social.reconnect() }]
-                  : []),
-                { icon: "sliders", tip: t("social.settings"), color: "var(--text)", run: (e) => menuAt(e, settingsMenu()) },
-              ]}>
-              {#snippet picture()}
-                <PlayerFace uuid={s.me.uuid} name={s.me.name} size={40} presence={social.online ? LAUNCHER : OFFLINE} />
-              {/snippet}
-            </SocialRow>
-          </div>
         </div>
 
         {#if social.panel === "account"}
@@ -662,16 +576,15 @@
         {:else if social.panel === "moderation"}
           <SocialModeration {toast} onform={(f) => (form = f)} onclose={closePanel} />
         {:else}
-          {#if infoShown}
-            <SocialInfo onselect={select} onjoin={join} onform={(f) => (form = f)} onmenu={menuAt} onnote={editNote} onreport={report} />
-          {/if}
-
-          <div class="chat card">
-            <div class="head">
-              {#if social.selected && (group || partner || circleId)}
-                {@const presence = social.presenceOf(partner)}
-                {@const friend = social.friend(partner)}
-                {@const seen = friend && lastSeenText(friend, social.now)}
+          <div class="chat">
+            {#if social.selected && (group || partner || circleId)}
+              {@const presence = social.presenceOf(partner)}
+              {@const friend = social.friend(partner)}
+              {@const seen = friend && lastSeenText(friend, social.now)}
+              {@const muted = social.muted(social.selected)}
+              {@const infoTip = social.infoWanted ? t("social.info.hide") : t("social.info.show")}
+              {@const muteTip = muted ? t("social.notify.on") : t("social.mute")}
+              <div class="head">
                 <div class="who" role="list">
                   <SocialRow
                     title={group ? group.name : circleId ? social.groupName(circle) : social.nameOf(partner)}
@@ -698,9 +611,7 @@
                     {/snippet}
                   </SocialRow>
                 </div>
-                {@const muted = social.muted(social.selected)}
-                {@const infoTip = social.infoWanted ? t("social.info.hide") : t("social.info.show")}
-                {@const muteTip = muted ? t("social.notify.on") : t("social.mute")}
+
                 <button
                   class="tool borderless"
                   title={infoTip}
@@ -723,10 +634,8 @@
                   onclick={(e) => social.selected && menuAt(e, chatMenu(social.selected))}>
                   <Icon kind="more" size={20} />
                 </button>
-              {:else}
-                <div class="pick">{social.online ? t("social.pick_chat") : t("social.not_connected_short")}</div>
-              {/if}
-            </div>
+              </div>
+            {/if}
             {@render toast()}
             {#if social.partner}
               {@const uuid = social.partner}
@@ -739,6 +648,8 @@
                   onselect={select}
                   onreport={(who, messages) => report({ uuid: who, name: social.nameOf(who) }, messages)} />
               {/key}
+            {:else if !social.selected}
+              <div class="pick"><Icon kind="chats" size={34} /> {t("social.pick_chat")}</div>
             {:else}
               <ChatView />
               {#if social.plain}
@@ -759,6 +670,16 @@
               {/if}
             {/if}
           </div>
+          {#if infoShown}
+            <SocialInfo onselect={select} onjoin={join} onform={(f) => (form = f)} onmenu={menuAt} onnote={editNote} onreport={report} />
+          {/if}
+        {/if}
+        {#if connection}
+          <div class="over" class:below={!!social.selected && !social.panel} class:beside={infoShown && !social.panel}>
+            <button class="pill" style:--c={connection.color} title={connection.tip} disabled={s.status === "connecting"} onclick={() => social.reconnect()}>
+              <span class="dot"></span><span class="what" role="status">{connection.text}</span>
+            </button>
+          </div>
         {/if}
       </div>
     {/key}
@@ -766,7 +687,15 @@
 {/if}
 
 {#if menu}
-  <ContextMenu x={menu.x} y={menu.y} flip={menu.flip} entries={menu.entries} onclose={() => (menu = null)} />
+  {@const m = menu}
+  <div class="menus">
+    {#key m}<ContextMenu x={m.x} y={m.y} flip={m.flip} entries={m.entries} onclose={() => menu === m && (menu = null)} />{/key}
+  </div>
+{/if}
+{#if dialog === "friends"}
+  <FriendsDialog onclose={() => (dialog = null)} />
+{:else if dialog === "group"}
+  <GroupDialog onclose={() => (dialog = null)} oncreated={(id) => select(`g:${id}`)} onjoin={joinGroup} />
 {/if}
 {#if form}
   {#key form}<SocialDialog {form} onclose={() => (form = null)} />{/key}
@@ -804,63 +733,124 @@
     min-width: 0;
     overflow-wrap: anywhere;
   }
-  .social {
+  /* one frame around everything, in the design of the settings; what is inside takes its colours, and so do the menus */
+  .frame,
+  .menus {
+    --surface: var(--opt);
+    --surface-2: var(--opt-button);
+    --border: var(--opt-line);
+  }
+  .menus {
+    display: contents;
+  }
+  .frame {
     flex: 1;
     min-height: 0;
     display: flex;
-    gap: 14px;
+    position: relative;
+    isolation: isolate;
+    overflow: hidden;
+    background: var(--opt);
+    border: 1px solid var(--opt-line);
+    border-radius: 14px;
+  }
+  :global(:root.pixel) .frame {
+    padding: 2px;
+    background: var(--opt-edge);
+    border: 2px solid var(--opt-edge);
+    border-radius: 0;
+    clip-path: var(--px-clip-1);
+  }
+  :global(:root.pixel) .frame::before,
+  :global(:root.pixel) .frame::after {
+    content: "";
+    position: absolute;
+    z-index: -1;
+    inset: 0;
+    background: var(--opt-line);
+    clip-path: var(--px-clip-1);
+  }
+  :global(:root.pixel) .frame::after {
+    inset: 2px;
+    background: var(--opt);
+  }
+  /* round heads in both designs */
+  .social.frame :global(.face .avatar) {
+    clip-path: none;
+    border-radius: 24%;
+  }
+  .social.frame > :global(.card) {
+    background: transparent;
+    border: none;
+    border-radius: 0;
+    clip-path: none;
+  }
+  .social.frame > :global(.chat + .card) {
+    border-left: 2px solid var(--opt-line);
+  }
+  .social.frame > :global(.panel > .head) {
+    min-height: 75px;
+    border-bottom-width: 2px;
   }
   .side {
     flex: none;
-    width: 290px;
+    width: 318px;
     display: flex;
     flex-direction: column;
-    padding: 14px 10px 10px;
+    border-right: 2px solid var(--opt-line);
   }
-  .lists {
-    flex: 1;
-    min-height: 0;
-    overflow-y: auto;
-  }
-  .caption {
-    height: 40px;
+  .top {
+    flex: none;
+    height: 75px;
     display: flex;
     align-items: center;
-    justify-content: space-between;
-    padding: 0 4px 0 12px;
-    font-weight: 700;
-    color: var(--muted);
+    gap: 10px;
+    padding: 0 18px;
+    border-bottom: 2px solid var(--opt-line);
   }
-  .archive {
-    width: 100%;
-    margin-top: 10px;
-  }
-  .tools {
-    display: flex;
-  }
-  .find {
-    display: flex;
-    align-items: center;
-    gap: 7px;
-    height: 32px;
-    margin: 0 4px 6px;
-    padding: 0 6px 0 10px;
-    background: var(--surface-2);
-    border: 1px solid var(--border);
-    border-radius: 7px;
-  }
-  .find:focus-within {
-    border-color: color-mix(in srgb, var(--accent) 63%, transparent);
-  }
-  .find input {
-    flex: 1;
-    min-width: 0;
+  .square {
+    flex: none;
+    width: 34px;
+    height: 34px;
     min-height: 0;
     padding: 0;
-    background: transparent;
-    border: none;
+    display: grid;
+    place-items: center;
+  }
+  .dot {
+    flex: none;
+    width: 11px;
+    height: 11px;
+    border-radius: 50%;
+  }
+  .find {
+    flex: 1;
+    min-width: 0;
+    position: relative;
+  }
+  .find input {
+    width: 100%;
+    height: 34px;
+    padding: 0 8px 0 33px;
+    font-size: 14px;
+  }
+  .find input.filled {
+    padding-right: 30px;
+  }
+  .glass {
+    position: absolute;
+    z-index: 1;
+    left: 12px;
+    top: 0;
+    bottom: 0;
+    display: grid;
+    place-items: center;
+    pointer-events: none;
   }
   .clear {
+    position: absolute;
+    right: 6px;
+    top: 6px;
     width: 22px;
     height: 22px;
     min-height: 0;
@@ -868,6 +858,49 @@
     display: grid;
     place-items: center;
     color: var(--muted);
+  }
+  .waits {
+    position: relative;
+    flex: none;
+  }
+  .count {
+    position: absolute;
+    right: -6px;
+    top: -6px;
+    min-width: 17px;
+    padding: 0 4px;
+    border-radius: 5px;
+    font-size: 11px;
+    font-weight: 700;
+    line-height: 17px;
+    text-align: center;
+    background: var(--accent);
+    color: var(--on-accent);
+    pointer-events: none;
+  }
+  .lists {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    padding: 8px 6px 8px 8px;
+  }
+  .archive {
+    width: 100%;
+    height: 34px;
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    margin-top: 6px;
+    padding: 0 10px;
+    font-size: 12px;
+    font-weight: 700;
+    color: var(--muted);
+  }
+  .arrow {
+    display: grid;
+  }
+  .arrow.shut {
+    transform: rotate(-90deg);
   }
   .tool {
     flex: none;
@@ -882,43 +915,93 @@
     color: var(--text);
   }
   .empty {
-    padding: 2px 12px 8px;
+    padding: 6px 12px 8px;
     font-size: 12.5px;
     line-height: 1.45;
     color: var(--muted);
-  }
-  .gap {
-    height: 10px;
-  }
-  .self {
-    padding-top: 8px;
-    border-top: 1px solid var(--border);
   }
   .chat {
     flex: 1;
     min-width: 0;
     display: flex;
     flex-direction: column;
-    padding: 0;
   }
   .head {
     flex: none;
-    min-height: 77px;
+    height: 75px;
     display: flex;
     align-items: center;
     gap: 4px;
-    padding: 14px 14px 14px 6px;
-    border-bottom: 1px solid var(--border);
+    padding: 0 14px 0 6px;
+    border-bottom: 2px solid var(--opt-line);
   }
   .who {
     flex: 1;
     min-width: 0;
   }
   .pick {
-    padding-left: 12px;
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 12px;
+    padding: 20px;
     font-size: 15px;
+    text-align: center;
+    color: color-mix(in srgb, var(--muted) 72%, var(--opt));
+  }
+  .over {
+    position: absolute;
+    z-index: 5;
+    left: 320px;
+    right: 0;
+    top: 12px;
+    display: flex;
+    justify-content: center;
+    pointer-events: none;
+  }
+  .over.below {
+    top: 87px;
+  }
+  .over.beside {
+    right: 312px;
+  }
+  .pill {
+    max-width: 80%;
+    min-height: 0;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 6px 14px;
+    font-size: 13px;
     font-weight: 700;
-    color: var(--muted);
+    color: var(--c);
+    background: color-mix(in srgb, var(--c) 18%, var(--opt));
+    border: 2px solid color-mix(in srgb, var(--c) 45%, var(--opt));
+    border-radius: 999px;
+    pointer-events: auto;
+  }
+  .pill:hover:not(:disabled) {
+    background: color-mix(in srgb, var(--c) 26%, var(--opt));
+  }
+  .pill:disabled {
+    opacity: 1;
+    color: var(--c);
+  }
+  :global(:root.pixel) .pill.pill {
+    clip-path: none;
+  }
+  .pill .dot {
+    width: 7px;
+    height: 7px;
+    background: var(--c);
+  }
+  .what {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
   .toast {
     flex: none;

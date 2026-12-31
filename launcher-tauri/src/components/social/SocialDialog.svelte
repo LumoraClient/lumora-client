@@ -2,7 +2,7 @@
   import type { Friend, GroupFields, GroupPreview, Line, Profile, RoleFields } from "../../lib/social.svelte";
 
   export type SocialForm =
-    | { kind: "friend" }
+
     | { kind: "group"; title: string; value: GroupFields; action: string; save: (v: GroupFields) => Promise<unknown> }
     /** `own`: the rights of this player, who can only give away less. `fallback`: the name when the player sets none. */
     | {
@@ -146,8 +146,8 @@
     if (opener instanceof HTMLElement && opener.isConnected && (now === document.body || dialog?.contains(now))) opener.focus();
   });
 
-  const title = $derived(form.kind === "friend" ? t("social.add_friend") : form.title);
-  const action = $derived(form.kind === "join" && !found ? t("chat.link.look") : form.kind === "friend" ? t("social.add_friend.send") : form.kind === "pick" ? (form.action ?? t("common.add")) : form.action);
+  const title = $derived(form.title);
+  const action = $derived(form.kind === "join" && !found ? t("chat.link.look") : form.kind === "pick" ? (form.action ?? t("common.add")) : form.action);
 
   /** The end of the own status text (ms), 0 = stays. */
   function until(): number {
@@ -211,8 +211,7 @@
   function submission(): string | (() => Promise<unknown>) {
     const n = name.trim();
     switch (form.kind) {
-      case "friend":
-        return () => social.act({ do: "addFriend", name: n }).then(() => social.say(t("social.request_sent", n)));
+
       case "group": {
         const save = form.save;
         return n ? () => save({ name: n, description, icon, color }) : t("social.group.name_required");
@@ -393,11 +392,7 @@
   <div class="dialog card" bind:this={dialog} role="dialog" aria-modal="true" aria-label={title}>
     <form onsubmit={submit}>
       <div class="title">{title}</div>
-      {#if form.kind === "friend"}
-        <label class="caption" for="social-name">{t("social.minecraft_name")}</label>
-        <input id="social-name" use:first bind:value={name} maxlength="16" spellcheck="false" autocomplete="off" placeholder={t("social.minecraft_name.placeholder")} />
-        <div class="hint">{t("social.add_friend.hint")}</div>
-      {:else if form.kind === "group"}
+      {#if form.kind === "group"}
         <label class="caption" for="social-name">{t("social.field.name")}</label>
         <input id="social-name" use:first bind:value={name} maxlength={Math.min(limits?.groupName ?? 32, 32)} autocomplete="off" placeholder={t("social.group.name.placeholder")} />
         <label class="caption" for="social-text">{t("social.field.description")}</label>
