@@ -6,7 +6,6 @@
   import { dateTime, t, te, tn } from "../lib/i18n";
   import { settings } from "../lib/settings";
   import {
-    canManage,
     afkText,
     COLORS,
     FOLDERS_MAX,
@@ -14,10 +13,13 @@
     lastSeenText,
     OFFLINE,
     presenceText,
+    RIGHTS,
     sharedServer,
     social,
     type Folder,
+    type DirectChat as Talk,
     type Friend,
+    type GroupChat,
     type Line,
     type Presence,
     type PresenceMode,
@@ -46,9 +48,7 @@
   let width = $state(0);
   let menu = $state.raw<{ x: number; y: number; flip?: number; entries: MenuEntry[] } | null>(null);
   let form = $state.raw<SocialForm | null>(null);
-  let chatView = $state<ChatView>();
   let directChat = $state<DirectChat>();
-  let input = $state<HTMLInputElement>();
   let lists = $state<HTMLDivElement>();
   let shareServer = $state(true);
   let onlineFirst = $state(false);
@@ -74,9 +74,10 @@
   const me = $derived(social.me);
   const group = $derived(social.selected ? social.group(social.selected) : undefined);
   const partner = $derived(social.selected ? social.other(social.selected) : "");
+  /** The encrypted group that is selected. */
+  const circleId = $derived(social.selected && !partner ? social.secret(social.selected) : "");
+  const circle = $derived(circleId ? social.groupOf(circleId) : undefined);
   const infoShown = $derived(social.infoWanted && !!social.selected && width >= INFO_FROM);
-  const draft = $derived((social.selected && social.drafts[social.selected]) || "");
-  const messageMax = $derived(s?.limits.message ?? 0);
   const deletion = $derived(s?.account.deletion ?? null);
   /** What the player should look at under "Geräte und Schlüssel"; setting it up is up to him and not asked for here. */
   const keysNotice = $derived.by(() => {
@@ -129,8 +130,7 @@
   async function closePanel() {
     social.open(null);
     await tick();
-    if (directChat) directChat.focus();
-    else input?.focus();
+    directChat?.focus();
   }
 
   async function keepAccount() {
@@ -145,32 +145,47 @@
     keeping = false;
   }
 
-  function setDraft(text: string) {
-    if (social.selected) social.drafts[social.selected] = text;
-  }
-
-  function send(e: SubmitEvent) {
-    e.preventDefault();
-    if (!social.selected || !draft.trim() || social.mutedUntil) return;
-    chatView?.follow();
-    social.send(draft);
-    setDraft("");
-  }
-
-  function createGroup() {
-    form = {
-      kind: "group",
-      title: t("social.group.create"),
-      value: { name: "", description: "", icon: "flag", color: COLORS[2] },
-      action: t("common.create"),
-      save: async (group) => {
-        const who = me;
-        const id = await social.act({ do: "createGroup", group });
-        if (!id) return;
-        await social.refresh();
-        if (me === who) select(`g:${id}`);
+  /** New groups are always encrypted: without keys on this computer, or with an older server, there are none. */
+  function groupMenu(): MenuEntry[] | null {
+    if (!social.can("e2ee.groups") || s?.devices.standing !== "active") {
+      if (s?.devices.available && s.devices.standing !== "active") {
+        social.say(t("chat.group.keys_needed"));
+        social.open("devices");
+      } else social.say(t(s?.devices.available ? "chat.old_server" : "devices.unavailable"));
+      return null;
+    }
+    const go = (who: string, id: string) => me === who && select(`g:${id}`);
+    return [
+      {
+        icon: "plus",
+        text: t("social.group.create"),
+        action: () =>
+          (form = {
+            kind: "group",
+            title: t("social.group.create"),
+            value: { name: "", description: "", icon: "flag", color: COLORS[2] },
+            action: t("common.create"),
+            save: async (look) => {
+              const who = me;
+              const id = await social.foundGroup(look);
+              await social.refresh();
+              go(who, id);
+            },
+          }),
       },
-    };
+      {
+        icon: "user_plus",
+        text: t("chat.link.join"),
+        action: () => {
+          const who = me;
+          form = { kind: "join", title: t("chat.link.join"), action: t("chat.link.join.button"), joined: (id) => go(who, id) };
+        },
+      },
+    ];
+  }
+
+  function answer(id: string, accept: boolean) {
+    social.run({ do: accept ? "acceptInvite" : "declineInvite", id });
   }
 
   function join(p: Presence) {
@@ -276,7 +291,7 @@
   }
 
   function chatMenu(conv: string): MenuEntry[] {
-    const other = social.other(conv);
+    const other = social.secret(conv);
     const away = s?.archived.includes(conv) ?? false;
     const go = (mode: DirectMode) => () => directChat?.open(mode);
     const archive: MenuEntry = {
@@ -309,24 +324,25 @@
   /** Conversations that have no other place in the lists: put away, or with somebody who is no friend any more. */
   const elsewhere = $derived.by(() => {
     if (!s) return [];
-    const chats = s.chats.map((c) => ({ conv: social.dm(c.uuid), uuid: c.uuid }));
+    const over = (c: Talk) => (c.group ? (c as GroupChat).gone : !social.friend(c.uuid));
     return [
       ...s.groups.filter((g) => social.archived(g.conv)).map((g) => ({ conv: g.conv, uuid: "" })),
-      ...chats.filter((c) => social.archived(c.conv) || !social.friend(c.uuid)),
+      ...s.chats.map((c) => ({ conv: social.convOf(c), uuid: c.uuid, over: over(c) })).filter((c) => c.over || social.archived(c.conv)),
     ];
   });
 
   function friendMenu(f: Friend): MenuEntry[] {
     const server = sharedServer(f.presence);
-    const groups = (s?.groups ?? []).filter((g) => canManage(g, social.me) && !g.members.some((m) => m.uuid === f.uuid));
+    const inside = (id: string) => [...(s?.circles[id]?.members ?? []), ...(s?.circles[id]?.invites ?? [])].some((m) => m.uuid === f.uuid);
+    const groups = social.myGroups.filter((g) => ((g.rights ?? 0) & RIGHTS.invite) !== 0 && !inside(g.uuid));
     return [
       { icon: "chat", text: t("social.write_message"), action: () => select(social.dm(f.uuid)) },
       ...(server ? [{ icon: "play" as const, text: t("social.join_server_menu", server), action: () => join(f.presence) }] : []),
       {
         icon: "users",
         text: t("social.add_to_group"),
-        disabled: groups.length === 0,
-        children: groups.map((g) => ({ text: g.name, action: () => social.run({ do: "addMember", id: g.id, uuid: f.uuid }) })),
+        disabled: groups.length === 0 || !social.online,
+        children: groups.map((g) => ({ text: social.groupName(g), action: () => social.runGroup(g.uuid, { do: "invite", who: f.uuid }) })),
       },
       "separator",
       ...(social.can("friend.meta") ? sortMenu(f) : []),
@@ -541,17 +557,46 @@
               <span>{t("social.groups")}</span>
               <button
                 class="tool borderless"
-                title={t("social.group.create")}
-                aria-label={t("social.group.create")}
+                title={t("chat.group.add")}
+                aria-label={t("chat.group.add")}
                 disabled={!social.online}
-                onclick={createGroup}><Icon kind="plus" size={20} /></button>
+                onclick={(e) => {
+                  const entries = groupMenu();
+                  if (entries) menuAt(e, entries);
+                }}><Icon kind="plus" size={20} /></button>
             </div>
             <div role="list">
+              {#each s.groupInvites as i (i.id)}
+                {@const told = i.from && s.chats.find((c) => c.uuid === i.from!.uuid)?.last}
+                <SocialRow
+                  title={told && told.invite === i.id && told.text ? told.text : t("social.invite.title")}
+                  subtitle={i.from ? t("social.invite.from", i.from.name) : tn("social.members", i.members)}
+                  tip={tn("social.members", i.members)}
+                  actions={[
+                    { icon: "check", tip: t("social.invite.accept"), color: "var(--ok)", run: () => answer(i.id, true) },
+                    { icon: "x", tip: t("social.invite.decline"), color: "var(--fail)", run: () => answer(i.id, false) },
+                  ]}>
+                  {#snippet picture()}<Symbol icon="flag" color={COLORS[8]} size={40} />{/snippet}
+                </SocialRow>
+              {/each}
+              {#each social.myGroups.filter((g) => !social.archived(social.convOf(g))) as g (g.uuid)}
+                {@const conv = social.convOf(g)}
+                {@const muted = social.muted(conv)}
+                <SocialRow
+                  title={social.groupName(g)}
+                  subtitle={social.typingText(g.uuid) ||
+                    tn("social.members", s.circles[g.uuid]?.members.length ?? 0) + (muted ? ` · ${t("social.muted")}` : "")}
+                  selected={!social.panel && social.selected === conv}
+                  badge={muted ? g.mentions : g.unread}
+                  onclick={() => select(conv)}>
+                  {#snippet picture()}<Symbol icon={g.icon ?? "circle"} color={g.color ?? COLORS[8]} size={40} />{/snippet}
+                </SocialRow>
+              {/each}
               {#each s.groups.filter((g) => !social.archived(g.conv)) as g (g.id)}
                 {@const muted = social.muted(g.conv)}
                 <SocialRow
                   title={g.name}
-                  subtitle={tn("social.members", g.members.length) + (muted ? ` · ${t("social.muted")}` : "")}
+                  subtitle={t("chat.group.old")}
                   selected={!social.panel && social.selected === g.conv}
                   badge={muted ? 0 : social.unread(g.conv)}
                   onclick={() => select(g.conv)}>
@@ -559,7 +604,7 @@
                 </SocialRow>
               {/each}
             </div>
-            {#if s.groups.length === 0}<div class="empty">{t("social.no_groups")}</div>{/if}
+            {#if s.groups.length + social.myGroups.length + s.groupInvites.length === 0}<div class="empty">{t("social.no_groups")}</div>{/if}
             {#if elsewhere.length > 0}
               <button class="caption archive borderless" aria-expanded={archiveOpen} onclick={() => (archiveOpen = !archiveOpen)}>
                 {t("chat.archived", elsewhere.length)}
@@ -567,10 +612,12 @@
               {#if archiveOpen}
                 <div role="list">
                   {#each elsewhere as { conv, uuid } (conv)}
-                    {@const g = social.group(conv)}
+                    {@const old = social.group(conv)}
+                    {@const mine = social.groupOf(uuid)}
+                    {@const g = old ?? (mine && { icon: mine.icon ?? "circle", color: mine.color ?? COLORS[8] })}
                     <SocialRow
-                      title={g ? g.name : social.nameOf(uuid)}
-                      subtitle={g ? tn("social.members", g.members.length) : ""}
+                      title={old ? old.name : mine ? social.groupName(mine) : social.nameOf(uuid)}
+                      subtitle={old ? t("chat.group.old") : mine?.gone ? t("chat.group.left") : ""}
                       selected={!social.panel && social.selected === conv}
                       badge={social.unread(conv)}
                       onclick={() => select(conv)}>
@@ -621,24 +668,30 @@
 
           <div class="chat card">
             <div class="head">
-              {#if social.selected && (group || partner)}
+              {#if social.selected && (group || partner || circleId)}
                 {@const presence = social.presenceOf(partner)}
                 {@const friend = social.friend(partner)}
                 {@const seen = friend && lastSeenText(friend, social.now)}
                 <div class="who" role="list">
                   <SocialRow
-                    title={group ? group.name : social.nameOf(partner)}
-                    rank={group ? "" : (friend?.rank ?? "")}
+                    title={group ? group.name : circleId ? social.groupName(circle) : social.nameOf(partner)}
+                    rank={friend?.rank ?? ""}
                     subtitle={group
-                      ? tn("social.members", group.members.length)
-                      : social.isTyping(partner)
-                        ? t("chat.typing")
-                        : seen || [presenceText(presence), afkText(presence, social.now)].filter(Boolean).join(" · ")}
+                      ? t("chat.group.old")
+                      : social.typingText(circleId || partner)
+                        ? social.typingText(circleId || partner)
+                        : circleId
+                          ? circle?.gone
+                            ? t("chat.group.left")
+                            : tn("social.members", s.circles[circleId]?.members.length ?? 0)
+                          : seen || [presenceText(presence), afkText(presence, social.now)].filter(Boolean).join(" · ")}
                     status={presence.state === "offline" ? null : social.valid(friend?.statusText)}
                     height={48}>
                     {#snippet picture()}
                       {#if group}
                         <Symbol icon={group.icon} color={group.color} size={42} />
+                      {:else if circleId}
+                        <Symbol icon={circle?.icon ?? "circle"} color={circle?.color ?? COLORS[8]} size={42} />
                       {:else}
                         <PlayerFace uuid={partner} name={social.nameOf(partner)} size={42} {presence} />
                       {/if}
@@ -683,10 +736,11 @@
                   {uuid}
                   onmenu={menuAt}
                   onform={(f) => (form = f)}
-                  onreport={(messages) => report({ uuid, name: social.nameOf(uuid) }, messages)} />
+                  onselect={select}
+                  onreport={(who, messages) => report({ uuid: who, name: social.nameOf(who) }, messages)} />
               {/key}
             {:else}
-              <ChatView bind:this={chatView} />
+              <ChatView />
               {#if social.plain}
                 <div class="chat-write">
                   <div class="chat-field stepped silenced">
@@ -695,37 +749,13 @@
                     <button class="borderless" onclick={() => social.showPlain(false)}>{t("chat.plain.back")}</button>
                   </div>
                 </div>
-              {:else if social.mutedUntil}
+              {:else if group}
                 <div class="chat-write">
                   <div class="chat-field stepped silenced">
-                    <Icon kind="bell_off" size={18} />
-                    <span class="grow" role="status">{social.muteText}</span>
-                    <button class="borderless" onclick={() => social.open("account")}>{t("social.account.details")}</button>
+                    <Icon kind="alert" size={18} color="var(--warn)" />
+                    <span class="grow">{t("chat.group.old.hint")}</span>
                   </div>
                 </div>
-              {:else}
-                <form class="chat-write" onsubmit={send}>
-                  <div class="chat-field stepped">
-                    <input
-                      bind:this={input}
-                      value={draft}
-                      oninput={(e) => setDraft(e.currentTarget.value)}
-                      maxlength={messageMax}
-                      disabled={!social.selected}
-                      autocomplete="off"
-                      aria-label={t("social.write_message")}
-                      placeholder={t("social.write_message.placeholder")} />
-                    {#if draft.length > messageMax - 100}<span class="chat-count">{draft.length} / {messageMax}</span>{/if}
-                  </div>
-                  <button
-                    type="submit"
-                    class="primary chat-send"
-                    title={t("social.send")}
-                    aria-label={t("social.send")}
-                    disabled={!social.selected}>
-                    <Icon kind="send" size={22} color="var(--bg)" />
-                  </button>
-                </form>
               {/if}
             {/if}
           </div>

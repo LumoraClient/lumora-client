@@ -1,11 +1,25 @@
 <script lang="ts" module>
-  import type { Friend, GroupFields, Line, Profile, RoleFields } from "../../lib/social.svelte";
+  import type { Friend, GroupFields, GroupPreview, Line, Profile, RoleFields } from "../../lib/social.svelte";
 
   export type SocialForm =
     | { kind: "friend" }
     | { kind: "group"; title: string; value: GroupFields; action: string; save: (v: GroupFields) => Promise<unknown> }
-    /** `fixed`: owner and member role, their rights cannot change. */
-    | { kind: "role"; title: string; value: RoleFields; fixed: boolean; action: string; save: (v: RoleFields) => Promise<unknown> }
+    /** `own`: the rights of this player, who can only give away less. `fallback`: the name when the player sets none. */
+    | {
+        kind: "role";
+        title: string;
+        value: RoleFields;
+        own: number;
+        owner: boolean;
+        fallback?: string;
+        action: string;
+        save: (v: RoleFields) => Promise<unknown>;
+        remove?: () => Promise<unknown>;
+      }
+    /** A new link into a group. */
+    | { kind: "link"; title: string; action: string; save: (uses: number, until: number) => Promise<unknown> }
+    /** Into a group with the code of a link. */
+    | { kind: "join"; title: string; action: string; joined: (id: string) => void }
     | { kind: "folder"; title: string; value: { name: string; icon: string; color: number }; action: string; save: SaveFolder }
     | { kind: "pick"; title: string; friends: Friend[]; action?: string; pick: (f: Friend) => Promise<unknown> }
     /** Note, tags and colour of a friend. */
@@ -44,16 +58,18 @@
   // back to where it was.
   import { onMount } from "svelte";
   import { PC_NAME_MAX } from "../../lib/devices";
-  import { dateTime, t, te } from "../../lib/i18n";
+  import { dateTime, t, te, tn } from "../../lib/i18n";
   import {
     COLORS,
     FOLDER_NAME_MAX,
     ICONS,
+    mayGive,
     NOTE_MAX,
     presenceText,
     REPORT_REASONS,
     REPORT_TEXT_MAX,
     rgb,
+    RIGHTS,
     ROLE_NAME_MAX,
     social,
     STATUS_TEXT_MAX,
@@ -68,11 +84,12 @@
   import EmojiPicker from "./EmojiPicker.svelte";
   import PlayerFace from "./PlayerFace.svelte";
   import SocialRow from "./SocialRow.svelte";
+  import Symbol from "./Symbol.svelte";
 
   let { form, onclose }: { form: SocialForm; onclose: () => void } = $props();
 
   // svelte-ignore state_referenced_locally
-  const start: { name: string; icon: string; color: number; description?: string; manage?: boolean } | null =
+  const start: { name: string; icon: string; color: number; description?: string; rights?: number } | null =
     form.kind === "group" || form.kind === "role" || form.kind === "folder" ? form.value : null;
   // svelte-ignore state_referenced_locally
   const friend = form.kind === "note" ? form.friend : null;
@@ -88,7 +105,12 @@
   let description = $state(start?.description ?? "");
   let icon = $state(start?.icon ?? "circle");
   let color = $state(start?.color ?? friend?.meta.color ?? COLORS[0]);
-  let manage = $state(start?.manage ?? false);
+  let rights = $state(start?.rights ?? 0);
+  /** How often and how long a link can be used: 0 = any number, days. */
+  let uses = $state(0);
+  let days = $state(7);
+  /** The group behind the code that was typed. */
+  let found = $state.raw<GroupPreview | null>(null);
   let chosen = $state.raw<Profile | null>(null);
   let tags = $state.raw<string[]>([]);
   let tag = $state("");
@@ -125,7 +147,7 @@
   });
 
   const title = $derived(form.kind === "friend" ? t("social.add_friend") : form.title);
-  const action = $derived(form.kind === "friend" ? t("social.add_friend.send") : form.kind === "pick" ? (form.action ?? t("common.add")) : form.action);
+  const action = $derived(form.kind === "join" && !found ? t("chat.link.look") : form.kind === "friend" ? t("social.add_friend.send") : form.kind === "pick" ? (form.action ?? t("common.add")) : form.action);
 
   /** The end of the own status text (ms), 0 = stays. */
   function until(): number {
@@ -173,7 +195,19 @@
     busy = false;
   }
 
-  /** What is missing, or the action to run. */
+  async function removeRole(run: () => Promise<unknown>) {
+    if (busy) return;
+    busy = true;
+    try {
+      await run();
+      if (!closed) onclose();
+    } catch (ex) {
+      error = te(ex);
+    }
+    busy = false;
+  }
+
+  /** What is missing, or the action to run; that gives `false` when the dialog goes on. */
   function submission(): string | (() => Promise<unknown>) {
     const n = name.trim();
     switch (form.kind) {
@@ -184,8 +218,26 @@
         return n ? () => save({ name: n, description, icon, color }) : t("social.group.name_required");
       }
       case "role": {
-        const { save, value } = form;
-        return n ? () => save({ id: value.id, name: n, icon, color, manage }) : t("social.role.name_required");
+        const { save, own, owner, fallback } = form;
+        if (!n && !fallback) return t("social.role.name_required");
+        if (!mayGive(own, owner, rights)) return t("social.role.too_much");
+        return () => save({ name: n === fallback ? "" : n, icon, color, rights });
+      }
+      case "link": {
+        const save = form.save;
+        return () => save(uses, Date.now() + days * 86_400_000);
+      }
+      case "join": {
+        const joined = form.joined;
+        const code = typed.trim();
+        if (!code) return t("chat.link.missing");
+        if (!found)
+          return async () => {
+            found = await social.previewGroup(code);
+            return false;
+          };
+        if (found.member) return async () => joined(found!.id);
+        return () => social.joinGroup(code).then(joined);
       }
       case "folder": {
         const save = form.save;
@@ -239,8 +291,7 @@
     if (typeof s === "string") return;
     busy = true;
     try {
-      await s();
-      if (!closed) onclose();
+      if ((await s()) !== false && !closed) onclose();
     } catch (ex) {
       error = te(ex);
       if (closed) social.say(error);
@@ -348,20 +399,52 @@
         <div class="hint">{t("social.add_friend.hint")}</div>
       {:else if form.kind === "group"}
         <label class="caption" for="social-name">{t("social.field.name")}</label>
-        <input id="social-name" use:first bind:value={name} maxlength={limits?.groupName} autocomplete="off" placeholder={t("social.group.name.placeholder")} />
+        <input id="social-name" use:first bind:value={name} maxlength={Math.min(limits?.groupName ?? 32, 32)} autocomplete="off" placeholder={t("social.group.name.placeholder")} />
         <label class="caption" for="social-text">{t("social.field.description")}</label>
-        <textarea id="social-text" bind:value={description} maxlength={limits?.groupDescription} rows="3"></textarea>
+        <textarea id="social-text" bind:value={description} maxlength={Math.min(limits?.groupDescription ?? 300, 300)} rows="3"></textarea>
         {@render look()}
       {:else if form.kind === "role"}
         <label class="caption" for="social-name">{t("social.field.name")}</label>
         <input id="social-name" use:first bind:value={name} maxlength={ROLE_NAME_MAX} autocomplete="off" placeholder={t("social.role.name.placeholder")} />
         {@render look()}
-        {#if !form.fixed}
-          <div class="caption">{t("social.field.rights")}</div>
+        <div class="caption">{t("social.field.rights")}</div>
+        {#each Object.entries(RIGHTS).filter(([, bit]) => form.owner || (form.own & bit) !== 0) as [key, bit] (key)}
           <div class="rights">
-            <div class="hint">{t("social.role.manage")}</div>
-            <ToggleSwitch checked={manage} title={t("social.field.rights")} onchange={(on) => (manage = on)} />
+            <div class="hint">{t(`social.right.${key}`)}</div>
+            <ToggleSwitch checked={(rights & bit) !== 0} title={t(`social.right.${key}`)} onchange={(on) => (rights = on ? rights | bit : rights & ~bit)} />
           </div>
+        {/each}
+      {:else if form.kind === "link"}
+        <label class="caption" for="social-uses">{t("chat.link.uses")}</label>
+        <select id="social-uses" use:first bind:value={uses}>
+          <option value={0}>{t("chat.link.uses.any")}</option>
+          {#each [1, 5, 10, 25, 50] as n (n)}<option value={n}>{n}</option>{/each}
+        </select>
+        <label class="caption" for="social-days">{t("chat.link.lasts")}</label>
+        <select id="social-days" bind:value={days}>
+          {#each [1, 7, 30] as n (n)}<option value={n}>{tn("chat.link.days", n)}</option>{/each}
+        </select>
+        <div class="hint">{t("chat.link.hint")}</div>
+      {:else if form.kind === "join"}
+        <label class="caption" for="social-typed">{t("chat.link.code")}</label>
+        <input
+          id="social-typed"
+          use:first
+          bind:value={typed}
+          oninput={() => (found = null)}
+          maxlength="80"
+          spellcheck="false"
+          autocomplete="off"
+          autocapitalize="off"
+          placeholder="lumi1…" />
+        {#if found}
+          <SocialRow title={found.name} subtitle={tn("social.members", found.members)}>
+            {#snippet picture()}<Symbol icon={found!.icon} color={found!.color} size={40} />{/snippet}
+          </SocialRow>
+          {#if found.description}<div class="text">{found.description}</div>{/if}
+          <div class="hint">{t(found.member ? "chat.link.member" : "chat.link.join.hint")}</div>
+        {:else}
+          <div class="hint">{t("chat.link.join.what")}</div>
         {/if}
       {:else if form.kind === "pick"}
         <div class="hint">{t("social.pick.friends_only")}</div>
@@ -551,6 +634,10 @@
       <div class="buttons">
         {#if form.kind === "status" && status}
           <button type="button" class="left" disabled={busy} onclick={clearStatus}>{t("social.status_text.clear")}</button>
+        {/if}
+        {#if form.kind === "role" && form.remove}
+          {@const remove = form.remove}
+          <button type="button" class="left fail" disabled={busy} onclick={() => removeRole(remove)}>{t("social.role.delete")}</button>
         {/if}
         <button type="button" onclick={onclose}>{t("common.cancel")}</button>
         {#if form.kind === "confirm"}

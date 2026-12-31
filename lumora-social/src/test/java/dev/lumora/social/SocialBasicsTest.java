@@ -68,7 +68,7 @@ class SocialBasicsTest {
             assertNull(Conv.other(bad, A), bad);
         }
         assertEquals("abc123", Conv.groupId("g:abc123"));
-        for (String bad : List.of("g:", "g:A", "g:a|b", "g:a b", "g:" + "a".repeat(25), "x:abc")) {
+        for (String bad : List.of("g:", "g:A", "g:a|b", "g:a b", "g:" + "a".repeat(33), "x:abc")) {
             assertNull(Conv.groupId(bad), bad);
         }
     }

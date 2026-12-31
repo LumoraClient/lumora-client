@@ -1,8 +1,7 @@
 <script lang="ts">
-  // Messages of one conversation (ChatView.java): day separators, the sender's face, name and role above a run of
-  // messages from the same player, own messages on the right with time and ticks (one: delivered, two: read by someone
-  // else), pending ones with a clock, failed ones in red (click = send again). For groups and for direct messages from the
-  // time before encryption; encrypted chats are in DirectChat.svelte.
+  // Messages from the time before encryption, of a group or with a friend, only to read (ChatView.java): day separators, the
+  // sender's face, name and role above a run of messages from the same player, own messages on the right with time and ticks
+  // (one: delivered, two: read by someone else). Encrypted chats are in DirectChat.svelte.
   import { onMount, tick } from "svelte";
   import { t, te } from "../../lib/i18n";
   import {
@@ -15,15 +14,13 @@
     social,
     symbol,
     type ChatMessage,
-    type Pending,
   } from "../../lib/social.svelte";
   import Icon from "../Icon.svelte";
   import PlayerFace from "./PlayerFace.svelte";
 
   type Item =
     | { kind: "day"; key: string; label: string }
-    | { kind: "message"; key: string; m: ChatMessage; own: boolean; header: boolean; tail: boolean; read: boolean }
-    | { kind: "pending"; key: string; p: Pending; tail: boolean };
+    | { kind: "message"; key: string; m: ChatMessage; own: boolean; header: boolean; tail: boolean; read: boolean };
 
   /** Messages of one player closer together than this share one header. */
   const GROUP_MS = 5 * 60_000;
@@ -54,12 +51,10 @@
       sender = m.sender;
       at = m.at;
     }
-    for (const p of social.chat.pending) out.push({ kind: "pending", key: p.nonce, p, tail: false });
     // the last own message of a run carries the tail
     out.forEach((it, i) => {
       const next = out[i + 1];
-      const own = (x: Item | undefined) => !!x && (x.kind === "pending" || (x.kind === "message" && x.own));
-      if (it.kind !== "day" && own(it)) it.tail = !own(next);
+      if (it.kind === "message" && it.own) it.tail = !(next?.kind === "message" && next.own);
     });
     return out;
   });
@@ -97,11 +92,6 @@
     atBottom = view.scrollTop + view.clientHeight >= view.scrollHeight - 30;
     if (view.scrollTop < 60) social.older();
   }
-
-  /** After sending: the own message comes into view. */
-  export function follow() {
-    atBottom = true;
-  }
 </script>
 
 {#snippet tailShape(own: boolean)}
@@ -116,7 +106,7 @@
     {#each items as it (it.key)}
       {#if it.kind === "day"}
         <div class="day"><span>{it.label}</span></div>
-      {:else if it.kind === "message"}
+      {:else}
         {@const m = it.m}
         <div class="message" class:own={it.own} class:header={it.header}>
           {#if it.header}
@@ -143,21 +133,6 @@
                   >{/if}</span
               ></div>
           </div>
-        </div>
-      {:else}
-        {@const p = it.p}
-        <div class="message own" class:failed={!!p.error}>
-          <div class="line">
-            {#if it.tail}{@render tailShape(true)}{/if}
-            {#if p.error}
-              <button class="bubble stepped" onclick={() => social.retry(p.nonce)}
-                ><span class="text">{p.text}</span><span class="meta">{clock(p.at)} <b>!</b></span></button>
-            {:else}
-              <div class="bubble stepped"
-                ><span class="text">{p.text}</span><span class="meta">{clock(p.at)} <Icon kind="clock" size={12} /></span></div>
-            {/if}
-          </div>
-          {#if p.error}<div class="error">{t("chat.retry", te(p.error, "chat.not_sent"))}</div>{/if}
         </div>
       {/if}
     {/each}

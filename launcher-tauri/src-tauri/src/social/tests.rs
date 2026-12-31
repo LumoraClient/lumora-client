@@ -17,7 +17,7 @@ use super::model::{Deletion, Limits, Overview, Profile};
 use super::moderation::{Entry, Limit, Report};
 use super::sort::{MetaPatch, Place};
 use super::notes::{Change, Notes};
-use super::{save_folder, Action, GroupFields, RoleFields, Social};
+use super::{save_folder, Action, Social};
 use crate::UiError;
 
 const ALEX: &str = "11111111111111111111111111111111";
@@ -108,7 +108,7 @@ fn message(id: i64, conv: &str, sender: &str, text: &str) -> Value {
 }
 
 #[tokio::test]
-async fn signs_in_and_keeps_unsent_messages_across_a_reconnect() {
+async fn signs_in_again_and_reads_old_messages() {
     let conv = super::rules::dm(ALEX, STEVE);
     let (c1, joined) = (conv.clone(), Arc::new(Mutex::new(Vec::new())));
     let url = server(move |mut ws, n| {
@@ -121,15 +121,10 @@ async fn signs_in_and_keeps_unsent_messages_across_a_reconnect() {
                 "settings": {"requestPolicy": "nobody", "presenceMode": "busy"}, "blocked": [], "newerField": 1
             }))
             .await;
-            let m = read(&mut ws).await;
-            assert_eq!((m["op"].as_str(), m["text"].as_str()), (Some("msg.send"), Some("hallo")));
             if n == 0 {
-                return; // the connection breaks before the server answered
+                return; // the connection breaks
             }
-            let mut sent = message(4, &conv, ALEX, "hallo");
-            sent["at"] = 9.into();
-            write(&mut ws, json!({"op": "msg", "message": sent, "nonce": m["nonce"]})).await;
-            write(&mut ws, json!({"op": "ok", "rid": m["rid"]})).await;
+            write(&mut ws, json!({"op": "msg", "message": message(4, &conv, ALEX, "hallo")})).await; // from the game
             // the player opens the chat: page, then read position
             let h = read(&mut ws).await;
             assert_eq!((h["op"].as_str(), h["before"].as_i64()), (Some("msg.history"), Some(0)));
@@ -149,18 +144,16 @@ async fn signs_in_and_keeps_unsent_messages_across_a_reconnect() {
         j.lock().unwrap().push(id);
         Box::pin(async { Ok(()) })
     }));
-    until("online", || state(&c)["status"] == "online").await;
+    until("lost", || state(&c)["status"] == "offline").await;
     let s = state(&c);
     assert_eq!(s["friends"].as_array().unwrap().len(), 1);
     assert_eq!((s["friends"][0]["name"].as_str(), s["friends"][0]["presence"]["detail"].as_str()), (Some("Steve"), Some("play.x.net")));
     assert_eq!((s["requestPolicy"].as_str(), s["presenceMode"].as_str(), s["conversations"][&conv]["unread"].as_i64()), (Some("nobody"), Some("busy"), Some(2)));
     assert_eq!((s["me"]["rank"].as_str(), s["friends"][0]["rank"].as_str()), (Some(""), Some("team")), "unknown ranks are not shown");
     assert!(c.busy());
-    c.send_message(&conv, "  hallo ");
-    until("lost", || state(&c)["status"] == "offline").await;
-    assert!(serde_json::to_value(c.chat(&conv)).unwrap()["pending"][0]["text"] == "hallo");
     c.reconnect();
-    until("delivered", || serde_json::to_value(c.chat(&conv)).unwrap()["pending"].as_array().unwrap().is_empty()).await;
+    until("online again", || state(&c)["status"] == "online").await;
+    until("the message", || log.lock().unwrap().iter().any(|e| matches!(e, Event::Conversation { .. }))).await;
     assert_eq!(joined.lock().unwrap().len(), 2);
     c.focus(Some(conv.clone()));
     until("friend offline", || state(&c)["friends"][0]["presence"]["state"] == "offline").await;
@@ -278,60 +271,6 @@ fn only_a_refused_session_needs_the_player() {
 }
 
 #[tokio::test]
-async fn sending_again_keeps_nonce_and_order() {
-    let conv = super::rules::dm(ALEX, STEVE);
-    let (sent, confirm) = (Arc::new(Mutex::new(Vec::new())), Arc::new(tokio::sync::Notify::new()));
-    let (c1, s1, go) = (conv.clone(), sent.clone(), confirm.clone());
-    let url = server(move |mut ws, n| {
-        let (conv, sent, go) = (c1.clone(), s1.clone(), go.clone());
-        async move {
-            sign_in(&mut ws, json!({"op": "welcome"})).await;
-            let mut rids = Vec::new();
-            for _ in 0..3 {
-                let m = read(&mut ws).await;
-                sent.lock().unwrap().push((m["text"].clone(), m["nonce"].clone()));
-                rids.push(m["rid"].clone());
-            }
-            if n == 0 {
-                return; // no answer: the client cannot know whether they arrived
-            }
-            write(&mut ws, json!({"op": "error", "rid": rids[0], "code": "rate.messages", "args": ["8"], "message": "x"})).await;
-            let again = read(&mut ws).await;
-            sent.lock().unwrap().push((again["text"].clone(), again["nonce"].clone()));
-            go.notified().await;
-            for (i, rid) in [(1, &rids[1]), (2, &rids[2]), (0, &again["rid"])] {
-                let (text, nonce) = sent.lock().unwrap()[i].clone();
-                write(&mut ws, json!({"op": "msg", "message": message(i as i64 + 1, &conv, ALEX, text.as_str().unwrap()), "nonce": nonce})).await;
-                write(&mut ws, json!({"op": "ok", "rid": rid})).await;
-            }
-            tokio::time::sleep(Duration::from_secs(5)).await;
-        }
-    })
-    .await;
-    let (c, _) = client(&url, "Alex", ALEX, proven());
-    let pending = |c: &Client| -> Vec<String> { chat(c, &conv)["pending"].as_array().unwrap().iter().map(|p| p["text"].as_str().unwrap().to_string()).collect() };
-    until("online", || state(&c)["status"] == "online").await;
-    for text in ["a", "b", "c"] {
-        c.send_message(&conv, text);
-    }
-    until("lost", || state(&c)["status"] == "offline").await;
-    c.reconnect();
-    until("refused", || chat(&c, &conv)["pending"][0]["error"]["key"] == "social.server.rate.messages").await;
-    let failed = chat(&c, &conv)["pending"][0].clone();
-    assert_eq!(failed["error"]["args"], json!(["8"]));
-    c.retry_message(failed["nonce"].as_str().unwrap());
-    until("sent again", || sent.lock().unwrap().len() == 7).await;
-    assert_eq!(pending(&c), ["a", "b", "c"]);
-    assert_eq!(chat(&c, &conv)["pending"][0]["nonce"], failed["nonce"]);
-    let log = sent.lock().unwrap().clone();
-    assert_eq!(log.iter().map(|(text, _)| text.as_str().unwrap()).collect::<String>(), "abcabca");
-    assert_eq!((&log[..3], &log[0]), (&log[3..6], &log[6]), "the same nonces");
-    confirm.notify_one();
-    until("delivered", || pending(&c).is_empty()).await;
-    c.close();
-}
-
-#[tokio::test]
 async fn a_missing_history_can_be_asked_for_again() {
     let conv = super::rules::dm(ALEX, STEVE);
     let asked = Arc::new(Mutex::new(Vec::new()));
@@ -408,6 +347,47 @@ async fn notices_come_in_the_language_of_the_launcher() {
 }
 
 #[tokio::test]
+async fn encrypted_groups_are_kept_apart_from_the_old_ones() {
+    let (id, other) = ("ab".repeat(16), "cd".repeat(16));
+    let (i, o) = (id.clone(), other.clone());
+    let go = Arc::new(tokio::sync::Notify::new());
+    let g = go.clone();
+    let url = server(move |mut ws, _| {
+        let (id, other, go) = (i.clone(), o.clone(), g.clone());
+        async move {
+            let steve = json!({"uuid": STEVE, "name": "Steve"});
+            let invite = |id: &str| json!({"id": id, "from": steve, "until": 9, "members": 2});
+            sign_in(&mut ws, json!({"op": "welcome", "groupInvites": [invite(&id), {"id": "short"}], "encryptedGroups": []})).await;
+            write(&mut ws, json!({"op": "group.invite", "invite": invite(&other)})).await;
+            write(&mut ws, json!({"op": "group.invite.gone", "id": id})).await;
+            write(&mut ws, json!({"op": "group", "group": {"id": id, "encrypted": true, "owner": STEVE, "created": 1,
+                "members": [{"profile": steve, "role": 0, "joined": 1}, {"profile": {"uuid": ALEX, "name": "Alex"}, "role": 3, "joined": 2}],
+                "roles": [[0, 127]], "invites": [{"profile": {"uuid": CARL, "name": "Carl"}, "by": STEVE, "role": 3, "until": 5}],
+                "links": [{"id": other, "by": STEVE, "uses": 3, "used": 1, "until": 7}, {"id": "x"}]}})).await;
+            write(&mut ws, json!({"op": "typing", "chat": id, "uuid": STEVE})).await;
+            write(&mut ws, json!({"op": "typing", "chat": id, "uuid": CARL})).await; // only invited
+            go.notified().await;
+            write(&mut ws, json!({"op": "group.removed", "id": id, "why": "kicked"})).await;
+            tokio::time::sleep(Duration::from_secs(5)).await;
+        }
+    })
+    .await;
+    let (c, log) = client(&url, "Alex", ALEX, proven());
+    until("the group", || state(&c)["circles"][&id].is_object()).await;
+    until("somebody writes", || log.lock().unwrap().iter().any(|e| matches!(e, Event::Typing { .. }))).await;
+    let s = state(&c);
+    assert_eq!((&s["groups"], s["groupInvites"].as_array().unwrap().len(), &s["groupInvites"][0]["id"]), (&json!([]), 1, &json!(other)));
+    let circle = &s["circles"][&id];
+    assert_eq!((circle["members"][1]["name"].as_str(), circle["invites"][0]["name"].as_str()), (Some("Alex"), Some("Carl")));
+    assert_eq!(circle["links"], json!([{"id": other, "by": STEVE, "uses": 3, "used": 1, "until": 7}]));
+    go.notify_one();
+    until("removed", || state(&c)["circles"].as_object().unwrap().is_empty()).await;
+    let typing: Vec<String> = log.lock().unwrap().iter().filter_map(|e| if let Event::Typing { uuid, .. } = e { Some(uuid.clone()) } else { None }).collect();
+    assert_eq!(typing, [STEVE]);
+    c.close();
+}
+
+#[tokio::test]
 async fn limits_mute_and_deletion_come_from_the_server() {
     let go = Arc::new(tokio::sync::Notify::new());
     let g = go.clone();
@@ -430,7 +410,6 @@ async fn limits_mute_and_deletion_come_from_the_server() {
             assert_eq!(read(&mut ws).await["op"], "presence");
             write(&mut ws, json!({"op": "account", "deletion": {"requested": 1, "due": 2}, "mutedUntil": -1})).await;
             let m = read(&mut ws).await;
-            assert_eq!(m["text"], "12345");
             write(&mut ws, json!({"op": "error", "rid": m["rid"], "code": "account.muted_until", "args": ["1798300000000"], "message": "x", "retryAfter": 4000})).await;
             go.notified().await;
             write(&mut ws, json!({"op": "account", "deletion": null, "mutedUntil": 77})).await;
@@ -438,15 +417,13 @@ async fn limits_mute_and_deletion_come_from_the_server() {
         }
     })
     .await;
-    let conv = super::rules::dm(ALEX, STEVE);
     let (c, _) = client(&url, "Alex", ALEX, proven());
     until("muted", || state(&c)["account"]["mutedUntil"] == -1).await;
     assert_eq!(state(&c)["account"]["deletion"], json!({"requested": 1, "due": 2}));
     assert_eq!(state(&c)["limits"], json!({"message": 5, "groupName": 32, "groupDescription": 300, "friends": 10}), "nonsense is ignored");
-    c.send_message(&conv, "123456789");
-    until("refused", || chat(&c, &conv)["pending"][0]["error"].is_object()).await;
-    let refused = json!({"key": "social.server.account.muted_until", "args": ["1798300000000"], "retryAfter": 4000});
-    assert_eq!(chat(&c, &conv)["pending"][0]["error"], refused);
+    let refused = c.call(json!({"op": "friend.request", "name": "Steve"})).await.unwrap_err();
+    let muted = json!({"key": "social.server.account.muted_until", "args": ["1798300000000"], "retryAfter": 4000});
+    assert_eq!(serde_json::to_value(refused).unwrap(), muted);
     go.notify_one();
     until("kept", || state(&c)["account"] == json!({"deletion": null, "mutedUntil": 77})).await;
     c.set_deletion(Some(Deletion { requested: 3, due: 4 }));
@@ -1077,7 +1054,7 @@ async fn a_message_leaves_this_pc_only_encrypted() {
     .await;
     let c = keys_client(&url, dir.path());
     until("signed in", || state(&c)["devices"]["signedIn"] == true).await;
-    let say = Write::Say { text: TEXT.into(), quote: None, forwarded: false };
+    let say = Write::Say { text: TEXT.into(), quote: None, forwarded: false, mentions: vec![] };
     note("signed in");
     c.chats.write(STEVE, say).await.map_err(|e| e.error.key).unwrap();
     note("written");
@@ -1198,16 +1175,11 @@ fn every_limit_of_the_server_has_a_name() {
 
 #[test]
 fn actions_are_cleaned_before_sending() {
-    let limits = Limits::default();
-    let e = Action::AddFriend { name: "no name".into() }.request(&limits).unwrap_err();
+    let e = Action::AddFriend { name: "no name".into() }.request().unwrap_err();
     assert_eq!(e.key, "social.error.invalid_name");
-    let a: Action = serde_json::from_value(json!({"do": "createGroup", "group": {"name": " A\nB ", "description": "x", "icon": "nope", "color": 1}})).unwrap();
-    assert_eq!(a.request(&limits).unwrap(), json!({"op": "group.create", "name": "A B", "description": "x", "icon": "circle", "color": 0x18B4CC}));
-    let group = GroupFields { name: "abcdef".into(), description: "abcdef".into(), icon: "flag".into(), color: 0 };
-    let short = Action::CreateGroup { group }.request(&Limits { group_name: 3, group_description: 4, ..limits }).unwrap();
-    assert_eq!((short["name"].as_str(), short["description"].as_str()), (Some("abc"), Some("abcd")));
     assert_eq!(super::shortened(&"ä".repeat(200)).chars().count(), 119);
-    let sent = |a: Value| serde_json::from_value::<Action>(a).unwrap().request(&limits);
+    let sent = |a: Value| serde_json::from_value::<Action>(a).unwrap().request();
+    assert_eq!(sent(json!({"do": "acceptInvite", "id": CARL})).unwrap(), json!({"op": "group.accept", "id": CARL}));
     assert!(sent(json!({"do": "privacyLevel", "key": "messages", "level": "everyone"})).is_err(), "that level has no effect");
     let privacy = json!({"op": "privacy.set", "key": "messages", "level": "nobody"});
     assert_eq!(sent(json!({"do": "privacyLevel", "key": "messages", "level": "nobody"})).unwrap(), privacy);
@@ -1232,7 +1204,7 @@ async fn real_server() {
     let (steve, seen) = client(&url, "Steve", STEVE, proven());
     until("both online", || state(&alex)["status"] == "online" && state(&steve)["status"] == "online").await;
     let act = |c: &Arc<Client>, a: Action| {
-        let (c, body) = (c.clone(), a.request(&c.limits()).unwrap());
+        let (c, body) = (c.clone(), a.request().unwrap());
         async move { c.call(body).await }
     };
     act(&alex, Action::AddFriend { name: "Steve".into() }).await.unwrap();
@@ -1240,16 +1212,17 @@ async fn real_server() {
     act(&steve, Action::AcceptFriend { uuid: ALEX.into() }).await.unwrap();
     until("friends", || state(&alex)["friends"][0]["presence"]["state"] == "launcher").await;
     let conv = super::rules::dm(ALEX, STEVE);
-    alex.send_message(&conv, "Hallo Steve");
+    // what an old client does
+    alex.call(json!({"op": "msg.send", "conv": conv, "text": "Hallo Steve", "nonce": "1"})).await.unwrap();
     until("message", || seen.lock().unwrap().iter().any(|e| matches!(e, Event::Message(m) if m.text == "Hallo Steve"))).await;
     until("unread", || state(&steve)["conversations"][&conv]["unread"] == 1).await;
     steve.focus(Some(conv.clone()));
     until("read by steve", || state(&alex)["conversations"][&conv]["othersRead"].as_i64() > Some(0)).await;
-    let group = GroupFields { name: "Squad".into(), description: "Test".into(), icon: "flag".into(), color: 0x8B5CF6 };
-    let id = act(&alex, Action::CreateGroup { group }).await.unwrap()["id"].as_str().unwrap().to_string();
-    act(&alex, Action::AddMember { id: id.clone(), uuid: STEVE.into() }).await.unwrap();
-    let role = RoleFields { id: None, name: "Stratege".into(), icon: "star".into(), color: 0x4F7CFF, manage: true };
-    act(&alex, Action::SaveRole { id: id.clone(), role }).await.unwrap();
+    let group = json!({"op": "group.create", "name": "Squad", "description": "Test", "icon": "flag", "color": 0x8B5CF6});
+    let id = alex.call(group).await.unwrap()["id"].as_str().unwrap().to_string();
+    alex.call(json!({"op": "group.add", "id": id, "uuid": STEVE})).await.unwrap();
+    let role = json!({"name": "Stratege", "icon": "star", "color": 0x4F7CFF, "manage": true});
+    alex.call(json!({"op": "group.role.save", "id": id, "role": role})).await.unwrap();
     until("role", || state(&steve)["groups"][0]["roles"].as_array().is_some_and(|r| r.len() == 3)).await;
     let roles = state(&steve)["groups"][0]["roles"].clone();
     assert_eq!((roles[0]["id"].as_str(), roles[1]["name"].as_str(), roles[2]["id"].as_str()), (Some("owner"), Some("Stratege"), Some("member")));

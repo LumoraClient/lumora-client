@@ -104,7 +104,7 @@ export interface Notes {
 }
 
 /** What a server can do beyond the first version; older servers know none of it. */
-export type Cap = "account" | "privacy" | "friend.meta" | "status" | "report" | "e2ee.keys" | "e2ee.chat";
+export type Cap = "account" | "privacy" | "friend.meta" | "status" | "report" | "e2ee.keys" | "e2ee.chat" | "e2ee.groups";
 
 export interface Role {
   id: string;
@@ -118,6 +118,7 @@ export interface Member extends Profile {
   role: string;
 }
 
+/** A group from before encryption: it can only be read, left and deleted. */
 export interface Group {
   id: string;
   conv: string;
@@ -141,16 +142,8 @@ export interface ChatMessage {
   deleted: boolean;
 }
 
-export interface Pending {
-  nonce: string;
-  text: string;
-  at: number;
-  error: UiError | null;
-}
-
 export interface Chat {
   messages: ChatMessage[];
-  pending: Pending[];
   complete: boolean;
   loaded: boolean;
   /** The server refused the messages. */
@@ -170,37 +163,124 @@ export interface Line {
   /** Its place in the order, to ask for older ones. */
   n: number;
   id: string;
-  /** The other player of the chat. */
+  /** The other player of the chat, or the group. */
   uuid: string;
+  sender: string | null;
   mine: boolean;
   at: number;
-  kind: "text" | "newer" | "unreadable" | "deleted";
+  kind: "text" | "newer" | "unreadable" | "deleted" | "event" | "invite";
   state: "waiting" | "sent" | "failed";
   /** The other one has read it. */
   read: boolean;
   text: string | null;
-  quote: { id: string; mine: boolean; text: string | null } | null;
+  quote: { id: string; mine: boolean; sender: string | null; text: string | null } | null;
   forwarded: boolean;
   edited: boolean;
   pinned: boolean;
-  /** Of this player and of the other one: a place in {@link REACTIONS} counted from 1, 0 = none. */
-  reactions: [number, number];
+  /** `code`: a place in {@link REACTIONS} counted from 1. */
+  reactions: { code: number; by: string[] }[];
+  mentions: string[];
+  /** This player is one of them. */
+  mentioned: boolean;
+  /** What a change of the group did. */
+  events: { what: "created" | "joined" | "gone" | "renamed" | "owner"; who: string[]; text: string | null }[];
+  /** The group of an invitation; its name is the text. */
+  invite: string | null;
 }
 
-/** An encrypted chat in the overview. */
+/** An encrypted chat in the overview; those of groups have more, see {@link GroupChat}. */
 export interface DirectChat {
   uuid: string;
+  group: boolean;
   last: Line | null;
   unread: number;
   /** Messages of devices that are not confirmed yet. */
   held: number;
   /** Why nothing can be sent right now. */
-  problem: "no_device" | "no_identity" | "changed" | "own" | null;
+  problem: "outside" | "no_device" | "no_identity" | "changed" | "own" | null;
 }
+
+/** An encrypted group in the overview. Without `name` its members have not let this computer in yet. */
+export interface GroupChat extends DirectChat {
+  /** The player is not in it any more. */
+  gone: boolean;
+  mentions: number;
+  /** The players the problem is about. */
+  who: string[];
+  name?: string;
+  icon?: string;
+  color?: number;
+  members?: number;
+  /** What this player may do, see {@link RIGHTS}. */
+  rights?: number;
+}
+
+/** A role of an encrypted group; `under`: this player may change it and hand it out. */
+export interface GroupRole {
+  id: number;
+  rights: number;
+  name: string;
+  icon: string;
+  color: number;
+  under: boolean;
+}
+
+/** Everything about an encrypted group that its members decide; the server knows none of it. */
+export interface Roster {
+  uuid: string;
+  name: string;
+  description: string;
+  icon: string;
+  color: number;
+  owner: string | null;
+  rights: number;
+  roles: GroupRole[];
+  /** `joined`: false for who is only invited. `under`: this player stands above. */
+  players: { uuid: string; role: number; joined: boolean; under: boolean }[];
+  /** `code`: only on the computer that made the link. */
+  links: { id: string; code: string | null }[];
+}
+
+/** An encrypted group as the server knows it. */
+export interface Circle {
+  id: string;
+  owner: string | null;
+  created: number;
+  members: (Profile & { joined: number })[];
+  invites: (Profile & { until: number })[];
+  /** `uses`: 0 = any number. */
+  links: { id: string; by: string; uses: number; used: number; until: number }[];
+}
+
+export interface GroupInvite {
+  id: string;
+  from: Profile | null;
+  until: number;
+  members: number;
+}
+
+/** The group behind a link. */
+export interface GroupPreview extends GroupFields {
+  id: string;
+  members: number;
+  member: boolean;
+}
+
+/** What the player changes in an encrypted group; role 0 hands it over. */
+export type GroupChange =
+  | { do: "info"; look: GroupFields }
+  | { do: "invite"; who: string }
+  | { do: "assign"; who: string; role: number }
+  | { do: "role"; role: number | null; rights: number; look: Omit<GroupFields, "description"> }
+  | { do: "dropRole"; role: number }
+  | { do: "link"; uses: number; until: number }
+  | { do: "unlink"; link: string };
 
 /** The encrypted chat on screen. */
 export interface Direct {
   uuid: string;
+  /** null for a friend, and for a group that is not on this computer. */
+  roster: Roster | null;
   messages: Line[];
   pins: Line[];
   complete: boolean;
@@ -208,7 +288,7 @@ export interface Direct {
 
 /** What the player does in an encrypted chat. */
 export type Write =
-  | { do: "say"; text: string; quote: string | null; forwarded: boolean }
+  | { do: "say"; text: string; quote: string | null; forwarded: boolean; mentions?: string[] }
   | { do: "edit"; id: string; text: string }
   | { do: "delete" | "retry"; id: string }
   | { do: "react"; id: string; code: number }
@@ -266,8 +346,10 @@ export interface SocialState {
   ownStatus: StatusText | null;
   requests: FriendRequest[];
   groups: Group[];
+  circles: Record<string, Circle>;
+  groupInvites: GroupInvite[];
   conversations: Record<string, Conversation>;
-  chats: DirectChat[];
+  chats: (DirectChat | GroupChat)[];
   /** Conversations the player put away. */
   archived: string[];
   requestPolicy: RequestPolicy;
@@ -284,11 +366,10 @@ export interface GroupFields {
 }
 
 export interface RoleFields {
-  id: string | null;
   name: string;
   icon: string;
   color: number;
-  manage: boolean;
+  rights: number;
 }
 
 export type Action =
@@ -296,12 +377,8 @@ export type Action =
   | { do: "acceptFriend" | "declineFriend" | "removeFriend" | "block" | "unblock"; uuid: string }
   | { do: "requestPolicy"; value: RequestPolicy }
   | { do: "presenceMode"; value: PresenceMode }
-  | { do: "createGroup"; group: GroupFields }
-  | { do: "updateGroup"; id: string; group: GroupFields }
-  | { do: "deleteGroup" | "leaveGroup"; id: string }
-  | { do: "addMember" | "kickMember"; id: string; uuid: string }
-  | { do: "memberRole"; id: string; uuid: string; role: string }
-  | { do: "saveRole"; id: string; role: RoleFields }
+  | { do: "deleteGroup" | "leaveGroup" | "acceptInvite" | "declineInvite"; id: string }
+  | { do: "kickMember" | "uninvite"; id: string; uuid: string }
   | { do: "mute"; conv: string; muted: boolean }
   | { do: "privacyLevel"; key: string; level: Level }
   /** `allow` null: no rule for this player any more. */
@@ -319,7 +396,7 @@ type SocialEvent =
   | { kind: "state" }
   | { kind: "conversation"; conv: string }
   | { kind: "direct" }
-  | { kind: "typing"; uuid: string }
+  | { kind: "typing"; uuid: string; group: string | null }
   | { kind: "notice"; notice: UiError }
   | { kind: "error"; error: UiError };
 
@@ -335,6 +412,14 @@ export const TAGS_MAX = 10;
 export const REPORT_REASONS = ["spam", "insult", "cheating", "name", "skin", "other"];
 export const REPORT_TEXT_MAX = 1000;
 export const REPORT_MESSAGES_MAX = 20;
+/** The rights in an encrypted group, as bits. */
+export const RIGHTS = { invite: 1, kick: 2, roles: 4, info: 8, links: 16, pin: 32, delete: 64 } as const;
+const ALL_RIGHTS = 127;
+/** The roles every encrypted group has, by their number; later ones are made by the players. */
+export const FIXED_ROLES = ["owner", "admin", "moderator", "member"] as const;
+/** Mentions in one message. */
+export const MENTIONS_MAX = 20;
+export const LINKS_MAX = 10;
 /** Characters of an encrypted message. */
 export const DIRECT_MAX = 500;
 /** The reactions as gemoji names, the same in the game; their place is what is sent. */
@@ -355,7 +440,7 @@ export const OWNER = "owner";
 export const MEMBER = "member";
 export const OFFLINE: Presence = { state: "offline", detail: "", version: "", mode: "online", afk: 0, activity: true };
 export const LAUNCHER: Presence = { ...OFFLINE, state: "launcher" };
-const NO_CHAT: Chat = { messages: [], pending: [], complete: false, loaded: false, error: null };
+const NO_CHAT: Chat = { messages: [], complete: false, loaded: false, error: null };
 const TOAST_MS = 6000;
 /** So many notices wait for the player at most. */
 const NOTICES_MAX = 20;
@@ -382,8 +467,8 @@ class Social {
   directError = $state("");
   /** The old messages from before encryption are on screen instead of the encrypted chat. */
   plain = $state(false);
-  /** Friends who are writing to this player, with their newest message at that time. */
-  typing = $state.raw<Record<string, number>>({});
+  /** Who is writing in which chat, with the newest message there at that time. */
+  typing = $state.raw<{ chat: string; uuid: string; n: number }[]>([]);
   infoTab = $state<"overview" | "members" | "settings">("overview");
   infoWanted = $state(true);
   toast = $state<string | null>(null);
@@ -429,7 +514,7 @@ class Social {
     await listen<SocialEvent>("social", ({ payload: e }) => {
       if (e.kind === "notice") this.#notice(te(e.notice));
       else if (e.kind === "error") this.say(te(e.error));
-      else if (e.kind === "typing") this.#types(e.uuid);
+      else if (e.kind === "typing") this.#types(e.group ?? e.uuid, e.uuid);
       else {
         if (e.kind === "direct") this.#stale = true;
         this.refresh();
@@ -455,7 +540,7 @@ class Social {
 
   #focus() {
     const seen = this.#shown && !this.panel && document.hasFocus() ? this.selected : null;
-    const direct = (seen && !this.plain && this.other(seen)) || null;
+    const direct = (seen && !this.plain && this.secret(seen)) || null;
     invoke("social_focus", { conv: direct ? null : seen, direct });
   }
 
@@ -491,7 +576,7 @@ class Social {
           this.notes = null;
           this.search = "";
           this.closed = new Set();
-          this.typing = {};
+          this.typing = [];
           this.direct = null;
           this.rights = { moderate: false, limits: false };
           this.#rightsOf = "";
@@ -530,9 +615,13 @@ class Social {
     this.#stale = false;
     const me = this.me;
     try {
-      const chat = await invoke<Omit<Direct, "uuid">>("social_direct", { me, uuid, count: this.#count });
+      const group = this.groupOf(uuid);
+      const [chat, roster] = await Promise.all([
+        invoke<Omit<Direct, "uuid" | "roster">>("social_direct", { me, uuid, count: this.#count }),
+        group ? invoke<Roster | null>("social_group", { me, uuid }) : null,
+      ]);
       if (uuid !== this.partner || me !== this.me) return;
-      this.direct = { uuid, ...chat };
+      this.direct = { uuid, roster, ...chat };
       this.directError = "";
     } catch (e) {
       if (uuid !== this.partner || me !== this.me) return;
@@ -543,13 +632,14 @@ class Social {
 
   #exists(conv: string): boolean {
     if (!this.state) return false;
-    const other = this.other(conv);
-    return !!this.group(conv) || !!this.friend(other) || !!this.directOf(other) || this.chat.messages.length > 0;
+    const secret = this.secret(conv);
+    return !!this.group(conv) || !!this.friend(secret) || !!this.directOf(secret) || !!this.state.circles[secret] || this.chat.messages.length > 0;
   }
 
   #selectFirst() {
     if (!this.state || !this.online) return;
-    const first = this.state.groups[0]?.conv ?? (this.state.friends[0] && this.dm(this.state.friends[0].uuid));
+    const chat = this.state.chats.find((c) => !("gone" in c && c.gone));
+    const first = chat ? this.convOf(chat) : this.state.friends[0] && this.dm(this.state.friends[0].uuid);
     if (first) this.select(first);
   }
 
@@ -589,11 +679,6 @@ class Social {
     if (this.selected && this.chat.loaded && !this.chat.complete) invoke("social_history", { conv: this.selected });
   }
 
-  send(text: string) {
-    if (!this.selected || this.mutedUntil) return;
-    invoke("social_send", { me: this.me, conv: this.selected, text }).catch((e) => this.say(te(e)));
-  }
-
   /** Does something in an encrypted chat. A failure shows above the chat; true if it worked. */
   async write(uuid: string, what: Write): Promise<boolean> {
     try {
@@ -610,7 +695,30 @@ class Social {
     return invoke("social_direct_search", { me: this.me, uuid, text, before });
   }
 
-  /** The text for a player changed; may be called with every key. */
+  /** Makes an encrypted group; its ID once it is there. */
+  foundGroup(look: GroupFields): Promise<string> {
+    return invoke("social_group_found", { me: this.me, look });
+  }
+
+  /** Ends when all members see the change, or fails with the reason. */
+  changeGroup(uuid: string, what: GroupChange): Promise<void> {
+    return invoke("social_group_edit", { me: this.me, uuid, what });
+  }
+
+  /** Changes a group from a menu or button: a failure shows above the chat. */
+  runGroup(uuid: string, what: GroupChange) {
+    this.changeGroup(uuid, what).catch((e) => this.say(te(e)));
+  }
+
+  previewGroup(code: string): Promise<GroupPreview> {
+    return invoke("social_group_preview", { me: this.me, code });
+  }
+
+  joinGroup(code: string): Promise<string> {
+    return invoke("social_group_join", { me: this.me, code });
+  }
+
+  /** The text for a player or group changed; may be called with every key. */
   typed(uuid: string) {
     const now = Date.now();
     if (this.#typed.uuid === uuid && now - this.#typed.at < TYPING_EVERY_MS) return;
@@ -618,24 +726,25 @@ class Social {
     invoke("social_typing", { me: this.me, uuid });
   }
 
-  #types(uuid: string) {
-    this.typing = { ...this.typing, [uuid]: this.directOf(uuid)?.last?.n ?? 0 };
-    clearTimeout(this.#typingTimers[uuid]);
-    this.#typingTimers[uuid] = setTimeout(() => {
-      delete this.#typingTimers[uuid];
-      const { [uuid]: _, ...rest } = this.typing;
-      this.typing = rest;
+  #types(chat: string, uuid: string) {
+    const key = `${chat} ${uuid}`;
+    const others = () => this.typing.filter((x) => x.chat !== chat || x.uuid !== uuid);
+    this.typing = [...others(), { chat, uuid, n: this.directOf(chat)?.last?.n ?? 0 }];
+    clearTimeout(this.#typingTimers[key]);
+    this.#typingTimers[key] = setTimeout(() => {
+      delete this.#typingTimers[key];
+      this.typing = others();
     }, TYPING_SHOWN_MS);
   }
 
-  /** Whether a friend is writing to this player right now; what came since then was it. */
-  isTyping(uuid: string): boolean {
-    return uuid in this.typing && this.typing[uuid] === (this.directOf(uuid)?.last?.n ?? 0);
-  }
-
-  retry(nonce: string) {
-    if (this.mutedUntil) this.say(this.muteText);
-    else invoke("social_retry", { nonce });
+  /** Who is writing in a chat right now, "" for nobody; what came from them since then was it. */
+  typingText(chat: string): string {
+    const last = this.directOf(chat)?.last;
+    const who = this.typing.filter((x) => x.chat === chat && (x.n === (last?.n ?? 0) || last?.sender !== x.uuid)).map((x) => x.uuid);
+    if (who.length === 0) return "";
+    if (who[0] === chat) return t("chat.typing");
+    if (who.length > 2) return t("chat.typing.many");
+    return t(who.length === 1 ? "chat.typing.one" : "chat.typing.two", ...who.map((uuid) => this.nameOf(uuid)));
   }
 
   // ---- notes and order of the friends. `me`: the account it is meant for; when it changed, nothing happens
@@ -773,9 +882,9 @@ class Social {
     invoke("social_reconnect");
   }
 
-  /** Runs an action; the id of a new group, else null. Fails with a UiError. */
-  act(action: Action): Promise<string | null> {
-    return invoke<string | null>("social_action", { me: this.me, action });
+  /** Runs an action. Fails with a UiError. */
+  act(action: Action): Promise<void> {
+    return invoke("social_action", { me: this.me, action });
   }
 
   /** Runs an action from a menu or button: a failure shows above the chat. */
@@ -844,6 +953,31 @@ class Social {
     return a === this.me ? b : a;
   }
 
+  /** The player or group of the encrypted chat that belongs to a conversation, "" for a group from before encryption. */
+  secret(conv: string): string {
+    return this.other(conv) || (/^g:[0-9a-f]{32}$/.exec(conv)?.[0].slice(2) ?? "");
+  }
+
+  convOf(c: DirectChat): string {
+    return c.group ? `g:${c.uuid}` : this.dm(c.uuid);
+  }
+
+  /** An encrypted group. */
+  groupOf(uuid: string): GroupChat | undefined {
+    const chat = this.directOf(uuid);
+    return chat?.group ? (chat as GroupChat) : undefined;
+  }
+
+  /** The encrypted groups the player is in, the newest message first. */
+  get myGroups(): GroupChat[] {
+    return (this.state?.chats ?? []).filter((c): c is GroupChat => c.group && !(c as GroupChat).gone);
+  }
+
+  /** What an encrypted group is called; it has no name here before its members let this computer in. */
+  groupName(g: GroupChat | undefined): string {
+    return g?.name ?? t("chat.group.unnamed");
+  }
+
   group(conv: string): Group | undefined {
     return this.state?.groups.find((g) => g.conv === conv);
   }
@@ -857,7 +991,7 @@ class Social {
   }
 
   unread(conv: string): number {
-    return this.plainUnread(conv) + (this.directOf(this.other(conv))?.unread ?? 0);
+    return this.plainUnread(conv) + (this.directOf(this.secret(conv))?.unread ?? 0);
   }
 
   /** Unread messages that are not encrypted. */
@@ -865,12 +999,12 @@ class Social {
     return this.state?.conversations[conv]?.unread ?? 0;
   }
 
-  /** The player of the encrypted chat on screen, "" for a group or for old messages. */
+  /** The player or group of the encrypted chat on screen, "" for old messages. */
   get partner(): string {
-    return this.selected && !this.plain ? this.other(this.selected) : "";
+    return this.selected && !this.plain ? this.secret(this.selected) : "";
   }
 
-  directOf(uuid: string): DirectChat | undefined {
+  directOf(uuid: string): DirectChat | GroupChat | undefined {
     return uuid ? this.state?.chats.find((c) => c.uuid === uuid) : undefined;
   }
 
@@ -884,7 +1018,9 @@ class Social {
     const s = this.state;
     if (!s) return "?";
     const known =
-      [s.me, ...s.friends, ...s.requests].find((p) => p.uuid === uuid) ?? s.groups.flatMap((g) => g.members).find((m) => m.uuid === uuid);
+      [s.me, ...s.friends, ...s.requests].find((p) => p.uuid === uuid) ??
+      Object.values(s.circles).flatMap((c) => [...c.members, ...c.invites]).find((m) => m.uuid === uuid) ??
+      s.groups.flatMap((g) => g.members).find((m) => m.uuid === uuid);
     return known?.name ?? uuid.slice(0, 8);
   }
 
@@ -898,8 +1034,9 @@ class Social {
     const s = this.state;
     if (!s) return { count: 0, quiet: true };
     const plain = Object.values(s.conversations).reduce((n, c) => n + (c.muted ? 0 : c.unread), 0);
-    const direct = s.chats.reduce((n, c) => n + (this.muted(this.dm(c.uuid)) ? 0 : c.unread), 0);
-    const unread = plain + direct + s.requests.filter((r) => r.incoming).length;
+    // a mention counts in a muted group, too
+    const direct = s.chats.reduce((n, c) => n + (this.muted(this.convOf(c)) ? ("mentions" in c ? c.mentions : 0) : c.unread), 0);
+    const unread = plain + direct + s.requests.filter((r) => r.incoming).length + s.groupInvites.length;
     if (this.unreadBadge && unread > 0) return { count: unread, quiet: false };
     return { count: s.friends.filter((f) => f.presence.state !== "offline").length, quiet: true };
   }
@@ -907,7 +1044,30 @@ class Social {
 
 export const social = new Social();
 
-// ---- groups and roles
+// ---- encrypted groups
+
+/** The name of a role; the ones every group has are called as in the language of the launcher until somebody renames them. */
+export const roleName = (r: Pick<GroupRole, "id" | "name">) => r.name || t(`social.role.${FIXED_ROLES[r.id] ?? "member"}`);
+
+/** Whether somebody with these rights may give away `rights`: only less than they have. The owner may do everything. */
+export const mayGive = (own: number, owner: boolean, rights: number) =>
+  (rights & ALL_RIGHTS) === rights && (owner || ((rights & own) === rights && rights !== own));
+
+/** Text of a message in parts, so that the mentioned names can stand out. */
+export function mentionParts(text: string, names: string[]): { text: string; name: boolean }[] {
+  if (names.length === 0) return [{ text, name: false }];
+  // a name has only letters, digits and underscores
+  const parts = text.split(new RegExp(`(@(?:${names.join("|")})(?![A-Za-z0-9_]))`, "i"));
+  return parts.map((part, i) => ({ text: part, name: i % 2 === 1 })).filter((part) => part.text);
+}
+
+/** The players whose name stands behind an @ in the text. */
+export function mentionsIn(text: string, players: Profile[]): string[] {
+  const names = new Set([...text.matchAll(/@([A-Za-z0-9_]{1,16})(?![A-Za-z0-9_])/g)].map((m) => m[1].toLowerCase()));
+  return players.filter((p) => names.has(p.name.toLowerCase())).slice(0, MENTIONS_MAX).map((p) => p.uuid);
+}
+
+// ---- groups and roles from before encryption
 
 /** The role with this id; unknown ids fall back to the member role. */
 export function roleById(g: Group, id: string): Role {

@@ -1,6 +1,7 @@
 <script lang="ts">
-  // The middle column of the Social page: a group (overview with description and roles, members, settings) or a friend
-  // (status, since when, server, own notes, notifications, shared friends and groups), under a banner in the colour of
+  // The middle column of the Social page: a group (overview with description and roles, members, settings; the encrypted
+  // ones in GroupInfo.svelte, those from before only to look at, leave and delete) or a friend (status,
+  // since when, server, own notes, notifications, shared friends and groups), under a banner in the colour of
   // the group or player.
   import { untrack } from "svelte";
   import { dateTime, t, te, tn } from "../../lib/i18n";
@@ -8,7 +9,6 @@
   import {
     afkText,
     canManage,
-    COLORS,
     lastSeenText,
     longDay,
     nameColor,
@@ -18,7 +18,6 @@
     rgb,
     roleById,
     roleOf,
-    ROLES_MAX,
     sharedServer,
     social,
     sortedMembers,
@@ -28,12 +27,12 @@
     type Member,
     type Presence,
     type Profile,
-    type Role,
   } from "../../lib/social.svelte";
   import type { MenuEntry } from "../ContextMenu.svelte";
   import Icon from "../Icon.svelte";
   import ToggleSwitch from "../ToggleSwitch.svelte";
   import EmojiIcon from "./EmojiIcon.svelte";
+  import GroupInfo from "./GroupInfo.svelte";
   import PlayerFace from "./PlayerFace.svelte";
   import type { SocialForm } from "./SocialDialog.svelte";
   import RankBadge from "./RankBadge.svelte";
@@ -69,6 +68,21 @@
   const conv = $derived(social.selected ?? "");
   const group = $derived(social.group(conv));
   const partner = $derived(social.other(conv));
+  const secret = $derived(partner ? "" : social.secret(conv));
+  const circle = $derived(secret ? social.groupOf(secret) : undefined);
+  /** What the banner shows of a group. */
+  const look = $derived(
+    group
+      ? { ...group, count: group.members.length }
+      : secret
+        ? {
+            name: social.groupName(circle),
+            icon: circle?.icon ?? "circle",
+            color: circle?.color ?? 0x98a1ad,
+            count: social.state?.circles[secret]?.members.length ?? 0,
+          }
+        : null,
+  );
   const asked = $derived(social.online && social.can("privacy") && social.friend(partner) ? partner : "");
 
   /** Friends both share, as far as both let others see that. */
@@ -102,38 +116,6 @@
     });
   }
 
-  function editGroup(g: Group) {
-    onform({
-      kind: "group",
-      title: t("social.group.edit"),
-      value: { name: g.name, description: g.description, icon: g.icon, color: g.color },
-      action: t("common.save"),
-      save: (v) => social.act({ do: "updateGroup", id: g.id, group: v }),
-    });
-  }
-
-  function newRole(g: Group) {
-    onform({
-      kind: "role",
-      title: t("social.role.new"),
-      value: { id: null, name: "", icon: "star", color: COLORS[1], manage: false },
-      fixed: false,
-      action: t("common.create"),
-      save: (role) => social.act({ do: "saveRole", id: g.id, role }),
-    });
-  }
-
-  function editRole(g: Group, r: Role) {
-    onform({
-      kind: "role",
-      title: t("social.role.edit"),
-      value: { id: r.id, name: r.name, icon: r.icon, color: r.color, manage: r.manage },
-      fixed: r.id === OWNER || r.id === "member",
-      action: t("common.save"),
-      save: (role) => social.act({ do: "saveRole", id: g.id, role: { ...role, manage: r.id === OWNER || role.manage } }),
-    });
-  }
-
   function leave(g: Group) {
     const text = t("social.group.leave.confirm", g.name) + (g.owner === social.me ? t("social.group.leave.owner") : "");
     onform({
@@ -155,22 +137,9 @@
     });
   }
 
-  function addMember(g: Group) {
-    onform({
-      kind: "pick",
-      title: t("social.group.add_member"),
-      friends: (social.state?.friends ?? []).filter((f) => !g.members.some((m) => m.uuid === f.uuid)),
-      pick: (f) => social.act({ do: "addMember", id: g.id, uuid: f.uuid }),
-    });
-  }
-
   function groupMenu(g: Group): MenuEntry[] {
     const muted = social.muted(g.conv);
     return [
-      ...(canManage(g, social.me) ? [{ icon: "edit" as const, text: t("social.group.edit_dots"), action: () => editGroup(g) }] : []),
-      ...(g.owner === social.me && g.roles.length < ROLES_MAX
-        ? [{ icon: "plus" as const, text: t("social.role.new_dots"), action: () => newRole(g) }]
-        : []),
       {
         icon: muted ? "bell" : "bell_off",
         text: muted ? t("social.notify.enable") : t("social.mute"),
@@ -190,29 +159,6 @@
     const allowed = m.uuid !== g.owner && (owner || (mine && !targetManages));
     const out: MenuEntry[] = [];
     if (social.friend(m.uuid)) out.push({ icon: "chat", text: t("social.write_message"), action: () => onselect(social.dm(m.uuid)) });
-    if (allowed) {
-      out.push({
-        icon: "r_shield",
-        text: t("social.role"),
-        children: g.roles
-          .filter((r) => r.id !== OWNER && (owner || !r.manage))
-          .map((r) => ({ text: r.name, checked: r.id === m.role, action: () => social.run({ do: "memberRole", id: g.id, uuid: m.uuid, role: r.id }) })),
-      });
-    }
-    if (owner) {
-      out.push({
-        icon: "r_crown",
-        text: t("social.group.make_owner"),
-        action: () =>
-          onform({
-            kind: "confirm",
-            title: t("social.group.transfer"),
-            text: t("social.group.transfer.confirm", m.name, g.name),
-            action: t("social.group.transfer.button"),
-            run: () => social.run({ do: "memberRole", id: g.id, uuid: m.uuid, role: OWNER }),
-          }),
-      });
-    }
     if (social.can("report")) {
       if (out.length) out.push("separator");
       out.push({ icon: "r_flag", text: t("social.report_dots"), action: () => onreport(m) });
@@ -259,33 +205,33 @@
 {/snippet}
 
 <div class="info card">
-  <div class="banner" style:--c={group ? rgb(group.color) : nameColor(partner)}>
+  <div class="banner" style:--c={look ? rgb(look.color) : nameColor(partner)}>
     <svg width="100%" height="110" aria-hidden="true">
-      {#each stars(group ? group.color : parseInt(nameColor(partner).slice(1), 16)) as p, i (i)}
+      {#each stars(look ? look.color : parseInt(nameColor(partner).slice(1), 16)) as p, i (i)}
         <circle cx={p.x + 1} cy={p.y + 1} r="1" fill="#fff" fill-opacity="0.24" />
       {/each}
     </svg>
     <div class="round">
-      {#if group}
-        <Icon kind={symbol(group.icon)} size={40} color="#fff" />
+      {#if look}
+        <Icon kind={symbol(look.icon)} size={40} color="#fff" />
       {:else}
         <PlayerFace uuid={partner} name={social.nameOf(partner)} size={76} />
       {/if}
     </div>
   </div>
 
-  {#if group}
-    {@const g = group}
-    {@const owner = g.owner === social.me}
-    {@const manage = canManage(g, social.me)}
+  {#if look}
     <div class="titles">
       <div class="grow">
-        <div class="big">{g.name}</div>
-        <div class="under">{tn("social.members", g.members.length)}</div>
+        <div class="big">{look.name}</div>
+        <div class="under">{tn("social.members", look.count)}{group ? ` · ${t("chat.group.old")}` : ""}</div>
       </div>
-      <button class="more borderless" title={t("common.more")} aria-label={t("common.more")} onclick={(e) => onmenu(e, groupMenu(g))}>
-        <Icon kind="more" size={20} />
-      </button>
+      {#if group}
+        {@const g = group}
+        <button class="more borderless" title={t("common.more")} aria-label={t("common.more")} onclick={(e) => onmenu(e, groupMenu(g))}>
+          <Icon kind="more" size={20} />
+        </button>
+      {/if}
     </div>
     <div class="tabs" role="tablist">
       {#each TABS as tab (tab.id)}
@@ -297,10 +243,16 @@
       {/each}
     </div>
     <div class="body">
+      {#if secret}
+        <GroupInfo id={secret} {notifications} {onselect} {onform} {onmenu} {onreport} />
+      {/if}
+    </div>
+  {/if}
+  {#if group}
+    {@const g = group}
+    {@const owner = g.owner === social.me}
+    <div class="body">
       {#if social.infoTab === "members"}
-        {#if manage}
-          <button class="wide" onclick={() => addMember(g)}><Icon kind="user_plus" size={16} /> {t("social.group.add_member")}</button>
-        {/if}
         <div class="section">{t("social.group.members_count", g.members.length)}</div>
         <div role="list">
           {#each sortedMembers(g) as m (m.uuid)}
@@ -324,15 +276,6 @@
         </div>
       {:else if social.infoTab === "settings"}
         {@render notifications()}
-        {#if manage}
-          <div class="section">{t("social.section.group")}</div>
-          <button class="wide" title={t("social.group.edit.tip")} onclick={() => editGroup(g)}><Icon kind="edit" size={16} /> {t("social.group.edit_dots")}</button>
-        {/if}
-        {#if owner}
-          <div class="section">{t("social.section.roles")}</div>
-          <button class="wide" disabled={g.roles.length >= ROLES_MAX} onclick={() => newRole(g)}><Icon kind="plus" size={16} /> {t("social.role.new_dots")}</button>
-          <div class="note space">{t("social.role.hint")}</div>
-        {/if}
         <div class="section">{t("social.section.danger")}</div>
         <button class="wide fail" onclick={() => leave(g)}><Icon kind="logout" size={16} /> {t("social.group.leave")}</button>
         {#if owner}
@@ -342,7 +285,7 @@
       {:else}
         <div class="section">{t("social.section.description")}</div>
         <div class="description" class:muted={!g.description}>
-          {g.description || (manage ? t("social.group.no_description_manage") : t("social.group.no_description"))}
+          {g.description || t("social.group.no_description")}
         </div>
         <div class="section">{t("social.section.roles")}</div>
         <div role="list">
@@ -351,15 +294,15 @@
             <SocialRow
               title={r.name}
               subtitle={tn("social.members", n) + (r.manage && r.id !== OWNER ? ` · ${t("social.role.manages")}` : "")}
-              height={52}
-              onclick={owner ? () => editRole(g, r) : undefined}>
+              height={52}>
               {#snippet picture()}<Symbol icon={r.icon} color={r.color} size={36} />{/snippet}
             </SocialRow>
           {/each}
         </div>
+        <div class="note space">{t("chat.group.old.hint")}</div>
       {/if}
     </div>
-  {:else}
+  {:else if partner}
     {@const f = social.friend(partner)}
     {@const p = social.presenceOf(partner)}
     {@const server = sharedServer(p)}
@@ -418,9 +361,19 @@
           <div class="note">{mutualError}</div>
         {/if}
         {@const common = (social.state?.groups ?? []).filter((g) => g.members.some((m) => m.uuid === partner))}
-        {#if common.length > 0}
+        {@const shared = social.myGroups.filter((g) => social.state?.circles[g.uuid]?.members.some((m) => m.uuid === partner))}
+        {#if common.length + shared.length > 0}
           <div class="section">{t("social.section.shared_groups")}</div>
           <div role="list">
+            {#each shared as g (g.uuid)}
+              <SocialRow
+                title={social.groupName(g)}
+                subtitle={tn("social.members", social.state?.circles[g.uuid]?.members.length ?? 0)}
+                height={50}
+                onclick={() => onselect(social.convOf(g))}>
+                {#snippet picture()}<Symbol icon={g.icon ?? "circle"} color={g.color ?? 0x98a1ad} size={34} />{/snippet}
+              </SocialRow>
+            {/each}
             {#each common as g (g.id)}
               {@const role = roleOf(g, partner)}
               <SocialRow title={g.name} subtitle={role.name} subtitleColor={rgb(role.color)} height={50} onclick={() => onselect(g.conv)}>

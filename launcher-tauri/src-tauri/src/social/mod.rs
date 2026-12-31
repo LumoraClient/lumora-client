@@ -25,9 +25,9 @@ use serde_json::{json, Value};
 use tauri::{AppHandle, Emitter, Manager, State};
 
 use crate::{toast, AppState, UiError};
-use chats::{History, Write};
+use chats::{History, Look, Preview, Write};
 use client::{Chat, Client, End, Event, Snapshot, Status};
-use model::{Failure, Limits, Profile};
+use model::{Failure, Profile};
 use notes::{Change, Notes, Said, View};
 use sort::{MetaPatch, Place};
 
@@ -212,9 +212,9 @@ fn notify(app: &AppHandle, client: &Client, event: &Event) {
             toast::show(app, &title, &shortened(&m.text));
         }
         // without its text: Windows keeps notifications on the disk, and not encrypted
-        Event::Letter { uuid } => {
-            let Some(who) = client.writer(uuid) else { return };
-            toast::show(app, &who, &crate::i18n::t("chat.new", &[]));
+        Event::Letter { uuid, mentioned } => {
+            let Some(who) = client.writer(uuid, *mentioned) else { return };
+            toast::show(app, &who, &crate::i18n::t(if *mentioned { "chat.mentioned" } else { "chat.new" }, &[]));
         }
         Event::Notice { notice } if level != "messages" => {
             let text = crate::i18n::t(&notice.key, &notice.args.iter().map(String::as_str).collect::<Vec<_>>());
@@ -247,7 +247,7 @@ pub fn social_chat(state: State<'_, AppState>, conv: String) -> Option<Chat> {
 }
 
 /// The conversation on screen (its messages count as read), None when the page or the window is not in front. `direct`: the
-/// player of an encrypted chat.
+/// player or group of an encrypted chat.
 #[tauri::command]
 pub fn social_focus(state: State<'_, AppState>, conv: Option<String>, direct: Option<String>) {
     if let Some(c) = state.social.get() {
@@ -256,6 +256,7 @@ pub fn social_focus(state: State<'_, AppState>, conv: Option<String>, direct: Op
     }
 }
 
+/// The ID of a player or of an encrypted group.
 fn player(uuid: &str) -> CmdResult<String> {
     rules::uuid(uuid).ok_or_else(|| UiError { key: "common.failed".into(), args: Vec::new() })
 }
@@ -277,6 +278,35 @@ pub async fn social_direct_write(state: State<'_, AppState>, me: String, uuid: S
     state.social.of(&me)?.chats.write(&player(&uuid)?, what).await
 }
 
+/// Name, roles, members and links of an encrypted group; null if it is not on this computer.
+#[tauri::command]
+pub async fn social_group(state: State<'_, AppState>, me: String, uuid: String) -> Result<Value, Failure> {
+    state.social.of(&me)?.chats.group(&player(&uuid)?).await
+}
+
+/// Makes an encrypted group and gives back its ID.
+#[tauri::command]
+pub async fn social_group_found(state: State<'_, AppState>, me: String, look: Look) -> Result<String, Failure> {
+    state.social.of(&me)?.chats.found(&look).await
+}
+
+#[tauri::command]
+pub async fn social_group_edit(state: State<'_, AppState>, me: String, uuid: String, what: chats::Change) -> Result<(), Failure> {
+    state.social.of(&me)?.chats.edit(&player(&uuid)?, what).await
+}
+
+/// What is behind the link of a group.
+#[tauri::command]
+pub async fn social_group_preview(state: State<'_, AppState>, me: String, code: String) -> Result<Preview, Failure> {
+    chats::preview(&*state.social.of(&me)?, &code).await
+}
+
+/// Goes into a group with its link and gives back its ID.
+#[tauri::command]
+pub async fn social_group_join(state: State<'_, AppState>, me: String, code: String) -> Result<String, Failure> {
+    chats::join(&*state.social.of(&me)?, &code).await
+}
+
 #[tauri::command]
 pub fn social_typing(state: State<'_, AppState>, me: String, uuid: String) {
     if let Ok(c) = state.social.of(&me) {
@@ -292,21 +322,6 @@ pub fn social_history(state: State<'_, AppState>, conv: String) {
 }
 
 #[tauri::command]
-pub fn social_send(state: State<'_, AppState>, me: String, conv: String, text: String) -> CmdResult<()> {
-    // a direct message never goes out without encryption
-    rules::group_id(&conv).ok_or_else(|| UiError { key: "social.server.chat.plain_off".into(), args: Vec::new() })?;
-    state.social.of(&me)?.send_message(&conv, &text);
-    Ok(())
-}
-
-#[tauri::command]
-pub fn social_retry(state: State<'_, AppState>, nonce: String) {
-    if let Some(c) = state.social.get() {
-        c.retry_message(&nonce);
-    }
-}
-
-#[tauri::command]
 pub fn social_reconnect(state: State<'_, AppState>) {
     if let Some(c) = state.social.get() {
         c.reconnect();
@@ -314,24 +329,6 @@ pub fn social_reconnect(state: State<'_, AppState>) {
 }
 
 // `me` in the commands: the account they are meant for
-
-#[derive(Deserialize)]
-pub struct GroupFields {
-    name: String,
-    description: String,
-    icon: String,
-    color: i64,
-}
-
-#[derive(Deserialize)]
-pub struct RoleFields {
-    /// None creates a role.
-    id: Option<String>,
-    name: String,
-    icon: String,
-    color: i64,
-    manage: bool,
-}
 
 /// A message in a report, exactly as the player saw it.
 #[derive(Deserialize, Serialize)]
@@ -354,14 +351,14 @@ pub enum Action {
     Unblock { uuid: String },
     RequestPolicy { value: String },
     PresenceMode { value: String },
-    CreateGroup { group: GroupFields },
-    UpdateGroup { id: String, group: GroupFields },
+    /// Of an old group only the ones that end something; everything else is a matter of the encrypted ones.
     DeleteGroup { id: String },
     LeaveGroup { id: String },
-    AddMember { id: String, uuid: String },
     KickMember { id: String, uuid: String },
-    MemberRole { id: String, uuid: String, role: String },
-    SaveRole { id: String, role: RoleFields },
+    AcceptInvite { id: String },
+    DeclineInvite { id: String },
+    /// Takes back an invitation of somebody else.
+    Uninvite { id: String, uuid: String },
     Mute { conv: String, muted: bool },
     PrivacyLevel { key: String, level: String },
     /// `allow` None: no rule for this player any more.
@@ -382,14 +379,7 @@ pub enum Action {
 }
 
 impl Action {
-    fn request(self, limits: &Limits) -> CmdResult<Value> {
-        let group = |mut body: Value, g: GroupFields| {
-            body["name"] = rules::clean(&g.name, limits.group_name, false).into();
-            body["description"] = rules::clean(&g.description, limits.group_description, true).into();
-            body["icon"] = rules::icon(&g.icon).into();
-            body["color"] = rules::color(g.color).into();
-            body
-        };
+    fn request(self) -> CmdResult<Value> {
         Ok(match self {
             Action::AddFriend { name } => {
                 let name = name.trim();
@@ -405,25 +395,12 @@ impl Action {
             Action::Unblock { uuid } => json!({"op": "unblock", "uuid": uuid}),
             Action::RequestPolicy { value } => json!({"op": "settings.set", "requestPolicy": value}),
             Action::PresenceMode { value } => json!({"op": "settings.set", "presenceMode": value}),
-            Action::CreateGroup { group: g } => group(json!({"op": "group.create"}), g),
-            Action::UpdateGroup { id, group: g } => group(json!({"op": "group.update", "id": id}), g),
             Action::DeleteGroup { id } => json!({"op": "group.delete", "id": id}),
             Action::LeaveGroup { id } => json!({"op": "group.leave", "id": id}),
-            Action::AddMember { id, uuid } => json!({"op": "group.add", "id": id, "uuid": uuid}),
             Action::KickMember { id, uuid } => json!({"op": "group.kick", "id": id, "uuid": uuid}),
-            Action::MemberRole { id, uuid, role } => json!({"op": "group.member.role", "id": id, "uuid": uuid, "roleId": role}),
-            Action::SaveRole { id, role } => {
-                let mut r = json!({
-                    "name": rules::clean(&role.name, rules::ROLE_NAME_MAX, false),
-                    "icon": rules::icon(&role.icon),
-                    "color": rules::color(role.color),
-                    "manage": role.manage,
-                });
-                if let Some(role_id) = role.id {
-                    r["id"] = role_id.into();
-                }
-                json!({"op": "group.role.save", "id": id, "role": r})
-            }
+            Action::AcceptInvite { id } => json!({"op": "group.accept", "id": id}),
+            Action::DeclineInvite { id } => json!({"op": "group.decline", "id": id}),
+            Action::Uninvite { id, uuid } => json!({"op": "group.uninvite", "id": id, "uuid": uuid}),
             Action::Mute { conv, muted } => json!({"op": "conv.mute", "conv": conv, "muted": muted}),
             Action::PrivacyLevel { key, level } => {
                 let known = rules::privacy_key(&key).filter(|(_, levels, _)| levels.contains(&level.as_str()));
@@ -454,12 +431,10 @@ impl Action {
     }
 }
 
-/// Runs an action and waits for the server's answer; the id of a new group, else None.
+/// Runs an action and waits for the server's answer.
 #[tauri::command]
-pub async fn social_action(state: State<'_, AppState>, me: String, action: Action) -> Result<Option<String>, Failure> {
-    let client = state.social.of(&me)?;
-    let answer = client.call(action.request(&client.limits())?).await?;
-    Ok(answer.get("id").and_then(Value::as_str).filter(|i| rules::id(i, 24)).map(str::to_string))
+pub async fn social_action(state: State<'_, AppState>, me: String, action: Action) -> Result<(), Failure> {
+    state.social.of(&me)?.call(action.request()?).await.map(drop)
 }
 
 // ---- order of the friends, folders

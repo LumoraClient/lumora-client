@@ -666,7 +666,7 @@ class ProtocolFuzzTest {
                 new int[]{0x82, 0x81, 0, 0, 0, 0, 1}, // not a text
                 new int[]{0x80, 0x80, 0, 0, 0, 0}, // the end of nothing
                 new int[]{0x81, 0x82, 0, 0, 0, 0, 0xC3, 0x28}, // not UTF-8
-                new int[]{0x81, 0xFF, 0, 0, 0, 0, 0, 1, 0, 1, 0, 0, 0, 0}, // longer than allowed
+                new int[]{0x81, 0xFF, 0, 0, 0, 0, 0, 12, 0, 1, 0, 0, 0, 0}, // longer than allowed
                 new int[]{0x81, 0xFF, 0x7F, ff, ff, ff, ff, ff, ff, ff, 0, 0, 0, 0},
                 new int[]{0x81, 0xFF, ff, ff, ff, ff, ff, ff, ff, ff, 0, 0, 0, 0}); // negative as a signed number
         for (int i = 0; i < frames.size(); i++) {

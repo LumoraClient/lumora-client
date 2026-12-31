@@ -391,6 +391,76 @@ impl FriendRequest {
     }
 }
 
+/// What the server knows of an encrypted group: who is in it, with numbers for the roles. What it is called and what the
+/// roles look like is only in the database on this computer.
+#[derive(Clone, Debug, Serialize)]
+pub struct Circle {
+    pub id: String,
+    pub owner: Option<String>,
+    pub created: i64,
+    pub members: Vec<CircleMember>,
+    pub invites: Vec<Invited>,
+    pub links: Vec<CircleLink>,
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct CircleMember {
+    #[serde(flatten)]
+    pub profile: Profile,
+    pub joined: i64,
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct Invited {
+    #[serde(flatten)]
+    pub profile: Profile,
+    pub until: i64,
+}
+
+/// `uses`: 0 for any number.
+#[derive(Clone, Debug, Serialize)]
+pub struct CircleLink {
+    pub id: String,
+    pub by: String,
+    pub uses: i64,
+    pub used: i64,
+    pub until: i64,
+}
+
+impl Circle {
+    /// None for a group from before encryption, whose ID is shorter.
+    pub fn read(o: &Value) -> Option<Self> {
+        let profile = |o: &Value| Profile::read(o.get("profile")?);
+        Some(Self {
+            id: rules::uuid(text(o, "id"))?,
+            owner: rules::uuid(text(o, "owner")),
+            created: num(o, "created"),
+            members: list(o, "members", |m| Some(CircleMember { profile: profile(m)?, joined: num(m, "joined") })),
+            invites: list(o, "invites", |i| Some(Invited { profile: profile(i)?, until: num(i, "until") })),
+            links: list(o, "links", |l| {
+                let (id, by) = (rules::uuid(text(l, "id"))?, rules::uuid(text(l, "by"))?);
+                Some(CircleLink { id, by, uses: num(l, "uses").max(0), used: num(l, "used").max(0), until: num(l, "until") })
+            }),
+        })
+    }
+}
+
+/// An invitation of this player. What the group is called came with a message of the one who invites.
+#[derive(Clone, Debug, Serialize)]
+pub struct GroupInvite {
+    pub id: String,
+    pub from: Option<Profile>,
+    pub until: i64,
+    pub members: i64,
+}
+
+impl GroupInvite {
+    pub fn read(o: &Value) -> Option<Self> {
+        let from = o.get("from").and_then(Profile::read);
+        Some(Self { id: rules::uuid(text(o, "id"))?, from, until: num(o, "until"), members: num(o, "members").max(0) })
+    }
+}
+
 pub const OWNER: &str = "owner";
 pub const MEMBER: &str = "member";
 
@@ -431,6 +501,7 @@ impl Member {
     }
 }
 
+/// A group from before encryption. It can only be read, left and deleted.
 #[derive(Clone, Debug, Serialize)]
 pub struct Group {
     pub id: String,

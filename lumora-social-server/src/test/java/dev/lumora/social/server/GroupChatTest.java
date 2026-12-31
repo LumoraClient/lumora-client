@@ -77,7 +77,7 @@ class GroupChatTest extends DeviceFixture {
             do {
                 page = on.ok("{'op':'mls.sync'}");
                 List<JsonObject> some = Js.list(page, "entries", x -> x);
-                entries.addAll(some);
+                add(some);
                 if (!some.isEmpty()) {
                     on.ok("{'op':'mls.ack','n':" + Js.num(some.get(some.size() - 1), "n", 0) + "}");
                 }
@@ -85,10 +85,19 @@ class GroupChatTest extends DeviceFixture {
             return this;
         }
 
+        /** What was not confirmed comes again on the next connection. */
+        private void add(List<JsonObject> some) {
+            for (JsonObject e : some) {
+                if (entries.stream().noneMatch(old -> Js.num(old, "n", 0) == Js.num(e, "n", 0))) {
+                    entries.add(e);
+                }
+            }
+        }
+
         List<JsonObject> read() throws IOException {
             on.wire.sync();
             List<JsonObject> all = on.all("mls.entry");
-            entries.addAll(all.subList(pushed, all.size()));
+            add(all.subList(pushed, all.size()));
             pushed = all.size();
             return entries;
         }

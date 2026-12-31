@@ -8,7 +8,7 @@ use regex::Regex;
 /// Protocol version; a server rejects clients with another major version.
 pub const PROTOCOL: u32 = 1;
 /// What this client understands beyond the first version of the protocol (`hello.caps`).
-pub const CAPS: &[&str] = &["account", PRIVACY, FRIEND_META, STATUS, REPORT, KEYS, CHAT];
+pub const CAPS: &[&str] = &["account", PRIVACY, FRIEND_META, STATUS, REPORT, KEYS, CHAT, GROUPS];
 pub const PRIVACY: &str = "privacy";
 pub const FRIEND_META: &str = "friend.meta";
 pub const STATUS: &str = "status";
@@ -17,6 +17,8 @@ pub const REPORT: &str = "report";
 pub const KEYS: &str = "e2ee.keys";
 /// Encrypted direct chats, only together with [`KEYS`].
 pub const CHAT: &str = "e2ee.chat";
+/// Encrypted groups, only together with [`CHAT`].
+pub const GROUPS: &str = "e2ee.groups";
 /// The highest limits a server may set; texts it sends are cut there, whatever its limits are.
 pub const MESSAGE_CAP: usize = 4000;
 pub const GROUP_NAME_CAP: usize = 64;

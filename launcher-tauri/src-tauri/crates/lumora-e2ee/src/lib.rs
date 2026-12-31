@@ -39,7 +39,7 @@ pub use chat::{
 pub use check::self_test;
 pub use commands::{run, MAX_COMMAND};
 pub use content::{Content, MessageId, MAX_MENTIONS, MAX_TEXT, REACTIONS};
-pub use courier::{Courier, Done, Output, Problem, Refusal, Request};
+pub use courier::{Courier, Done, Output, Problem, Refusal, Request, MAX_ADDED};
 pub use error::{Error, Result};
 #[cfg(feature = "identity")]
 pub use identity::Identity;

@@ -27,6 +27,9 @@ const ALONE_MS: u64 = 10 * 60 * 1000;
 const TRIES: u32 = 4;
 /// Packages the server gives out in one answer.
 const CLAIM: usize = 100;
+/// Devices let in with one commit: with more it could get longer than [`MAX_GROUP_HANDSHAKE`](crate::MAX_GROUP_HANDSHAKE).
+/// The others come with the next one.
+pub const MAX_ADDED: usize = 400;
 
 /// Something for the server. The answer goes to [`Courier::answered`] with the same ID.
 #[derive(Clone, PartialEq, Eq, Serialize)]
@@ -717,7 +720,7 @@ impl Courier {
             Step::Change { claim } => {
                 let body = |devices: &[DeviceId]| json!({"op": "keys.claim", "devices": devices.iter().map(name).collect::<Vec<_>>()});
                 let claims = if grouped && !found {
-                    claim.chunks(CLAIM).map(|devices| to(body(devices), &partner, true)).collect()
+                    claim[..claim.len().min(MAX_ADDED)].chunks(CLAIM).map(|devices| to(body(devices), &partner, true)).collect()
                 } else {
                     let of = |list: &DeviceList| claim.iter().copied().filter(|id| list.device(id).is_some()).collect::<Vec<_>>();
                     let all = std::iter::once(&mine).chain(&others).map(|list| (list.account, of(list)));

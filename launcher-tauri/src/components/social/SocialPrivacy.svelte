@@ -38,7 +38,7 @@
   /** Friends and members of the own groups: the players this page knows. */
   function people(): Profile[] {
     const all = new Map<string, Profile>();
-    for (const p of [...(social.state?.friends ?? []), ...(social.state?.groups ?? []).flatMap((g) => g.members)]) all.set(p.uuid, p);
+    for (const p of [...(social.state?.friends ?? []), ...(social.state?.groups ?? []).flatMap((g) => g.members), ...Object.values(social.state?.circles ?? {}).flatMap((c) => c.members)]) all.set(p.uuid, p);
     all.delete(social.me);
     return [...all.values()].sort((a, b) => a.name.localeCompare(b.name));
   }

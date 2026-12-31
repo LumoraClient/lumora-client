@@ -2,8 +2,8 @@
 //! WebSocket → `hello` with the profile → the server hands out a random server id → [`Join`] proves the account to
 //! Mojang (official session join) → `login` → `welcome` with friends, requests, groups and conversations. No token or
 //! password ever reaches the Lumora server. A lost connection is re-established with backoff (2 s … 60 s), also when
-//! Mojang could not be asked; a rejected login waits for [`Client::reconnect`]. Messages typed while offline stay
-//! pending and are sent after the next login.
+//! Mojang could not be asked; a rejected login waits for [`Client::reconnect`]. What is written goes through [`chats`],
+//! encrypted; messages from before encryption can only be read.
 
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::atomic::{AtomicI64, Ordering};
@@ -21,8 +21,8 @@ use tokio_tungstenite::tungstenite::{Error as WsError, Message};
 use tokio_util::sync::CancellationToken;
 
 use super::model::{
-    flag, list, num, text, Account, ChatMessage, Conversation, Deletion, Failure, Folder, Friend, FriendMeta, FriendRequest, Group, Limits,
-    Privacy, Profile, StatusText,
+    flag, list, num, text, Account, ChatMessage, Circle, Conversation, Deletion, Failure, Folder, Friend, FriendMeta, FriendRequest, Group, GroupInvite,
+    Limits, Privacy, Profile, StatusText,
 };
 use super::chats::{self, Chats};
 use super::devices::{self, Devices};
@@ -57,34 +57,23 @@ pub enum Status {
 pub enum Event {
     /// Connection, friends, requests, groups or settings changed.
     State,
-    /// Messages, pending messages or the read position of a conversation changed.
+    /// Messages or the read position of a conversation changed.
     Conversation { conv: String },
     /// Something in the encrypted chats changed.
     Direct,
-    /// A friend is writing to this player.
-    Typing { uuid: String },
+    /// A friend is writing to this player, or a member in a group.
+    Typing { uuid: String, group: Option<String> },
     /// A new message from someone else (for notifications).
     #[serde(skip)]
     Message(ChatMessage),
-    /// New encrypted messages of a friend (for notifications).
+    /// New encrypted messages of a friend or in a group (for notifications).
     #[serde(skip)]
-    Letter { uuid: String },
+    Letter { uuid: String, mentioned: bool },
     /// What the server said about the deletion of the own account.
     #[serde(skip)]
     Account(Said),
     Notice { notice: UiError },
     Error { error: Failure },
-}
-
-/// A message typed here and not yet confirmed by the server.
-#[derive(Clone, Debug, Serialize)]
-pub struct Pending {
-    pub nonce: String,
-    #[serde(skip)]
-    pub conv: String,
-    pub text: String,
-    pub at: i64,
-    pub error: Option<Failure>,
 }
 
 struct State {
@@ -107,6 +96,9 @@ struct State {
     presence_mode: &'static str,
     blocked: Vec<Profile>,
     groups: HashMap<String, Group>,
+    circles: HashMap<String, Circle>,
+    /// The oldest first.
+    invites: Vec<GroupInvite>,
     convs: HashMap<String, Conversation>,
     messages: HashMap<String, Vec<ChatMessage>>,
     complete: HashSet<String>,
@@ -114,7 +106,6 @@ struct State {
     loading: HashMap<String, i64>,
     /// Why the first page of a conversation is missing.
     failed: HashMap<String, Failure>,
-    pending: Vec<Pending>,
     focused: Option<String>,
     /// Conversations the player put away.
     archived: BTreeSet<String>,
@@ -147,8 +138,11 @@ pub struct Snapshot {
     /// What the player wrote about himself; `status_text` belongs to the connection.
     own_status: Option<StatusText>,
     requests: Vec<FriendRequest>,
-    /// Most recent activity first.
+    /// Those from before encryption, most recent activity first.
     groups: Vec<Group>,
+    /// The encrypted ones as far as the server knows them; the rest is in `chats`.
+    circles: HashMap<String, Circle>,
+    group_invites: Vec<GroupInvite>,
     conversations: HashMap<String, Conversation>,
     /// The encrypted chats on this computer, each with its newest message.
     chats: Vec<Value>,
@@ -162,7 +156,6 @@ pub struct Snapshot {
 #[derive(Serialize)]
 pub struct Chat {
     messages: Vec<ChatMessage>,
-    pending: Vec<Pending>,
     /// The first message ever is loaded.
     complete: bool,
     loaded: bool,
@@ -277,12 +270,13 @@ impl Client {
                 presence_mode: "online",
                 blocked: Vec::new(),
                 groups: HashMap::new(),
+                circles: HashMap::new(),
+                invites: Vec::new(),
                 convs: HashMap::new(),
                 messages: HashMap::new(),
                 complete: HashSet::new(),
                 loading: HashMap::new(),
                 failed: HashMap::new(),
-                pending: Vec::new(),
                 focused: None,
                 archived: BTreeSet::new(),
                 typing: None,
@@ -470,7 +464,7 @@ impl Client {
 
     /// What this client says it understands.
     fn caps(&self) -> Vec<&'static str> {
-        rules::CAPS.iter().filter(|c| !matches!(**c, rules::KEYS | rules::CHAT) || self.devices.offered()).copied().collect()
+        rules::CAPS.iter().filter(|c| !matches!(**c, rules::KEYS | rules::CHAT | rules::GROUPS) || self.devices.offered()).copied().collect()
     }
 
     /// False without a connection.
@@ -585,14 +579,49 @@ impl Client {
                     self.fire(Event::State);
                 }
             }
+            "group" if o["group"]["encrypted"] == true => {
+                if let Some(c) = o.get("group").and_then(Circle::read) {
+                    self.state().circles.insert(c.id.clone(), c);
+                    self.fire(Event::State);
+                    self.chats.pushed(o);
+                }
+            }
             "group" => {
                 if let Some(g) = o.get("group").and_then(Group::read) {
                     self.state().groups.insert(g.id.clone(), g);
                     self.fire(Event::State);
                 }
             }
+            "group.invite" => {
+                if let Some(invite) = o.get("invite").and_then(GroupInvite::read) {
+                    let mut s = self.state();
+                    s.invites.retain(|i| i.id != invite.id);
+                    s.invites.push(invite);
+                    drop(s);
+                    self.fire(Event::State);
+                }
+            }
+            "group.invite.gone" => {
+                self.state().invites.retain(|i| i.id != text(&o, "id"));
+                self.fire(Event::State);
+            }
             "group.removed" => {
                 let id = text(&o, "id");
+                let circle = self.state().circles.remove(id);
+                if let Some(circle) = circle {
+                    let own = circle.owner.as_deref() == Some(self.uuid());
+                    let notice = match text(&o, "why") {
+                        "kicked" => Some("chat.group.kicked"),
+                        "deleted" if !own => Some("chat.group.deleted"),
+                        _ => None,
+                    };
+                    if let Some((key, name)) = notice.zip(self.chats.group_name(id)) {
+                        self.fire(Event::Notice { notice: UiError { key: key.into(), args: vec![name] } });
+                    }
+                    self.fire(Event::State);
+                    self.chats.pushed(o);
+                    return Next::Nothing;
+                }
                 let conv = format!("g:{id}");
                 {
                     let mut s = self.state();
@@ -601,7 +630,6 @@ impl Client {
                     s.messages.remove(&conv);
                     s.complete.remove(&conv);
                     s.failed.remove(&conv);
-                    s.pending.retain(|p| p.conv != conv);
                 }
                 self.fire(Event::State);
             }
@@ -652,10 +680,19 @@ impl Client {
                     self.fire(Event::State);
                 }
             }
-            "mls.entry" | "mls.changed" => self.chats.pushed(o),
+            "mls.entry" | "mls.changed" | "mls.tidy" => self.chats.pushed(o),
             "typing" => {
-                if let Some(uuid) = rules::uuid(text(&o, "uuid")).filter(|u| self.state().friends.contains_key(u)) {
-                    self.fire(Event::Typing { uuid });
+                let Some(uuid) = rules::uuid(text(&o, "uuid")) else { return Next::Nothing };
+                let group = rules::uuid(text(&o, "chat"));
+                let known = {
+                    let s = self.state();
+                    match &group {
+                        Some(id) => s.circles.get(id).is_some_and(|c| c.members.iter().any(|m| m.profile.uuid == uuid)),
+                        None => s.friends.contains_key(&uuid),
+                    }
+                };
+                if known {
+                    self.fire(Event::Typing { uuid, group });
                 }
             }
             "conv.archived" => {
@@ -679,7 +716,7 @@ impl Client {
     }
 
     fn welcome(self: &Arc<Self>, o: &Value) {
-        let (resend, focus) = {
+        let focus = {
             let mut s = self.state();
             if let Some(me) = o.get("self").and_then(Profile::read) {
                 s.me = me;
@@ -703,6 +740,8 @@ impl Client {
             s.requests = list(o, "requests", FriendRequest::read);
             s.apply_settings(o);
             s.groups = list(o, "groups", Group::read).into_iter().map(|g| (g.id.clone(), g)).collect();
+            s.circles = list(o, "encryptedGroups", Circle::read).into_iter().map(|c| (c.id.clone(), c)).collect();
+            s.invites = list(o, "groupInvites", GroupInvite::read);
             s.convs = list(o, "conversations", Conversation::read).into_iter().map(|c| (c.conv.clone(), c)).collect();
             s.archived = list(o, "archived", |c| c.as_str().map(str::to_string)).into_iter().collect();
             s.typing = None;
@@ -713,15 +752,9 @@ impl Client {
             s.failed.clear();
             s.status = Status::Online;
             s.status_text = None;
-            for p in &mut s.pending {
-                p.error = None;
-            }
-            (s.pending.clone(), s.focused.clone())
+            s.focused.clone()
         };
         self.send(json!({"op": "presence", "presence": {"state": "LAUNCHER", "detail": "", "version": ""}}));
-        for p in resend {
-            self.send_pending(&p);
-        }
         if self.devices.welcome(o.get("e2ee")) {
             devices::start(self);
         }
@@ -735,8 +768,6 @@ impl Client {
         let Some(m) = o.get("message").and_then(ChatMessage::read) else { return };
         let (own, focused) = {
             let mut s = self.state();
-            let nonce = text(o, "nonce");
-            s.pending.retain(|p| p.nonce != nonce);
             if let Some(l) = s.messages.get_mut(&m.conv) {
                 insert(l, m.clone());
             }
@@ -779,49 +810,6 @@ impl Client {
     }
 
     // ---- outgoing
-
-    /// Sends a message; it stays pending until the server confirms it (also across a reconnect).
-    pub fn send_message(self: &Arc<Self>, conv: &str, text: &str) {
-        let text = rules::clean(text, self.limits().message, true);
-        if text.is_empty() {
-            return;
-        }
-        let nonce = format!("{:016x}", rand::random::<u64>());
-        let p = Pending { nonce, conv: conv.to_string(), text, at: crate::game::stats::now_millis() as i64, error: None };
-        self.state().pending.push(p.clone());
-        self.conversation_changed(conv);
-        if self.status() == Status::Online {
-            self.send_pending(&p);
-        }
-    }
-
-    /// The server confirms with the message itself (`msg` with the nonce); an `error` answer marks it as failed.
-    fn send_pending(self: &Arc<Self>, p: &Pending) {
-        let (client, p, rid) = (self.clone(), p.clone(), self.next_rid());
-        // sent here, not by the task: several messages keep their order
-        let rx = self.request(rid, json!({"op": "msg.send", "conv": p.conv, "text": p.text, "nonce": p.nonce}));
-        tauri::async_runtime::spawn(async move {
-            let Err(e) = client.answer(rid, rx).await else { return };
-            if let Some(mine) = client.state().pending.iter_mut().find(|x| x.nonce == p.nonce) {
-                mine.error = Some(e);
-            }
-            client.conversation_changed(&p.conv);
-        });
-    }
-
-    /// Sends a failed message again. It keeps its place and its nonce, by which the server knows a message it already has.
-    pub fn retry_message(self: &Arc<Self>, nonce: &str) {
-        let p = {
-            let mut s = self.state();
-            let Some(p) = s.pending.iter_mut().find(|p| p.nonce == nonce && p.error.is_some()) else { return };
-            p.error = None;
-            p.clone()
-        };
-        self.conversation_changed(&p.conv);
-        if self.status() == Status::Online {
-            self.send_pending(&p);
-        }
-    }
 
     /// Asks for the page before the oldest loaded message (the newest page when nothing is loaded).
     pub fn load_history(self: &Arc<Self>, conv: &str) {
@@ -910,17 +898,26 @@ impl Client {
         self.state().shows_online(uuid)
     }
 
-    /// The player changed the text for `uuid`; may be called with every key.
+    /// The player changed the text for `uuid`, a friend or a group; may be called with every key.
     pub fn typing(&self, uuid: &str) {
-        {
+        let key = {
             let mut s = self.state();
             let told = s.typing.as_ref().is_some_and(|(who, at)| who == uuid && at.elapsed() < TYPING_EVERY);
-            if s.status != Status::Online || !s.can(rules::CHAT) || told || !s.shows_online(uuid) {
+            let group = s.circles.contains_key(uuid);
+            // to a group the server passes it on only if the player is not invisible
+            if s.status != Status::Online || !s.can(rules::CHAT) || told || !(group || s.shows_online(uuid)) {
                 return;
             }
             s.typing = Some((uuid.to_string(), Instant::now()));
-        }
-        self.send(json!({"op": "typing", "uuid": uuid}));
+            if group { "chat" } else { "uuid" }
+        };
+        self.send(json!({"op": "typing", key: uuid}));
+    }
+
+    /// The encrypted groups the player is in; None if the server knows none.
+    pub fn circles(&self) -> Option<Vec<String>> {
+        let s = self.state();
+        s.can(rules::GROUPS).then(|| s.circles.keys().cloned().collect())
     }
 
     /// The server can do this, too.
@@ -1078,10 +1075,6 @@ impl Client {
         self.state().me.name.clone()
     }
 
-    pub fn limits(&self) -> Limits {
-        self.state().limits
-    }
-
     /// The Lumora rank of the own account, "" for a normal user.
     pub fn rank(&self) -> &'static str {
         self.state().me.rank
@@ -1123,6 +1116,8 @@ impl Client {
             own_status: s.own_status.clone(),
             requests: s.requests.clone(),
             groups,
+            circles: s.circles.clone(),
+            group_invites: s.invites.clone(),
             conversations: s.convs.clone(),
             chats: self.chats.all(),
             archived: s.archived.clone(),
@@ -1138,7 +1133,6 @@ impl Client {
         let messages = s.messages.get(conv);
         Chat {
             messages: messages.cloned().unwrap_or_default(),
-            pending: s.pending.iter().filter(|p| p.conv == conv).cloned().collect(),
             complete: s.complete.contains(conv),
             loaded: messages.is_some(),
             error: s.failed.get(conv).cloned(),
@@ -1150,8 +1144,12 @@ impl Client {
         self.state().presence_mode == "busy"
     }
 
-    /// The friend who wrote, for a notification; None when the conversation is muted.
-    pub fn writer(&self, uuid: &str) -> Option<String> {
+    /// The friend who wrote or the group, for a notification; None when it is muted. A mention is told all the same.
+    pub fn writer(&self, uuid: &str, mentioned: bool) -> Option<String> {
+        if let Some(name) = self.chats.group_name(uuid) {
+            let muted = self.state().convs.get(&format!("g:{uuid}")).is_some_and(|c| c.muted);
+            return (mentioned || !muted).then_some(name);
+        }
         let conv = rules::dm(self.uuid(), uuid);
         let s = self.state();
         let muted = s.convs.get(&conv).is_some_and(|c| c.muted);

@@ -69,6 +69,9 @@ final class ChatService {
         long due;
         /** Something else has changed since the last one was asked. */
         boolean again;
+        /** Who was asked last. */
+        Hub.Client client;
+        String uuid;
     }
 
     private final Hub hub;
@@ -330,7 +333,15 @@ final class ChatService {
         }
     }
 
+    /** The device that was asked is not there any more, and had no time to do it. */
+    private boolean gone(Tidy t) {
+        return t.client != null && !hub.sessions(t.uuid).contains(t.client);
+    }
+
     private void ask(String conv, Tidy t) {
+        if (gone(t)) {
+            t.asked.remove(t.client.device);
+        }
         List<Hub.Client> can = new ArrayList<>();
         if (t.asked.size() < TIDY_MAX) {
             Set<String> inside = receivers(conv, groups.get(conv).members());
@@ -352,6 +363,8 @@ final class ChatService {
         }
         Hub.Client c = can.get(ThreadLocalRandom.current().nextInt(can.size()));
         t.asked.add(c.device);
+        t.client = c;
+        t.uuid = hub.devices.owner(c.device);
         t.due = System.currentTimeMillis() + tidyMs;
         c.conn.send(Js.op("mls.tidy").put("chat", Conv.groupId(conv)).toString());
     }
@@ -732,8 +745,11 @@ final class ChatService {
             r.client().conn.send(r.ok().put("entries", Js.array(p.entries(), e -> json(e, r.me(), device))).put("more", more).toString());
             if (line.live && r.client().caps.contains(CircleService.CAP)) {
                 // nobody was there who could do it
-                hub.circles.of(r.me()).stream().map(Conv::group).filter(c -> groups.containsKey(c) && !tidying.containsKey(c) && untidy(c))
-                        .forEach(this::tidy);
+                hub.circles.of(r.me()).stream().map(Conv::group).filter(c -> groups.containsKey(c) && untidy(c)
+                        && (!tidying.containsKey(c) || gone(tidying.get(c)))).forEach(c -> {
+                            tidying.remove(c);
+                            tidy(c);
+                        });
             }
         }
     }
@@ -785,7 +801,7 @@ final class ChatService {
         long now = System.currentTimeMillis();
         for (String conv : List.copyOf(tidying.keySet())) {
             Tidy t = tidying.get(conv);
-            if (t.due <= now) {
+            if (t.due <= now || gone(t)) {
                 ask(conv, t);
             }
         }

@@ -45,7 +45,8 @@ impl Crowd {
 
     /// The next change of player `i`, which `others` get too.
     fn change(&mut self, name: &str, i: usize, others: &[usize]) -> Outcome<Change> {
-        let packages: Vec<_> = self.packages.iter().filter(|(id, _)| self.server.missing.contains(id)).map(|(_, data)| data.clone()).collect();
+        let missing = self.packages.iter().filter(|(id, _)| self.server.missing.contains(id));
+        let packages: Vec<_> = missing.take(MAX_ADDED).map(|(_, data)| data.clone()).collect();
         let change = took(name, 20_000, || self.with(i, |store, chat, lists, server| store.chat_change(chat, lists, server, &packages, None)))?;
         let change = change.ok_or("nothing to change")?;
         self.server.group = Some(change.group);
@@ -55,7 +56,7 @@ impl Crowd {
         if change.commit.is_none() {
             self.server.members.push(self.stores[i].device().id);
         }
-        self.server.missing.clear();
+        self.server.missing.retain(|id| !change.add.contains(id));
         let size = |data: &Option<Vec<u8>>| data.as_ref().map_or(0, Vec::len) / 1024;
         println!("  commit {} KB, welcome {} KB, {} members", size(&change.commit), size(&change.welcome), self.server.members.len());
         let kind = if change.commit.is_some() { EntryKind::Commit } else { EntryKind::Welcome };
@@ -123,6 +124,10 @@ fn main() -> Outcome<()> {
     come(&mut crowd, 1..MAX_PLAYERS - 1);
     let change = crowd.change("98 players come at once", 0, &[])?;
     took("one of them opens the invitation", 10_000, || crowd.receive(1, EntryKind::Welcome, change.id, change.welcome.clone()))?;
+    while !crowd.server.missing.is_empty() {
+        let change = crowd.change("the others of them", 0, &[1])?;
+        assert!(!change.add.is_empty());
+    }
     crowd.server.joins.clear();
     come(&mut crowd, MAX_PLAYERS - 1..MAX_PLAYERS);
     let change = crowd.change("the last one comes", 1, &[0])?;

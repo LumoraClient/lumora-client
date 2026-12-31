@@ -1,8 +1,8 @@
-//! The encrypted direct chats. What is said, encrypted and stored is the matter of `lumora_e2ee::run`, the same code as in
+//! The encrypted chats and groups. What is said, encrypted and stored is the matter of `lumora_e2ee::run`, the same code as in
 //! the game; here its requests go to the server and the answers come back. Everything happens on one thread, in the order
 //! in which it came, and never on the threads of the page or the connection: the database computes and waits for the disk.
 
-use std::collections::{BTreeSet, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::{mpsc, Arc, Mutex, MutexGuard, Weak};
 use std::time::{Duration, Instant};
 
@@ -23,12 +23,17 @@ type Result<T> = std::result::Result<T, Failure>;
 
 /// Messages the core gives in one part.
 const PAGE: usize = 50;
+/// What fits into the roster of a group.
+const GROUP_NAME_MAX: usize = 32;
+const GROUP_DESCRIPTION_MAX: usize = 300;
 /// So many messages of one chat are shown at most; the search finds older ones.
 const SHOWN_MAX: usize = 2000;
 const WAKE_MIN: Duration = Duration::from_millis(50);
 const WAKE_MAX: Duration = Duration::from_secs(600);
 /// After the files could not be used; doubles up to [`WAKE_MAX`].
 const AGAIN: Duration = Duration::from_secs(5);
+/// How long the page waits for a change of a group; it needs several requests, one after the other.
+const CHANGE_MAX: Duration = Duration::from_secs(45);
 
 enum Job {
     Connected,
@@ -44,12 +49,19 @@ enum Job {
 }
 
 type Question = dyn FnOnce(&mut Worker) + Send;
+type Waiting = oneshot::Sender<Result<()>>;
 
 /// What the page may do in a chat. Only these reach the core: the page cannot say what the server sent.
 #[derive(Deserialize)]
 #[serde(tag = "do", rename_all = "camelCase")]
 pub enum Write {
-    Say { text: String, quote: Option<String>, forwarded: bool },
+    Say {
+        text: String,
+        quote: Option<String>,
+        forwarded: bool,
+        #[serde(default)]
+        mentions: Vec<String>,
+    },
     Edit { id: String, text: String },
     /// For both sides.
     Delete { id: String },
@@ -64,8 +76,8 @@ pub enum Write {
 impl Write {
     fn command(self, uuid: &str) -> Value {
         let mut o = match self {
-            Write::Say { text, quote, forwarded } => {
-                json!({"do": "write", "kind": "text", "text": text, "quote": quote, "forwarded": forwarded})
+            Write::Say { text, quote, forwarded, mentions } => {
+                json!({"do": "write", "kind": "text", "text": text, "quote": quote, "forwarded": forwarded, "mentions": mentions})
             }
             Write::Edit { id, text } => json!({"do": "write", "kind": "edit", "id": id, "text": text}),
             Write::Delete { id } => json!({"do": "write", "kind": "delete", "id": id}),
@@ -78,6 +90,77 @@ impl Write {
         o["uuid"] = uuid.into();
         o
     }
+}
+
+/// What a group is called and looks like.
+#[derive(Deserialize)]
+pub struct Look {
+    pub name: String,
+    #[serde(default)]
+    pub description: String,
+    pub icon: String,
+    pub color: i64,
+}
+
+impl Look {
+    fn command(&self, kind: &str, name_max: usize, description_max: usize) -> Value {
+        json!({
+            "do": "edit", "kind": kind, "name": rules::clean(&self.name, name_max, false),
+            "description": rules::clean(&self.description, description_max, true), "icon": rules::icon(&self.icon), "color": rules::color(self.color),
+        })
+    }
+}
+
+/// What the page may change in a group. This computer, the server and every member check whether the player may do it.
+#[derive(Deserialize)]
+#[serde(tag = "do", rename_all = "camelCase")]
+pub enum Change {
+    Info { look: Look },
+    Invite { who: String },
+    /// 0 hands the group over.
+    Assign { who: String, role: u8 },
+    /// Without `role` a new one.
+    Role { role: Option<u8>, rights: u8, look: Look },
+    DropRole { role: u8 },
+    /// `uses`: 0 for any number; `until` in ms.
+    Link { uses: u32, until: u64 },
+    Unlink { link: String },
+}
+
+impl Change {
+    fn command(self, uuid: &str) -> Value {
+        let mut o = match self {
+            Change::Info { look } => look.command("info", GROUP_NAME_MAX, GROUP_DESCRIPTION_MAX),
+            Change::Invite { who } => json!({"do": "edit", "kind": "invite", "who": who}),
+            Change::Assign { who, role } => json!({"do": "edit", "kind": "assign", "who": who, "role": role}),
+            Change::Role { role, rights, look } => {
+                let mut o = look.command("role", rules::ROLE_NAME_MAX, 0);
+                (o["role"], o["rights"]) = (json!(role), rights.into());
+                o
+            }
+            Change::DropRole { role } => json!({"do": "edit", "kind": "drop_role", "role": role}),
+            Change::Link { uses, until } => json!({"do": "edit", "kind": "link", "uses": uses, "until": until}),
+            Change::Unlink { link } => json!({"do": "edit", "kind": "unlink", "link": link}),
+        };
+        o["uuid"] = uuid.into();
+        o
+    }
+}
+
+/// The group behind a link. The server only knows how many are in it.
+#[derive(Serialize)]
+pub struct Preview {
+    id: String,
+    /// Name, description, icon and colour
+    #[serde(flatten)]
+    info: Value,
+    members: i64,
+    /// The player is in it already.
+    member: bool,
+    #[serde(skip)]
+    lookup: Value,
+    #[serde(skip)]
+    sig: Value,
 }
 
 /// The newest messages of a chat, the oldest first.
@@ -116,6 +199,13 @@ impl Chats {
 
     pub fn all(&self) -> Vec<Value> {
         self.state().all.clone()
+    }
+
+    /// What a group on this computer is called.
+    pub fn group_name(&self, uuid: &str) -> Option<String> {
+        let s = self.state();
+        let group = s.all.iter().find(|chat| text(chat, "uuid") == uuid && chat["group"] == true)?;
+        group["name"].as_str().map(str::to_string)
     }
 
     /// Signed in as a device at a server that knows encrypted chats.
@@ -177,6 +267,63 @@ impl Chats {
         let command = what.command(uuid);
         self.ask(move |w| w.run(&command).map(drop)).await
     }
+
+    /// Everything about a group that is shown; null for one that is not on this computer.
+    pub async fn group(&self, uuid: &str) -> Result<Value> {
+        let command = json!({"do": "group", "uuid": uuid});
+        self.ask(move |w| w.look(&command)).await
+    }
+
+    /// Makes a group and gives back its ID.
+    pub async fn found(&self, look: &Look) -> Result<String> {
+        let mut command = look.command("", GROUP_NAME_MAX, GROUP_DESCRIPTION_MAX);
+        command["do"] = "found".into();
+        self.change(command).await.map(|made| text(&made, "uuid").to_string())
+    }
+
+    pub async fn edit(&self, uuid: &str, what: Change) -> Result<()> {
+        self.change(what.command(uuid)).await.map(drop)
+    }
+
+    /// Ends when the change is made, or with the reason why it cannot be.
+    async fn change(&self, command: Value) -> Result<Value> {
+        let (tx, rx) = oneshot::channel();
+        let result = self.ask(move |w| w.change(&command, tx)).await?;
+        match tokio::time::timeout(CHANGE_MAX, rx).await {
+            Ok(Ok(done)) => done.map(|()| result),
+            Ok(Err(_)) => Err(plain("social.error.disconnected")),
+            Err(_) => Err(plain("social.error.no_answer")),
+        }
+    }
+
+    async fn code(&self, command: Value) -> Result<Value> {
+        self.ask(move |w| w.step(&command).map(|mut answer| answer["result"].take()).map_err(|e| match e {
+            Error::Invalid => plain("chat.link.bad"),
+            e => e.into(),
+        }))
+        .await
+    }
+}
+
+/// Looks up a link. The code itself stays here: the server gets something made of it that opens nothing.
+pub async fn preview(client: &Client, code: &str) -> Result<Preview> {
+    let code = code.trim();
+    let lookup = client.chats.code(json!({"do": "code", "code": code})).await?["lookup"].take();
+    let found = client.call(json!({"op": "group.link.open", "lookup": lookup})).await?;
+    let mut opened = client.chats.code(json!({"do": "code", "code": code, "chat": found["id"], "data": found["data"]})).await?;
+    let (id, members) = (text(&found, "id").to_string(), num(&found, "members"));
+    Ok(Preview { id, info: opened["info"].take(), members, member: found["member"] == true, lookup, sig: opened["sig"].take() })
+}
+
+/// Goes into the group of a link and gives back its ID.
+pub async fn join(client: &Client, code: &str) -> Result<String> {
+    let Preview { id, lookup, sig, .. } = preview(client, code).await?;
+    client.call(json!({"op": "group.link.join", "lookup": lookup, "sig": sig})).await?;
+    Ok(id)
+}
+
+fn plain(key: &str) -> Failure {
+    UiError { key: key.into(), args: Vec::new() }.into()
 }
 
 /// Starts the thread of this client, if this computer can keep keys.
@@ -196,6 +343,8 @@ pub fn start(client: &Arc<Client>) {
         failures: 0,
         again: None,
         checking: Arc::default(),
+        waiting: HashMap::new(),
+        refused: None,
     };
     let started = std::thread::Builder::new().name("lumora-chats".into()).spawn(move || {
         worker.overview();
@@ -226,6 +375,10 @@ struct Worker {
     again: Option<Instant>,
     /// Players whose device list is asked for right now.
     checking: Arc<Mutex<HashSet<String>>>,
+    /// Who waits for which change of a group.
+    waiting: HashMap<u64, Waiting>,
+    /// What the server refused last: the core only knows the code of it.
+    refused: Option<Failure>,
 }
 
 impl Worker {
@@ -258,9 +411,13 @@ impl Worker {
                 Job::Connected => {
                     (self.online, self.failures, self.again) = (true, 0, None);
                     self.quietly(&json!({"do": "connected"}));
+                    if let Some(chats) = self.client.upgrade().and_then(|client| client.circles()) {
+                        self.quietly(&json!({"do": "groups", "chats": chats}));
+                    }
                 }
                 Job::Disconnected => {
                     (self.online, self.wake, self.again) = (false, None, None);
+                    self.waiting.clear();
                     self.quietly(&json!({"do": "disconnected"}));
                 }
                 Job::Pushed(first) => {
@@ -279,7 +436,10 @@ impl Worker {
                 Job::Answered { id, answer: Ok(answer), .. } => self.quietly(&json!({"do": "answered", "id": id, "answer": answer})),
                 // without a code nobody knows what the server did: then the core looks again itself
                 Job::Answered { id, answer: Err(e), .. } => {
-                    self.quietly(&json!({"do": "answered", "id": id, "code": e.code, "retryAfter": e.retry_after}));
+                    let command = json!({"do": "answered", "id": id, "code": e.code, "retryAfter": e.retry_after});
+                    self.refused = Some(e);
+                    self.quietly(&command);
+                    self.refused = None;
                 }
                 Job::Trusted(uuid) => self.quietly(&json!({"do": "trusted", "uuid": uuid})),
                 Job::Looked => self.looked(),
@@ -290,13 +450,14 @@ impl Worker {
 
     fn step(&mut self, command: &Value) -> lumora_e2ee::Result<Value> {
         let now = u64::try_from(self.started.elapsed().as_millis()).unwrap_or(u64::MAX).saturating_add(1);
-        let Self { folder, courier, number, device, .. } = self;
+        let Self { folder, courier, number, device, waiting, .. } = self;
         pc::chat(folder, |store, trust| {
             let id = store.device().id;
             if *device != Some(id) {
                 if device.replace(id).is_some() {
                     *courier = Courier::new();
                     *number += 1;
+                    waiting.clear();
                 }
             }
             lumora_e2ee::run(courier, store, trust, command, now)
@@ -312,6 +473,27 @@ impl Worker {
         let mut answer = self.step(command)?;
         self.out(&answer["out"]);
         Ok(answer["result"].take())
+    }
+
+    /// A change of a group: `tx` hears when it is made. The core says that later, or at once.
+    fn change(&mut self, command: &Value, tx: Waiting) -> Result<Value> {
+        if !self.online {
+            return Err(plain("social.error.not_connected"));
+        }
+        let mut answer = self.step(command)?;
+        self.waiting.insert(answer["result"]["wish"].as_u64().unwrap_or(0), tx);
+        self.out(&answer["out"]);
+        Ok(answer["result"].take())
+    }
+
+    /// Why the core or the server does not do something, in the words of the launcher.
+    fn reason(&self, code: &str) -> Option<UiError> {
+        let refused = self.refused.as_ref().filter(|e| e.code == code).map(|e| e.error.clone());
+        let own = || {
+            let key = format!("chat.refused.{}", code.strip_prefix("chat.")?);
+            crate::i18n::known(&key).then(|| UiError { key, args: Vec::new() })
+        };
+        refused.or_else(own).or_else(|| code_text(code, []))
     }
 
     /// A command nobody waits for.
@@ -341,18 +523,26 @@ impl Worker {
         if !changed.is_empty() {
             self.overview();
         }
-        // one word for each partner, however much came
-        let new: BTreeSet<&str> = out["new"].as_array().into_iter().flatten().map(|m| text(m, "uuid")).collect();
-        for uuid in new {
-            client.fire(Event::Letter { uuid: uuid.to_string() });
+        // one word for each chat, however much came
+        let mut new = BTreeMap::new();
+        for message in out["new"].as_array().into_iter().flatten() {
+            *new.entry(text(message, "uuid")).or_default() |= message["mentioned"] == true;
+        }
+        for (uuid, mentioned) in new {
+            client.fire(Event::Letter { uuid: uuid.to_string(), mentioned });
+        }
+        for done in out["done"].as_array().into_iter().flatten() {
+            let Some(tx) = done["wish"].as_u64().and_then(|wish| self.waiting.remove(&wish)) else { continue };
+            let refused = done["error"].as_str().map(|code| self.reason(code).map_or_else(|| plain("common.failed"), Failure::from));
+            let _ = tx.send(refused.map_or(Ok(()), Err));
         }
         for uuid in names(&out["check"]) {
             self.check(&client, uuid);
         }
         for (uuid, code) in out["failed"].as_object().into_iter().flatten() {
-            let who = client.friend_name(uuid).unwrap_or_else(|| uuid.chars().take(8).collect());
-            let why = code.as_str().and_then(|code| code_text(code, []));
-            let error = why.unwrap_or_else(|| UiError { key: "chat.failed".into(), args: vec![who] });
+            let who = || client.friend_name(uuid).or_else(|| client.chats.group_name(uuid)).unwrap_or_else(|| uuid.chars().take(8).collect());
+            let why = code.as_str().and_then(|code| self.reason(code));
+            let error = why.unwrap_or_else(|| UiError { key: "chat.failed".into(), args: vec![who()] });
             client.fire(Event::Error { error: error.into() });
         }
         // the clock of the core is not that of the computer: it says when, and this asks how long that is
@@ -458,7 +648,7 @@ mod tests {
     fn the_page_can_only_do_what_a_player_can() {
         let command = |v: Value| serde_json::from_value::<Write>(v).map(|w| w.command("a0"));
         let said = command(json!({"do": "say", "text": "Hi", "quote": null, "forwarded": false})).unwrap();
-        assert_eq!(said, json!({"do": "write", "kind": "text", "text": "Hi", "quote": null, "forwarded": false, "uuid": "a0"}));
+        assert_eq!(said, json!({"do": "write", "kind": "text", "text": "Hi", "quote": null, "forwarded": false, "mentions": [], "uuid": "a0"}));
         // an `id` that is there but null would not mean the whole chat to the core
         assert_eq!(command(json!({"do": "forget", "id": null})).unwrap(), json!({"do": "forget", "uuid": "a0"}));
         assert_eq!(command(json!({"do": "forget", "id": "b1"})).unwrap(), json!({"do": "forget", "id": "b1", "uuid": "a0"}));
@@ -466,5 +656,17 @@ mod tests {
         for bad in [json!({"do": "pushed", "messages": []}), json!({"do": "trusted"}), json!({"do": "react", "id": "b1", "code": 300})] {
             assert!(command(bad).is_err());
         }
+    }
+
+    #[test]
+    fn changes_of_a_group_are_cleaned() {
+        let command = |v: Value| serde_json::from_value::<Change>(v).map(|c| c.command("a0"));
+        let look = json!({"name": " A\nB ", "description": "x\ny", "icon": "nope", "color": 1});
+        let info = json!({"do": "edit", "kind": "info", "name": "A B", "description": "x\ny", "icon": "circle", "color": 0x18B4CC, "uuid": "a0"});
+        assert_eq!(command(json!({"do": "info", "look": look})).unwrap(), info);
+        let role = command(json!({"do": "role", "role": null, "rights": 3, "look": look})).unwrap();
+        assert_eq!((&role["kind"], &role["role"], &role["rights"], &role["description"]), (&json!("role"), &json!(null), &json!(3), &json!("")));
+        assert_eq!(command(json!({"do": "dropRole", "role": 4})).unwrap(), json!({"do": "edit", "kind": "drop_role", "role": 4, "uuid": "a0"}));
+        assert!(command(json!({"do": "assign", "who": "b0", "role": 256})).is_err() && command(json!({"do": "found"})).is_err());
     }
 }
