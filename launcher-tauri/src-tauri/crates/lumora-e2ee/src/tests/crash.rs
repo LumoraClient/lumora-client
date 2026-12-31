@@ -44,9 +44,9 @@ fn operation(name: &str, dir: &Path) -> Result<()> {
         "chat receive" | "chat sent" | "chat commit" | "chat committed" => {
             let (kind, id) = (if name.contains("commit") { EntryKind::Commit } else { EntryKind::Message }, read_id(dir));
             let data = std::fs::read(dir.join("entry.bin")).ok();
-            let entry = Entry { n: 100, partner: BOB, group: group(&open(&store)?), kind, id, at: 5, data };
+            let entry = Entry { n: 100, partner: BOB, grouped: false, group: group(&open(&store)?), kind, id, at: 5, data };
             let out = with_lists(dir, |lists| open_store()?.receive(&[entry], &|account| {
-                Some(if *account == ALICE { lists.mine } else { lists.partner }.clone())
+                Some(if *account == ALICE { lists.mine } else { &lists.others[0] }.clone())
             }))?;
             assert!(out.ack == 100 && out.lost.is_empty() && out.unknown.is_empty());
         }
@@ -76,7 +76,7 @@ fn operation(name: &str, dir: &Path) -> Result<()> {
 }
 
 fn words() -> Content {
-    Content::Text { text: "Hallo".into(), quote: None, forwarded: false }
+    Content::Text { text: "Hallo".into(), quote: None, forwarded: false, mentions: vec![] }
 }
 
 fn read_id(dir: &Path) -> MessageId {
@@ -93,7 +93,7 @@ fn with_lists<T>(dir: &Path, run: impl FnOnce(Lists) -> T) -> T {
         let key = std::fs::read(dir.join(format!("{:x}.key", account[0]))).unwrap().try_into().unwrap();
         DeviceList::first(account, 1, identity(1).public(), 1, vec![Device::new([1; 16], DeviceKind::Game, key, 1)]).unwrap()
     };
-    run(Lists { mine: &list(ALICE), partner: &list(BOB) })
+    run(Lists { mine: &list(ALICE), others: &[list(BOB)] })
 }
 
 /// A chat of ALICE with BOB in the middle of what the operation is about.
@@ -104,17 +104,18 @@ fn prepare_chat(name: &str, dir: &Path, alice: &mut Store) {
     }
     let ids = [alice.device().id, bob.device().id];
     with_lists(dir, |lists| {
-        let both = |account: &Account| Some(if *account == ALICE { lists.mine } else { lists.partner }.clone());
-        let turned = Lists { mine: lists.partner, partner: lists.mine };
+        let both = |account: &Account| Some(if *account == ALICE { lists.mine } else { &lists.others[0] }.clone());
+        let others = [lists.mine.clone()];
+        let turned = Lists { mine: &lists.others[0], others: &others };
         let missing = ServerGroup { missing: vec![ids[1]], ..ServerGroup::default() };
         let package = bob.key_packages(1).unwrap();
-        let new = alice.chat_change(&BOB, lists, &missing, &package).unwrap().unwrap();
-        let entry = |partner, kind, id, n, data| Entry { n, partner, group: new.group, kind, id, at: 1, data };
+        let new = alice.chat_change(&BOB, lists, &missing, &package, None).unwrap().unwrap();
+        let entry = |partner, kind, id, n, data| Entry { n, partner, grouped: false, group: new.group, kind, id, at: 1, data };
         alice.receive(&[entry(BOB, EntryKind::Welcome, new.id, 1, None)], &both).unwrap();
         bob.receive(&[entry(ALICE, EntryKind::Welcome, new.id, 1, new.welcome.clone())], &both).unwrap();
         // a reason for a commit: the server lost the own device, or so it says
         let renew = |path: &Path| open(path).unwrap().execute("UPDATE lumora_chats SET sent = 100", []).unwrap();
-        let server = ServerGroup { group: Some(new.group), epoch: 1, members: ids.to_vec(), missing: vec![] };
+        let server = ServerGroup { group: Some(new.group), epoch: 1, members: ids.to_vec(), missing: vec![], ..ServerGroup::default() };
         let keep = |id: MessageId, data: Option<Vec<u8>>| {
             std::fs::write(dir.join("id.bin"), id).unwrap();
             if let Some(data) = data {
@@ -136,7 +137,7 @@ fn prepare_chat(name: &str, dir: &Path, alice: &mut Store) {
                 drop(bob);
                 renew(&dir.join("bob.db"));
                 let mut bob = Store::open(&dir.join("bob.db"), &db_key(), &BOB).unwrap();
-                let change = bob.chat_change(&ALICE, turned, &server, &[]).unwrap().unwrap();
+                let change = bob.chat_change(&ALICE, turned, &server, &[], None).unwrap().unwrap();
                 keep(change.id, change.commit);
             }
             _ => {}
@@ -154,9 +155,9 @@ fn prepare_commit(dir: &Path) {
     };
     let mut alice = Store::open(&path, &db_key(), &ALICE).unwrap();
     with_lists(dir, |lists| {
-        let members = vec![lists.mine.devices[0].id, lists.partner.devices[0].id];
-        let server = ServerGroup { group: Some(group), epoch: 1, members, missing: vec![] };
-        let change = alice.chat_change(&BOB, lists, &server, &[]).unwrap().unwrap();
+        let members = vec![lists.mine.devices[0].id, lists.others[0].devices[0].id];
+        let server = ServerGroup { group: Some(group), epoch: 1, members, missing: vec![], ..ServerGroup::default() };
+        let change = alice.chat_change(&BOB, lists, &server, &[], None).unwrap().unwrap();
         std::fs::write(dir.join("id.bin"), change.id).unwrap();
     });
 }

@@ -48,7 +48,7 @@ impl Random {
 #[test]
 fn messages() {
     let mut random = Random(0x9e37_79b9_7f4a_7c15);
-    let good = Content::Text { text: "Hallo Welt, wie geht es dir?".into(), quote: Some([1; 16]), forwarded: true }.bytes(&[2; 16]).unwrap();
+    let good = Content::Text { text: "Hallo Welt, wie geht es dir?".into(), quote: Some([1; 16]), forwarded: true, mentions: vec![] }.bytes(&[2; 16]).unwrap();
     for round in 0..20_000 {
         let bytes = if round % 2 == 0 { random.bytes(200) } else { random.damage(&good) };
         let _ = Content::parse(&bytes);

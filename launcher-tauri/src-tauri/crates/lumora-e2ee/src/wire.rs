@@ -95,6 +95,20 @@ impl Reader<'_> {
         if n > i64::MAX as u64 { Err(Error::Invalid) } else { Ok(n) }
     }
 
+    pub fn flag(&mut self) -> Result<bool> {
+        match self.u8()? {
+            0 => Ok(false),
+            1 => Ok(true),
+            _ => Err(Error::Invalid),
+        }
+    }
+
+    pub fn text(&mut self, bytes: usize) -> Result<String> {
+        let (text, rest) = self.0.split_at_checked(bytes).ok_or(Error::Invalid)?;
+        self.0 = rest;
+        Ok(std::str::from_utf8(text).map_err(|_| Error::Invalid)?.to_owned())
+    }
+
     pub fn end(&self) -> Result<()> {
         if self.0.is_empty() { Ok(()) } else { Err(Error::Invalid) }
     }

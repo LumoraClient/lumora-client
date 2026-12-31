@@ -16,8 +16,10 @@ fn read(bytes: &[u8]) -> Option<(MessageId, Content)> {
 fn everything_comes_back() {
     let longest = "\u{1f600}".repeat(MAX_TEXT);
     for content in [
-        Content::Text { text: "Hallo\n\nWelt".into(), quote: None, forwarded: false },
-        Content::Text { text: longest.clone(), quote: Some([1; 16]), forwarded: true },
+        Content::Text { text: "Hallo\n\nWelt".into(), quote: None, forwarded: false, mentions: vec![] },
+        Content::Text { text: longest.clone(), quote: Some([1; 16]), forwarded: true, mentions: vec![] },
+        Content::Text { text: longest.clone(), quote: None, forwarded: false, mentions: (0..MAX_MENTIONS as u8).map(|n| [n; 16]).collect() },
+        Content::Invite { chat: [8; 16], name: "Die Bauleute".into() },
         Content::Edit { target: [2; 16], text: longest },
         Content::Delete { target: [3; 16] },
         Content::Reaction { target: [4; 16], code: 0 },
@@ -27,7 +29,7 @@ fn everything_comes_back() {
         Content::Read { target: [6; 16] },
     ] {
         let bytes = content.bytes(&ID).unwrap();
-        assert!(bytes.len() < 2100);
+        assert!(bytes.len() < 2100 + MAX_MENTIONS * 16);
         assert!(read(&bytes) == Some((ID, content)));
         // not one byte more or less
         assert!(Content::parse(&bytes[..bytes.len() - 1]).is_err());
@@ -38,7 +40,7 @@ fn everything_comes_back() {
 #[test]
 fn newer_builds() {
     let mut bytes = Content::Delete { target: [3; 16] }.bytes(&ID).unwrap();
-    bytes[1] = 7;
+    bytes[1] = 8;
     assert!(matches!(Content::parse(&bytes), Ok(Parsed::Newer)));
     bytes[1] = 128;
     assert!(matches!(Content::parse(&bytes), Ok(Parsed::Ignored)));
@@ -53,7 +55,7 @@ fn newer_builds() {
 /// The same results as `Rules.clean` in Java.
 #[test]
 fn texts_are_clean() {
-    let clean = |text: &str| match (Content::Text { text: text.into(), quote: None, forwarded: false }).checked() {
+    let clean = |text: &str| match (Content::Text { text: text.into(), quote: None, forwarded: false, mentions: vec![] }).checked() {
         Ok(Content::Text { text, .. }) => Some(text),
         _ => None,
     };

@@ -90,13 +90,13 @@ impl World {
 
     fn says(&self) -> ServerGroup {
         let missing = self.lists.values().flat_map(|list| &list.devices).map(|d| d.id).filter(|id| !self.members.contains(id)).collect();
-        ServerGroup { group: self.group, epoch: self.epoch, members: self.members.iter().copied().collect(), missing }
+        ServerGroup { group: self.group, epoch: self.epoch, members: self.members.iter().copied().collect(), missing, ..ServerGroup::default() }
     }
 
     fn with<T>(&mut self, i: usize, run: impl FnOnce(&mut Store, &Account, Lists, &ServerGroup) -> T) -> T {
         let (partner, server, account) = (self.partner(i), self.says(), self.machines[i].account);
         let (mine, theirs) = (self.lists[&account].clone(), self.lists[&partner].clone());
-        run(self.store(i), &partner, Lists { mine: &mine, partner: &theirs }, &server)
+        run(self.store(i), &partner, Lists { mine: &mine, others: &[theirs] }, &server)
     }
 
     fn deliver(&mut self, from: usize, kind: EntryKind, id: MessageId, to: &BTreeSet<DeviceId>, data: &[u8]) {
@@ -104,14 +104,14 @@ impl World {
         for i in 0..self.machines.len() {
             if to.contains(&self.id(i)) {
                 let data = (i != from).then(|| data.to_vec());
-                let entry = Entry { n: self.n, partner: self.partner(i), group: self.group.unwrap(), kind, id, at: self.n * 10, data };
+                let entry = Entry { n: self.n, partner: self.partner(i), grouped: false, group: self.group.unwrap(), kind, id, at: self.n * 10, data };
                 self.machines[i].queue.push_back(entry);
             }
         }
     }
 
     fn step(&mut self, i: usize) -> Step {
-        self.with(i, |store, partner, lists, server| store.chat_step(partner, lists, server)).unwrap()
+        self.with(i, |store, partner, lists, server| store.chat_step(partner, lists, server, false)).unwrap()
     }
 
     /// Prepares the change that is needed.
@@ -124,7 +124,7 @@ impl World {
             }
         }
         assert_eq!(packages.len(), claim.len());
-        self.with(i, |store, partner, lists, server| store.chat_change(partner, lists, server, &packages)).unwrap()
+        self.with(i, |store, partner, lists, server| store.chat_change(partner, lists, server, &packages, None)).unwrap()
     }
 
     /// What the server does with it.
@@ -207,14 +207,14 @@ impl World {
 }
 
 fn words(text: &str) -> Content {
-    Content::Text { text: text.into(), quote: None, forwarded: false }
+    Content::Text { text: text.into(), quote: None, forwarded: false, mentions: vec![] }
 }
 
 #[test]
 fn everything_a_player_can_do() {
     let mut world = World::new(&[ALICE, ALICE, BOB, BOB]);
     let hello = world.say(0, "  Hallo\u{202e}  Bob §4rot ");
-    let answer = world.write(2, Content::Text { text: "Hi".into(), quote: Some(hello), forwarded: true });
+    let answer = world.write(2, Content::Text { text: "Hi".into(), quote: Some(hello), forwarded: true, mentions: vec![] });
     world.flush(2);
     for i in 0..4 {
         assert_eq!(world.texts(i), ["Hallo Bob rot", "Hi"], "device {i}");
@@ -237,7 +237,7 @@ fn everything_a_player_can_do() {
     for i in 0..4 {
         let history = world.history(i);
         assert!(history[0].text.as_deref() == Some("Hallo!") && history[0].edited);
-        assert_eq!(history[1].reactions, if i < 2 { [3, 8] } else { [8, 3] });
+        assert!(history[1].reactions == [Reaction { code: 3, by: vec![ALICE] }, Reaction { code: 8, by: vec![BOB] }]);
         assert!(history[1].pinned && world.with(i, |store, partner, _, _| store.pins(partner)).unwrap().len() == 1);
     }
 
@@ -263,7 +263,7 @@ fn everything_a_player_can_do() {
     for i in 0..4 {
         assert_eq!(world.texts(i), ["<deleted>", "Hi"]);
         let history = world.history(i);
-        assert_eq!(history[1].reactions, if i < 2 { [0, 8] } else { [8, 0] });
+        assert!(history[1].reactions == [Reaction { code: 8, by: vec![BOB] }]);
         assert!(!history[1].pinned && history[1].quote.as_ref().unwrap().text.is_none());
     }
 }
@@ -277,7 +277,7 @@ fn nobody_changes_messages_of_others() {
     let forged = [
         Content::Edit { target: hello, text: "gefälscht".into() },
         Content::Delete { target: hello },
-        Content::Text { text: "doppelt".into(), quote: None, forwarded: false },
+        Content::Text { text: "doppelt".into(), quote: None, forwarded: false, mentions: vec![] },
     ];
     for (i, content) in forged.iter().enumerate() {
         let path = world.machines[1].path.clone();
@@ -311,7 +311,7 @@ fn reading_and_counting() {
     assert!(world.store(0).queued().unwrap().is_empty());
     assert_eq!((world.store(0).chats().unwrap()[0].unread, world.store(1).chats().unwrap()[0].unread), (0, 2));
     world.store(0).read(&BOB, true).unwrap();
-    assert_eq!(world.store(0).queued().unwrap(), [Queued { partner: BOB, only_receipts: true }]);
+    assert_eq!(world.store(0).queued().unwrap(), [Queued { partner: BOB, grouped: false, only_receipts: true }]);
     world.flush(0);
     assert_eq!(world.store(1).chats().unwrap()[0].unread, 0);
     assert!(world.history(2).iter().all(|m| m.read));
@@ -473,7 +473,7 @@ fn removed_devices_read_nothing_more() {
     world.members.insert(stolen);
     let commit = change.commit.unwrap();
     let (n, group) = (world.n, change.group);
-    world.machines[2].queue.push_back(Entry { n, partner: ALICE, group, kind: EntryKind::Commit, id: change.id, at: 1, data: Some(commit) });
+    world.machines[2].queue.push_back(Entry { n, partner: ALICE, grouped: false, group, kind: EntryKind::Commit, id: change.id, at: 1, data: Some(commit) });
     world.members.remove(&stolen);
     for i in 0..3 {
         world.receive(i);
@@ -543,10 +543,10 @@ fn a_new_group_after_trouble() {
     let old = world.group;
     for (kind, data) in [(EntryKind::Commit, vec![0; 40]), (EntryKind::Welcome, vec![1; 40])] {
         world.n += 1;
-        let entry = Entry { n: world.n, partner: ALICE, group: world.group.unwrap(), kind, id: [7; 16], at: 1, data: Some(data) };
+        let entry = Entry { n: world.n, partner: ALICE, grouped: false, group: world.group.unwrap(), kind, id: [7; 16], at: 1, data: Some(data) };
         world.machines[1].queue.push_back(entry);
         let lost = world.receive(1).lost;
-        assert_eq!(lost, [(ALICE, world.group.unwrap())]);
+        assert_eq!(lost, [(ALICE, false, world.group.unwrap())]);
         let id = world.id(1);
         world.members.remove(&id);
         // it reads nothing more until it is back
@@ -561,7 +561,7 @@ fn a_new_group_after_trouble() {
 
     // the other side can bring it back as well, with the same group
     let id = world.id(1);
-    let entry = Entry { n: world.n + 1, partner: ALICE, group: world.group.unwrap(), kind: EntryKind::Commit, id, at: 1, data: Some(vec![]) };
+    let entry = Entry { n: world.n + 1, partner: ALICE, grouped: false, group: world.group.unwrap(), kind: EntryKind::Commit, id, at: 1, data: Some(vec![]) };
     world.n += 1;
     world.machines[1].queue.push_back(entry);
     assert_eq!(world.receive(1).lost.len(), 1);
@@ -580,11 +580,11 @@ fn nonsense_leaves_one_note() {
     let group = world.group.unwrap();
     for n in 0..20u8 {
         world.n += 1;
-        let entry = Entry { n: world.n, partner: ALICE, group, kind: EntryKind::Message, id: [n; 16], at: 1, data: Some(vec![n; 300]) };
+        let entry = Entry { n: world.n, partner: ALICE, grouped: false, group, kind: EntryKind::Message, id: [n; 16], at: 1, data: Some(vec![n; 300]) };
         world.machines[1].queue.push_back(entry);
     }
     world.n += 1;
-    let far = Entry { n: u64::MAX, partner: ALICE, group, kind: EntryKind::Message, id: [99; 16], at: 1, data: Some(vec![]) };
+    let far = Entry { n: u64::MAX, partner: ALICE, grouped: false, group, kind: EntryKind::Message, id: [99; 16], at: 1, data: Some(vec![]) };
     world.machines[1].queue.push_back(far);
     assert!(world.receive(1).ack < world.n);
     world.say(0, "b");
@@ -635,14 +635,14 @@ fn invitations_are_checked() {
         let package = world.store(0).key_packages(1).unwrap().remove(0);
         let data = Some(invite(&path, &eve, id, owner, &package));
         world.n += 1;
-        let entry = Entry { n: world.n, partner, group: says, kind: EntryKind::Welcome, id: [1; 16], at: 1, data };
+        let entry = Entry { n: world.n, partner, grouped: false, group: says, kind: EntryKind::Welcome, id: [1; 16], at: 1, data };
         if partner == EVE {
             let out = world.store(0).receive(&[entry], &|_| None).unwrap();
             assert_eq!(out.lost.is_empty(), fine, "{name}");
         } else {
             // into the chat with Bob: that one is lost, so it is made again
             let out = world.store(0).receive(&[entry], &|_| None).unwrap();
-            assert_eq!(out.lost, [(BOB, says)], "{name}");
+            assert_eq!(out.lost, [(BOB, false, says)], "{name}");
             let me = world.id(0);
             world.members.remove(&me);
         }
@@ -680,7 +680,7 @@ fn keys_are_renewed() {
 fn devices_without_packages() {
     let mut world = World::new(&[ALICE, BOB]);
     let change = |world: &mut World, packages: &[Vec<u8>]| {
-        world.with(0, |store, partner, lists, server| store.chat_change(partner, lists, server, packages))
+        world.with(0, |store, partner, lists, server| store.chat_change(partner, lists, server, packages, None))
     };
     assert!(change(&mut world, &[]).err() == Some(Error::NotTrusted));
     assert!(change(&mut world, &[vec![0; 100], vec![0; 9000]]).err() == Some(Error::NotTrusted));
@@ -692,7 +692,7 @@ fn devices_without_packages() {
     assert!(matches!(world.step(0), Step::Change { claim } if claim.len() == 1));
     assert!(change(&mut world, &[]).unwrap().is_none());
     assert!(world.store(0).unanswered().unwrap().is_empty());
-    let step = world.with(0, |store, partner, lists, _| store.chat_step(partner, lists, &ServerGroup::default()));
+    let step = world.with(0, |store, partner, lists, _| store.chat_step(partner, lists, &ServerGroup::default(), false));
     assert_eq!(step, Ok(Step::Alone));
 }
 
@@ -702,7 +702,7 @@ fn databases_of_the_first_version_are_brought_up_to_date() {
     let path = dir.path().join("game.db");
     Store::create(&path, &db_key(), &ALICE).unwrap().key_packages(3).unwrap();
     let db = open(&path).unwrap();
-    for table in ["chats", "messages", "reactions", "outbox", "held", "sync"] {
+    for table in ["chats", "messages", "reactions", "outbox", "held", "sync", "links"] {
         db.execute_batch(&format!("DROP TABLE lumora_{table}")).unwrap();
     }
     db.pragma_update(None, "user_version", 1).unwrap();

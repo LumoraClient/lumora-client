@@ -1,11 +1,13 @@
 //! Everything a client does with its chats as one function with JSON on both sides, so that launcher and game cannot differ:
 //! `{"do": …}` gives `{"result": …, "out": …}`. `out` is what the [`Courier`] wants to send and show now.
 
+use base64::prelude::{Engine, BASE64_STANDARD as B64};
 use serde_json::{json, Map, Value};
 
 use crate::content::{Content, MessageId};
 use crate::courier::{hex, name, text, Courier, Output, Refusal};
-use crate::{Account, Error, Result, Store, Trust};
+use crate::roster::{ChatId, Edit, Info, Roster, OWNER};
+use crate::{Account, Error, Link, Result, Store, Trust};
 
 /// Longest command: a page of `mls.sync` and more.
 pub const MAX_COMMAND: usize = 4_000_000;
@@ -34,7 +36,9 @@ fn content(command: &Value) -> Result<Content> {
     Ok(match text(command, "kind") {
         "text" => {
             let quote: Option<MessageId> = command.get("quote").filter(|quote| !quote.is_null()).map(|_| id(command, "quote")).transpose()?;
-            Content::Text { text: written(), quote, forwarded: flag(command, "forwarded") }
+            let mentions = command.get("mentions").and_then(Value::as_array).into_iter().flatten();
+            let mentions = mentions.map(|account| account.as_str().and_then(hex).ok_or(Error::Invalid)).collect::<Result<_>>()?;
+            Content::Text { text: written(), quote, forwarded: flag(command, "forwarded"), mentions }
         }
         "edit" => Content::Edit { target: target()?, text: written() },
         "delete" => Content::Delete { target: target()? },
@@ -47,6 +51,74 @@ fn content(command: &Value) -> Result<Content> {
     })
 }
 
+fn byte(command: &Value, key: &str) -> Result<u8> {
+    command.get(key).and_then(Value::as_u64).and_then(|value| u8::try_from(value).ok()).ok_or(Error::Invalid)
+}
+
+fn count(command: &Value, key: &str) -> u64 {
+    command.get(key).and_then(Value::as_u64).unwrap_or_default()
+}
+
+fn info(command: &Value) -> Info {
+    Info {
+        name: text(command, "name").into(),
+        description: text(command, "description").into(),
+        icon: text(command, "icon").into(),
+        color: u32::try_from(count(command, "color")).unwrap_or(u32::MAX),
+    }
+}
+
+/// What the player wants to change in a group.
+fn wish(courier: &mut Courier, store: &Store, chat: &ChatId, command: &Value) -> Result<u64> {
+    let edit = match text(command, "kind") {
+        "info" => Edit::Info(info(command)),
+        "invite" => Edit::Invite(id(command, "who")?),
+        "assign" => Edit::Assign { account: id(command, "who")?, role: byte(command, "role")? },
+        "role" => {
+            let role = match command.get("role") {
+                None | Some(Value::Null) => store.roster(chat)?.and_then(|roster| roster.free_role()).ok_or(Error::Invalid)?,
+                Some(_) => byte(command, "role")?,
+            };
+            let Info { name, icon, color, .. } = info(command);
+            Edit::SaveRole { id: role, rights: byte(command, "rights")?, name, icon, color }
+        }
+        "drop_role" => Edit::DropRole(byte(command, "role")?),
+        "link" => {
+            let uses = u32::try_from(count(command, "uses")).map_err(|_| Error::Invalid)?;
+            return courier.link(store, chat, uses, count(command, "until"));
+        }
+        "unlink" => Edit::DropLink(id(command, "link")?),
+        _ => return Err(Error::Invalid),
+    };
+    Ok(courier.edit(chat, edit))
+}
+
+/// Everything about a group that is shown, from the view of this player.
+fn details(store: &Store, chat: &ChatId, roster: &Roster) -> Result<Value> {
+    let me = &store.device().account;
+    let role = roster.player(me).map(|player| player.role);
+    let codes = store.links(chat)?;
+    let code = |id| codes.iter().find(|(known, _)| known == id).map(|(_, code)| code.as_str());
+    Ok(json!({
+        "uuid": name(chat),
+        "name": roster.info.name,
+        "description": roster.info.description,
+        "icon": roster.info.icon,
+        "color": roster.info.color,
+        "owner": roster.owner().map(name),
+        "rights": roster.rights(me),
+        "roles": roster.roles.iter().map(|one| json!({
+            "id": one.id, "rights": one.rights, "name": one.name, "icon": one.icon, "color": one.color,
+            // whether this player may change or hand out the role
+            "under": one.id != OWNER && role.is_some_and(|role| roster.over(role, one.rights)),
+        })).collect::<Vec<_>>(),
+        "players": roster.players.iter().map(|player| json!({
+            "uuid": name(&player.account), "role": player.role, "joined": player.joined, "under": roster.above(me, &player.account),
+        })).collect::<Vec<_>>(),
+        "links": roster.links.iter().map(|link| json!({"id": name(&link.id), "code": code(&link.id)})).collect::<Vec<_>>(),
+    }))
+}
+
 impl Output {
     fn json(self) -> Result<Value> {
         let names = |all: std::collections::BTreeSet<Account>| all.iter().map(name).collect::<Vec<_>>();
@@ -57,6 +129,7 @@ impl Output {
             "new": json(self.new)?,
             "check": names(self.check),
             "failed": failed,
+            "done": json(self.done)?,
             "wake": self.wake,
         }))
     }
@@ -69,12 +142,42 @@ pub fn run(courier: &mut Courier, store: &mut Store, trust: &Trust, command: &Va
     let result = match text(command, "do") {
         // these only look
         "chats" => {
-            let mut chats = json(store.chats()?)?;
-            for chat in chats.as_array_mut().into_iter().flatten() {
-                let problem = hex(text(chat, "uuid")).and_then(|partner| courier.problem(&partner));
-                chat["problem"] = json(problem)?;
+            let mut out = vec![];
+            for info in store.chats()? {
+                let mut chat = json(&info)?;
+                chat["problem"] = json(courier.problem(&info.uuid))?;
+                if info.group {
+                    chat["who"] = courier.troublemakers(&info.uuid).iter().map(name).collect::<Vec<_>>().into();
+                    // back in a group this device was in before
+                    chat["gone"] = (info.gone && !courier.is_in(&info.uuid)).into();
+                }
+                if let Some(roster) = &info.roster {
+                    chat["name"] = roster.info.name.as_str().into();
+                    chat["icon"] = roster.info.icon.as_str().into();
+                    chat["color"] = roster.info.color.into();
+                    chat["members"] = roster.players.iter().filter(|player| player.joined).count().into();
+                    chat["rights"] = roster.rights(&store.device().account).into();
+                }
+                out.push(chat);
             }
-            return Ok(json!({"result": chats}));
+            return Ok(json!({"result": out}));
+        }
+        "group" => {
+            let chat = partner()?;
+            let roster = store.roster(&chat)?;
+            return Ok(json!({"result": roster.map(|roster| details(store, &chat, &roster)).transpose()?}));
+        }
+        // what somebody with a code tells the server, and what the server's answer means
+        "code" => {
+            let link = Link::parse(text(command, "code"))?;
+            let mut out = json!({"lookup": B64.encode(link.lookup())});
+            if command.get("chat").is_some() {
+                let chat = id(command, "chat")?;
+                let Info { name, description, icon, color } = link.open(&chat, &B64.decode(text(command, "data")).map_err(|_| Error::Invalid)?)?;
+                out["info"] = json!({"name": name, "description": description, "icon": icon, "color": color});
+                out["sig"] = B64.encode(link.join(&chat, &store.device().account)).into();
+            }
+            return Ok(json!({"result": out}));
         }
         "history" => return Ok(json!({"result": json(store.messages(&partner()?, before(command), PAGE)?)?})),
         "pins" => return Ok(json!({"result": json(store.pins(&partner()?)?)?})),
@@ -87,6 +190,10 @@ pub fn run(courier: &mut Courier, store: &mut Store, trust: &Trust, command: &Va
             courier.connected();
             Value::Null
         }
+        "groups" => {
+            courier.groups(command.get("chats").and_then(Value::as_array).into_iter().flatten().filter_map(|chat| hex(chat.as_str()?)));
+            Value::Null
+        }
         "disconnected" => {
             courier.disconnected();
             Value::Null
@@ -96,12 +203,11 @@ pub fn run(courier: &mut Courier, store: &mut Store, trust: &Trust, command: &Va
             Value::Null
         }
         "answered" => {
-            let number = |key: &str| command.get(key).and_then(Value::as_u64).unwrap_or_default();
             let answer = match command.get("answer") {
                 Some(answer) => Ok(answer.clone()),
-                None => Err(Refusal { code: text(command, "code").into(), retry_after: number("retryAfter") }),
+                None => Err(Refusal { code: text(command, "code").into(), retry_after: count(command, "retryAfter") }),
             };
-            done = courier.answered(store, trust, number("id"), answer, now);
+            done = courier.answered(store, trust, count(command, "id"), answer, now);
             Value::Null
         }
         "trusted" => {
@@ -110,6 +216,14 @@ pub fn run(courier: &mut Courier, store: &mut Store, trust: &Trust, command: &Va
         }
         "step" => Value::Null,
         // the player
+        "found" => {
+            let (chat, wish) = courier.found(store, info(command))?;
+            json!({"uuid": name(&chat), "wish": wish})
+        }
+        "edit" => {
+            let chat = partner()?;
+            json!({"wish": wish(courier, store, &chat, command)?})
+        }
         "write" => {
             let partner = partner()?;
             let id = store.write(&partner, content(command)?)?;

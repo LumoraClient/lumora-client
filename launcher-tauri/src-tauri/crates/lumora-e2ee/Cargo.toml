@@ -10,15 +10,15 @@ default = ["cipher", "identity"]
 # SQLCipher. Without it everything compiles (no Perl needed on Windows), but no database is ever opened.
 cipher = ["dep:libsqlite3-sys"]
 # The private identity key: launcher only, never in the library of the game.
-identity = ["dep:bech32", "dep:chacha20poly1305", "dep:hkdf", "dep:subtle"]
+identity = ["dep:subtle"]
 
 [dependencies]
 base64 = "0.23.1"
-bech32 = { version = "0.12.0", optional = true }
-chacha20poly1305 = { version = "0.11.0", optional = true }
+bech32 = "0.12.0"
+chacha20poly1305 = "0.11.0"
 ed25519-dalek = { version = "3.0.0", default-features = false, features = ["fast", "zeroize"] }
 getrandom = "0.4.4"
-hkdf = { version = "0.13.0", optional = true }
+hkdf = "0.13.0"
 openmls = "=0.10.0"
 openmls_basic_credential = "=0.7.0"
 openmls_rust_crypto = "=0.7.0"
@@ -53,4 +53,8 @@ required-features = ["identity"]
 
 [[example]]
 name = "talk"
+required-features = ["identity"]
+
+[[example]]
+name = "crowd"
 required-features = ["identity"]

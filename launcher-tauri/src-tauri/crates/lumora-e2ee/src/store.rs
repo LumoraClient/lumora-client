@@ -214,12 +214,15 @@ fn package(db: &Connection, crypto: &RustCrypto, device: &DeviceInfo, now: u64, 
     Ok(bytes)
 }
 
+/// The roster of a group, from the range for private use.
+pub(crate) const ROSTER: u16 = 0xf1a0;
+
 /// Only what we use: anything else in a group is refused.
 pub(crate) fn capabilities() -> Capabilities {
     Capabilities::new(
         Some(&[ProtocolVersion::Mls10]),
         Some(&[SUITE]),
-        Some(&[ExtensionType::LastResort]),
+        Some(&[ExtensionType::LastResort, ExtensionType::Unknown(ROSTER)]),
         None,
         Some(&[CredentialType::Basic]),
     )

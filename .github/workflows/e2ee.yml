@@ -56,6 +56,15 @@ jobs:
           cargo build --locked -p lumora-e2ee-jni --profile release-jni
           cargo run --locked -p lumora-e2ee --example probe -- "$RUNNER_TEMP/probe"
           mkdir out && cp target/release-jni/liblumora_e2ee_jni.so out/lumora-e2ee-test-linux.so
+      # a group with 100 players, each with one device and with as many as there can be; optimised like for the players
+      - name: Large groups
+        working-directory: launcher-tauri/src-tauri
+        run: |
+          for devices in 1 3 8; do
+            mkdir -p "$RUNNER_TEMP/crowd-$devices"
+            echo "== $devices devices for each player"
+            cargo run --locked -p lumora-e2ee --profile release-jni --example crowd -- "$RUNNER_TEMP/crowd-$devices" "$devices"
+          done
       # KeyPackages of Rust for BouncyCastle and the other way round: made, read and answered, read
       - uses: actions/setup-java@v4
         with:

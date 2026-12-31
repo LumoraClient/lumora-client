@@ -1,12 +1,16 @@
-//! What is inside a message, see `docs/social-e2ee/CHAT.md`. Only the devices of the two players ever see it.
+//! What is inside a message, see `docs/social-e2ee/CHAT.md` and `GROUPS.md`. Only the devices of the players in the chat ever
+//! see it.
 
+use crate::roster::{ChatId, Info};
 use crate::wire::{random, Reader};
-use crate::{Error, Result};
+use crate::{Account, Error, Result};
 
 pub type MessageId = [u8; 16];
 
 /// Characters of the longest text.
 pub const MAX_TEXT: usize = 500;
+/// Players that can be mentioned in one message.
+pub const MAX_MENTIONS: usize = 20;
 /// The reactions there are: 1 to this.
 pub const REACTIONS: u8 = 8;
 const VERSION: u8 = 1;
@@ -15,7 +19,7 @@ pub(crate) const MAX_CONTENT: usize = 3500;
 
 #[derive(Clone, PartialEq, Eq)]
 pub enum Content {
-    Text { text: String, quote: Option<MessageId>, forwarded: bool },
+    Text { text: String, quote: Option<MessageId>, forwarded: bool, mentions: Vec<Account> },
     Edit { target: MessageId, text: String },
     Delete { target: MessageId },
     /// 0 takes it back.
@@ -23,6 +27,8 @@ pub enum Content {
     Pin { target: MessageId, on: bool },
     /// Everything up to this message.
     Read { target: MessageId },
+    /// Into a group, from one friend to another; the server only knows that there is an invitation.
+    Invite { chat: ChatId, name: String },
 }
 
 pub(crate) enum Parsed {
@@ -36,9 +42,10 @@ impl Content {
     /// Cleans the text; `Invalid` if nothing of it is left or if it is too long.
     pub(crate) fn checked(mut self) -> Result<Self> {
         if let Content::Text { text, .. } | Content::Edit { text, .. } = &mut self {
-            *text = clean(text)?;
+            *text = clean(text, MAX_TEXT)?;
         }
         match self {
+            Content::Text { ref mentions, .. } if mentions.len() > MAX_MENTIONS => Err(Error::Invalid),
             Content::Reaction { code, .. } if code > REACTIONS => Err(Error::Invalid),
             _ => Ok(self),
         }
@@ -52,6 +59,7 @@ impl Content {
             Content::Reaction { .. } => 4,
             Content::Pin { .. } => 5,
             Content::Read { .. } => 6,
+            Content::Invite { .. } => 7,
         };
         let mut out = vec![VERSION, kind];
         out.extend_from_slice(id);
@@ -62,9 +70,11 @@ impl Content {
             out.extend_from_slice(text.as_bytes());
         };
         match self {
-            Content::Text { text, quote, forwarded } => {
+            Content::Text { text, quote, forwarded, mentions } => {
                 out.push(u8::from(*forwarded));
                 out.extend_from_slice(&quote.unwrap_or_default());
+                out.push(mentions.len() as u8);
+                mentions.iter().for_each(|account| out.extend_from_slice(account));
                 long(&mut out, text);
             }
             Content::Edit { target, text } => {
@@ -79,6 +89,10 @@ impl Content {
             Content::Pin { target, on } => {
                 out.extend_from_slice(target);
                 out.push(u8::from(*on));
+            }
+            Content::Invite { chat, name } => {
+                out.extend_from_slice(chat);
+                long(&mut out, name);
             }
         }
         Ok(out)
@@ -97,15 +111,24 @@ impl Content {
         reader.take::<32>()?;
         let content = match kind {
             1 => {
-                let forwarded = flag(&mut reader)?;
+                let forwarded = reader.flag()?;
                 let quote = Some(reader.take()?).filter(|quote| *quote != [0; 16]);
-                Content::Text { text: text(&mut reader)?, quote, forwarded }
+                let mentions = (0..reader.u8()?).map(|_| reader.take()).collect::<Result<_>>()?;
+                Content::Text { text: text(&mut reader)?, quote, forwarded, mentions }
             }
             2 => Content::Edit { target: reader.take()?, text: text(&mut reader)? },
             3 => Content::Delete { target: reader.take()? },
             4 => Content::Reaction { target: reader.take()?, code: reader.u8()? },
-            5 => Content::Pin { target: reader.take()?, on: flag(&mut reader)? },
+            5 => Content::Pin { target: reader.take()?, on: reader.flag()? },
             6 => Content::Read { target: reader.take()? },
+            7 => {
+                let chat = reader.take()?;
+                let name = text(&mut reader)?;
+                if line(&name, Info::MAX_NAME)? != name {
+                    return Err(Error::Invalid);
+                }
+                Content::Invite { chat, name }
+            }
             128.. => return Ok(Parsed::Ignored),
             _ => return Ok(Parsed::Newer),
         };
@@ -118,23 +141,18 @@ impl Content {
     }
 }
 
-fn flag(reader: &mut Reader) -> Result<bool> {
-    match reader.u8()? {
-        0 => Ok(false),
-        1 => Ok(true),
-        _ => Err(Error::Invalid),
-    }
-}
-
 fn text(reader: &mut Reader) -> Result<String> {
     let n = usize::from(u16::from_be_bytes(reader.take()?));
-    let (text, rest) = reader.0.split_at_checked(n).ok_or(Error::Invalid)?;
-    reader.0 = rest;
-    Ok(std::str::from_utf8(text).map_err(|_| Error::Invalid)?.to_owned())
+    reader.text(n)
+}
+
+/// The same as [`clean`] for something that has only one line.
+pub(crate) fn line(text: &str, max: usize) -> Result<String> {
+    clean(&text.replace('\n', " "), max)
 }
 
 /// The same rules as `Rules.clean` in Java. They count on both sides: whoever sends may use another program.
-fn clean(text: &str) -> Result<String> {
+pub(crate) fn clean(text: &str, max: usize) -> Result<String> {
     let mut out = String::with_capacity(text.len());
     let mut chars = text.chars();
     let mut space = false;
@@ -159,7 +177,7 @@ fn clean(text: &str) -> Result<String> {
         }
     }
     let out = out.trim();
-    if out.is_empty() || out.chars().count() > MAX_TEXT { Err(Error::Invalid) } else { Ok(out.to_owned()) }
+    if out.is_empty() || out.chars().count() > max { Err(Error::Invalid) } else { Ok(out.to_owned()) }
 }
 
 /// Control and format characters, also those that turn the direction of the text around, and private ones.

@@ -9,9 +9,12 @@ mod courier;
 #[cfg(feature = "cipher")]
 mod crash;
 #[cfg(feature = "cipher")]
+mod groups;
+#[cfg(feature = "cipher")]
 mod leftovers;
 mod packages;
 mod parsers;
+mod roster;
 #[cfg(feature = "cipher")]
 mod storage;
 #[cfg(feature = "cipher")]

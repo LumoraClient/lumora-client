@@ -10,41 +10,60 @@ use super::{db_key, identity, ALICE, BOB};
 use crate::history::Hex;
 use crate::*;
 
-struct Client {
-    account: Account,
-    store: Store,
-    trust: Trust,
-    courier: Courier,
+pub(super) struct Client {
+    pub account: Account,
+    pub store: Store,
+    pub trust: Trust,
+    pub courier: Courier,
     /// What the server sent and the client has not read yet.
-    inbox: VecDeque<Value>,
+    pub inbox: VecDeque<Value>,
     live: bool,
-    failed: Vec<String>,
+    online: bool,
+    pub failed: Vec<String>,
+    pub done: Vec<Done>,
     check: BTreeSet<Account>,
-    news: Vec<String>,
+    pub news: Vec<String>,
     wake: Option<u64>,
 }
 
-struct Net {
-    _dir: tempfile::TempDir,
-    clients: Vec<Client>,
-    lists: BTreeMap<Account, DeviceList>,
-    now: u64,
-    n: u64,
-    group: Value,
-    epoch: u64,
-    members: BTreeMap<DeviceId, bool>,
-    /// What waits for each device.
-    waiting: BTreeMap<DeviceId, Vec<Value>>,
-    packages: BTreeMap<DeviceId, Vec<Vec<u8>>>,
-    /// Requests so far, without confirmations.
-    requests: Vec<String>,
-    /// The connection breaks before the answer to this one.
-    cut: Option<usize>,
-    /// The next request with this operation is refused.
-    refuse: Option<(&'static str, &'static str)>,
+/// What the server knows of a chat.
+#[derive(Default)]
+pub(super) struct Chat {
+    pub group: Value,
+    pub epoch: u64,
+    /// Whether it still has the group.
+    pub members: BTreeMap<DeviceId, bool>,
+    /// The rest only of groups.
+    pub players: Vec<Account>,
+    pub invited: Vec<Account>,
+    pub joins: Vec<(Account, String)>,
+    pub owner: Option<Account>,
+    pub acts: Vec<Value>,
 }
 
-fn name(id: &[u8; 16]) -> String {
+pub(super) struct Net {
+    dir: tempfile::TempDir,
+    pub clients: Vec<Client>,
+    pub lists: BTreeMap<Account, DeviceList>,
+    pub now: u64,
+    n: u64,
+    pub chats: BTreeMap<String, Chat>,
+    /// What waits for each device.
+    pub waiting: BTreeMap<DeviceId, Vec<Value>>,
+    /// Every entry there ever was, with its data.
+    pub sent: Vec<Value>,
+    /// The other player of the chat a request is about.
+    partner: Account,
+    pub packages: BTreeMap<DeviceId, Vec<Vec<u8>>>,
+    /// Requests so far, without confirmations.
+    pub requests: Vec<String>,
+    /// The connection breaks before the answer to this one.
+    pub cut: Option<usize>,
+    /// The next request with this operation is refused.
+    pub refuse: Option<(&'static str, &'static str)>,
+}
+
+pub(super) fn name(id: &[u8; 16]) -> String {
     Hex(id).to_string()
 }
 
@@ -52,8 +71,17 @@ fn other(account: Account) -> Account {
     if account == ALICE { BOB } else { ALICE }
 }
 
-fn words(text: &str) -> Content {
-    Content::Text { text: text.into(), quote: None, forwarded: false }
+/// The chat of two players for the server.
+fn pair(a: Account, b: Account) -> String {
+    name(&a.min(b)) + &name(&a.max(b))
+}
+
+pub(super) fn words(text: &str) -> Content {
+    Content::Text { text: text.into(), quote: None, forwarded: false, mentions: vec![] }
+}
+
+fn known(account: &Value) -> Option<Account> {
+    account.as_str().and_then(crate::courier::hex)
 }
 
 fn no(code: &str) -> std::result::Result<Value, Refusal> {
@@ -61,18 +89,18 @@ fn no(code: &str) -> std::result::Result<Value, Refusal> {
 }
 
 impl Net {
-    fn new(accounts: &[Account]) -> Self {
+    pub fn new(accounts: &[Account]) -> Self {
         let dir = tempfile::tempdir().unwrap();
         let mut net = Self {
-            _dir: dir,
+            dir,
             clients: vec![],
             lists: BTreeMap::new(),
             now: 1_000_000,
             n: 1000,
-            group: Value::Null,
-            epoch: 0,
-            members: BTreeMap::new(),
+            chats: BTreeMap::new(),
             waiting: BTreeMap::new(),
+            sent: vec![],
+            partner: BOB,
             packages: BTreeMap::new(),
             requests: vec![],
             cut: None,
@@ -85,9 +113,9 @@ impl Net {
         net
     }
 
-    fn add(&mut self, account: Account) -> usize {
+    pub fn add(&mut self, account: Account) -> usize {
         let i = self.clients.len();
-        let path = |kind: &str| self._dir.path().join(format!("{i}-{kind}.db"));
+        let path = |kind: &str| self.dir.path().join(format!("{i}-{kind}.db"));
         let mut store = Store::create(&path("game"), &db_key(), &account).unwrap();
         let trust = Trust::create(&path("trust"), &db_key(), &account).unwrap();
         let device = Device::new([i as u8; 16], DeviceKind::Game, store.device().public, 1);
@@ -104,6 +132,8 @@ impl Net {
             courier: Courier::new(),
             inbox: VecDeque::new(),
             live: false,
+            online: false,
+            done: vec![],
             failed: vec![],
             check: BTreeSet::new(),
             news: vec![],
@@ -113,7 +143,7 @@ impl Net {
     }
 
     /// Everybody gets the newest lists, signed.
-    fn tell_lists(&mut self) {
+    pub fn tell_lists(&mut self) {
         for list in self.lists.values() {
             let by = identity(list.account[0]);
             let data = IdentityData { sig: by.sign_list(list).unwrap(), list: list.bytes(), blocked: vec![] };
@@ -124,12 +154,13 @@ impl Net {
         }
     }
 
-    fn id(&self, i: usize) -> DeviceId {
+    pub fn id(&self, i: usize) -> DeviceId {
         self.clients[i].store.device().id
     }
 
-    fn deliver(&mut self, from: usize, to: &BTreeSet<DeviceId>, entry: Value, data: &Value) -> u64 {
+    pub fn deliver(&mut self, from: usize, chat: &Value, to: &BTreeSet<DeviceId>, entry: Value, data: &Value) -> u64 {
         self.n += 1;
+        let writer = self.clients[from].account;
         let from = self.id(from);
         for client in &mut self.clients {
             let id = client.store.device().id;
@@ -137,7 +168,11 @@ impl Net {
                 let mut entry = entry.clone();
                 entry["n"] = self.n.into();
                 entry["at"] = (self.n * 10).into();
-                entry["uuid"] = name(&other(client.account)).into();
+                if chat.is_null() {
+                    entry["uuid"] = name(if client.account == writer { &self.partner } else { &writer }).into();
+                } else {
+                    entry["chat"] = chat.clone();
+                }
                 if id != from {
                     entry["data"] = data.clone();
                 }
@@ -148,7 +183,19 @@ impl Net {
                 }
             }
         }
+        let mut entry = entry;
+        entry["chat"] = chat.clone();
+        entry["data"] = data.clone();
+        self.sent.push(entry);
         self.n
+    }
+
+    /// Hands an entry to a device that should not get it.
+    pub fn leak(&mut self, i: usize, mut entry: Value) {
+        self.n += 1;
+        entry["op"] = "mls.entry".into();
+        entry["n"] = self.n.into();
+        self.clients[i].inbox.push_back(entry);
     }
 
     fn server(&mut self, i: usize, o: &Value) -> std::result::Result<Value, Refusal> {
@@ -167,7 +214,17 @@ impl Net {
         if op.starts_with("mls.") && !matches!(op, "mls.sync" | "mls.state") && !self.clients[i].live && op != "mls.ack" {
             return no("chat.sync_first");
         }
-        let current = o["group"] == self.group && o["epoch"] == self.epoch;
+        // one of the two, or a group
+        let account = self.clients[i].account;
+        self.partner = known(&o["uuid"]).unwrap_or(other(account));
+        let to = o["chat"].clone();
+        let key = o["chat"].as_str().map_or_else(|| pair(account, self.partner), String::from);
+        if !to.is_null() && op != "mls.create" && !self.chats.get(&key).is_some_and(|chat| chat.players.contains(&account)) {
+            return no("chat.not_found");
+        }
+        let fresh = !self.chats.contains_key(&key);
+        let chat = self.chats.entry(key.clone()).or_default();
+        let current = o["group"] == chat.group && o["epoch"] == chat.epoch;
         match op {
             "mls.sync" => {
                 let waiting = self.waiting.entry(me).or_default();
@@ -178,10 +235,20 @@ impl Net {
             }
             "mls.ack" => self.waiting.entry(me).or_default().retain(|entry| entry["n"].as_u64() > o["n"].as_u64()),
             "mls.state" => {
-                let members: Vec<_> = self.members.iter().filter(|(_, on)| **on).map(|(id, _)| name(id)).collect();
-                let missing = self.packages.iter().filter(|(id, all)| !all.is_empty() && **id != me && !members.contains(&name(id)));
+                let members: Vec<_> = chat.members.iter().filter(|(_, on)| **on).map(|(id, _)| name(id)).collect();
+                let inside = |id: &DeviceId| chat.players.iter().any(|player| self.lists[player].device(id).is_some());
+                let missing = self.packages.iter().filter(|(id, all)| {
+                    !all.is_empty() && **id != me && !members.contains(&name(id)) && (to.is_null() || inside(id))
+                });
                 let missing: Vec<_> = missing.map(|(id, _)| name(id)).collect();
-                return Ok(json!({"group": self.group, "epoch": self.epoch, "members": members, "missing": missing}));
+                let players: Vec<_> = chat.players.iter().map(|player| {
+                    let list = &self.lists[player];
+                    json!({"uuid": name(player), "generation": list.generation, "number": list.number})
+                }).collect();
+                let invited: Vec<_> = chat.invited.iter().map(name).collect();
+                let joins: Vec<_> = chat.joins.iter().map(|(player, sig)| json!({"uuid": name(player), "sig": sig})).collect();
+                return Ok(json!({"group": chat.group, "epoch": chat.epoch, "members": members, "missing": missing,
+                    "players": players, "invited": invited, "joins": joins}));
             }
             "keys.claim" => {
                 let wanted = ids("devices");
@@ -194,64 +261,96 @@ impl Net {
                 return Ok(json!({"packages": out}));
             }
             "mls.lost" => {
-                if o["group"] == self.group {
-                    self.members.insert(me, false);
-                    self.waiting.remove(&me);
+                if o["group"] == chat.group {
+                    chat.members.insert(me, false);
+                    let of = |entry: &Value| entry.get("chat").unwrap_or(&Value::Null) == &to;
+                    self.waiting.entry(me).or_default().retain(|entry| !of(entry));
                 }
             }
             "mls.create" => {
-                if o["replaces"] != self.group {
+                if o["replaces"] != chat.group || !to.is_null() && chat.members.values().any(|on| *on) {
                     return no("chat.stale_epoch");
                 }
                 let members = ids("members");
                 assert!(members.contains(&me));
-                (self.group, self.epoch) = (o["group"].clone(), 1);
-                self.members = members.iter().map(|id| (*id, true)).collect();
-                let entry = json!({"group": self.group, "epoch": 1, "kind": "welcome", "id": o["id"]});
-                return Ok(json!({"n": self.deliver(i, &members, entry, &o["welcome"])}));
+                (chat.group, chat.epoch) = (o["group"].clone(), 1);
+                chat.members = members.iter().map(|id| (*id, true)).collect();
+                if fresh && !to.is_null() {
+                    (chat.players, chat.owner) = (vec![account], Some(account));
+                    self.tell(account, json!({"op": "group", "group": {"id": to}}));
+                } else if let Some(owner) = known(&o["owner"]) {
+                    assert!(chat.owner.is_none());
+                    chat.owner = Some(owner);
+                }
+                let entry = json!({"group": o["group"], "epoch": 1, "kind": "welcome", "id": o["id"]});
+                return Ok(json!({"n": self.deliver(i, &to, &members, entry, &o["welcome"])}));
             }
             "mls.commit" | "mls.send" if !current => return no("chat.stale_epoch"),
-            "mls.commit" | "mls.send" if self.members.get(&me) != Some(&true) => return no("chat.not_member"),
+            "mls.commit" | "mls.send" if chat.members.get(&me) != Some(&true) => return no("chat.not_member"),
             "mls.commit" => {
                 let (add, remove) = (ids("add"), ids("remove"));
-                self.members.retain(|id, _| !remove.contains(id));
-                let to = self.members.iter().filter(|(_, on)| **on).map(|(id, _)| *id).collect();
-                let entry = json!({"group": self.group, "epoch": self.epoch, "kind": "commit", "id": o["id"]});
-                let n = self.deliver(i, &to, entry, &o["commit"]);
-                self.epoch += 1;
-                self.members.extend(add.iter().map(|id| (*id, true)));
+                chat.members.retain(|id, _| !remove.contains(id));
+                let all = chat.members.iter().filter(|(_, on)| **on).map(|(id, _)| *id).collect();
+                chat.epoch += 1;
+                chat.members.extend(add.iter().map(|id| (*id, true)));
+                // who is in it needs no proof any more
+                let inside = |player: &Account| self.lists[player].devices.iter().any(|device| add.contains(&device.id));
+                chat.joins.retain(|(player, _)| !inside(player));
+                if let Some(owner) = known(&o["owner"]) {
+                    assert!(chat.owner.is_none());
+                    chat.owner = Some(owner);
+                }
+                if let Some(act) = o.get("act") {
+                    chat.invited.extend(known(&act["invite"]));
+                    chat.owner = known(&act["owner"]).or(chat.owner);
+                    chat.acts.push(act.clone());
+                }
+                let entry = json!({"group": o["group"], "epoch": o["epoch"], "kind": "commit", "id": o["id"]});
+                let n = self.deliver(i, &to, &all, entry, &o["commit"]);
                 if !add.is_empty() {
-                    let entry = json!({"group": self.group, "epoch": self.epoch, "kind": "welcome", "id": o["id"]});
-                    self.deliver(i, &add, entry, &o["welcome"]);
+                    let entry = json!({"group": o["group"], "epoch": o["epoch"].as_u64().unwrap() + 1, "kind": "welcome", "id": o["id"]});
+                    self.deliver(i, &to, &add, entry, &o["welcome"]);
                 }
                 return Ok(json!({"n": n}));
             }
             "mls.send" => {
-                if self.members.values().any(|on| !on) {
+                if chat.members.values().any(|on| !on) {
                     return no("chat.rekey");
                 }
-                let to = self.members.keys().copied().collect();
-                let entry = json!({"group": self.group, "epoch": self.epoch, "kind": "message", "id": o["id"]});
-                return Ok(json!({"n": self.deliver(i, &to, entry, &o["data"])}));
+                let all = chat.members.keys().copied().collect();
+                let entry = json!({"group": o["group"], "epoch": o["epoch"], "kind": "message", "id": o["id"]});
+                return Ok(json!({"n": self.deliver(i, &to, &all, entry, &o["data"])}));
             }
             _ => panic!("{op}"),
         }
         Ok(json!({}))
     }
 
-    fn connect(&mut self, i: usize) {
-        self.clients[i].courier.connected();
+    /// Not about a message.
+    pub fn tell(&mut self, account: Account, message: Value) {
+        for client in self.clients.iter_mut().filter(|client| client.online && client.account == account) {
+            client.inbox.push_back(message.clone());
+        }
     }
 
-    fn cut(&mut self, i: usize) {
+    pub fn connect(&mut self, i: usize) {
+        let account = self.clients[i].account;
+        let groups: Vec<_> = self.chats.iter().filter(|(_, chat)| chat.players.contains(&account)).filter_map(|(id, _)| crate::courier::hex(id)).collect();
         let client = &mut self.clients[i];
-        client.live = false;
+        client.online = true;
+        client.courier.connected();
+        client.courier.groups(groups);
+    }
+
+    pub fn cut(&mut self, i: usize) {
+        let client = &mut self.clients[i];
+        (client.live, client.online) = (false, false);
         client.inbox.clear();
         client.courier.disconnected();
     }
 
     /// Until nobody has anything to say. Whoever loses the connection comes back.
-    fn run(&mut self) {
+    pub fn run(&mut self) {
         for round in 0.. {
             assert!(round < 500, "no end: {:?}", &self.requests[self.requests.len().saturating_sub(20)..]);
             let mut quiet = true;
@@ -264,6 +363,7 @@ impl Net {
                 let out = client.courier.step(&mut client.store, &client.trust, now).unwrap();
                 client.failed.extend(out.failed.into_values());
                 client.check.extend(out.check);
+                client.done.extend(out.done);
                 client.news.extend(out.new.into_iter().filter_map(|message| message.text));
                 client.wake = out.wake;
                 for request in out.requests {
@@ -385,7 +485,7 @@ fn whoever_lost_the_group_comes_back() {
     net.write(0, words("one"));
     net.run();
     // the server has another group than everybody else
-    net.group = Value::from(B64.encode([7; 32]));
+    net.chats.values_mut().next().unwrap().group = Value::from(B64.encode([7; 32]));
     net.write(0, words("two"));
     net.run();
     assert_eq!(net.texts(1), ["one", "two"]);
@@ -498,13 +598,14 @@ fn nonsense_from_the_server() {
     net.connect(1);
     net.write(0, words("one"));
     net.run();
+    let group = net.chats.values().next().unwrap().group.clone();
     let nonsense = [
         json!(null),
         json!([]),
         json!({"op": "mls.entry"}),
         json!({"op": "mls.entry", "n": -1, "uuid": 5}),
         json!({"op": "mls.entry", "n": net.n, "uuid": name(&BOB), "group": "", "kind": "message", "id": "", "data": 1}),
-        json!({"op": "mls.entry", "n": net.n + 1, "at": u64::MAX, "uuid": "é".repeat(16), "group": net.group, "kind": "x"}),
+        json!({"op": "mls.entry", "n": net.n + 1, "at": u64::MAX, "uuid": "é".repeat(16), "group": group, "kind": "x"}),
         json!({"op": "mls.changed", "uuid": "b0"}),
     ];
     for message in &nonsense {
