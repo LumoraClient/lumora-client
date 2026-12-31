@@ -148,8 +148,10 @@ final class Fireworks {
 
     // --- worn by the player
 
-    private static final int FEATHERS = 11;
-    private static final float[] LENGTH = {9, 11.5f, 13.5f, 15, 16, 16.5f, 16.5f, 15.5f, 14, 12, 9.5f};
+    /** The long feathers of a wing, and the two rows of shorter ones that cover where they start. */
+    private static final int LONG = 11;
+    private static final int COVER = 9;
+    private static final int SMALL = 8;
 
     private void wings(Moment m, double dt) {
         PlayerInput in = m.in;
@@ -163,65 +165,110 @@ final class Fireworks {
         double wave = Math.sin(t * beat);
         double back = fold + 0.13 * wave;
         double down = droop + 0.07 + (spread && !in.gliding ? 0.2 : 0.05) * (1 - Math.sin(t * beat - 0.9));
-        float[] p = new float[3];
-        float[] q = new float[3];
         for (int side = -1; side <= 1; side += 2) {
-            // the upper edge: a thick stream from the back to the outermost feather
-            for (int s = 0; s < 14; s++) {
-                double u = frac(t * 0.5 + s / 14.0);
-                edge(side, u, back, down, p);
-                edge(side, Math.max(0, u - 0.12), back, down, q);
-                out.streak(p[0], p[1], p[2], q[0], q[1], q[2], (float) (2.1 - 0.9 * u), s, 0);
+            for (int f = 0; f < LONG; f++) {
+                feather(side, (f + 0.4) / LONG, 1, 2.9f, 0, f * 16 / LONG, 0.16f, back, down);
             }
-            for (int f = 0; f < FEATHERS; f++) {
-                int color = f * 16 / FEATHERS;
-                feather(side, f, 0, back, down, p);
-                feather(side, f, 0.7, back, down, q);
-                out.streak(p[0], p[1], p[2], q[0], q[1], q[2], 0.9f, color, 0.1f);
-                for (int s = 0; s < 5; s++) {
-                    double u = frac(t * 0.6 + (s + noise(f, side + 3)) / 5);
-                    feather(side, f, u, back, down, p);
-                    feather(side, f, Math.max(0, u - 0.17), back, down, q);
-                    out.streak(p[0], p[1], p[2], q[0], q[1], q[2], (float) (1.5 - 0.6 * u), color + s % 3, (float) (u * u * 0.5));
-                }
-                // the end of the feather sprays
-                long step = (long) Math.floor(t * 9 + f * 0.37);
-                feather(side, f, 0.86 + 0.14 * noise(step, f + 20 * side), back, down, p);
-                out.star(p[0], p[1], p[2], (float) (0.8 + 1.7 * noise(step, f + 40 + side)), color + 1);
-                if (f % 2 == 0) {
-                    double life = frac(t * 0.8 + noise(f, side + 9));
-                    feather(side, f, 0.97, back, down, p);
-                    out.dot(p[0] + side * (float) life, Math.max(0.3f, p[1] - (float) (life * life * 9)), p[2] + (float) life, 0.75f, color, (float) life);
-                }
+            for (int f = 0; f < COVER; f++) {
+                feather(side, (f + 0.2) / COVER, 0.56, 2.7f, 0.35, f * 16 / COVER + 3, 0.06f, back, down);
             }
+            for (int f = 0; f < SMALL; f++) {
+                feather(side, (f + 0.1) / SMALL, 0.27, 2.5f, 0.7, f * 16 / SMALL + 6, 0, back, down);
+            }
+            // light runs along the upper edge
+            for (int s = 0; s < 12; s++) {
+                double u = frac(t * 0.45 + s / 12.0);
+                arm(side, u, back, down, p);
+                arm(side, Math.max(0, u - 0.11), back, down, q);
+                out.streak(p[0], p[1], p[2], q[0], q[1], q[2], (float) (2 - 0.8 * u), s, 0);
+            }
+            // the long feathers spray at their ends
+            for (int f = 1; f < LONG; f++) {
+                long step = (long) Math.floor(t * 8 + f * 0.37);
+                tip(side, (f + 0.4) / LONG, 0.9 + 0.1 * noise(step, f + 20 * side), back, down, p);
+                out.star(p[0], p[1], p[2], (float) (0.9 + 1.7 * noise(step, f + 40 + side)), f * 16 / LONG + 1);
+                double life = frac(t * 0.7 + noise(f, side + 9));
+                tip(side, (f + 0.4) / LONG, 0.97, back, down, p);
+                out.dot(p[0] + side * (float) (1.5 * life), Math.max(0.4f, p[1] - (float) (life * life * 8)), p[2] + (float) life, 0.8f, f, (float) life);
+            }
+            // now and then one of them goes off
+            double u = t * 0.8 + (side + 1) * 0.27;
+            long k = (long) Math.floor(u);
+            tip(side, 0.35 + 0.6 * noise(k, 70 + side), 0.96, back, down, p);
+            burst(p[0], Math.max(6, Math.min(25, p[1])), p[2], 5.5f, u - k, k * 2 + side, 14, 0.8f, (int) (k % 16));
         }
     }
 
-    /** A point on the upper edge of a wing, {@code u} from the back (0) to the outermost feather (1). */
-    private static void edge(int side, double u, double back, double down, float[] into) {
-        double x = 0.6 + 17 * u;
-        double y = 18.5 + 10.5 * Math.sin(Math.min(1, u * 1.25) * Math.PI / 2) - 2.2 * u * u;
-        lift(side, x, y, back, down, into);
+    // places on a wing while it is drawn
+    private final float[] p = new float[3];
+    private final float[] q = new float[3];
+
+    /** The bone of a wing: up from the back to the wrist, then outwards. */
+    private static double armX(double u) {
+        return 0.7 + 7 * u + 8.3 * u * u;
     }
 
-    /** A point on a feather, {@code u} from the upper edge (0) to its end (1). */
-    private static void feather(int side, int f, double u, double back, double down, float[] into) {
-        double s = (f + 0.6) / FEATHERS;
-        double a = Math.toRadians(-97 + 88 * Math.pow(s, 1.25)); // the inner ones hang down, the outer ones point outwards
-        double len = LENGTH[f] * u;
-        double x = 0.6 + 17 * s + Math.cos(a) * len + 1.6 * u * u * s;
-        double y = 18.5 + 10.5 * Math.sin(Math.min(1, s * 1.25) * Math.PI / 2) - 2.2 * s * s + Math.sin(a) * len - 1.8 * u * u * s;
-        lift(side, x, y, back, down, into);
+    private static double armY(double u) {
+        return 19 + 25 * u * (1 - 0.62 * u) - 0.6 * u * u;
     }
 
-    /** Turns a point of a flat wing down and back at the shoulder. */
-    private static void lift(int side, double x, double y, double back, double down, float[] into) {
+    private static void arm(int side, double u, double back, double down, float[] into) {
+        lift(side, armX(u), armY(u), 0, back, down, into);
+    }
+
+    /** A place on the long feather that starts at {@code s} of the bone; {@code u} from its root to its end. */
+    private static void tip(int side, double s, double u, double back, double down, float[] into) {
+        double len = length(s) * u;
+        double a = angle(s, u / 2);
+        lift(side, armX(s) + Math.cos(a) * len, armY(s) + Math.sin(a) * len, 0, back, down, into);
+    }
+
+    /** The inner feathers hang down, the outer ones point outwards; all bend a little towards their ends. */
+    private static double angle(double s, double u) {
+        return Math.toRadians(-99 + 88 * Math.pow(s, 1.5) - 10 * u);
+    }
+
+    private static double length(double s) {
+        return 9 + 34 * s * (1 - s) * (0.75 + 0.5 * s) + 1.5 * s;
+    }
+
+    /** One feather out of four blades, with light running through it. {@code size}: of a long one. */
+    private void feather(int side, double s, double size, float width, double behind, int color, float fade, double back, double down) {
+        double len = length(s) * size;
+        double a = angle(s, 0.5) - down;
+        float ax = (float) (-Math.sin(a) * Math.cos(back) * side);
+        float ay = (float) Math.cos(a);
+        float az = (float) (-Math.sin(a) * Math.sin(back));
+        float before = 0.45f;
+        float dim = light(s, 0, size, fade);
+        lift(side, armX(s), armY(s), behind, back, down, q);
+        for (int i = 1; i <= 4; i++) {
+            double u = i / 4.0;
+            double bend = angle(s, u / 2);
+            lift(side, armX(s) + Math.cos(bend) * len * u, armY(s) + Math.sin(bend) * len * u, behind, back, down, p);
+            float wide = i == 1 ? 0.95f : i == 2 ? 1 : i == 3 ? 0.8f : 0.12f;
+            float next = light(s, u, size, fade);
+            out.blade(q[0], q[1], q[2], p[0], p[1], p[2], ax, ay, az, width * before, width * wide, color, dim, next);
+            System.arraycopy(p, 0, q, 0, 3);
+            before = wide;
+            dim = next;
+        }
+    }
+
+    /** How weak the light is at a place of a feather: weaker towards the end, except where a wave runs through. */
+    private float light(double s, double u, double size, float fade) {
+        double wave = Math.max(0, Math.cos((t * 0.55 - s * 0.5 - u * size * 0.45) * TAU));
+        return (float) Math.max(0, fade + 0.42 * u * u + 0.14 * u - 0.38 * wave * wave * wave);
+    }
+
+    /** Turns a point of a flat wing down and back at the shoulder; {@code behind}: how far on top it lies, seen from behind. */
+    private static void lift(int side, double x, double y, double behind, double back, double down, float[] into) {
         double c = Math.cos(down);
         double s = Math.sin(down);
         double wide = x * c + (y - 18.5) * s;
         into[0] = (float) (side * (0.6 + Math.max(0, wide) * Math.cos(back)));
         into[1] = (float) Math.max(1.5, Math.min(31.4, 18.5 + (y - 18.5) * c - x * s));
-        into[2] = (float) (2.5 + Math.max(0, wide) * Math.sin(back));
+        into[2] = (float) (2.5 + behind + Math.max(0, wide) * Math.sin(back));
     }
 
     /** The digits as dots, 4 wide and 6 high, from the top. */
@@ -316,50 +363,99 @@ final class Fireworks {
         rest = m.still ? 1 : Math.max(0, Math.min(1, rest + (stands ? dt * 1.6 : -dt * 3)));
         double on = rest * rest * (3 - 2 * rest);
         double world = m.still ? 0 : -rad(m.in.bodyYaw);
-        // a ring of embers that is always there
-        for (int i = 0; i < 20; i++) {
-            double a = TAU * i / 20 + t * 0.7 + world;
-            double r = 8.5 + 3.5 * on;
-            double b = a - 0.16 - 0.12 * on;
-            out.streak((float) (Math.cos(a) * r), 0.3f, (float) (Math.sin(a) * r), (float) (Math.cos(b) * r), 0.3f, (float) (Math.sin(b) * r),
-                    (float) (0.8 + 0.6 * on), i * 16 / 20, (float) (0.5 - 0.5 * on));
+        // soft light under the player that breathes; while walking only a little of it is left
+        float breath = (float) (1 + 0.07 * Math.sin(t * 2.4));
+        float wide = (float) (7.5 + 6.5 * on);
+        int petals = 18;
+        for (int i = 0; i < petals; i++) {
+            double a = TAU * i / petals + t * 0.25 + world;
+            float c = (float) Math.cos(a);
+            float s = (float) Math.sin(a);
+            float half = wide * 0.55f * breath;
+            float full = (float) (2 * Math.tan(Math.PI / petals));
+            out.blade(c, 0.15f, s, c * half, 0.15f, s * half, -s, 0, c, full, half * full, i * 16 / petals, 0.8f, (float) (0.62 - 0.32 * on));
+            out.blade(c * half, 0.15f, s * half, c * wide, 0.15f, s * wide, -s, 0, c, half * full, wide * full, i * 16 / petals, (float) (0.62 - 0.32 * on), 1);
         }
+        // two rings of light that turn against each other, the outer one opens when the player stands
+        ring(wide, 26, t * 0.8 + world, (float) (0.9 + 0.5 * on), 0, (float) (0.45 - 0.45 * on));
         if (on <= 0.01) {
             return;
         }
-        // three arms of a spinning wheel on the ground
-        for (int arm = 0; arm < 3; arm++) {
-            for (int s = 0; s < 7; s++) {
-                double r = (2.2 + s * 1.35) * on;
-                double a = TAU * arm / 3 - s * 0.24 + t * 5 + world;
-                double b = a - 0.42;
-                out.streak((float) (Math.cos(a) * r), 0.4f, (float) (Math.sin(a) * r), (float) (Math.cos(b) * (r + 0.9)), 0.35f, (float) (Math.sin(b) * (r + 0.9)),
-                        1.2f, arm * 5 + s, s * 0.08f);
-            }
+        ring((float) (8.5 * on), 18, -t * 1.3 + world, 0.9f, 8, 0.25f);
+        // fireworks that burst flat on the ground, one after the other
+        for (int i = 0; i < 2; i++) {
+            double u = t * 0.62 + i * 0.5;
+            long k = (long) Math.floor(u);
+            rosette(u - k, k * 2 + i, on, world);
         }
-        // fountains around it
+        // fountains on the outer ring, bowing outwards
         for (int f = 0; f < 6; f++) {
             double a = TAU * f / 6 + world;
-            float x = (float) (Math.cos(a) * 12);
-            float z = (float) (Math.sin(a) * 12);
-            out.pool(x, 0.2f, z, (float) (6 * on), f * 3);
-            for (int s = 0; s < 9; s++) {
-                double u = t * 1.25 + (s + noise(f, s)) / 9;
+            float x = (float) (Math.cos(a) * 14);
+            float z = (float) (Math.sin(a) * 14);
+            double strong = on * (f % 2 == 0 ? 1.15 : 0.8) * (0.8 + 0.2 * Math.sin(t * 3 + f * 1.7));
+            for (int s = 0; s < 12; s++) {
+                double u = t * 1.05 + (s + noise(f, s)) / 12;
                 long k = (long) Math.floor(u);
-                double life = u - k;
-                fountain(x, z, k * 60 + f * 9 + s, life, on, f * 3 + s % 3);
+                fountain(x, z, a, k * 60 + f * 9 + s, u - k, strong, f * 2 + s % 3);
+            }
+        }
+        // it crackles on the ground
+        for (int i = 0; i < 9; i++) {
+            long step = (long) Math.floor(t * 7 + i / 9.0);
+            double a = TAU * noise(step, i + 80) + world;
+            double r = 3 + 12 * noise(step, i + 90);
+            out.star((float) (Math.cos(a) * r), 0.8f, (float) (Math.sin(a) * r), (float) ((0.8 + 1.6 * noise(step, i + 100)) * on), i * 2);
+        }
+    }
+
+    /** Light that runs around in a circle on the ground. */
+    private void ring(float r, int parts, double turn, float width, int color, float fade) {
+        double step = TAU / parts;
+        for (int i = 0; i < parts; i++) {
+            double a = i * step + turn;
+            double b = a + step * 1.04;
+            // three bright places run ahead, the rest trails behind them
+            double tail = frac(-3.0 * i / parts);
+            out.line((float) (Math.cos(a) * r), 0.3f, (float) (Math.sin(a) * r), (float) (Math.cos(b) * r), 0.3f, (float) (Math.sin(b) * r),
+                    width * (float) (1 - 0.5 * tail), color + i * 16 / parts, (float) Math.min(1, fade + 0.75 * tail));
+        }
+    }
+
+    /** A burst that spreads over the ground: long and short rays with stars at their ends. */
+    private void rosette(double life, long seed, double on, double world) {
+        int rays = 16;
+        double turn = TAU * noise(seed, 1) + world;
+        double go = 1 - Math.pow(1 - life, 3);
+        double went = 1 - Math.pow(1 - Math.max(0, life - 0.16), 3);
+        int color = (int) (16 * noise(seed, 2));
+        if (life < 0.2) {
+            out.pool(0, 0.3f, 0, (float) (22 * on * (1 - life / 0.2)), color);
+        }
+        for (int i = 0; i < rays; i++) {
+            double a = turn + TAU * i / rays;
+            double r = (i % 2 == 0 ? 15 : 9.5) * on;
+            float c = (float) Math.cos(a);
+            float s = (float) Math.sin(a);
+            float far = (float) (1.5 + r * go);
+            float near = (float) (1.5 + r * went);
+            int tone = color + (i % 2) * 5;
+            out.streak(c * far, 0.4f, s * far, c * near, 0.35f, s * near, (float) (1.7 - life), tone, (float) (life * 0.8));
+            if (life < 0.85) {
+                out.star(c * far, 0.6f, s * far, (float) (2.6 * (1 - life)), tone + 1);
             }
         }
     }
 
-    private void fountain(float x, float z, long seed, double life, double strong, int color) {
-        double a = TAU * noise(seed, 1);
-        double wide = 1 + 2.6 * noise(seed, 2);
-        double up = (13 + 9 * noise(seed, 3)) * strong;
-        double before = Math.max(0, life - 0.1);
+    /** One spark of a fountain; {@code way}: the direction it bows to. */
+    private void fountain(float x, float z, double way, long seed, double life, double strong, int color) {
+        double a = way + (noise(seed, 1) - 0.5) * 1.7;
+        double wide = (2.5 + 4 * noise(seed, 2)) * strong;
+        double up = (12 + 8 * noise(seed, 3)) * strong;
+        double before = Math.max(0, life - 0.2);
         out.streak((float) (x + Math.cos(a) * wide * life), high(up, life), (float) (z + Math.sin(a) * wide * life),
                 (float) (x + Math.cos(a) * wide * before), high(up, before), (float) (z + Math.sin(a) * wide * before),
-                (float) (1.1 - 0.5 * life), color, (float) (life * 0.7));
+                (float) (0.9 - 0.3 * life), color, (float) (life * 0.5));
     }
 
     private static float high(double up, double life) {

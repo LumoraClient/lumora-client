@@ -20,11 +20,13 @@ import dev.lumora.core.cosmetics.anim.Animation;
  * @param sound     sound keyframes are played
  * @param particles particle keyframes are shown
  * @param choice    what this player shows if the emote is a game, {@code null} for the emote itself
+ * @param season    the time of the year it belongs to, {@code null} for none
  */
 public record EmoteDefinition(String id, String name, String description, boolean translated,
                               Rarity rarity, boolean unlocked, String icon, boolean custom, Animation keyframes,
                               Animation waiting, Animation partner, double distance, EmoteType type, EmoteDuration duration,
-                              BodyType body, boolean together, int beats, boolean sound, boolean particles, EmoteChoice choice) {
+                              BodyType body, boolean together, int beats, boolean sound, boolean particles, EmoteChoice choice,
+                              Season season) {
     /** Most beats one animation can take. */
     public static final int MAX_BEATS = 64;
 
@@ -56,7 +58,7 @@ public record EmoteDefinition(String id, String name, String description, boolea
     /** The same emote with something chosen; it is sent as {@code id/name}. */
     EmoteDefinition with(String name, EmoteChoice c) {
         return new EmoteDefinition(id + "/" + name, this.name, description, translated, rarity, unlocked, icon, custom, keyframes, waiting,
-                partner, distance, type, duration, body, together, beats, sound, particles, c);
+                partner, distance, type, duration, body, together, beats, sound, particles, c, season);
     }
 
     public static Builder builder() {
@@ -84,6 +86,7 @@ public record EmoteDefinition(String id, String name, String description, boolea
         private int beats;
         private boolean sound = true;
         private boolean particles = true;
+        private Season season;
 
         private Builder() {
         }
@@ -186,6 +189,11 @@ public record EmoteDefinition(String id, String name, String description, boolea
             return this;
         }
 
+        public Builder season(Season v) {
+            season = v;
+            return this;
+        }
+
         /** @throws IllegalArgumentException if something is missing */
         public EmoteDefinition build() {
             if (id == null || keyframes == null) {
@@ -204,7 +212,7 @@ public record EmoteDefinition(String id, String name, String description, boolea
                     lasts.apply(main), body.limit(waits), two ? lasts.apply(body.limit(partner)) : null,
                     two ? Math.max(0, Math.min(3, distance)) : 0,
                     type != null ? type : movesLegs(main) ? EmoteType.STATIONARY : EmoteType.TRAVEL, lasts, body,
-                    together && !two, Math.max(0, Math.min(MAX_BEATS, beats)), sound, particles, null);
+                    together && !two, Math.max(0, Math.min(MAX_BEATS, beats)), sound, particles, null, season);
         }
 
         private static boolean movesLegs(Animation a) {

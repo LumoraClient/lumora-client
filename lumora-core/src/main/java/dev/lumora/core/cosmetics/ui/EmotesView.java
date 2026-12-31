@@ -9,6 +9,7 @@ import dev.lumora.core.cosmetics.CosmeticsState;
 import dev.lumora.core.cosmetics.EmoteDefinition;
 import dev.lumora.core.cosmetics.EmoteDuration;
 import dev.lumora.core.cosmetics.EmoteType;
+import dev.lumora.core.cosmetics.Season;
 
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -16,7 +17,7 @@ import java.util.List;
 import java.util.Locale;
 
 /**
- * The emote menu: favourites and the three types on the left with the key to join others, search and duration above, all
+ * The emote menu: favourites, the three types and the seasons on the left with the key to join others, search and duration above, all
  * emotes as cards sorted by type and duration, a looping preview of the selected emote on
  * the own player (local only), play and stop, and the slots of the emote wheel (choose an emote, then click a slot:
  * the two emotes swap places).
@@ -36,6 +37,13 @@ public final class EmotesView implements AddonView {
     private final PreviewPanel preview = new PreviewPanel();
     private final Ui.TextBox search = new Ui.TextBox(32);
     private EmoteType type;
+    private Season season;
+    private int sideScroll;
+    private int maxSideScroll;
+    private int sideX;
+    private int sideY;
+    private int sideW;
+    private int sideH;
     private EmoteDuration duration;
     private boolean favoritesOnly;
     /** The next key pressed becomes the key to join others. */
@@ -92,10 +100,14 @@ public final class EmotesView implements AddonView {
             if (type != null && e.type() != type || duration != null && e.duration() != duration) {
                 continue;
             }
+            if (season != null && e.season() != season) {
+                continue;
+            }
             if (favoritesOnly && !cosmetics.state().isEmoteFavorite(e.id())) {
                 continue;
             }
-            if (!q.isEmpty() && !name(host, e).toLowerCase(Locale.ROOT).contains(q) && !e.id().contains(q)) {
+            if (!q.isEmpty() && !name(host, e).toLowerCase(Locale.ROOT).contains(q) && !e.id().contains(q)
+                    && (e.season() == null || !tr("season." + e.season().id()).toLowerCase(Locale.ROOT).contains(q))) {
                 continue;
             }
             out.add(e);
@@ -171,14 +183,45 @@ public final class EmotesView implements AddonView {
     }
 
     private void sidebar(HudGraphics g, int x, int y, int w, int h, int mx, int my) {
-        int row = 15;
-        Ui.chip(g, regions, x, y, w, row, "★ " + tr("filter.favorites"), favoritesOnly, mx, my, () -> show(null, true));
-        int yy = y + row + 2;
-        Ui.chip(g, regions, x, yy, w, row, tr("category.all"), type == null && !favoritesOnly, mx, my, () -> show(null, false));
-        yy += row + 6;
+        int line = 17;
+        List<Season> seasons = new ArrayList<>();
+        for (Season s : Season.values()) {
+            if (cosmetics.registry().emotes().stream().anyMatch(e -> e.season() == s)) {
+                seasons.add(s);
+            }
+        }
+        sideX = x;
+        sideY = y;
+        sideW = w;
+        sideH = h - 34; // the key to join is below
+        maxSideScroll = Math.max(0, (2 + EmoteType.values().length + seasons.size()) * line + 4 + (seasons.isEmpty() ? 0 : 22) - 2 - sideH);
+        sideScroll = Math.max(0, Math.min(sideScroll, maxSideScroll));
+        int at = -sideScroll;
+        sideRow(g, at, "★ " + tr("filter.favorites"), favoritesOnly, mx, my, () -> show(null, null, true));
+        at += line;
+        sideRow(g, at, tr("category.all"), type == null && season == null && !favoritesOnly, mx, my, () -> show(null, null, false));
+        at += line + 4;
         for (EmoteType t : EmoteType.values()) {
-            Ui.chip(g, regions, x, yy, w, row, tr("emote_type." + t.id()), type == t, mx, my, () -> show(t, false));
-            yy += row + 2;
+            sideRow(g, at, tr("emote_type." + t.id()), type == t, mx, my, () -> show(t, null, false));
+            at += line;
+        }
+        if (!seasons.isEmpty()) {
+            if (at + 3 >= 0 && at + 3 < sideH) {
+                g.fill(x + 4, y + at + 3, x + w - 4, y + at + 4, Ui.BORDER);
+            }
+            if (at + 9 >= 0 && at + 22 <= sideH) {
+                g.text(Ui.fit(g, tr("seasons"), w - 10), x + 7, y + at + 11, Ui.DIM, false);
+            }
+            at += 22;
+        }
+        for (Season s : seasons) {
+            sideRow(g, at, tr("season." + s.id()), season == s, mx, my, () -> show(null, s, false));
+            at += line;
+        }
+        if (maxSideScroll > 0) {
+            int barH = Math.max(12, sideH * sideH / (sideH + maxSideScroll));
+            int barY = y + (sideH - barH) * sideScroll / maxSideScroll;
+            g.fill(x + w + 1, barY, x + w + 3, barY + barH, Ui.BORDER);
         }
         // the key that joins the emote of another player
         int by = y + h - 17;
@@ -190,8 +233,16 @@ public final class EmotesView implements AddonView {
         });
     }
 
-    private void show(EmoteType t, boolean favorites) {
+    /** One line of the sidebar, {@code at} below its top; lines not fully visible are left out. */
+    private void sideRow(HudGraphics g, int at, String label, boolean on, int mx, int my, Runnable run) {
+        if (at >= 0 && at + 15 <= sideH) {
+            Ui.chip(g, regions, sideX, sideY + at, sideW, 15, label, on, mx, my, run);
+        }
+    }
+
+    private void show(EmoteType t, Season s, boolean favorites) {
         type = t;
+        season = s;
         favoritesOnly = favorites;
         scroll = 0;
     }
@@ -394,6 +445,10 @@ public final class EmotesView implements AddonView {
     @Override
     public boolean mouseScrolled(double x, double y, double delta) {
         if (preview.scroll(x, y, delta)) {
+            return true;
+        }
+        if (x >= sideX && x < sideX + sideW + 4 && y >= sideY && y < sideY + sideH) {
+            sideScroll = Math.max(0, Math.min(maxSideScroll, sideScroll - (int) Math.signum(delta) * 34));
             return true;
         }
         if (x >= gridX && x < gridX + gridW && y >= gridY && y < gridY + gridH) {

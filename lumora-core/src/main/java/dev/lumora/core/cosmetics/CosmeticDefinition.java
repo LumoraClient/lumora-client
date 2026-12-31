@@ -25,6 +25,7 @@ import java.util.Map;
  *                   {@link #PART}. Its variants change this texture. {@code null} if it wears nothing
  * @param sparks     the fireworks it is made of or has besides its {@code model} (which is empty then or not), {@code null} for none
  * @param swims      a pet that stays with the player under water
+ * @param season     the time of the year it belongs to, {@code null} for none
  */
 public record CosmeticDefinition(String id, String name, String description, boolean translated, CosmeticCategory category,
                                  String type, String slot, Rarity rarity, boolean unlocked, GeoModel model,
@@ -32,7 +33,7 @@ public record CosmeticDefinition(String id, String name, String description, boo
                                  Map<String, Animation> animations, Animation overlay, RenderMode render,
                                  float previewYaw, boolean custom, java.util.List<Variant> variants,
                                  NameStyle nameStyle, Follower.Mode follow, java.util.List<CosmeticOption.Spec> options,
-                                 boolean skin, String parts, Fireworks.Kind sparks, boolean swims) {
+                                 boolean skin, String parts, Fireworks.Kind sparks, boolean swims, Season season) {
     /** End of the names of bones that keep their own texture on a cosmetic with a skin. */
     static final String PART = "_part";
 

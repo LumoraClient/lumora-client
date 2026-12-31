@@ -10,6 +10,7 @@ import dev.lumora.core.cosmetics.CosmeticSlot;
 import dev.lumora.core.cosmetics.Cosmetics;
 import dev.lumora.core.cosmetics.NameFx;
 import dev.lumora.core.cosmetics.Rarity;
+import dev.lumora.core.cosmetics.Season;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -17,7 +18,7 @@ import java.util.Locale;
 import java.util.Set;
 
 /**
- * The cosmetics menu: categories, the places on the player (with a dot where something is worn; right click takes it off), search, rarity filter, favourites, the list of cosmetics as cards and the live
+ * The cosmetics menu: categories, the seasons of the year, the places on the player (with a dot where something is worn; right click takes it off), search, rarity filter, favourites, the list of cosmetics as cards and the live
  * preview on the right. Clicking a card adds it to (or removes it from) the preview, so combinations can be tried
  * without wearing anything; "Equip" wears the selected one, "Apply" wears the whole tried combination. The settings of
  * the selected one ({@link OptionsPanel}) stand beside the cards in a wide window, otherwise "Customize" opens them in
@@ -41,6 +42,7 @@ public final class CosmeticsView implements AddonView {
     /** The settings are open in place of the cards. */
     boolean customize;
     private CosmeticCategory category;
+    private Season season;
     private CosmeticSlot slot;
     private int sideScroll;
     private int maxSideScroll;
@@ -92,12 +94,32 @@ public final class CosmeticsView implements AddonView {
         return e == null ? 0 : e.colorsOnly() ? 1 : 2;
     }
 
+    /** The heading a cosmetic stands under, {@code null} for none: the two kinds of animated names, in a season the category. */
+    private String heading(CosmeticDefinition d) {
+        int group = group(d);
+        return group > 0 ? tr(group == 1 ? "names.effect" : "names.style") : season != null ? tr("category." + d.category().id()) : null;
+    }
+
+    /** The seasons that have something. */
+    private List<Season> seasons() {
+        List<Season> out = new ArrayList<>();
+        for (Season s : Season.values()) {
+            if (cosmetics.registry().cosmetics().stream().anyMatch(d -> d.season() == s)) {
+                out.add(s);
+            }
+        }
+        return out;
+    }
+
     List<CosmeticDefinition> visible() {
         String q = search.get().trim().toLowerCase(Locale.ROOT);
         Set<String> equipped = cosmetics.state().equipped();
         List<CosmeticDefinition> out = new ArrayList<>();
         for (CosmeticDefinition d : cosmetics.registry().cosmetics()) {
             if (category != null && d.category() != category) {
+                continue;
+            }
+            if (season != null && d.season() != season) {
                 continue;
             }
             if (slot != null && !d.slot().equals(slot.id())) {
@@ -114,12 +136,14 @@ public final class CosmeticsView implements AddonView {
             }
             if (!q.isEmpty() && !name(host, d).toLowerCase(Locale.ROOT).contains(q) && !d.id().toLowerCase(Locale.ROOT).contains(q)
                     && !place(d).toLowerCase(Locale.ROOT).contains(q)
-                    && !host.tr(K + "category." + d.category().id()).toLowerCase(Locale.ROOT).contains(q)) {
+                    && !host.tr(K + "category." + d.category().id()).toLowerCase(Locale.ROOT).contains(q)
+                    && (d.season() == null || !tr("season." + d.season().id()).toLowerCase(Locale.ROOT).contains(q))) {
                 continue;
             }
             out.add(d);
         }
-        out.sort(java.util.Comparator.comparingInt(CosmeticsView::group)); // keeps the order within a group
+        // keeps the order within a group
+        out.sort(java.util.Comparator.comparingInt((CosmeticDefinition d) -> season == null ? 0 : d.category().ordinal()).thenComparingInt(CosmeticsView::group));
         return out;
     }
 
@@ -254,30 +278,37 @@ public final class CosmeticsView implements AddonView {
         sideY = y;
         sideW = w;
         sideH = h;
-        int filters = (CosmeticCategory.values().length + 3) * line;
+        List<Season> seasons = seasons();
+        int filters = (CosmeticCategory.values().length + 3 + seasons.size()) * line + (seasons.isEmpty() ? 0 : 28);
         maxSideScroll = Math.max(0, filters + 10 + 14 + CosmeticSlot.values().length * line - 2 - h);
         sideScroll = Math.max(0, Math.min(sideScroll, maxSideScroll));
         int at = 0;
         if (sideRow(at, row)) {
             Ui.chip(g, regions, x, y + at - sideScroll, w, row, tr("category.all"),
-                    category == null && slot == null && !favoritesOnly && !equippedOnly, mx, my, () -> {
-                category = null;
-                slot = null;
+                    category == null && season == null && slot == null && !favoritesOnly && !equippedOnly, mx, my, () -> {
+                show(null, null, null);
                 favoritesOnly = false;
                 equippedOnly = false;
-                scroll = 0;
             });
         }
         at += line;
         for (CosmeticCategory cat : CosmeticCategory.values()) {
             if (sideRow(at, row)) {
-                Ui.chip(g, regions, x, y + at - sideScroll, w, row, tr("category." + cat.id()), category == cat, mx, my, () -> {
-                    category = category == cat ? null : cat;
-                    slot = null;
-                    scroll = 0;
-                });
+                Ui.chip(g, regions, x, y + at - sideScroll, w, row, tr("category." + cat.id()), category == cat, mx, my,
+                        () -> show(category == cat ? null : cat, null, null));
             }
             at += line;
+        }
+        at = seasons.isEmpty() ? at : heading(g, "seasons", x, y, w, at);
+        for (Season s : seasons) {
+            if (sideRow(at, row)) {
+                Ui.chip(g, regions, x, y + at - sideScroll, w, row, tr("season." + s.id()), season == s, mx, my,
+                        () -> show(null, season == s ? null : s, null));
+            }
+            at += line;
+        }
+        if (!seasons.isEmpty()) {
+            at += 4;
         }
         if (sideRow(at, row)) {
             Ui.chip(g, regions, x, y + at - sideScroll, w, row, "★ " + tr("filter.favorites"), favoritesOnly, mx, my, () -> {
@@ -293,15 +324,7 @@ public final class CosmeticsView implements AddonView {
                 scroll = 0;
             });
         }
-        at += line + 4;
-        if (sideRow(at, 1)) {
-            g.fill(x + 4, y + at - sideScroll, x + w - 4, y + at - sideScroll + 1, Ui.BORDER);
-        }
-        at += 6;
-        if (sideRow(at, 14)) {
-            g.text(Ui.fit(g, tr("slots"), w - 10), x + 7, y + at - sideScroll + 3, Ui.DIM, false);
-        }
-        at += 14;
+        at = heading(g, "slots", x, y, w, at + line);
         for (CosmeticSlot s : CosmeticSlot.values()) {
             if (sideRow(at, row)) {
                 slotRow(g, s, x, y + at - sideScroll, w, row, mx, my);
@@ -315,6 +338,25 @@ public final class CosmeticsView implements AddonView {
         }
     }
 
+    /** A line and the title of what follows below it; returns where that starts. */
+    private int heading(HudGraphics g, String key, int x, int y, int w, int at) {
+        if (sideRow(at + 4, 1)) {
+            g.fill(x + 4, y + at + 4 - sideScroll, x + w - 4, y + at + 5 - sideScroll, Ui.BORDER);
+        }
+        if (sideRow(at + 10, 14)) {
+            g.text(Ui.fit(g, tr(key), w - 10), x + 7, y + at + 13 - sideScroll, Ui.DIM, false);
+        }
+        return at + 24;
+    }
+
+    /** Lists a category, a season or a place, or everything. */
+    private void show(CosmeticCategory c, Season s, CosmeticSlot place) {
+        category = c;
+        season = s;
+        slot = place;
+        scroll = 0;
+    }
+
     /** A place: click shows what fits there, right click takes off what is worn there. */
     private void slotRow(HudGraphics g, CosmeticSlot s, int x, int y, int w, int h, int mx, int my) {
         CosmeticDefinition worn = null;
@@ -323,11 +365,7 @@ public final class CosmeticsView implements AddonView {
                 worn = d;
             }
         }
-        Runnable show = () -> {
-            slot = slot == s ? null : s;
-            category = null;
-            scroll = 0;
-        };
+        Runnable show = () -> show(null, null, slot == s ? null : s);
         Ui.chip(g, regions, x, y, w - (worn == null ? 0 : 10), h, tr("slot." + s.id()), slot == s, mx, my, show);
         if (worn != null) {
             g.fill(x + w - 8, y + h / 2 - 2, x + w - 4, y + h / 2 + 2, worn.rarity().color);
@@ -355,16 +393,18 @@ public final class CosmeticsView implements AddonView {
         List<CosmeticDefinition> list = visible();
         int cols = Math.max(1, (w + GAP) / (96 + GAP));
         int cardW = (w - (cols - 1) * GAP) / cols;
-        // where every card stands; the animated names are in two groups with a heading each
+        // where every card and every heading stands
         int[] cardX = new int[list.size()];
         int[] cardY = new int[list.size()];
-        int[] headY = {-1, -1, -1};
+        int[] headY = new int[list.size()]; // above this card, -1 for none
+        String[] heads = new String[list.size()];
         int col = 0;
         int end = 0;
         for (int i = 0; i < list.size(); i++) {
-            int group = group(list.get(i));
-            if (group > 0 && headY[group] < 0) {
-                headY[group] = end;
+            heads[i] = heading(list.get(i));
+            headY[i] = -1;
+            if (heads[i] != null && (i == 0 || !heads[i].equals(heads[i - 1]))) {
+                headY[i] = end;
                 end += HEAD_H;
                 col = 0;
             }
@@ -391,12 +431,11 @@ public final class CosmeticsView implements AddonView {
             }
             card(g, list.get(i), cx, cy, cardW, inPreview.contains(list.get(i).id()), mx, my, my >= y && my < y + h);
         }
-        for (int group = 1; group < headY.length; group++) {
-            int hy = y + headY[group] - scroll;
-            if (headY[group] >= 0 && hy + HEAD_H > y && hy < y + h) {
-                String text = tr(group == 1 ? "names.effect" : "names.style");
-                g.text(text, x + 2, hy + 3, Ui.TEXT, false);
-                g.fill(x + g.textWidth(text) + 8, hy + 7, x + w, hy + 8, Ui.BORDER);
+        for (int i = 0; i < list.size(); i++) {
+            int hy = y + headY[i] - scroll;
+            if (headY[i] >= 0 && hy + HEAD_H > y && hy < y + h) {
+                g.text(heads[i], x + 2, hy + 3, Ui.TEXT, false);
+                g.fill(x + g.textWidth(heads[i]) + 8, hy + 7, x + w, hy + 8, Ui.BORDER);
             }
         }
         g.disableScissor();

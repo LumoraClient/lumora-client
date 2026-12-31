@@ -10,6 +10,7 @@ import dev.lumora.core.cosmetics.CosmeticsState;
 import dev.lumora.core.cosmetics.EmoteDefinition;
 import dev.lumora.core.cosmetics.EmoteDuration;
 import dev.lumora.core.cosmetics.EmoteType;
+import dev.lumora.core.cosmetics.Season;
 import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
@@ -174,6 +175,31 @@ class EmotesViewTest {
         }
         assertEquals(all.size(), found, "every emote has exactly one type and duration");
         assertEquals(List.of("fist_bump", "high_five", "hug", "rock_paper_scissors"), v.visible().stream().map(EmoteDefinition::id).toList());
+    }
+
+    /** Every line of the sidebar can be reached in a small window, too; a season lists only its own emotes. */
+    @Test
+    void typesAndSeasonsFitIntoASmallWindow() {
+        EmotesView v = new EmotesView(cosmetics, host);
+        java.util.Set<Season> seasons = java.util.EnumSet.noneOf(Season.class);
+        java.util.Set<EmoteType> types = java.util.EnumSet.noneOf(EmoteType.class);
+        for (int step = 0; step < 8; step++) {
+            for (int y = 34; y < 150; y += 6) {
+                v.render(new FakeGraphics(), 427, 240, 0, 0);
+                v.mouseClicked(30, y, 0);
+                List<EmoteDefinition> list = v.visible();
+                if (!list.isEmpty() && list.get(0).season() != null && list.stream().allMatch(e -> e.season() == list.get(0).season())) {
+                    seasons.add(list.get(0).season());
+                } else if (!list.isEmpty() && list.stream().allMatch(e -> e.type() == list.get(0).type())) {
+                    types.add(list.get(0).type());
+                }
+            }
+            v.mouseScrolled(30, 60, -1);
+        }
+        for (Season s : Season.values()) {
+            assertEquals(registry.emotes().stream().anyMatch(e -> e.season() == s), seasons.contains(s), s.name());
+        }
+        assertEquals(EmoteType.values().length, types.size());
     }
 
     /** The key to join others is chosen in the menu itself; the letter does not end up in the search. */

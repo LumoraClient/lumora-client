@@ -22,7 +22,7 @@ Minecraft. Die Vorschau im Menü ist immer nur lokal.
 
 Cosmetics und Emotes sind zwei getrennte Menüs.
 
-Im Cosmetics-Menü: Kategorien, Suche, Filter nach Seltenheit, Favoriten (Stern oder Rechtsklick), „Angelegt“. Ein Klick auf
+Im Cosmetics-Menü: Kategorien, Seasons, Suche, Filter nach Seltenheit, Favoriten (Stern oder Rechtsklick), „Angelegt“. Ein Klick auf
 eine Karte probiert das Cosmetic in der Vorschau an, ohne es anzulegen. Mehrere Klicks ergeben eine Kombination,
 die „Übernehmen“ anlegt und „Zurücksetzen“ verwirft. Die Vorschau dreht sich beim Ziehen um 360° und zoomt mit dem
 Mausrad. Sie zeigt den eigenen Spieler und gibt es daher nur in einer Welt. Das Emote-Menü spielt das gewählte Emote
@@ -30,6 +30,21 @@ in der Vorschau in einer Schleife. Darunter liegen die Plätze des Emote-Rads: i
 eigene Emote steht genau einmal im Rad, neue kommen von selbst dazu. Zum Umsortieren erst ein Emote wählen, dann einen
 Platz anklicken: die beiden Emotes tauschen. „Bearbeiten“ öffnet das Rad mit allen Seiten: ein Platz
 öffnet ein Fenster mit kleinem Rad und einer durchsuchbaren Liste aller Emotes zum Tauschen.
+
+**Kategorien:** Sie folgen aus dem Platz am Spieler.
+
+| Kategorie | Inhalt |
+|---|---|
+| Headwear | alles am Kopf: Hüte, Brillen, Masken, Ohren, Heiligenscheine |
+| Bodywear | vom Hals bis zu den Füßen, auch Umhänge und Rucksäcke |
+| Wings | Flügel |
+| Auras | um den Spieler, auf dem Boden und Spuren |
+| Pets | laufende und fliegende Haustiere, Schultertiere |
+| Other | der Rest: NameTags, eigene Symbole und Titel |
+
+**Seasons:** Darunter stehen Silvester, Valentinstag, Ostern, Sommer, Halloween und Weihnachten, im Emote-Menü die, für die es
+Emotes gibt. Was zu einer Season gehört, steht dort und zusätzlich in seiner normalen Kategorie. Im Code: `Season`, in der
+`index.json` das Feld `"season"`.
 
 **Einstellungen je Cosmetic:** Jedes Cosmetic hat eigene Einstellungen, in breiten Fenstern neben den Karten, sonst über
 „Anpassen“. Das Menü zeigt nur, was beim gewählten Cosmetic etwas bewirkt:
@@ -66,7 +81,7 @@ Jeder Platz trägt ein Cosmetic, alle 26 lassen sich gleichzeitig belegen. In de
 | NameTag-Effekt, NameTag-Style | `name_effect` (Farben und Licht des Namens), `name_style` (Bewegung und Partikel) |
 
 **Symbole und Titel** gibt es nur noch als eigene Dateien (siehe „Eigene Cosmetics“), im Menü unter der Kategorie
-„NameTags“. Sie laufen über das Namensschild-Register des Kerns, in allen Versionen ohne eigenen Code. Symbole
+„Other“. Sie laufen über das Namensschild-Register des Kerns, in allen Versionen ohne eigenen Code. Symbole
 von Addons gehen vor, ihre Zeilen stehen neben dem Titel. Das eigene Namensschild zeigt Minecraft nur mit dem Modul
 „Name Tags“ (F5), in der Tabliste steht der Titel immer. Dafür fragt der Client auch die Spieler der Tabliste ab (mit denen in der Nähe
 höchstens 128).
@@ -228,7 +243,7 @@ Ordner `config/lumora/cosmetics/<name>/` (Minecraft-Ordner der Instanz):
 {
   "name": "Bommelmütze",
   "description": "Warm und weich",
-  "category": "hats",
+  "category": "headwear",
   "slot": "head",
   "rarity": "rare",
   "attach": "head",
@@ -243,7 +258,8 @@ Ordner `config/lumora/cosmetics/<name>/` (Minecraft-Ordner der Instanz):
   Oberste Bones mit dem Namen eines Körperteils (`head`, `body`, `right_arm`, `left_arm`, `right_leg`, `left_leg`,
   auch `bipedHead`, `armorBody` …) hängen an diesem Teil. Alle anderen hängen an `attach` (Standard: der Körperteil
   des Platzes, sonst `root`: dreht nur mit dem Körper). Für Arme und Beine beide Seiten als eigene Bones anlegen.
-- **category:** `wings`, `capes`, `hats`, `accessories`, `effects`, `companions`, `names`. **slot:** ein Cosmetic pro Platz
+- **category:** `headwear`, `bodywear`, `wings`, `auras`, `pets`, `other`; ohne Angabe oder mit einem älteren Namen (`hats`, `accessories` …) entscheidet der Platz. **season:** `new_year`, `valentine`, `easter`,
+  `summer`, `halloween`, `christmas` (auch bei eigenen Emotes in der `.emotes.json`). **slot:** ein Cosmetic pro Platz
   (Tabelle oben; ein anderes Wort ist ein eigener Platz, den die Seitenleiste nicht auflistet). **rarity:** `common` … `legendary`. **render:** `cutout`,
   `translucent`, `emissive` (leuchtet).
 - **Animationen je Zustand:** `idle`, `walk`, `run`, `sneak`, `jump`, `fall`, `air`, `fly` (Elytra), `swim`, `emote`

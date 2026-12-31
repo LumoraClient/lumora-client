@@ -6,7 +6,8 @@
 Alles gilt für 1.8.9 bis 26.3.
 
 **Cosmetics & Emotes**
-- **Silvester: das Feuerwerk-Set:** Flügel nur aus Funken, ein Heiligenschein, der die 2027 über deinem Kopf aufleuchten lässt, eine Aura mit Raketen rundherum, ein Underglow, der sprüht, wenn du stehen bleibst, und eine Spur aus Funken und kleinen Raketen. Jedes in 14 Stilen und RGB.
+- **Cosmetics neu sortiert:** Es gibt jetzt Headwear, Bodywear, Wings, Auras, Pets und Other. Darunter stehen die Seasons: Silvester, Valentinstag, Ostern, Sommer, Halloween und Weihnachten. Dort findest du alles, was zur Jahreszeit passt, im Emote-Menü auch die Emotes.
+- **Silvester: das Feuerwerk-Set:** Flügel aus drei Lagen Feuerwerk, ein Heiligenschein, der die 2027 über deinem Kopf aufleuchten lässt, eine Aura mit Raketen rundherum, ein Underglow, der sich als Lichtkreis öffnet und sprüht, wenn du stehen bleibst, und eine Spur aus Funken und kleinen Raketen. Jedes in 14 Stilen und RGB.
 - **Raketen-Mini-Me:** Fliegt auf seiner eigenen Rakete neben dir und setzt unter Wasser einen Schnorchel auf. In 8 Stilen und RGB, mit deinem Skin oder dem eines anderen Spielers.
 - **Neues Haustier „Feuerwerk-Pfau“:** Läuft neben dir her und schlägt ein Rad voller Feuerwerk. In 8 Farben und RGB.
 - **Feuerwerk-Rucksack und Raketen-Aura:** Der Rucksack schießt Raketen von deinem Rücken (8 Stile und RGB), bei der Aura jagen sich zwei Raketen um dich herum.

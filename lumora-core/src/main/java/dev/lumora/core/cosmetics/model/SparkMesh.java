@@ -118,6 +118,20 @@ public final class SparkMesh {
         quad(x0 - bx, y0 - by, z0 - bz, x0 + bx, y0 + by, z0 + bz, x1 + bx, y1 + by, z1 + bz, x1 - bx, y1 - by, z1 - bz, u0, v0, u1, v1);
     }
 
+    /** A flat piece of a feather: {@code ax, ay, az} points across (of length 1); width and fade from the first place to the second. */
+    public void blade(float x0, float y0, float z0, float x1, float y1, float z1, float ax, float ay, float az,
+                      float width0, float width1, int color, float fade0, float fade1) {
+        float h = width0 / 2;
+        float k = width1 / 2;
+        float u0 = u(color) + IN;
+        quad(x0 - ax * h, y0 - ay * h, z0 - az * h, x0 + ax * h, y0 + ay * h, z0 + az * h,
+                x1 + ax * k, y1 + ay * k, z1 + az * k, x1 - ax * k, y1 - ay * k, z1 - az * k, u0, row(fade0), u0 + CELL - 2 * IN, row(fade1));
+    }
+
+    private static float row(float fade) {
+        return (BRIGHT + 0.2f + Math.max(0, Math.min(1, fade)) * (GONE - BRIGHT + 0.6f)) * CELL;
+    }
+
     /** Light that is equally bright all along. */
     public void line(float x0, float y0, float z0, float x1, float y1, float z1, float width, int color, float fade) {
         int from = vertices();

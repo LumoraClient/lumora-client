@@ -376,7 +376,7 @@ class CosmeticsTest {
         CosmeticDefinition d = r.cosmetic("custom:pom_hat");
         assertNotNull(d);
         assertEquals("Bommelmütze", d.name());
-        assertEquals(CosmeticCategory.HATS, d.category());
+        assertEquals(CosmeticCategory.HEADWEAR, d.category());
         assertNull(d.texture(), "own textures are uploaded on first use");
         // the texture is uploaded once when it is first drawn
         Cosmetics c = new Cosmetics(r, new CosmeticsState(null));

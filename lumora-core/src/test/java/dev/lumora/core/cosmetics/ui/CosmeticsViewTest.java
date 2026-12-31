@@ -302,6 +302,28 @@ class CosmeticsViewTest {
         assertFalse(draw().stream().anyMatch(t -> t.startsWith("names.")));
     }
 
+    /** A season lists only what belongs to it, sorted into the categories; "All" shows everything again. */
+    @Test
+    void seasonsHaveTheirOwnList() {
+        int all = view.visible().size();
+        assertFalse(draw().contains("category.headwear"));
+        view.mouseClicked(40, 198, 0); // season.new_year
+        List<dev.lumora.core.cosmetics.CosmeticDefinition> list = view.visible();
+        assertTrue(list.size() >= 19 && list.size() < all, "New Year: " + list.size());
+        assertTrue(list.stream().allMatch(d -> d.season() == dev.lumora.core.cosmetics.Season.NEW_YEAR));
+        for (int i = 1; i < list.size(); i++) {
+            assertTrue(list.get(i - 1).category().compareTo(list.get(i).category()) <= 0, "by category");
+        }
+        assertTrue(draw().contains("category.headwear"), "a heading above the cards (too long for the sidebar here)");
+        draw();
+        view.mouseClicked(40, 138, 0); // category.pets
+        assertTrue(view.visible().stream().allMatch(d -> d.category() == dev.lumora.core.cosmetics.CosmeticCategory.PETS));
+        assertTrue(view.visible().stream().anyMatch(d -> d.season() == null), "the season no longer counts");
+        draw();
+        view.mouseClicked(40, 48, 0); // category.all
+        assertEquals(all, view.visible().size());
+    }
+
     @Test
     void rightClickOnAPlaceTakesItOffAndThePreviewShowsTheName(@org.junit.jupiter.api.io.TempDir java.nio.file.Path dir) throws Exception {
         for (String[] own : new String[][] {{"heart", "{\"symbol\": \"\u2665\"}"}, {"legend", "{\"title\": \"T\"}"}}) {
