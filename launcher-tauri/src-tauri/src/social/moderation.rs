@@ -2,6 +2,7 @@
 //! gave the permission at the sign-in; what counts is what the server says to each request.
 
 use lumora_builds::{Admin, Error};
+use lumora_e2ee::FileRef;
 use serde::Serialize;
 use serde_json::Value;
 use tauri::{AppHandle, State};
@@ -47,13 +48,18 @@ impl Who {
     }
 }
 
-/// A message the reporter chose to show. Nobody can prove that it was written like this.
+/// A message the reporter chose to show. The server has checked that it was written like this.
 #[derive(Clone, PartialEq, Serialize)]
 pub struct Said {
     /// Written by the reporter.
     mine: bool,
     at: i64,
     text: String,
+    /// It is what another message was changed to.
+    edited: bool,
+    files: Vec<FileRef>,
+    /// The address of the page a card was made of.
+    link: String,
 }
 
 #[derive(Clone, PartialEq, Serialize)]
@@ -81,6 +87,9 @@ impl Report {
                     mine: flag(m, "mine"),
                     at: num(m, "at").max(0),
                     text: rules::clean(text(m, "text"), rules::MESSAGE_CAP, true),
+                    edited: flag(m, "edited"),
+                    files: list(m, "files", |f| FileRef::from_json(f).ok()),
+                    link: rules::clean(text(m, "link"), lumora_e2ee::MAX_ADDRESS, false),
                 })
             }),
             created: num(o, "created").max(0),
@@ -170,7 +179,17 @@ pub async fn social_rights(app: AppHandle, state: State<'_, AppState>) -> Result
 #[tauri::command]
 pub async fn social_reports(app: AppHandle, state: State<'_, AppState>, me: String, before: Option<i64>) -> Result<Vec<Report>> {
     let client = state.social.of(&me)?;
-    read(&app, &client, Admin::Reports { before }, "reports", Report::read).await
+    let reports = read(&app, &client, Admin::Reports { before }, "reports", Report::read).await?;
+    for report in &reports {
+        report.messages.iter().for_each(|m| client.files.reported(report.id, &m.files));
+    }
+    Ok(reports)
+}
+
+/// The ticket for a file of a report.
+pub(super) async fn open_file(app: &AppHandle, client: &Client, report: i64, id: &str) -> Result<Value> {
+    let file = rules::uuid(id).ok_or_else(|| plain("social.server.file.gone"))?;
+    ask(app, client, Admin::ReportedFile { id: report, file }).await?.ok_or_else(|| plain("social.server.file.gone"))
 }
 
 #[tauri::command]

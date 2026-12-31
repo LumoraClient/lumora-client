@@ -134,7 +134,7 @@ class GroupChatTest extends DeviceFixture {
 
         String send(long epoch, String text) throws IOException {
             return TestPc.code(on, request("mls.send").put("group", E2ee.b64(mls)).put("epoch", epoch)
-                    .put("data", E2ee.b64(ChatTest.bytes(text))).json());
+                    .put("data", E2ee.b64(ChatTest.bytes(text))).put("proof", E2ee.b64(E2ee.random(32))).json());
         }
 
         String commit(String act, String owner, Collection<String> add, Collection<String> remove) throws IOException {

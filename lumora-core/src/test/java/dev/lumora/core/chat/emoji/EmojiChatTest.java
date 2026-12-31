@@ -44,7 +44,7 @@ class EmojiChatTest {
 
     @Test
     void everyEmojiHasAFontCharacterAndASheetCell() throws Exception {
-        assertEquals(1870, REGISTRY.all().size());
+        assertEquals(1882, REGISTRY.all().size());
         assertEquals(24, REGISTRY.cell());
         // the font maps U+E000 + index to the same cell the picker draws
         JsonObject font;
@@ -77,7 +77,7 @@ class EmojiChatTest {
                 }
             }
         }
-        assertEquals(1870, chars.size(), "one character per emoji");
+        assertEquals(1882, chars.size(), "one character per emoji");
         for (int s = 0; s < 8; s++) {
             assertNotNull(getClass().getResource("/assets/lumora/textures/font/emoji_" + s + ".png"));
         }
@@ -94,7 +94,7 @@ class EmojiChatTest {
         assertEquals("joy", EmojiRegistry.completion(jo.get(0), "jo"), "shortest name that starts with it first");
         assertTrue(jo.size() <= 6);
         assertTrue(REGISTRY.search("happy", 10).stream().anyMatch(e -> e.name().equals("smiley")), "search words");
-        assertEquals(9, EmojiRegistry.CATEGORIES.size());
+        assertEquals(10, EmojiRegistry.CATEGORIES.size());
         for (String c : EmojiRegistry.CATEGORIES) {
             assertFalse(REGISTRY.category(c).isEmpty(), c);
         }

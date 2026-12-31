@@ -284,6 +284,26 @@ abstract class ServerFixture {
         }
 
         @Override
+        public List<StoredFile> files() throws IOException {
+            return to.files();
+        }
+
+        @Override
+        public void saveFile(StoredFile f) {
+            to.saveFile(f);
+        }
+
+        @Override
+        public void forgetFile(String id) {
+            to.forgetFile(id);
+        }
+
+        @Override
+        public byte[] serverKey(String name) throws IOException {
+            return to.serverKey(name);
+        }
+
+        @Override
         public Map<String, Integer> packages(Collection<String> devices, long since) throws IOException {
             check();
             return to.packages(devices, since);

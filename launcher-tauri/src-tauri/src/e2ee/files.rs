@@ -133,6 +133,11 @@ impl Folder {
         Some(Self { dir: data.join("e2ee").join(hex::encode(account)), account })
     }
 
+    /// Encrypted files of messages, only so that they need not be loaded twice; they go with this folder.
+    pub fn cache(&self) -> PathBuf {
+        self.dir.join("files")
+    }
+
     pub fn account(&self) -> Id {
         self.account
     }

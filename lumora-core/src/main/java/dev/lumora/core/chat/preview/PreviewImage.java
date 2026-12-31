@@ -26,6 +26,11 @@ public record PreviewImage(int width, int height, int[] argb, String title) {
 
     /** Decodes PNG, JPEG, GIF (first picture) or BMP and scales it down; throws if it is none of them or too large. */
     public static PreviewImage decode(byte[] file, String title) throws IOException {
+        return decode(file, title, MAX_SIDE);
+    }
+
+    /** @param side longest side of the result */
+    public static PreviewImage decode(byte[] file, String title, int side) throws IOException {
         try (ImageInputStream in = new MemoryCacheImageInputStream(new ByteArrayInputStream(file))) {
             Iterator<ImageReader> readers = ImageIO.getImageReaders(in);
             if (!readers.hasNext()) {
@@ -41,10 +46,10 @@ public record PreviewImage(int width, int height, int[] argb, String title) {
                 }
                 ImageReadParam p = r.getDefaultReadParam();
                 // rounded up: at most twice the size of the texture is ever in memory
-                int step = Math.max(1, (Math.max(w, h) + MAX_SIDE * 2 - 1) / (MAX_SIDE * 2));
+                int step = Math.max(1, (Math.max(w, h) + side * 2 - 1) / (side * 2));
                 p.setSourceSubsampling(step, step, 0, 0);
                 BufferedImage img = r.read(0, p);
-                return scaled(img, title);
+                return scaled(img, title, side);
             } finally {
                 r.dispose();
             }
@@ -53,8 +58,8 @@ public record PreviewImage(int width, int height, int[] argb, String title) {
         }
     }
 
-    private static PreviewImage scaled(BufferedImage img, String title) {
-        double f = Math.min(1.0, (double) MAX_SIDE / Math.max(img.getWidth(), img.getHeight()));
+    private static PreviewImage scaled(BufferedImage img, String title, int side) {
+        double f = Math.min(1.0, (double) side / Math.max(img.getWidth(), img.getHeight()));
         int w = Math.max(1, (int) Math.round(img.getWidth() * f));
         int h = Math.max(1, (int) Math.round(img.getHeight() * f));
         BufferedImage out = img;

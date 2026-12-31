@@ -14,16 +14,20 @@ use jni::objects::{JByteArray, JClass, JString};
 use jni::strings::JNIStr;
 use jni::sys::{jint, jlong};
 use jni::{jni_str, Env, EnvUnowned};
-use lumora_e2ee::{Account, Courier, Error, IdentityData, Store, Trust, Verdict, MAX_COMMAND, MAX_LIST, MAX_PACKAGES};
+use lumora_e2ee::{
+    sealed_size, Account, Courier, Error, FileRef, IdentityData, Store, Trust, Verdict, MAX_COMMAND, MAX_FILE, MAX_LIST, MAX_PACKAGES,
+};
 
 #[cfg(all(not(feature = "cipher"), not(debug_assertions)))]
 compile_error!("A release needs the feature `cipher`: without it no database can be opened");
 
 /// Changes with every function or format of `Native`.
-const ABI: jint = 3;
+const ABI: jint = 4;
 /// More IDs than a list has devices make no sense, a few old ones may be there.
 const MAX_BLOCKED: usize = 64 * 16;
 const MAX_PATH: usize = 4096;
+/// What the command "file" gives back.
+const MAX_FILE_REF: usize = 4096;
 /// How long the game before this one may take to end.
 const PATIENCE: Duration = Duration::from_secs(10);
 
@@ -427,6 +431,52 @@ pub extern "system" fn Java_dev_lumora_social_e2ee_Native_chat<'l>(
             Ok(lumora_e2ee::run(courier, store, trust, &command, uptime_ms())?)
         })?;
         Ok(env.byte_array_from_slice(&serde_json::to_vec(&answer).map_err(|_| Error::Io)?)?)
+    })
+    .resolve::<Throw>()
+}
+
+/// Encrypts a file for the server: `u32 length · what a message has to say about it as JSON · the encrypted file`. Needs no
+/// session, so nothing waits for a big one.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_dev_lumora_social_e2ee_Native_sealFile<'l>(
+    mut env: EnvUnowned<'l>,
+    _class: JClass<'l>,
+    name: JByteArray<'l>,
+    data: JByteArray<'l>,
+) -> JByteArray<'l> {
+    silence();
+    env.with_env(|env| -> Result<_> {
+        let name = String::from_utf8(bytes(env, &name, MAX_PATH)?).map_err(|_| Error::Invalid)?;
+        let sealed = lumora_e2ee::seal_file(&name, bytes(env, &data, MAX_FILE)?)?;
+        let about = serde_json::to_vec(&sealed.file.json()).map_err(|_| Error::Io)?;
+        let mut out = Vec::with_capacity(4 + about.len() + sealed.data.len());
+        out.extend_from_slice(&(about.len() as u32).to_be_bytes());
+        out.extend_from_slice(&about);
+        out.extend_from_slice(&sealed.data);
+        Ok(env.byte_array_from_slice(&out)?)
+    })
+    .resolve::<Throw>()
+}
+
+/// Decrypts what the server sent. `file`: what the command "file" gave back. `picture`: only if it is one, and nothing else in it.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_dev_lumora_social_e2ee_Native_openFile<'l>(
+    mut env: EnvUnowned<'l>,
+    _class: JClass<'l>,
+    file: JByteArray<'l>,
+    data: JByteArray<'l>,
+    picture: bool,
+) -> JByteArray<'l> {
+    silence();
+    env.with_env(|env| -> Result<_> {
+        let file = serde_json::from_slice(&bytes(env, &file, MAX_FILE_REF)?).map_err(|_| Error::Invalid)?;
+        let file = FileRef::from_json(&file)?;
+        let data = bytes(env, &data, sealed_size(MAX_FILE))?;
+        Ok(if picture {
+            env.byte_array_from_slice(&lumora_e2ee::open_picture(&file, &data)?)?
+        } else {
+            env.byte_array_from_slice(&lumora_e2ee::open_file(&file, &data)?)?
+        })
     })
     .resolve::<Throw>()
 }

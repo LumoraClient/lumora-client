@@ -65,6 +65,8 @@ Die Ansicht (Taste **U**) hat sechs Bereiche: Freunde, Nachrichten, Party, Entde
 - **Direktchat, verschlüsselt:** Schreiben geht, sobald beide im Launcher „Geräte und Schlüssel“ eingerichtet haben; sonst steht dort, was fehlt, und es wird nichts gesendet. Ein Klick auf eine
   Nachricht zeigt acht Reaktionen und das Menü: antworten, bearbeiten, anheften, weiterleiten, löschen (für beide oder nur hier). Über „⋯“ oben: Suche, Angeheftetes, archivieren, Nachrichten melden,
   Verlauf löschen. Ein neues Gerät beginnt mit leerem Verlauf. Alte, unverschlüsselte Nachrichten bleiben lesbar und sind so gekennzeichnet.
+- **Dateien, Links und Emotes im Chat:** „+“ neben dem Eingabefeld hängt Screenshots an, andere Dateien sendet der Launcher. Bilder stehen im Chat, ein Klick zeigt sie groß. Alles lässt sich speichern, es landet in
+  `lumora/downloads` im Spielordner. Von GIFs zeigt das Spiel das erste Bild, WebP nur als Datei. Für Links gibt es auf Klick eine Vorschau, „☺“ öffnet die Emotes.
 - **Profil, Entdecken und Hinweise:** siehe die drei Abschnitte unten. Das Profil eines Freundes steht in seinen Einzelheiten.
 - **Tasten** (ab Werk ohne Belegung): Lumora-Chat öffnen, Spieler im Fadenkreuz in die Lumora-Party einladen.
 
@@ -144,7 +146,7 @@ Ab Werk ist alles aus: Niemand wird vorgeschlagen, niemandem kann man folgen, un
   Blockieren, Meldungen, Strafen; keine Änderungen an Einstellungen und Privatsphäre).
   IP-Adressen speichert und protokolliert der Server nicht. Nachrichten aus der Zeit vor der Verschlüsselung und die von Clients bis 0.4.6 liegen **im Klartext** in der Datenbank. Neue
   Nachrichten, auch in Gruppen, verlassen den PC nur verschlüsselt, der Server hält sie, bis jedes Gerät sie abgeholt hat, höchstens 30 Tage
-  ([social-e2ee/CHAT.md](social-e2ee/CHAT.md)). Namen, Beschreibungen und Rollennamen neuer Gruppen kennt er nicht. Er sieht, wer in welcher Gruppe ist und wer wem wann wie viel schreibt. Unabhängig geprüft ist das noch nicht. Cosmetics, Emotes und Statuszeilen hält der Server nur, solange die
+  ([social-e2ee/CHAT.md](social-e2ee/CHAT.md)). Namen, Beschreibungen und Rollennamen neuer Gruppen kennt er nicht. Dateien liegen ebenfalls nur verschlüsselt dort, höchstens 30 Tage; gemeldete 180 Tage. Er sieht, wer in welcher Gruppe ist und wer wem wann wie viel schreibt. Unabhängig geprüft ist das noch nicht. Cosmetics, Emotes und Statuszeilen hält der Server nur, solange die
   Verbindung besteht.
 - **Status:** Freunde sehen, ob du im Launcher, im Hauptmenü, im Einzelspieler oder auf einem Server bist, dazu
   „Beschäftigt“ oder „Abwesend“, wenn du das wählst. „Unsichtbar“ wendet der Server selbst an: Freunde sehen dich
@@ -195,7 +197,7 @@ Ab Werk ist alles aus: Niemand wird vorgeschlagen, niemandem kann man folgen, un
 - **Zuletzt online:** zählt nur Zeiten, in denen andere dich sehen konnten. Unsichtbar bewegt die Angabe nie. Auch einen neuen
   Minecraft-Namen erfahren andere erst, wenn du wieder sichtbar bist.
 - **Notizen, Tags und Ordnernamen** bleiben auf deinem PC. Der Server kennt nur die Nummer eines Ordners und vergibt keine zweimal.
-- **Melden:** höchstens 5 Meldungen am Tag, je Spieler eine offene. Der Gemeldete erfährt nichts. Meldungen sieht nur das Team
+- **Melden:** höchstens 5 Meldungen am Tag, je Spieler eine offene. Der Gemeldete erfährt nichts. Gemeldete Nachrichten prüft der Server: Erfundene und veränderte lehnt er ab. Meldungen sieht nur das Team
   ([SOCIAL_API.md](SOCIAL_API.md)).
 - **Anfragen und Blockieren:** Wer dir Anfragen schicken darf, stellst du ein (alle, Freunde von Freunden, niemand).
   Eine Anfrage gilt 7 Tage und
@@ -248,7 +250,7 @@ Der Server läuft auf Ubuntu 24.04 hinter nginx. Die Vorlagen liegen in [`packag
 | Datei | Zweck |
 |---|---|
 | `lumora-backend.service` | systemd-Dienst als Benutzer `lumora` (ohne Root), lauscht nur auf `127.0.0.1:25600`, `--behind-proxy`, Härtung (`ProtectSystem=strict` u. a.) |
-| `nginx-lumora.conf` | TLS-Endpunkt `lumora.jardateien.de`, WebSocket-Weiterleitung, `/health` |
+| `nginx-lumora.conf` | TLS-Endpunkt `lumora.jardateien.de`, WebSocket-Weiterleitung, `/health`, Dateien von Nachrichten (`/api/v1/social/files/`, 30 MB) |
 | `lumora-backup.sh`, `.service`, `.timer` | tägliches `pg_dump` um 04:00, 14 Tage aufbewahrt in `/opt/lumora/backups` |
 | `lumora-backup-releases.sh`, `.service` | danach eine Kopie der Build-Dateien in `/opt/lumora/backup-releases`; Gelöschtes bleibt dort 14 Tage in `removed/`. Liegt auf derselben Platte: schützt vor versehentlichem Löschen, nicht vor einem Plattenausfall |
 
@@ -270,7 +272,7 @@ java -jar lumora-social-server.jar [--port 25600] [--bind 0.0.0.0] [--data ./lum
 | `--data` | Datenordner, nur ohne Datenbank (Dateispeicher für Tests und Entwicklung) |
 | `--import` | kopiert einen alten Datenordner einmalig in eine leere Datenbank |
 | `--tls-keystore` | PKCS12-Keystore für `wss://` direkt im Server; Passwort in `LUMORA_SOCIAL_TLS_PASSWORD` |
-| `--releases-port` | zusätzlich der Dienst für Lumora-Builds, nur auf `127.0.0.1` ([BUILD_UPDATES.md](BUILD_UPDATES.md)); braucht die Datenbank |
+| `--releases-port` | zusätzlich der Dienst für Lumora-Builds, nur auf `127.0.0.1` ([BUILD_UPDATES.md](BUILD_UPDATES.md)); braucht die Datenbank. Über denselben Port laufen die Dateien von Nachrichten, sie liegen in `files` im Datenordner und nicht im Backup |
 | `--set-role <uuid> <rolle>` | setzt die Rolle eines Kontos (`user`, `lac_plus`, `gremium`, `team`, `founder`) und beendet sich. Der laufende Server übernimmt sie innerhalb von 30 s |
 | `--ban <uuid>`, `--unban <uuid>` | sperrt ein Konto für Lumora Social oder hebt die Sperre auf und beendet sich. Der laufende Server übernimmt es innerhalb von 30 s |
 | `--release-token <name> <upload\|manage> <datei>` | schreibt einen Zugriffstoken für Builds in eine neue Datei und beendet sich |
@@ -544,6 +546,7 @@ denselben Spieler.
   Datenbank, die ausfällt oder deren Antwort verloren geht, PCs und Verbindungen über die REST-Schnittstelle.
 - `ChatTest`: der verschlüsselte Direktchat aus Sicht des Servers. `E2eeTalkTest`: zwei echte Geräte über den echten Server, danach die Suche nach Klartext.
 - `GroupChatTest`: verschlüsselte Gruppen aus Sicht des Servers, auch mit 100 Spielern.
+- `FileTest`, `FrankingTest`: Tickets, Kontingente, Aufräumen, gemeldete Dateien und gefälschte Meldungen. `ChatFilesTest`: der Weg einer Datei aus Sicht des Spiels.
 - `ChatsTest`, `DirectChatTest`: Direkt- und Gruppenchat im Spiel, ohne die native Bibliothek.
 - Im Spiel: `.t/social-smoke.sh` startet einen Testserver mit Bots. Der Smoke-Test jeder Version schickt eine
   Freundschaftsanfrage. Ist das Konto in einer verschlüsselten Gruppe, sendet er dort eine Nachricht und prüft die Zustellung
@@ -554,6 +557,6 @@ denselben Spieler.
 - Ein Profil hat keine Webadresse, und niemand prüft die Namen bei anderen Diensten.
 - Freunde aus anderen Quellen einlesen geht nicht: Das wären viele Anfragen auf einmal, und eine Liste von Namen verriete dem Server, wen du kennst. Verabredungen zum Spielen gibt es auch nicht.
 - Beim Cosmetic einer Aktivität nennt der Launcher keinen Namen, er kennt die Cosmetics nicht.
-- Kein Dateiversand, keine Sprachkanäle (dafür LabyVoice).
+- Keine Sprachkanäle (dafür LabyVoice).
 - Eigene Rollen und Gruppendetails bearbeitet man im Launcher, im Spiel nur ansehen.
 - Ohne Mojang-Konto (z. B. Demo-Modus) keine Anmeldung, außer bei einem Testserver mit `--dev-auth`.

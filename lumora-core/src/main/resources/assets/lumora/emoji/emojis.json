@@ -1871,6 +1871,18 @@
     {"name": "zimbabwe", "aliases": ["zimbabwe"], "tags": [], "category": "flags"},
     {"name": "england", "aliases": ["england"], "tags": [], "category": "flags"},
     {"name": "scotland", "aliases": ["scotland"], "tags": [], "category": "flags"},
-    {"name": "wales", "aliases": ["wales"], "tags": [], "category": "flags"}
+    {"name": "wales", "aliases": ["wales"], "tags": [], "category": "flags"},
+    {"name": "lumi", "aliases": ["lumi"], "tags": ["happy", "drop"], "category": "lumora"},
+    {"name": "lumi_lol", "aliases": ["lumi_lol"], "tags": ["laugh", "haha", "joy"], "category": "lumora"},
+    {"name": "lumi_cry", "aliases": ["lumi_cry"], "tags": ["sad", "tears"], "category": "lumora"},
+    {"name": "lumi_rage", "aliases": ["lumi_rage"], "tags": ["angry", "mad"], "category": "lumora"},
+    {"name": "lumi_love", "aliases": ["lumi_love"], "tags": ["heart", "eyes"], "category": "lumora"},
+    {"name": "lumi_wow", "aliases": ["lumi_wow"], "tags": ["surprised", "omg"], "category": "lumora"},
+    {"name": "lumi_cool", "aliases": ["lumi_cool"], "tags": ["sunglasses"], "category": "lumora"},
+    {"name": "lumi_sleep", "aliases": ["lumi_sleep"], "tags": ["tired", "afk", "night"], "category": "lumora"},
+    {"name": "lumi_gg", "aliases": ["lumi_gg"], "tags": ["gg", "good game", "win"], "category": "lumora"},
+    {"name": "lumi_hi", "aliases": ["lumi_hi"], "tags": ["hello", "wave"], "category": "lumora"},
+    {"name": "lumi_think", "aliases": ["lumi_think"], "tags": ["hmm", "thinking"], "category": "lumora"},
+    {"name": "lumi_party", "aliases": ["lumi_party"], "tags": ["celebrate", "birthday"], "category": "lumora"}
   ]
 }

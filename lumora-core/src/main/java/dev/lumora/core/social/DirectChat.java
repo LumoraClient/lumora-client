@@ -1,6 +1,8 @@
 package dev.lumora.core.social;
 
 import dev.lumora.api.render.HudGraphics;
+import dev.lumora.core.chat.emoji.EmojiPanel;
+import dev.lumora.core.chat.emoji.EmojiRegistry;
 import dev.lumora.core.theme.LumoraTheme;
 import dev.lumora.core.ui.PopupMenu;
 import dev.lumora.social.Conv;
@@ -56,9 +58,9 @@ final class DirectChat {
 
     /** A message or (without one) a day, laid out for one width. {@code top} counts from the first one. */
     private record Item(Chats.Line line, String day, Head head, List<String> lines, List<Mark> marks, List<Chip> chips, int chipsW, String meta,
-            int metaW, String quote, int width, int top, int h) {
+            int metaW, String quote, int width, int top, int h, MessageParts.Layout parts, List<Emotes.Piece> pieces) {
         Item(String text, int width, int top) {
-            this(null, text, null, List.of(), List.of(), List.of(), 0, "", width, null, 0, top, 14);
+            this(null, text, null, List.of(), List.of(), List.of(), 0, "", width, null, 0, top, 14, MessageParts.Layout.NONE, List.of());
         }
     }
 
@@ -82,11 +84,19 @@ final class DirectChat {
     /** A text that could not be stored: back into the field. */
     private final AtomicReference<String> returned = new AtomicReference<>();
     private String typed = "";
+    private final Attachments attached;
+    private final MessageParts parts;
+    /** The emotes to choose from while they are open, else null. */
+    private EmojiPanel panel;
+    private int panelX, panelY;
+    /** The whole pane, for what lies over it. */
+    private int ax, ay, aw, ah;
 
     private List<Item> items = List.of();
     private Chats.History made;
     private int madeWidth;
     private int madeState;
+    private boolean madeEmotes;
     private int total;
     private String firstId;
     /** Distance from the end. */
@@ -126,6 +136,8 @@ final class DirectChat {
         this.ui = ui;
         this.view = view;
         this.actions = actions;
+        this.attached = new Attachments(ui, returned);
+        this.parts = new MessageParts(ui, view::copy);
         field.enter = this::send;
         searchField.enter = this::search;
     }
@@ -148,6 +160,7 @@ final class DirectChat {
         field.clear();
         typed = "";
         returned.set(null);
+        attached.show(chat);
         quote = null;
         editing = null;
         chosen = null;
@@ -221,7 +234,14 @@ final class DirectChat {
             }
             field.max = Math.min(Rules.MESSAGE_MAX, c.limits().message());
             ui.standard = field;
-            ui.field(g, field, x + 6, iy, w - 12 - 20, 16, friend ? ui.t("chat.write.encrypted") : ui.t("chat.no_friends"));
+            boolean more = editing == null && Attachments.possible(c);
+            int fx = x + 6 + (more ? 20 : 0);
+            if (more) {
+                ui.button(g, x + 6, iy, 17, 16, "+", SocialUi.SURFACE_2, SocialUi.TEXT, attached::choose);
+                attached.menu(actions);
+            }
+            ui.button(g, x + w - 6 - 37, iy, 17, 16, "☺", SocialUi.SURFACE_2, SocialUi.TEXT, this::emotes);
+            ui.field(g, field, fx, iy, x + w - 6 - 40 - fx, 16, friend ? ui.t("chat.write.encrypted") : ui.t("chat.no_friends"));
             ui.button(g, x + w - 6 - 17, iy, 17, 16, editing != null ? "✔" : "➤", LumoraTheme.accent(), 0xFF070B14, this::send);
             String now = field.value();
             if (!now.equals(typed)) {
@@ -237,9 +257,12 @@ final class DirectChat {
             if (on != null) {
                 top -= 13;
                 g.fill(x + 6, top, x + 8, top + 11, LumoraTheme.accent());
-                ui.small(g, (editing != null ? ui.t("chat.editing") : ui.t("chat.replying", who(on))) + "  " + flat(on.text()),
+                ui.small(g, (editing != null ? ui.t("chat.editing") : ui.t("chat.replying", who(on))) + "  " + flat(said(on)),
                         x + 12, top + 3, w - 40, SocialUi.MUTED);
                 ui.button(g, x + w - 6 - 17, top, 17, 11, "✕", SocialUi.SURFACE_2, SocialUi.MUTED, this::cancel);
+            }
+            if (editing == null) {
+                top = attached.render(g, x + 6, top, w - 12, now);
             }
         } else {
             top = iy + 18;
@@ -315,7 +338,8 @@ final class DirectChat {
     private void send() {
         SocialClient c = ui.social.client();
         String text = field.value();
-        if (text.isBlank() || !writable) {
+        boolean files = editing == null && !attached.isEmpty();
+        if (text.isBlank() && !files || !writable) {
             return;
         }
         if (SocialUi.muted(c)) {
@@ -327,20 +351,74 @@ final class DirectChat {
             return;
         }
         Chats.Line change = editing;
-        (change != null ? chats().edit(uuid, change.id(), text) : chats().say(uuid, text, quote == null ? null : quote.id(), false, named(text, c)))
-                .whenComplete((r, e) -> {
-                    if (e != null) {
-                        ui.toastFailure(e);
-                        if (change == null) {
-                            returned.set(text);
+        String answered = quote == null ? null : quote.id();
+        if (files) {
+            if (!attached.send(c, text, answered, named(text, c))) {
+                return;
+            }
+        } else {
+            (change != null ? chats().edit(uuid, change.id(), text) : chats().say(uuid, text, answered, named(text, c), attached.card(text)))
+                    .whenComplete((r, e) -> {
+                        if (e != null) {
+                            ui.toastFailure(e);
+                            if (change == null) {
+                                returned.set(text);
+                            }
                         }
-                    }
-                });
+                    });
+            if (change == null) {
+                attached.sent();
+            }
+        }
         field.clear();
         typed = "";
         quote = null;
         editing = null;
         scroll = change == null ? 0 : scroll;
+    }
+
+    // ------------------------------------------------------------------ emotes and what lies over the pane
+
+    private void emotes() {
+        EmojiRegistry r = ui.social.emojis();
+        if (r == null) {
+            return; // being loaded
+        }
+        EmojiPanel opened = new EmojiPanel(r, List::of, e -> {
+            ui.closeWindow();
+            field.insert(e.shortcode() + " ");
+        }, ui.social::emojiText, 9);
+        ui.open(new SocialUi.Window(null, () -> panel = null));
+        panel = opened;
+    }
+
+    void area(int x, int y, int w, int h) {
+        ax = x;
+        ay = y;
+        aw = w;
+        ah = h;
+    }
+
+    /** Drawn last. */
+    void over(HudGraphics g) {
+        parts.over(g, ax, ay, aw, ah);
+        if (panel == null) {
+            return;
+        }
+        ui.front();
+        ui.hitAround(ui::closeWindow);
+        int pw = Math.min(panel.width(), aw - 8);
+        int ph = Math.min(panel.height(), ah - 30);
+        panelX = ax + aw - pw - 6;
+        panelY = ay + ah - 25 - ph;
+        ui.hit(panelX, panelY, panelX + pw, panelY + ph,
+                () -> panel.mouseClicked((int) ui.clickX - panelX, (int) ui.clickY - panelY, 0));
+        g.card(panelX - 1, panelY - 1, pw + 2, ph + 2, 3, SocialUi.BG, LumoraTheme.accent());
+        panel.resized(pw, ph);
+        g.push();
+        g.translate(panelX, panelY);
+        panel.render(g, ui.mx - panelX, ui.my - panelY);
+        g.pop();
     }
 
     // ------------------------------------------------------------------ mentions
@@ -450,6 +528,20 @@ final class DirectChat {
         return text.replace('\n', ' ');
     }
 
+    /** The text in a list or above the field, or what stands there instead of one. */
+    private String said(Chats.Line m) {
+        return m.kind() == Chats.Kind.TEXT && m.text().isEmpty() ? m.files().size() == 1 ? m.files().get(0).name() : files(m.files().size()) : text(m);
+    }
+
+    /** A name for a menu; its end says what the file is. */
+    private static String brief(String name) {
+        return name.length() <= 32 ? name : name.substring(0, 18) + "…" + name.substring(name.length() - 12);
+    }
+
+    private String files(int n) {
+        return n == 1 ? ui.t("chat.file") : ui.t("chat.files", Integer.toString(n));
+    }
+
     private String text(Chats.Line m) {
         return switch (m.kind()) {
             case TEXT -> m.text();
@@ -484,7 +576,7 @@ final class DirectChat {
     }
 
     /** The names in the text that stand out. */
-    private List<Mark> marks(HudGraphics g, SocialClient c, Chats.Line m, List<String> lines) {
+    private List<Mark> marks(HudGraphics g, SocialClient c, EmojiRegistry emotes, Chats.Line m, List<String> lines) {
         if (m.mentions().isEmpty()) {
             return List.of();
         }
@@ -494,7 +586,7 @@ final class DirectChat {
             for (int i = 0; i < lines.size(); i++) {
                 String l = lines.get(i);
                 for (int at = mention(l, who, 0); at >= 0; at = mention(l, who, at + 1)) {
-                    out.add(new Mark(i, g.textWidth(l.substring(0, at)), l.substring(at, at + 1 + who.length())));
+                    out.add(new Mark(i, Emotes.width(g, emotes, l.substring(0, at)), l.substring(at, at + 1 + who.length())));
                 }
             }
         }
@@ -527,9 +619,11 @@ final class DirectChat {
     }
 
     private void layout(HudGraphics g, Chats.History h, int w) {
-        if (h == made && w == madeWidth && ui.state() == madeState) {
+        EmojiRegistry emotes = ui.social.emojis();
+        if (h == made && w == madeWidth && ui.state() == madeState && madeEmotes == (emotes != null)) {
             return;
         }
+        madeEmotes = emotes != null;
         made = h;
         madeWidth = w;
         madeState = ui.state();
@@ -554,7 +648,7 @@ final class DirectChat {
             if (m.kind() == Chats.Kind.EVENT) {
                 List<String> lines = ui.wrap(g, text(m), (int) ((w - 40) / 0.75));
                 int height = lines.size() * 9 + 4;
-                l.add(new Item(m, null, null, lines, List.of(), List.of(), 0, "", 0, null, 0, top, height));
+                l.add(new Item(m, null, null, lines, List.of(), List.of(), 0, "", 0, null, 0, top, height, MessageParts.Layout.NONE, List.of()));
                 top += height;
                 last = null;
                 continue;
@@ -562,7 +656,11 @@ final class DirectChat {
             Head head = !group || m.mine() || last != null && !last.mine() && last.sender().equals(m.sender()) && m.at() - last.at() <= RUN_MS
                     ? null : head(g, c, roster, m.sender());
             last = m;
-            List<String> lines = ui.wrap(g, text(m), max - 10);
+            String said = text(m);
+            List<String> lines = said.isEmpty() ? List.of() : ui.wrap(g, said, max - 10);
+            List<Mark> named = marks(g, c, emotes, m, lines);
+            MessageParts.Layout more = parts.layout(g, m, max - 10);
+            List<Emotes.Piece> pieces = List.of();
             String marks = !m.mine() || m.kind() == Chats.Kind.DELETED ? "" : switch (m.state()) {
                 case WAITING -> " …";
                 case FAILED -> " !";
@@ -571,10 +669,19 @@ final class DirectChat {
             String meta = (m.pinned() ? "⚑ " : "") + (m.edited() ? ui.t("chat.edited") + " · " : "") + ChatPane.TIME.format(when) + marks;
             int metaW = SocialUi.smallWidth(g, meta);
             String q = m.quote() == null ? null : who(m.quote().mine(), m.quote().sender()) + ": "
-                    + (m.quote().text() == null ? ui.t("chat.quote.gone") : flat(m.quote().text()));
-            int width = metaW;
-            for (String s : lines) {
-                width = Math.max(width, g.textWidth(s));
+                    + (m.quote().text() == null ? ui.t("chat.quote.gone") : m.quote().text().isEmpty() && m.quote().files() > 0 ? files(m.quote().files()) : flat(m.quote().text()));
+            int width = Math.max(metaW, more.width());
+            for (int i = 0; i < lines.size(); i++) {
+                String s = lines.get(i);
+                width = Math.max(width, Emotes.width(g, emotes, s));
+                if (m.kind() == Chats.Kind.TEXT && s.indexOf(':') >= 0) {
+                    List<Emotes.Piece> found = new ArrayList<>(pieces);
+                    if (Emotes.split(g, emotes, i, s, found)) {
+                        pieces = found;
+                        lines = new ArrayList<>(lines);
+                        lines.set(i, ""); // its parts are drawn instead
+                    }
+                }
             }
             if (q != null) {
                 width = Math.max(width, Math.min(max - 10, SocialUi.smallWidth(g, q) + 5));
@@ -586,10 +693,10 @@ final class DirectChat {
                 width = Math.max(width, 116);
             }
             List<Chip> chips = chips(g, m, me);
-            int height = 2 + (head == null ? 0 : 13) + (m.forwarded() ? 8 : 0) + (q == null ? 0 : 10) + lines.size() * 10 + 9
+            int height = 2 + (head == null ? 0 : 13) + (m.forwarded() ? 8 : 0) + (q == null ? 0 : 10) + lines.size() * 10 + 9 + more.filesH() + more.cardH()
                     + (asks(m) ? 16 : 0) + (chips.isEmpty() ? 0 : 9) + (m.state() == Chats.Delivery.FAILED ? 9 : 0);
-            l.add(new Item(m, null, head, lines, marks(g, c, m, lines), chips, chipsWidth(g, chips), meta, metaW, q, Math.min(max, width + 10), top,
-                    height));
+            l.add(new Item(m, null, head, lines, named, chips, chipsWidth(g, chips), meta, metaW, q, Math.min(max, width + 10), top,
+                    height, more, pieces));
             top += height;
         }
         String first = h.lines().isEmpty() ? null : h.lines().get(0).id();
@@ -764,11 +871,25 @@ final class DirectChat {
             }
             yy += 10;
         }
+        if (it.parts.filesH() > 0) {
+            parts.files(g, m, it.parts, x + 5, yy, mode == Mode.CHAT);
+            yy += it.parts.filesH();
+        }
         int color = m.kind() == Chats.Kind.TEXT || m.kind() == Chats.Kind.INVITE ? SocialUi.TEXT : SocialUi.MUTED;
         int text = yy;
         for (String l : it.lines) {
             g.text(l, x + 5, yy, color, false);
             yy += 10;
+        }
+        for (Emotes.Piece p : it.pieces) {
+            if (p.text() != null) {
+                g.text(p.text(), x + 5 + p.x(), text + p.line() * 10, color, false);
+            } else {
+                ui.emoji(g, p.emote(), x + 5 + p.x(), text + p.line() * 10 - 1, Emotes.SIZE);
+            }
+        }
+        if (it.parts.card() != null) {
+            parts.card(g, it.parts, x + 5, yy + 1, it.width - 10, mode == Mode.CHAT);
         }
         for (Mark k : it.marks) {
             g.text(k.text, x + 5 + k.x, text + k.line * 10, LumoraTheme.accentHover(), false);
@@ -828,7 +949,9 @@ final class DirectChat {
         if (mode == Mode.REPORT) {
             String accused = accused();
             if (picked.remove(m.id()) == null && m.kind() == Chats.Kind.TEXT) {
-                if (group && !m.mine() && accused != null && !accused.equals(m.sender())) {
+                if (!m.provable()) {
+                    ui.toast(ui.t("chat.report.unproven"));
+                } else if (group && !m.mine() && accused != null && !accused.equals(m.sender())) {
                     ui.toast(ui.t("chat.report.one"));
                 } else if (picked.size() >= SocialClient.REPORT_MESSAGES_MAX) {
                     ui.toast(ui.t("chat.report.full", Integer.toString(SocialClient.REPORT_MESSAGES_MAX)));
@@ -915,13 +1038,19 @@ final class DirectChat {
             }
         }
         if (m.kind() == Chats.Kind.TEXT) {
-            menu.add(PopupMenu.Item.of(ui.t("chat.copy"), () -> view.copy(m.text())));
+            if (!m.text().isEmpty()) {
+                menu.add(PopupMenu.Item.of(ui.t("chat.copy"), () -> view.copy(m.text())));
+            }
+            for (int i = 0; i < m.files().size(); i++) {
+                int index = i;
+                menu.add(PopupMenu.Item.of(ui.t("chat.file.save.name", brief(m.files().get(i).name())), () -> parts.save(m, index)));
+            }
             String linked = dev.lumora.social.Rules.linkedPlayer(m.text());
             if (linked != null) {
                 menu.add(PopupMenu.Item.of(ui.t("profile.link.open"), () -> view.profile(linked, "")));
             }
             menu.add(PopupMenu.Item.of(ui.t("chat.forward"), () -> forward(m)));
-            if (!m.mine() && ui.social.client().can("report")) {
+            if (!m.mine() && m.provable() && ui.social.client().can("report")) {
                 menu.add(PopupMenu.Item.of(ui.t("chat.report"), () -> {
                     mode(Mode.REPORT);
                     picked.put(id, m);
@@ -948,7 +1077,7 @@ final class DirectChat {
         menu.add(PopupMenu.Item.header(ui.t("chat.forward.to")));
         for (Friend f : ui.social.client().friends()) {
             String to = f.profile.uuid;
-            menu.add(PopupMenu.Item.of(f.profile.name, () -> ui.run(chats().say(to, m.text(), null, true),
+            menu.add(PopupMenu.Item.of(f.profile.name, () -> ui.run(chats().forward(to, uuid, m.id()),
                     to.equals(uuid) ? null : ui.t("chat.forward.done", f.profile.name))));
         }
         SocialClient c = ui.social.client();
@@ -959,7 +1088,7 @@ final class DirectChat {
         }
         for (Chats.Chat x : groups) {
             String title = ui.groupName(x);
-            menu.add(PopupMenu.Item.of(title, () -> ui.run(chats().say(x.uuid(), m.text(), null, true),
+            menu.add(PopupMenu.Item.of(title, () -> ui.run(chats().forward(x.uuid(), uuid, m.id()),
                     x.uuid().equals(uuid) ? null : ui.t("chat.forward.done", title))));
         }
     }
@@ -1074,7 +1203,7 @@ final class DirectChat {
             }
             var when = Instant.ofEpochMilli(m.at()).atZone(ZoneId.systemDefault());
             ui.small(g, who(m) + " · " + ui.date(m.at()) + ", " + ChatPane.TIME.format(when), x1 + 7, y + 3, x2 - x1 - 14, SocialUi.MUTED);
-            ui.text(g, flat(text(m)), x1 + 7, y + 11, x2 - x1 - 14, SocialUi.TEXT);
+            ui.text(g, flat(said(m)), x1 + 7, y + 11, x2 - x1 - 14, SocialUi.TEXT);
             ui.hit(x1, y, x2, y + ROW, () -> jump(m.id()));
         }
         ui.unclip(g);
@@ -1095,6 +1224,10 @@ final class DirectChat {
     }
 
     boolean scrolled(double x, double y, double delta) {
+        if (panel != null) {
+            panel.mouseScrolled((int) x - panelX, (int) y - panelY, delta);
+            return true;
+        }
         if (x < x1 || x >= x2 || y < y1 || y >= y2) {
             return false;
         }

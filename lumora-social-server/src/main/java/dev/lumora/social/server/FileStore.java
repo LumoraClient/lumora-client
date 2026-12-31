@@ -40,6 +40,7 @@ import java.util.function.Predicate;
  *   <li>{@code accounts.json}: changed limits, punishments, reports, deletions asked for and the names players had,</li>
  *   <li>{@code keyrings.json} and {@code packages.json}: identities and devices of the accounts, and their key packages,</li>
  *   <li>{@code chats.json}: groups of encrypted chats and what waits for their devices,</li>
+ *   <li>{@code files.json} and {@code keys.json}: which files of messages there are, and random keys of the server,</li>
  *   <li>{@code audit.jsonl}: the protocol of security-relevant actions,</li>
  *   <li>{@code ranks.json} and {@code banned.json}, optional and only read: Lumora ranks for tests,
  *       {@code {"<uuid>": "founder"}}, and accounts that are locked out.</li>
@@ -73,6 +74,9 @@ final class FileStore implements Persistence {
     private long lastEntry;
     private List<Runnable> chatQueue = new ArrayList<>();
     private boolean chatsUnwritten;
+    /** Written as files.json. */
+    private final Map<String, StoredFile> files = new LinkedHashMap<>();
+    private boolean filesUnwritten;
 
     /** @param issued when it was given to somebody; then only the hash is left and {@code data} is null */
     private record KeyPackage(String device, String hash, String data, boolean lastResort, long created, long issued) {
@@ -88,6 +92,55 @@ final class FileStore implements Persistence {
         readAccounts();
         readKeys();
         readChats();
+        readFiles();
+    }
+
+    // ------------------------------------------------------------------ files.json, keys.json
+
+    private void readFiles() throws IOException {
+        Path f = dir.resolve("files.json");
+        if (Files.isRegularFile(f)) {
+            for (JsonObject x : Js.list(Js.object(Files.readString(f, StandardCharsets.UTF_8)), "files", x -> x)) {
+                String id = Js.str(x, "id", "");
+                files.put(id, new StoredFile(id, Js.str(x, "owner", null), Js.num(x, "size", 0), chatBytes(x, "hash"),
+                        Js.num(x, "created", 0), Js.num(x, "expires", 0), Js.bool(x, "held", false)));
+            }
+        }
+    }
+
+    private void writeFiles() throws IOException {
+        writeAtomically(dir.resolve("files.json"), Js.obj().put("files", Js.array(List.copyOf(files.values()), f -> Js.obj().put("id", f.id())
+                .put("owner", f.owner()).put("size", f.size()).put("hash", KeyFormat.text(f.hash())).put("created", f.created())
+                .put("expires", f.expires()).put("held", f.held()).json())).toString());
+        filesUnwritten = false;
+    }
+
+    @Override
+    public synchronized List<StoredFile> files() {
+        return List.copyOf(files.values());
+    }
+
+    @Override
+    public synchronized void saveFile(StoredFile f) {
+        files.put(f.id(), f);
+        filesUnwritten = true;
+    }
+
+    @Override
+    public synchronized void forgetFile(String id) {
+        files.remove(id);
+        filesUnwritten = true;
+    }
+
+    @Override
+    public synchronized byte[] serverKey(String name) throws IOException {
+        Path f = dir.resolve("keys.json");
+        JsonObject all = Files.isRegularFile(f) ? Js.object(Files.readString(f, StandardCharsets.UTF_8)) : new JsonObject();
+        if (!all.has(name)) {
+            all.addProperty(name, KeyFormat.text(Hub.random(32)));
+            writeAtomically(f, all.toString());
+        }
+        return KeyFormat.bytes(Js.str(all, name, null), 32, 32);
     }
 
     // ------------------------------------------------------------------ chats.json
@@ -111,7 +164,7 @@ final class FileStore implements Persistence {
         for (JsonObject e : Js.list(o, "entries", x -> x)) {
             long n = Js.num(e, "n", 0);
             entries.put(n, new ChatEntry(n, Js.str(e, "conv", ""), Js.str(e, "sender", ""), chatBytes(e, "group"), Js.num(e, "epoch", 0),
-                    Js.str(e, "kind", ""), chatBytes(e, "id"), Js.num(e, "at", 0), chatBytes(e, "data")));
+                    Js.str(e, "kind", ""), chatBytes(e, "id"), Js.num(e, "at", 0), chatBytes(e, "data"), chatBytes(e, "proof")));
             e.getAsJsonArray("to").forEach(d -> deliveries.computeIfAbsent(d.getAsString(), k -> new TreeSet<>()).add(n));
         }
     }
@@ -158,6 +211,7 @@ final class FileStore implements Persistence {
                 })).put("circles", Js.array(List.copyOf(circles.entrySet()), c -> json(c.getKey(), c.getValue()))).put("entries", Js.array(List.copyOf(entries.values()), e -> Js.obj().put("n", e.n()).put("conv", e.conv())
                         .put("sender", e.sender()).put("group", KeyFormat.text(e.group())).put("epoch", e.epoch()).put("kind", e.kind())
                         .put("id", KeyFormat.text(e.id())).put("at", e.at()).put("data", KeyFormat.text(e.data()))
+                        .put("proof", e.proof() == null ? null : KeyFormat.text(e.proof()))
                         .put("to", Js.array(to.getOrDefault(e.n(), List.of()), Js::prim)).json())).toString());
     }
 
@@ -178,6 +232,9 @@ final class FileStore implements Persistence {
                 if (chatsUnwritten) {
                     writeChats();
                     chatsUnwritten = false;
+                }
+                if (filesUnwritten) {
+                    writeFiles();
                 }
             }
             return Set.of();

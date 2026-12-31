@@ -91,10 +91,20 @@ final class ReportDialog {
         int yy = y + 3 - (int) scroll;
         int start = yy;
         for (Chats.Line m : messages) {
-            yy = ui.paragraph(g, (m.mine() ? ui.t("chat.you") : name) + ": " + m.text(), x + 4, yy, w - 8, SocialUi.TEXT) + 3;
+            yy = ui.paragraph(g, (m.mine() ? ui.t("chat.you") : name) + ": " + words(m), x + 4, yy, w - 8, SocialUi.TEXT) + 3;
         }
         ui.unclip(g);
         scroll = Math.max(0, Math.min(Math.max(0, yy - start + 3 - (bottom - y)), scroll));
+    }
+
+    /** The team can open the files, too. */
+    private static String words(Chats.Line m) {
+        StringBuilder s = new StringBuilder(m.text());
+        m.files().forEach(f -> s.append(s.length() == 0 ? "" : " ").append('[').append(f.name()).append(']'));
+        if (m.link() != null) {
+            s.append(" [").append(m.link().url()).append(" · ").append(m.link().title()).append(']');
+        }
+        return s.toString();
     }
 
     void scrolled(double delta) {

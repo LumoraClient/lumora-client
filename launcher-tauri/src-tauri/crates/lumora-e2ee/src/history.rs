@@ -4,8 +4,10 @@
 use rusqlite::{Connection, OptionalExtension, Row};
 use serde::{Deserialize, Serialize, Serializer};
 
-use crate::content::{Content, MessageId, REACTIONS};
+use crate::content::{Content, MessageId, Page, Text, REACTIONS};
+use crate::file::{self, FileRef};
 use crate::roster::{self, ChatId, Roster};
+use crate::wire::Reader;
 use crate::{Account, Error, Result};
 
 /// Messages on one page.
@@ -56,6 +58,13 @@ CREATE TABLE lumora_messages (
     mentions BLOB,
     -- of an invitation: the group
     target BLOB,
+    -- as in the message, and what is behind a link as JSON
+    files BLOB,
+    link TEXT,
+    -- the content as it was sent (after a change: that of the change), when the server got it and what it confirmed
+    raw BLOB,
+    raw_at INTEGER,
+    stamp BLOB,
     forwarded INTEGER NOT NULL DEFAULT 0,
     edited INTEGER NOT NULL DEFAULT 0,
     pinned INTEGER,
@@ -96,7 +105,8 @@ CREATE TABLE lumora_held (
     account BLOB NOT NULL,
     public_key BLOB NOT NULL,
     at INTEGER NOT NULL,
-    content BLOB NOT NULL
+    content BLOB NOT NULL,
+    stamp BLOB NOT NULL
 );
 CREATE INDEX lumora_held_order ON lumora_held (partner, n);
 CREATE TABLE lumora_sync (
@@ -189,6 +199,21 @@ pub struct Message {
     /// The group of an invitation.
     #[serde(serialize_with = "maybe_hex")]
     pub invite: Option<ChatId>,
+    /// What came with the text, without the keys.
+    pub files: Vec<FileRef>,
+    pub link: Option<Page>,
+    /// The moderation can be shown that it was written like this.
+    pub provable: bool,
+}
+
+/// A message for the moderation.
+pub struct Evidence {
+    /// What was encrypted, with the key of its proof
+    pub content: Vec<u8>,
+    /// When the server got it
+    pub at: i64,
+    /// What the server made of it then
+    pub stamp: [u8; 32],
 }
 
 /// Everybody who reacted in the same way.
@@ -227,6 +252,8 @@ pub struct Quote {
     pub sender: Option<Account>,
     /// The beginning; none if the message is deleted or not on this device.
     pub text: Option<String>,
+    /// How many files are with it.
+    pub files: u8,
 }
 
 #[derive(Clone, PartialEq, Eq, Serialize)]
@@ -326,11 +353,12 @@ pub(crate) fn apply(
 ) -> Result<()> {
     let (partner_key, mine, sender) = (partner.as_slice(), author.mine, author.account.as_slice());
     match content {
-        Content::Text { text, quote, forwarded, mentions } => {
+        Content::Text(Text { text, quote, forwarded, mentions, files, link }) => {
             let mentions = (!mentions.is_empty() && author.rights.is_some()).then(|| mentions.concat());
+            let link = link.as_ref().map(serde_json::to_string).transpose().map_err(|_| Error::Io)?;
             db.execute(
-                "INSERT INTO lumora_messages (n, partner, id, sender, mine, at, kind, state, text, search, quote, forwarded, mentions)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, 0, ?7, ?8, ?9, ?10, ?11, ?12) ON CONFLICT DO NOTHING",
+                "INSERT INTO lumora_messages (n, partner, id, sender, mine, at, kind, state, text, search, quote, forwarded, mentions, files, link)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, 0, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14) ON CONFLICT DO NOTHING",
                 (
                     n,
                     partner_key,
@@ -340,10 +368,12 @@ pub(crate) fn apply(
                     at,
                     state as i64,
                     text,
-                    text.to_lowercase(),
+                    searched(text, files),
                     quote.as_ref().map(|q| q.as_slice()),
                     forwarded,
                     mentions,
+                    (!files.is_empty()).then(|| file::write_all(files)),
+                    link,
                 ),
             )?;
             // whoever answers has read what came before, also on another device
@@ -352,15 +382,24 @@ pub(crate) fn apply(
             }
         }
         Content::Edit { target, text } => {
+            let files: Option<Option<Vec<u8>>> = db
+                .query_row(
+                    "SELECT files FROM lumora_messages WHERE partner = ?1 AND id = ?2 AND sender = ?3 AND kind = 0",
+                    (partner_key, target.as_slice(), sender),
+                    |row| row.get(0),
+                )
+                .optional()?;
+            // the card of a link was about the old text
             db.execute(
-                "UPDATE lumora_messages SET text = ?4, search = ?5, edited = 1 WHERE partner = ?1 AND id = ?2 AND sender = ?3 AND kind = 0",
-                (partner_key, target.as_slice(), sender, text, text.to_lowercase()),
+                "UPDATE lumora_messages SET text = ?4, search = ?5, edited = 1, link = NULL
+                 WHERE partner = ?1 AND id = ?2 AND sender = ?3 AND kind = 0",
+                (partner_key, target.as_slice(), sender, text, searched(text, &read_files(files.flatten())?)),
             )?;
         }
         Content::Delete { target } => {
             let deleted = db.execute(
                 "UPDATE lumora_messages SET kind = 3, text = NULL, search = NULL, quote = NULL, pinned = NULL, edited = 0, forwarded = 0,
-                 mentions = NULL WHERE partner = ?1 AND id = ?2 AND (sender = ?3 OR ?4) AND kind IN (0, 1)",
+                 mentions = NULL, files = NULL, link = NULL, raw = NULL, raw_at = NULL, stamp = NULL WHERE partner = ?1 AND id = ?2 AND (sender = ?3 OR ?4) AND kind IN (0, 1)",
                 (partner_key, target.as_slice(), sender, author.deletes_all()),
             )?;
             if deleted > 0 {
@@ -415,6 +454,83 @@ pub(crate) fn apply(
     Ok(())
 }
 
+/// What can be found of a message.
+fn searched(text: &str, files: &[FileRef]) -> String {
+    files.iter().fold(text.to_lowercase(), |all, file| all + "\n" + &file.name.to_lowercase())
+}
+
+fn read_files(files: Option<Vec<u8>>) -> Result<Vec<FileRef>> {
+    files.map_or(Ok(vec![]), |files| file::read_all(&mut Reader(&files)).map_err(|_| Error::Corrupt))
+}
+
+/// Keeps what the server confirmed, after [`apply`]: of a text and of the last change of it.
+pub(crate) fn prove(
+    db: &Connection,
+    partner: &Account,
+    author: &Author,
+    at: i64,
+    id: &MessageId,
+    content: &Content,
+    raw: &[u8],
+    stamp: &[u8; 32],
+) -> Result<()> {
+    let (target, first) = match content {
+        Content::Text(_) => (id, true),
+        Content::Edit { target, .. } => (target, false),
+        _ => return Ok(()),
+    };
+    // a second text with the same ID was passed over
+    db.execute(
+        "UPDATE lumora_messages SET raw = ?4, raw_at = ?5, stamp = ?6
+         WHERE partner = ?1 AND id = ?2 AND sender = ?3 AND kind = 0 AND (raw IS NULL OR NOT ?7)",
+        (partner.as_slice(), target.as_slice(), author.account.as_slice(), raw, at, stamp.as_slice(), first),
+    )?;
+    Ok(())
+}
+
+pub(crate) fn evidence(db: &Connection, partner: &Account, id: &MessageId) -> Result<Option<Evidence>> {
+    Ok(db
+        .query_row(
+            "SELECT raw, raw_at, stamp FROM lumora_messages WHERE partner = ?1 AND id = ?2 AND kind = 0 AND raw IS NOT NULL",
+            (partner.as_slice(), id.as_slice()),
+            |row| Ok(Evidence { content: row.get(0)?, at: row.get(1)?, stamp: row.get(2)? }),
+        )
+        .optional()?)
+}
+
+/// A text of the history with everything it has. `which`: more SQL about the row.
+pub(crate) fn written(db: &Connection, partner: &Account, id: &MessageId, which: &str) -> Result<Option<Text>> {
+    let sql = format!("SELECT text, quote, forwarded, mentions, files, link FROM lumora_messages WHERE partner = ?1 AND id = ?2 AND kind = 0 AND {which}");
+    let found: Option<(Text, Option<Vec<u8>>)> = db
+        .query_row(&sql, (partner.as_slice(), id.as_slice()), |row| {
+            let text = Text {
+                text: row.get(0)?,
+                quote: row.get(1)?,
+                forwarded: row.get(2)?,
+                mentions: accounts(row.get(3)?),
+                files: vec![],
+                link: page_of(row.get(5)?),
+            };
+            Ok((text, row.get(4)?))
+        })
+        .optional()?;
+    found.map(|(text, files)| Ok(Text { files: read_files(files)?, ..text })).transpose()
+}
+
+/// Whether another message has this file as well.
+pub(crate) fn elsewhere(db: &Connection, partner: &Account, id: &MessageId, file: &[u8; 16]) -> Result<bool> {
+    let sql = "SELECT EXISTS (SELECT 1 FROM lumora_messages WHERE files IS NOT NULL AND instr(files, ?3) > 0 AND NOT (partner = ?1 AND id = ?2))";
+    Ok(db.query_row(sql, (partner.as_slice(), id.as_slice(), file.as_slice()), |row| row.get(0))?)
+}
+
+fn accounts(bytes: Option<Vec<u8>>) -> Vec<Account> {
+    bytes.unwrap_or_default().chunks_exact(16).filter_map(|account| account.try_into().ok()).collect()
+}
+
+fn page_of(json: Option<String>) -> Option<Page> {
+    json.and_then(|json| serde_json::from_str(&json).ok())
+}
+
 /// A place in the history for something that cannot be shown; several in a row are one.
 pub(crate) fn note(db: &Connection, partner: &Account, n: i64, at: i64, id: &MessageId, mine: bool, kind: Kind) -> Result<()> {
     let last: Option<i64> = db
@@ -440,12 +556,13 @@ pub(crate) struct Held {
     pub key: Vec<u8>,
     pub at: i64,
     pub content: Vec<u8>,
+    pub stamp: [u8; 32],
 }
 
 pub(crate) fn hold(db: &Connection, held: &Held) -> Result<()> {
     db.execute(
-        "INSERT INTO lumora_held (n, partner, account, public_key, at, content) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
-        (held.n, held.partner.as_slice(), held.account.as_slice(), &held.key, held.at, &held.content),
+        "INSERT INTO lumora_held (n, partner, account, public_key, at, content, stamp) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+        (held.n, held.partner.as_slice(), held.account.as_slice(), &held.key, held.at, &held.content, held.stamp.as_slice()),
     )?;
     db.execute(
         "DELETE FROM lumora_held WHERE partner = ?1 AND n <= (SELECT n FROM lumora_held WHERE partner = ?1 ORDER BY n DESC LIMIT 1 OFFSET ?2)",
@@ -456,9 +573,17 @@ pub(crate) fn hold(db: &Connection, held: &Held) -> Result<()> {
 
 pub(crate) fn held(db: &Connection) -> Result<Vec<Held>> {
     Ok(db
-        .prepare("SELECT n, partner, account, public_key, at, content FROM lumora_held ORDER BY n")?
+        .prepare("SELECT n, partner, account, public_key, at, content, stamp FROM lumora_held ORDER BY n")?
         .query_map([], |row| {
-            Ok(Held { n: row.get(0)?, partner: row.get(1)?, account: row.get(2)?, key: row.get(3)?, at: row.get(4)?, content: row.get(5)? })
+            Ok(Held {
+                n: row.get(0)?,
+                partner: row.get(1)?,
+                account: row.get(2)?,
+                key: row.get(3)?,
+                at: row.get(4)?,
+                content: row.get(5)?,
+                stamp: row.get(6)?,
+            })
         })?
         .collect::<rusqlite::Result<_>>()?)
 }
@@ -471,10 +596,10 @@ pub(crate) fn release(db: &Connection, n: i64) -> Result<()> {
 /// Checks that a message is there and that the player may do this with it, before anything goes out.
 pub(crate) fn check_target(db: &Connection, partner: &Account, author: &Author, content: &Content) -> Result<()> {
     let (target, own) = match content {
-        Content::Text { quote: None, .. } => return Ok(()),
+        Content::Text(Text { quote: None, .. }) => return Ok(()),
         Content::Invite { .. } if author.rights.is_none() => return Ok(()),
         Content::Pin { .. } if !author.may(roster::PIN) => return Err(Error::Invalid),
-        Content::Text { quote: Some(target), .. } | Content::Reaction { target, .. } | Content::Pin { target, .. } => (target, false),
+        Content::Text(Text { quote: Some(target), .. }) | Content::Reaction { target, .. } | Content::Pin { target, .. } => (target, false),
         Content::Delete { target } => (target, !author.deletes_all()),
         Content::Edit { target, .. } => (target, true),
         Content::Read { .. } | Content::Invite { .. } => return Err(Error::Invalid),
@@ -501,7 +626,8 @@ const SELECT: &str = "SELECT m.n, m.id, m.partner, m.mine, m.at, m.kind, m.state
     (SELECT group_concat(hex(r.account) || r.code) FROM lumora_reactions r WHERE r.partner = m.partner AND r.id = m.id),
     m.quote, coalesce(q.mine, 0), q.sender, CASE WHEN q.kind = 0 THEN substr(q.text, 1, 160) END,
     c.grouped, m.sender, m.mentions, m.target,
-    coalesce(instr(m.mentions, (SELECT account FROM lumora_device)) > 0, 0)
+    coalesce(instr(m.mentions, (SELECT account FROM lumora_device)) > 0, 0),
+    m.files, m.link, m.raw IS NOT NULL, coalesce(unicode(substr(q.files, 1, 1)), 0)
     FROM lumora_messages m JOIN lumora_chats c ON c.partner = m.partner
     LEFT JOIN lumora_messages q ON q.partner = m.partner AND q.id = m.quote ";
 
@@ -518,7 +644,6 @@ fn message(row: &Row) -> rusqlite::Result<Message> {
     } else {
         (text, vec![])
     };
-    let mentions: Option<Vec<u8>> = row.get(19)?;
     Ok(Message {
         n: row.get(0)?,
         id: row.get(1)?,
@@ -537,12 +662,15 @@ fn message(row: &Row) -> rusqlite::Result<Message> {
         reactions: reactions(row.get::<_, Option<String>>(12)?.as_deref().unwrap_or_default()),
         quote: match quote {
             None => None,
-            Some(id) => Some(Quote { id, mine: row.get(14)?, sender: row.get(15)?, text: row.get(16)? }),
+            Some(id) => Some(Quote { id, mine: row.get(14)?, sender: row.get(15)?, text: row.get(16)?, files: row.get(25)? }),
         },
-        mentions: mentions.unwrap_or_default().chunks_exact(16).filter_map(|account| account.try_into().ok()).collect(),
+        mentions: accounts(row.get(19)?),
         mentioned: row.get(21)?,
         events,
         invite: row.get(20)?,
+        files: read_files(row.get(22)?).unwrap_or_default(),
+        link: page_of(row.get(23)?),
+        provable: row.get(24)?,
     })
 }
 

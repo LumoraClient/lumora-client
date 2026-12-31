@@ -8,6 +8,10 @@ import org.junit.jupiter.api.AfterEach;
 import java.io.IOException;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -20,6 +24,8 @@ abstract class DeviceFixture extends ServerFixture {
     private static final long ACTIVE = DeviceService.activeMs;
     private static final long WAITING = DeviceService.pendingMs;
     private static final long PACKAGE = DeviceService.packageMs;
+
+    private static final HttpClient HTTP = HttpClient.newHttpClient();
 
     /** What happens to the server after a step. */
     enum Then { NOTHING, RESTART, CRASH }
@@ -113,6 +119,35 @@ abstract class DeviceFixture extends ServerFixture {
             c.logIn(p, "game", TestPlayer.CAPS, null);
             return Js.str(c.expect("rejected"), "code", "");
         }
+    }
+
+    /** Files of messages go over it; null if the server takes none. */
+    RestApi http;
+
+    /** With a place for files, as in production. */
+    void startWithFiles() throws Exception {
+        start();
+        http = new RestApi(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0), null, null, false);
+        http.start();
+        server.files(data.resolve("files"), http);
+    }
+
+    @AfterEach
+    void stopHttp() {
+        if (http != null) {
+            http.close();
+            http = null;
+        }
+    }
+
+    /** One transfer of a file; the status, and what came with it. */
+    HttpResponse<byte[]> transfer(String method, String id, String ticket, byte[] body) throws Exception {
+        HttpRequest.Builder b = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + http.port() + "/api/v1/social/files/" + id))
+                .method(method, body == null ? HttpRequest.BodyPublishers.noBody() : HttpRequest.BodyPublishers.ofByteArray(body));
+        if (ticket != null) {
+            b.header("Authorization", "Bearer " + ticket);
+        }
+        return HTTP.send(b.build(), HttpResponse.BodyHandlers.ofByteArray());
     }
 
     @Override

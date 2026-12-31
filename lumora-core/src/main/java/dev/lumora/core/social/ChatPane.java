@@ -172,8 +172,10 @@ final class ChatPane {
             header = selected == null || Conv.isGroup(selected) && !exists(c, selected) ? null : header(c);
         }
         int sideW = Math.max(100, Math.min(170, (int) (w * 0.30)));
+        direct.area(x, y, w, h);
         renderList(g, c, x, y, sideW, h);
         renderChat(g, c, x + sideW + 6, y, w - sideW - 6, h);
+        direct.over(g);
     }
 
     // ------------------------------------------------------------------ list

@@ -124,7 +124,7 @@ Beide benutzen dieselbe Bibliothek und dasselbe Protokoll. Verlauf und Schlüsse
 | Links erstellen, kopieren, schließen, mit Code beitreten | ja | ja |
 | Name, Symbol, Beschreibung ändern, eigene Rollen anlegen | ja | nein, mit Hinweis auf den Launcher |
 
-Eine Meldung ans Team geht immer nur über einen Spieler und enthält nur die ausgewählten Nachrichten.
+Eine Meldung ans Team geht immer nur über einen Spieler und enthält nur die ausgewählten Nachrichten. Dateien, Link-Vorschau und der Nachweis einer Meldung sind wie im Direktchat ([CHAT.md](CHAT.md)); die Meldung nennt dazu die Gruppe.
 
 ## Prüfungen
 

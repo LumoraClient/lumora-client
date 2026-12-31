@@ -1,6 +1,9 @@
 //! What is inside a message, see `docs/social-e2ee/CHAT.md` and `GROUPS.md`. Only the devices of the players in the chat ever
 //! see it.
 
+use serde::{Deserialize, Serialize};
+
+use crate::file::{self, FileRef, MAX_FILES};
 use crate::roster::{ChatId, Info};
 use crate::wire::{random, Reader};
 use crate::{Account, Error, Result};
@@ -15,11 +18,50 @@ pub const MAX_MENTIONS: usize = 20;
 pub const REACTIONS: u8 = 8;
 const VERSION: u8 = 1;
 /// Longer than anything we write; a newer version may need more.
-pub(crate) const MAX_CONTENT: usize = 3500;
+pub(crate) const MAX_CONTENT: usize = 18 * 1024;
+/// Bytes of the address and characters of the words of a [`Page`].
+pub const MAX_ADDRESS: usize = 1000;
+pub const MAX_TITLE: usize = 120;
+pub const MAX_DESCRIPTION: usize = 200;
+
+/// What the sender's client found behind a link in the text. Nobody else asks that server for anything.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Page {
+    pub url: String,
+    pub title: String,
+    #[serde(default)]
+    pub description: String,
+}
+
+impl Page {
+    /// Only an address of the web without anything that hides where it leads.
+    fn checked(self) -> Result<Self> {
+        let host = self.url.strip_prefix("https://").or_else(|| self.url.strip_prefix("http://")).unwrap_or_default();
+        let host = host.split(['/', '?', '#']).next().unwrap_or_default();
+        let plain = self.url.len() <= MAX_ADDRESS && self.url.bytes().all(|byte| (0x21..=0x7e).contains(&byte) && !matches!(byte, b'"' | b'<' | b'>' | b'\\'));
+        if host.is_empty() || host.contains('@') || !plain {
+            return Err(Error::Invalid);
+        }
+        let description = self.description.replace('\n', " ");
+        Ok(Self { title: line(&self.title, MAX_TITLE)?, description: or_nothing(&description, MAX_DESCRIPTION)?, url: self.url })
+    }
+}
+
+/// What a player writes.
+#[derive(Clone, Default, PartialEq, Eq)]
+pub struct Text {
+    /// Empty only if there are files.
+    pub text: String,
+    pub quote: Option<MessageId>,
+    pub forwarded: bool,
+    pub mentions: Vec<Account>,
+    pub files: Vec<FileRef>,
+    pub link: Option<Page>,
+}
 
 #[derive(Clone, PartialEq, Eq)]
 pub enum Content {
-    Text { text: String, quote: Option<MessageId>, forwarded: bool, mentions: Vec<Account> },
+    Text(Text),
     Edit { target: MessageId, text: String },
     Delete { target: MessageId },
     /// 0 takes it back.
@@ -39,13 +81,23 @@ pub(crate) enum Parsed {
 }
 
 impl Content {
+    /// Nothing but words.
+    pub fn text(text: &str) -> Self {
+        Content::Text(Text { text: text.into(), ..Text::default() })
+    }
+
     /// Cleans the text; `Invalid` if nothing of it is left or if it is too long.
-    pub(crate) fn checked(mut self) -> Result<Self> {
-        if let Content::Text { text, .. } | Content::Edit { text, .. } = &mut self {
-            *text = clean(text, MAX_TEXT)?;
-        }
+    pub(crate) fn checked(self) -> Result<Self> {
         match self {
-            Content::Text { ref mentions, .. } if mentions.len() > MAX_MENTIONS => Err(Error::Invalid),
+            Content::Text(Text { text, quote, forwarded, mentions, files, link }) => {
+                if mentions.len() > MAX_MENTIONS || files.len() > MAX_FILES {
+                    return Err(Error::Invalid);
+                }
+                let text = if files.is_empty() { clean(&text, MAX_TEXT)? } else { or_nothing(&text, MAX_TEXT)? };
+                let files = files.into_iter().map(FileRef::checked).collect::<Result<_>>()?;
+                Ok(Content::Text(Text { text, quote, forwarded, mentions, files, link: link.map(Page::checked).transpose()? }))
+            }
+            Content::Edit { target, text } => Ok(Content::Edit { target, text: clean(&text, MAX_TEXT)? }),
             Content::Reaction { code, .. } if code > REACTIONS => Err(Error::Invalid),
             _ => Ok(self),
         }
@@ -53,7 +105,7 @@ impl Content {
 
     pub(crate) fn bytes(&self, id: &MessageId) -> Result<Vec<u8>> {
         let kind = match self {
-            Content::Text { .. } => 1,
+            Content::Text(_) => 1,
             Content::Edit { .. } => 2,
             Content::Delete { .. } => 3,
             Content::Reaction { .. } => 4,
@@ -63,18 +115,23 @@ impl Content {
         };
         let mut out = vec![VERSION, kind];
         out.extend_from_slice(id);
-        // for message franking later on: random from the first message, so that it says nothing
+        // the key of the proof, see `frank.rs`
         out.extend_from_slice(&random::<32>()?);
         let long = |out: &mut Vec<u8>, text: &str| {
             out.extend_from_slice(&(text.len() as u16).to_be_bytes());
             out.extend_from_slice(text.as_bytes());
         };
         match self {
-            Content::Text { text, quote, forwarded, mentions } => {
+            Content::Text(Text { text, quote, forwarded, mentions, files, link }) => {
                 out.push(u8::from(*forwarded));
                 out.extend_from_slice(&quote.unwrap_or_default());
                 out.push(mentions.len() as u8);
                 mentions.iter().for_each(|account| out.extend_from_slice(account));
+                out.extend_from_slice(&file::write_all(files));
+                out.push(u8::from(link.is_some()));
+                if let Some(Page { url, title, description }) = link {
+                    [url, title, description].into_iter().for_each(|part| long(&mut out, part));
+                }
                 long(&mut out, text);
             }
             Content::Edit { target, text } => {
@@ -95,7 +152,7 @@ impl Content {
                 long(&mut out, name);
             }
         }
-        Ok(out)
+        if out.len() > MAX_CONTENT { Err(Error::Invalid) } else { Ok(out) }
     }
 
     pub(crate) fn parse(bytes: &[u8]) -> Result<Parsed> {
@@ -114,7 +171,13 @@ impl Content {
                 let forwarded = reader.flag()?;
                 let quote = Some(reader.take()?).filter(|quote| *quote != [0; 16]);
                 let mentions = (0..reader.u8()?).map(|_| reader.take()).collect::<Result<_>>()?;
-                Content::Text { text: text(&mut reader)?, quote, forwarded, mentions }
+                let files = file::read_all(&mut reader)?;
+                let link = if reader.flag()? {
+                    Some(Page { url: text(&mut reader)?, title: text(&mut reader)?, description: text(&mut reader)? })
+                } else {
+                    None
+                };
+                Content::Text(Text { text: text(&mut reader)?, quote, forwarded, mentions, files, link })
             }
             2 => Content::Edit { target: reader.take()?, text: text(&mut reader)? },
             3 => Content::Delete { target: reader.take()? },
@@ -151,8 +214,18 @@ pub(crate) fn line(text: &str, max: usize) -> Result<String> {
     clean(&text.replace('\n', " "), max)
 }
 
-/// The same rules as `Rules.clean` in Java. They count on both sides: whoever sends may use another program.
+/// The same as [`clean`] for something that may be empty.
+fn or_nothing(text: &str, max: usize) -> Result<String> {
+    let text = cleaned(text);
+    if text.chars().count() > max { Err(Error::Invalid) } else { Ok(text) }
+}
+
 pub(crate) fn clean(text: &str, max: usize) -> Result<String> {
+    or_nothing(text, max).and_then(|text| if text.is_empty() { Err(Error::Invalid) } else { Ok(text) })
+}
+
+/// The same rules as `Rules.clean` in Java. They count on both sides: whoever sends may use another program.
+fn cleaned(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     let mut chars = text.chars();
     let mut space = false;
@@ -176,8 +249,7 @@ pub(crate) fn clean(text: &str, max: usize) -> Result<String> {
             out.push(c);
         }
     }
-    let out = out.trim();
-    if out.is_empty() || out.chars().count() > max { Err(Error::Invalid) } else { Ok(out.to_owned()) }
+    out.trim().to_owned()
 }
 
 /// Control and format characters, also those that turn the direction of the text around, and private ones.

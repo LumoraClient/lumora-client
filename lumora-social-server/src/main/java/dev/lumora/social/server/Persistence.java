@@ -137,7 +137,7 @@ interface Persistence extends AutoCloseable {
      *
      * @param reporter null if that account is gone
      * @param closed   when a moderator dealt with it, 0 while it is open
-     * @param messages what the reporter chose to show of an encrypted chat; nobody can prove that it was written like this
+     * @param messages what the reporter chose to show of an encrypted chat; this server checked that it was sent like this
      */
     record Report(long id, String reporter, String target, String reason, String text, long created, long closed, String closedBy,
                   String note, List<Said> messages) {
@@ -151,14 +151,22 @@ interface Persistence extends AutoCloseable {
         }
     }
 
-    /** A message in a report: written by the reporter or by the other one. */
-    record Said(boolean mine, long at, String text) {
+    /**
+     * A message in a report: written by the reporter or by the other one.
+     *
+     * @param edited it is what the message was changed to
+     * @param files  what came with it: names, sizes and the keys to open them
+     * @param link   the address of a link with a card, or null
+     */
+    record Said(boolean mine, long at, String text, boolean edited, JsonArray files, String link) {
         static JsonArray json(List<Said> l) {
-            return Js.array(l, s -> Js.obj().put("mine", s.mine).put("at", s.at).put("text", s.text).json());
+            return Js.array(l, s -> Js.obj().put("mine", s.mine).put("at", s.at).put("text", s.text).put("edited", s.edited)
+                    .put("files", s.files).put("link", s.link).json());
         }
 
         static List<Said> read(JsonObject o) {
-            return List.copyOf(Js.list(o, "messages", s -> new Said(Js.bool(s, "mine", false), Js.num(s, "at", 0), Js.str(s, "text", ""))));
+            return List.copyOf(Js.list(o, "messages", s -> new Said(Js.bool(s, "mine", false), Js.num(s, "at", 0), Js.str(s, "text", ""),
+                    Js.bool(s, "edited", false), Js.array(Js.list(s, "files", f -> f), f -> f), Js.str(s, "link", null))));
         }
     }
 
@@ -313,8 +321,10 @@ interface Persistence extends AutoCloseable {
      * @param sender the device; it gets the entry back without the data
      * @param kind   message, commit or welcome
      * @param id     chosen by the sender
+     * @param proof  of a message: see {@link Franking#proof}; else null
      */
-    record ChatEntry(long n, String conv, String sender, byte[] group, long epoch, String kind, byte[] id, long at, byte[] data) {
+    record ChatEntry(long n, String conv, String sender, byte[] group, long epoch, String kind, byte[] id, long at, byte[] data,
+                     byte[] proof) {
     }
 
     /**
@@ -369,6 +379,38 @@ interface Persistence extends AutoCloseable {
     /** Devices for which something waits in a chat since before {@code time}, or more than {@code max} entries. */
     default List<Late> late(long time, int max) throws IOException {
         return List.of();
+    }
+
+    // ------------------------------------------------------------------ files
+
+    /**
+     * An encrypted file of a message; the bytes are not in the store.
+     *
+     * @param owner who sent it; null if that account is gone
+     * @param size  of the encrypted file
+     * @param held  part of a report: the owner cannot delete it any more
+     */
+    record StoredFile(String id, String owner, long size, byte[] hash, long created, long expires, boolean held) {
+    }
+
+    /** All of them; read once when the server starts. */
+    default List<StoredFile> files() throws IOException {
+        return List.of();
+    }
+
+    // These two are called under the hub's lock and written with the next Write.
+
+    default void saveFile(StoredFile f) {
+        throw new UnsupportedOperationException();
+    }
+
+    default void forgetFile(String id) {
+        throw new UnsupportedOperationException();
+    }
+
+    /** 32 random bytes only this server knows; made when they are asked for the first time. */
+    default byte[] serverKey(String name) throws IOException {
+        return Hub.random(32);
     }
 
     @Override

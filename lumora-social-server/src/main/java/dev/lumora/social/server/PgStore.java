@@ -68,7 +68,8 @@ final class PgStore implements Persistence {
     /** Migrations in order; each runs once, inside a transaction. */
     private static final String[] MIGRATIONS = {"V1__init.sql", "V2__releases.sql", "V3__launcher.sql", "V4__addons.sql",
             "V5__message_ids.sql", "V6__foundation.sql", "V7__friends_status_privacy.sql", "V8__keys.sql", "V9__chat.sql",
-            "V10__groups.sql", "V11__profiles_notifications.sql", "V12__discover.sql"};
+            "V10__groups.sql", "V11__profiles_notifications.sql", "V12__discover.sql",
+            "V13__files_proof.sql"};
     /** Parts of a full comparison; the hub asks for one every ten seconds. */
     private static final int CHECKS = 60;
     /** Exports read a lot, each on a connection of its own. */
@@ -128,6 +129,8 @@ final class PgStore implements Persistence {
         final List<NewEntry> entries = new ArrayList<>();
         final Map<String, Long> acks = new LinkedHashMap<>();
         final List<Drop> drops = new ArrayList<>();
+        /** Null for one that is gone. */
+        final Map<String, StoredFile> files = new LinkedHashMap<>();
 
         /** Whether the group of a chat was deleted meanwhile: perhaps the database never had it. */
         boolean gone(String conv) {
@@ -137,7 +140,8 @@ final class PgStore implements Persistence {
 
         boolean isEmpty() {
             return inserts.isEmpty() && updates.isEmpty() && convDeletes.isEmpty() && accountDeletes.isEmpty() && audits.isEmpty()
-                    && reports.isEmpty() && circles.isEmpty() && groups.isEmpty() && entries.isEmpty() && acks.isEmpty() && drops.isEmpty();
+                    && reports.isEmpty() && circles.isEmpty() && groups.isEmpty() && entries.isEmpty() && acks.isEmpty() && drops.isEmpty()
+                    && files.isEmpty();
         }
     }
 
@@ -1080,6 +1084,7 @@ final class PgStore implements Persistence {
             q.entries.addAll(queue.entries);
             queue.acks.forEach((device, n) -> q.acks.merge(device, n, Math::max));
             q.drops.addAll(queue.drops);
+            q.files.putAll(queue.files);
             if (q.audits.size() > AUDITS_MAX) {
                 q.audits.subList(0, q.audits.size() - AUDITS_MAX).clear();
             }
@@ -1374,6 +1379,7 @@ final class PgStore implements Persistence {
         writeReports(c, q.reports, single);
         writeMessages(c, q, refused, single);
         writeChats(c, q, refused, single);
+        writeFiles(c, q.files, single);
         if (nextId != writtenNextId) {
             update(c, "UPDATE counters SET value = ? WHERE name = 'next_message_id'", nextId);
         }
@@ -1969,11 +1975,11 @@ final class PgStore implements Persistence {
 
     // ---------------------------------------------------------------- encrypted chats
 
-    private static final String ENTRY = "e.n, e.conv, e.sender, e.group_id, e.epoch, e.kind, e.id, e.at, e.data";
+    private static final String ENTRY = "e.n, e.conv, e.sender, e.group_id, e.epoch, e.kind, e.id, e.at, e.data, e.proof";
 
     private static ChatEntry entry(ResultSet rs) throws SQLException {
         return new ChatEntry(rs.getLong(1), rs.getString(2), rs.getString(3).strip(), rs.getBytes(4), rs.getLong(5), rs.getString(6),
-                rs.getBytes(7), rs.getLong(8), rs.getBytes(9));
+                rs.getBytes(7), rs.getLong(8), rs.getBytes(9), rs.getBytes(10));
     }
 
     @Override
@@ -2054,8 +2060,8 @@ final class PgStore implements Persistence {
         }
         if (!q.entries.isEmpty()) {
             Set<Long> out = new HashSet<>();
-            try (Rows r = new Rows(c, "mls_entries", "INSERT INTO mls_entries (n, conv, sender, group_id, epoch, kind, id, at, data) "
-                    + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)", single)) {
+            try (Rows r = new Rows(c, "mls_entries", "INSERT INTO mls_entries (n, conv, sender, group_id, epoch, kind, id, at, data, "
+                    + "proof) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", single)) {
                 for (NewEntry x : q.entries) {
                     ChatEntry e = x.entry;
                     if (q.gone(e.conv())) {
@@ -2071,6 +2077,7 @@ final class PgStore implements Persistence {
                     r.ps.setBytes(7, e.id());
                     r.ps.setLong(8, e.at());
                     r.ps.setBytes(9, e.data());
+                    r.ps.setBytes(10, e.proof());
                     if (!r.add()) {
                         out.add(e.n());
                     }
@@ -2253,6 +2260,57 @@ final class PgStore implements Persistence {
         return transaction(c -> query(c, "SELECT e.conv, d.device FROM mls_deliveries d JOIN mls_entries e ON e.n = d.n "
                 + "GROUP BY e.conv, d.device HAVING MIN(e.at) < ? OR COUNT(*) > ?", rs -> new Late(rs.getString(1), rs.getString(2).strip()),
                 time, max));
+    }
+
+    // ---------------------------------------------------------------- files
+
+    @Override
+    public List<StoredFile> files() throws IOException {
+        return transaction(c -> query(c, "SELECT id, owner, size, hash, created, expires, held FROM chat_files", rs -> new StoredFile(
+                rs.getString(1), rs.getString(2), rs.getLong(3), rs.getBytes(4), rs.getLong(5), rs.getLong(6), rs.getBoolean(7))));
+    }
+
+    @Override
+    public void saveFile(StoredFile f) {
+        synchronized (lock) {
+            queue.files.put(f.id(), f);
+        }
+    }
+
+    @Override
+    public void forgetFile(String id) {
+        synchronized (lock) {
+            queue.files.put(id, null);
+        }
+    }
+
+    private static void writeFiles(Connection c, Map<String, StoredFile> files, boolean single) throws SQLException {
+        if (files.isEmpty()) {
+            return;
+        }
+        try (Rows add = new Rows(c, "chat_files", "INSERT INTO chat_files (id, owner, size, hash, created, expires, held) VALUES "
+                + "(?, ?, ?, ?, ?, ?, ?) ON CONFLICT (id) DO UPDATE SET owner = EXCLUDED.owner, expires = EXCLUDED.expires, "
+                + "held = EXCLUDED.held", single);
+             Rows gone = new Rows(c, "chat_files", "DELETE FROM chat_files WHERE id = ?", single)) {
+            for (Map.Entry<String, StoredFile> e : files.entrySet()) {
+                StoredFile f = e.getValue();
+                if (f == null) {
+                    set(gone, e.getKey());
+                } else {
+                    set(add, f.id(), f.owner(), f.size(), f.hash(), f.created(), f.expires(), f.held());
+                }
+            }
+            add.send();
+            gone.send();
+        }
+    }
+
+    @Override
+    public byte[] serverKey(String name) throws IOException {
+        return transaction(c -> {
+            update(c, "INSERT INTO server_keys (name, value) VALUES (?, ?) ON CONFLICT (name) DO NOTHING", name, Hub.random(32));
+            return query(c, "SELECT value FROM server_keys WHERE name = ?", rs -> rs.getBytes(1), name).get(0);
+        });
     }
 
     /** Queued and written with the next {@link #prepare} (no database round trip inside the server lock). */

@@ -326,6 +326,8 @@
 
   // files dragged onto the window from outside (Explorer): modpacks, archives, launcher folders, mods and packs
   let dragging = $state(false);
+  /** Files dropped now belong into the open chat. */
+  const toChat = $derived(page === "social" && social.dropped !== null);
   let unlistenDrop: UnlistenFn | null = null;
   let unlistenQuit: UnlistenFn | null = null;
   onDestroy(() => {
@@ -374,7 +376,8 @@
       else if (p.type === "leave") dragging = false;
       else if (p.type === "drop") {
         dragging = false;
-        importFlow.open(p.paths, page === "instances" ? openInstance : null);
+        if (toChat) social.dropped!(p.paths);
+        else importFlow.open(p.paths, page === "instances" ? openInstance : null);
       }
     });
     await play.init();
@@ -466,8 +469,8 @@
 {#if dragging}
   <div class="dropzone" role="presentation">
     <div class="zone card">
-      <div class="ztitle">{page === "instances" && openInstance ? t("drop.title") : t("drop.zone.import")}</div>
-      <div class="zhint">{t("drop.zone.import.hint")}</div>
+      <div class="ztitle">{toChat ? t("chat.file.drop") : page === "instances" && openInstance ? t("drop.title") : t("drop.zone.import")}</div>
+      <div class="zhint">{t(toChat ? "chat.file.drop.hint" : "drop.zone.import.hint")}</div>
     </div>
   </div>
 {/if}

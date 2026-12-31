@@ -1,6 +1,7 @@
 package dev.lumora.social;
 
 import com.google.gson.JsonObject;
+import dev.lumora.social.e2ee.ChatFiles;
 import dev.lumora.social.e2ee.Chats;
 import dev.lumora.social.e2ee.DeviceKeys;
 import dev.lumora.social.model.Activity;
@@ -111,7 +112,7 @@ public final class SocialClient implements AutoCloseable {
     private static final List<String> CAPS = List.of("account", "privacy", "friend.meta", "status", "report", "profile", "notify", "discover");
     /** Additionally with keys for this account. */
     private static final List<String> CAPS_KEYS = List.of("account", "privacy", "friend.meta", "status", "report", "profile", "notify", "discover",
-            DeviceKeys.CAP, Chats.CAP, Chats.CAP_GROUPS);
+            DeviceKeys.CAP, Chats.CAP, Chats.CAP_GROUPS, ChatFiles.CAP);
     /** The server passes on that somebody is typing at most this often. */
     private static final long TYPING_EVERY_MS = 3_000;
     /** So long after the last sign somebody counts as typing. */
@@ -127,6 +128,7 @@ public final class SocialClient implements AutoCloseable {
     private final String clientVersion;
     /** Null without keys (the launcher has its own client). */
     private final DeviceKeys keys;
+    private final ChatFiles files;
     /** Messages are never sent without encryption, whatever the server says it knows and even if the keys are missing. */
     private final boolean encryptedOnly;
     /** This connection told the server that it knows keys. */
@@ -246,6 +248,7 @@ public final class SocialClient implements AutoCloseable {
         this.clientKind = clientKind;
         this.clientVersion = clientVersion;
         this.presence = initial;
+        this.files = keys == null ? null : new ChatFiles(keys.chats(), body -> call(Js.obj().putAll(body)), http, uri);
         if (keys != null) {
             keys.attach(new KeysLink());
             keys.chats().attach(new ChatsLink());
@@ -365,6 +368,11 @@ public final class SocialClient implements AutoCloseable {
         return keys == null ? null : keys.chats();
     }
 
+    /** Files of encrypted chats, null without keys; the server has to know {@link ChatFiles#CAP}. */
+    public ChatFiles files() {
+        return files;
+    }
+
     public URI uri() {
         return uri;
     }
@@ -429,6 +437,7 @@ public final class SocialClient implements AutoCloseable {
             t.interrupt();
         }
         if (keys != null) {
+            files.close();
             keys.close();
         }
         setStatus(Status.STOPPED, SocialText.NONE);
@@ -1363,14 +1372,20 @@ public final class SocialClient implements AutoCloseable {
 
     /**
      * Reports a player together with messages of an encrypted chat, his and own ones. This is the only way the server ever learns what they say,
-     * so the player has to have chosen them and seen this text.
+     * so the player has to have chosen them and seen this text. The server can check that they were written like this.
      */
     public CompletableFuture<Long> report(String uuid, String reason, String text, List<Chats.Line> messages) {
-        com.google.gson.JsonArray said = new com.google.gson.JsonArray();
-        messages.stream().filter(m -> (m.mine() || (m.group() ? m.sender() : m.uuid()).equals(uuid)) && m.kind() == Chats.Kind.TEXT).limit(REPORT_MESSAGES_MAX)
-                .forEach(m -> said.add(Js.obj().put("mine", m.mine()).put("at", m.at()).put("text", m.text()).json()));
-        return call(Js.op("report").put("uuid", uuid).put("reason", reason).put("text", Rules.clean(text, Rules.REPORT_TEXT_MAX, true))
-                .put("messages", said)).thenApply(r -> Js.num(r, "id", 0));
+        List<Chats.Line> said = messages.stream().filter(m -> (m.mine() || (m.group() ? m.sender() : m.uuid()).equals(uuid))
+                && m.kind() == Chats.Kind.TEXT).limit(REPORT_MESSAGES_MAX).toList();
+        if (said.isEmpty()) {
+            return report(uuid, reason, text);
+        }
+        Chats.Line first = said.get(0);
+        return chats().evidence(first.uuid(), said.stream().map(Chats.Line::id).toList()).thenCompose(proof -> {
+            Js.Obj o = Js.op("report").put("uuid", uuid).put("reason", reason).put("text", Rules.clean(text, Rules.REPORT_TEXT_MAX, true))
+                    .put("messages", proof);
+            return call(first.group() ? o.put("chat", first.uuid()) : o);
+        }).thenApply(r -> Js.num(r, "id", 0));
     }
 
     /** Puts a conversation away or brings it back; on all devices of the player. */
@@ -2281,15 +2296,17 @@ public final class SocialClient implements AutoCloseable {
     }
 
     /** The limits of the server the player meets while typing or in a list. */
-    public record Limits(int message, int groupName, int groupDescription, int groups, int groupMembers, int friends) {
+    public record Limits(int message, int groupName, int groupDescription, int groups, int groupMembers, int friends, int fileSize) {
         static final Limits STANDARD = new Limits(Rules.MESSAGE_MAX, Rules.GROUP_NAME_MAX, Rules.GROUP_DESCRIPTION_MAX,
-                Rules.GROUPS_PER_USER_MAX, Rules.GROUP_MEMBERS_MAX, Rules.FRIENDS_MAX);
+                Rules.GROUPS_PER_USER_MAX, Rules.GROUP_MEMBERS_MAX, Rules.FRIENDS_MAX,
+                ChatFiles.MEGABYTES_MAX);
 
         /** What is missing or makes no sense is the standard. */
         static Limits read(JsonObject o) {
             return new Limits(number(o, "message", STANDARD.message), number(o, "groupName", STANDARD.groupName),
                     number(o, "groupDescription", STANDARD.groupDescription), number(o, "groups", STANDARD.groups),
-                    number(o, "groupMembers", STANDARD.groupMembers), number(o, "friends", STANDARD.friends));
+                    number(o, "groupMembers", STANDARD.groupMembers), number(o, "friends", STANDARD.friends),
+                    number(o, "fileSize", STANDARD.fileSize));
         }
 
         private static int number(JsonObject o, String key, int standard) {

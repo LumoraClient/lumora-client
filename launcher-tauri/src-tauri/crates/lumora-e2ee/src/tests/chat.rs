@@ -5,7 +5,7 @@ use std::path::PathBuf;
 use std::time::Instant;
 
 use super::storage::open;
-use super::{db_key, identity, ALICE, BOB};
+use super::{db_key, identity, ALICE, BOB, proof};
 use crate::package::credential;
 use crate::wire::now_ms;
 use crate::{db, *};
@@ -99,12 +99,12 @@ impl World {
         run(self.store(i), &partner, Lists { mine: &mine, others: &[theirs] }, &server)
     }
 
-    fn deliver(&mut self, from: usize, kind: EntryKind, id: MessageId, to: &BTreeSet<DeviceId>, data: &[u8]) {
+    fn deliver(&mut self, from: usize, kind: EntryKind, id: MessageId, to: &BTreeSet<DeviceId>, data: &[u8], proof: Option<Proof>) {
         self.n += 1;
         for i in 0..self.machines.len() {
             if to.contains(&self.id(i)) {
                 let data = (i != from).then(|| data.to_vec());
-                let entry = Entry { n: self.n, partner: self.partner(i), grouped: false, group: self.group.unwrap(), kind, id, at: self.n * 10, data };
+                let entry = Entry { n: self.n, partner: self.partner(i), grouped: false, group: self.group.unwrap(), kind, id, at: self.n * 10, data, proof };
                 self.machines[i].queue.push_back(entry);
             }
         }
@@ -138,7 +138,7 @@ impl World {
             self.epoch += 1;
             self.members.retain(|id| !change.remove.contains(id));
             let old = self.members.clone();
-            self.deliver(i, EntryKind::Commit, change.id, &old, commit);
+            self.deliver(i, EntryKind::Commit, change.id, &old, commit, None);
             self.members.extend(&added);
         } else {
             (self.group, self.epoch) = (Some(change.group), 1);
@@ -150,7 +150,7 @@ impl World {
             if change.commit.is_none() {
                 to.insert(me);
             }
-            self.deliver(i, EntryKind::Welcome, change.id, &to, welcome);
+            self.deliver(i, EntryKind::Welcome, change.id, &to, welcome, None);
         }
         true
     }
@@ -180,7 +180,7 @@ impl World {
             let Some(sealed) = self.with(i, |store, partner, lists, _| store.seal(partner, lists)).unwrap() else { return };
             assert_eq!((Some(sealed.group), sealed.epoch), (self.group, self.epoch));
             let members = self.members.clone();
-            self.deliver(i, EntryKind::Message, sealed.id, &members, &sealed.data);
+            self.deliver(i, EntryKind::Message, sealed.id, &members, &sealed.data, proof(&sealed));
             self.receive_all();
         }
     }
@@ -207,14 +207,14 @@ impl World {
 }
 
 fn words(text: &str) -> Content {
-    Content::Text { text: text.into(), quote: None, forwarded: false, mentions: vec![] }
+    Content::Text(Text { text: text.into(), ..Text::default() })
 }
 
 #[test]
 fn everything_a_player_can_do() {
     let mut world = World::new(&[ALICE, ALICE, BOB, BOB]);
     let hello = world.say(0, "  Hallo\u{202e}  Bob §4rot ");
-    let answer = world.write(2, Content::Text { text: "Hi".into(), quote: Some(hello), forwarded: true, mentions: vec![] });
+    let answer = world.write(2, Content::Text(Text { text: "Hi".into(), quote: Some(hello), forwarded: true, mentions: vec![], ..Text::default() }));
     world.flush(2);
     for i in 0..4 {
         assert_eq!(world.texts(i), ["Hallo Bob rot", "Hi"], "device {i}");
@@ -277,7 +277,7 @@ fn nobody_changes_messages_of_others() {
     let forged = [
         Content::Edit { target: hello, text: "gefälscht".into() },
         Content::Delete { target: hello },
-        Content::Text { text: "doppelt".into(), quote: None, forwarded: false, mentions: vec![] },
+        Content::Text(Text { text: "doppelt".into(), ..Text::default() }),
     ];
     for (i, content) in forged.iter().enumerate() {
         let path = world.machines[1].path.clone();
@@ -409,7 +409,7 @@ fn lost_answers_change_nothing() {
     assert!(first == again && first.id == id);
     assert!(world.history(0)[0].state == Delivery::Waiting);
     let members = world.members.clone();
-    world.deliver(0, EntryKind::Message, first.id, &members, &first.data);
+    world.deliver(0, EntryKind::Message, first.id, &members, &first.data, proof(&first));
     // the entry comes twice as well
     let twice: Vec<_> = world.machines[0].queue.iter().cloned().collect();
     world.receive_all();
@@ -473,14 +473,14 @@ fn removed_devices_read_nothing_more() {
     world.members.insert(stolen);
     let commit = change.commit.unwrap();
     let (n, group) = (world.n, change.group);
-    world.machines[2].queue.push_back(Entry { n, partner: ALICE, grouped: false, group, kind: EntryKind::Commit, id: change.id, at: 1, data: Some(commit) });
+    world.machines[2].queue.push_back(Entry { n, partner: ALICE, grouped: false, group, kind: EntryKind::Commit, id: change.id, at: 1, data: Some(commit), proof: None });
     world.members.remove(&stolen);
     for i in 0..3 {
         world.receive(i);
     }
     let sealed = world.with(0, |store, partner, lists, _| store.seal(partner, lists)).unwrap().unwrap();
     let everyone = [world.members.clone(), [stolen].into()].concat_sets();
-    world.deliver(0, EntryKind::Message, sealed.id, &everyone, &sealed.data);
+    world.deliver(0, EntryKind::Message, sealed.id, &everyone, &sealed.data, proof(&sealed));
     for i in 0..3 {
         world.receive(i);
     }
@@ -514,7 +514,7 @@ fn unknown_devices_wait() {
     world.write(2, words("vom neuen Gerät"));
     let sealed = world.with(2, |store, partner, lists, _| store.seal(partner, lists)).unwrap().unwrap();
     let members = world.members.clone();
-    world.deliver(2, EntryKind::Message, sealed.id, &members, &sealed.data);
+    world.deliver(2, EntryKind::Message, sealed.id, &members, &sealed.data, proof(&sealed));
     world.lists.insert(BOB, old.clone());
     let out = world.receive(0);
     assert!(out.lost.is_empty() && out.new.is_empty() && out.unknown == [BOB].into());
@@ -543,7 +543,7 @@ fn a_new_group_after_trouble() {
     let old = world.group;
     for (kind, data) in [(EntryKind::Commit, vec![0; 40]), (EntryKind::Welcome, vec![1; 40])] {
         world.n += 1;
-        let entry = Entry { n: world.n, partner: ALICE, grouped: false, group: world.group.unwrap(), kind, id: [7; 16], at: 1, data: Some(data) };
+        let entry = Entry { n: world.n, partner: ALICE, grouped: false, group: world.group.unwrap(), kind, id: [7; 16], at: 1, data: Some(data), proof: None };
         world.machines[1].queue.push_back(entry);
         let lost = world.receive(1).lost;
         assert_eq!(lost, [(ALICE, false, world.group.unwrap())]);
@@ -561,7 +561,7 @@ fn a_new_group_after_trouble() {
 
     // the other side can bring it back as well, with the same group
     let id = world.id(1);
-    let entry = Entry { n: world.n + 1, partner: ALICE, grouped: false, group: world.group.unwrap(), kind: EntryKind::Commit, id, at: 1, data: Some(vec![]) };
+    let entry = Entry { n: world.n + 1, partner: ALICE, grouped: false, group: world.group.unwrap(), kind: EntryKind::Commit, id, at: 1, data: Some(vec![]), proof: None };
     world.n += 1;
     world.machines[1].queue.push_back(entry);
     assert_eq!(world.receive(1).lost.len(), 1);
@@ -580,11 +580,11 @@ fn nonsense_leaves_one_note() {
     let group = world.group.unwrap();
     for n in 0..20u8 {
         world.n += 1;
-        let entry = Entry { n: world.n, partner: ALICE, grouped: false, group, kind: EntryKind::Message, id: [n; 16], at: 1, data: Some(vec![n; 300]) };
+        let entry = Entry { n: world.n, partner: ALICE, grouped: false, group, kind: EntryKind::Message, id: [n; 16], at: 1, data: Some(vec![n; 300]), proof: None };
         world.machines[1].queue.push_back(entry);
     }
     world.n += 1;
-    let far = Entry { n: u64::MAX, partner: ALICE, grouped: false, group, kind: EntryKind::Message, id: [99; 16], at: 1, data: Some(vec![]) };
+    let far = Entry { n: u64::MAX, partner: ALICE, grouped: false, group, kind: EntryKind::Message, id: [99; 16], at: 1, data: Some(vec![]), proof: None };
     world.machines[1].queue.push_back(far);
     assert!(world.receive(1).ack < world.n);
     world.say(0, "b");
@@ -635,7 +635,7 @@ fn invitations_are_checked() {
         let package = world.store(0).key_packages(1).unwrap().remove(0);
         let data = Some(invite(&path, &eve, id, owner, &package));
         world.n += 1;
-        let entry = Entry { n: world.n, partner, grouped: false, group: says, kind: EntryKind::Welcome, id: [1; 16], at: 1, data };
+        let entry = Entry { n: world.n, partner, grouped: false, group: says, kind: EntryKind::Welcome, id: [1; 16], at: 1, data, proof: None };
         if partner == EVE {
             let out = world.store(0).receive(&[entry], &|_| None).unwrap();
             assert_eq!(out.lost.is_empty(), fine, "{name}");
@@ -747,4 +747,76 @@ fn long_histories_stay_fast() {
     println!("page {page} ms, chats {chats} ms, search {search} ms");
     // generous: the machines of the tests are slow and the build is not optimised
     assert!(page < 60 && chats < 120 && search < 250, "page {page} ms, chats {chats} ms, search {search} ms");
+}
+
+/// Whoever leaves out the value that proves a message, or sends another one, is not shown at all.
+#[test]
+fn only_what_can_be_proven_is_shown() {
+    let mut world = World::new(&[ALICE, BOB]);
+    let first = world.say(0, "vorher");
+    for wrong in [None, Some([0; 64])] {
+        world.write(0, words("nicht zu beweisen"));
+        let sealed = world.with(0, |store, partner, lists, _| store.seal(partner, lists)).unwrap().unwrap();
+        let members = world.members.clone();
+        world.deliver(0, EntryKind::Message, sealed.id, &members, &sealed.data, wrong);
+        world.receive(0);
+        assert!(world.receive(1).new.is_empty());
+        let shown = world.history(0).pop().unwrap();
+        assert!(!shown.provable && shown.text.is_some(), "the writer knows what they wrote");
+        assert!(world.store(0).evidence(&BOB, &[shown.id]).is_err());
+    }
+    assert_eq!(world.texts(1), ["vorher", "<unreadable>"]);
+
+    // what the moderation gets is what was sent, and the last change of it
+    let second = world.say(1, "danach");
+    world.write(0, Content::Edit { target: first, text: "geändert".into() });
+    world.flush(0);
+    for (i, partner) in [(0, BOB), (1, ALICE)] {
+        let all = world.store(i).evidence(&partner, &[first, second]).unwrap();
+        assert!(all.len() == 2 && all[0].at < all[1].at && all.iter().all(|one| one.stamp == [0x5a; 32]));
+        let texts: Vec<_> = all
+            .iter()
+            .map(|one| match crate::content::Content::parse(&one.content).unwrap() {
+                crate::content::Parsed::Known(_, Content::Text(Text { text, .. }) | Content::Edit { text, .. }) => text,
+                _ => panic!("a text"),
+            })
+            .collect();
+        assert_eq!(texts, ["danach", "geändert"]);
+        assert!(world.history(i).iter().filter(|m| m.text.is_some()).filter(|m| m.id == first || m.id == second).all(|m| m.provable));
+    }
+    world.write(0, Content::Delete { target: first });
+    world.flush(0);
+    assert!(world.store(1).evidence(&ALICE, &[first]).is_err(), "deleted is deleted");
+}
+
+/// The files of a message come along when it is forwarded, and go when it is deleted.
+#[test]
+fn files_of_a_message() {
+    let mut world = World::new(&[ALICE, BOB]);
+    let sealed = seal_file("Baupläne.zip", vec![7; 5000]).unwrap();
+    let file = FileRef { id: [9; 16], ..sealed.file };
+    let id = world.write(0, Content::Text(Text { files: vec![file.clone()], ..Text::default() }));
+    world.flush(0);
+    let shown = world.history(1).pop().unwrap();
+    assert_eq!((shown.text.as_deref(), shown.files.len(), shown.files[0].name.as_str()), (Some(""), 1, "Baupläne.zip"));
+    let got = world.store(1).written(&ALICE, &id).unwrap();
+    assert!(*open_file(&got.files[0], &sealed.data).unwrap() == [7; 5000]);
+    assert_eq!(world.store(1).search(None, "bauplän", i64::MAX, 10).unwrap().len(), 1, "found by the name");
+    let quoted = world.write(1, Content::Text(Text { text: "Danke".into(), quote: Some(id), ..Text::default() }));
+    world.flush(1);
+    let answer = world.store(0).message(&BOB, &quoted).unwrap().unwrap();
+    assert_eq!(answer.quote.unwrap().files, 1);
+
+    // a text that could not be sent keeps them
+    let failed = world.write(0, Content::Text(Text { files: vec![file.clone()], ..Text::default() }));
+    world.store(0).failed(&failed).unwrap();
+    world.store(0).retry(&BOB, &failed).unwrap();
+    world.flush(0);
+    assert!(world.store(1).written(&ALICE, &failed).unwrap().files == [file]);
+
+    world.write(0, Content::Delete { target: id });
+    world.flush(0);
+    assert!(world.store(1).written(&ALICE, &id).is_err());
+    let gone = world.store(1).message(&ALICE, &id).unwrap().unwrap();
+    assert!(gone.files.is_empty() && !gone.provable);
 }

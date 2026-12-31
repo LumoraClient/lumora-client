@@ -27,6 +27,7 @@ import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.stream.Stream;
 
 /**
  * The connections of the server: login, handing requests to the service in charge, sending, saving. What a request does
@@ -89,6 +90,7 @@ final class Hub implements WsServer.Handler {
     /** What this server offers beyond the first version of the protocol ({@code welcome.caps}). */
     private static final List<String> CAPS = List.of("account", "privacy", "friend.meta", "status", "report", DeviceService.CAP, ChatService.CAP,
             CircleService.CAP, ProfileService.CAP, NotificationService.CAP, DiscoverService.CAP);
+    private static final List<String> CAPS_FILES = Stream.concat(CAPS.stream(), Stream.of(FileService.CAP)).toList();
 
     /**
      * Clients send these by themselves and without a request id. They would show the player an error nobody understands, so
@@ -126,6 +128,8 @@ final class Hub implements WsServer.Handler {
     final ProfileService profiles;
     final NotificationService notices;
     final DiscoverService discover;
+    final FileService files;
+    final Franking franking;
     /** For the REST service: overview, export and deletion of an account, punishments, limits. */
     final SocialAdmin admin;
 
@@ -183,11 +187,14 @@ final class Hub implements WsServer.Handler {
         profiles = new ProfileService(this);
         notices = new NotificationService(this);
         discover = new DiscoverService(this);
+        files = new FileService(this);
         admin = new SocialAdmin(this);
         try {
             accounts.load();
             devices.load();
             chat.load();
+            files.load();
+            franking = new Franking(store.serverKey("frank"));
         } catch (IOException e) {
             throw new UncheckedIOException("Bans, devices or groups cannot be read", e); // never run without knowing them
         }
@@ -196,6 +203,7 @@ final class Hub implements WsServer.Handler {
         reader.scheduleWithFixedDelay(accounts::forgetOld, 1, 60, TimeUnit.MINUTES);
         reader.scheduleWithFixedDelay(devices::forgetPackages, 2, 60, TimeUnit.MINUTES);
         reader.scheduleWithFixedDelay(chat::forgetLate, 3, 60, TimeUnit.MINUTES);
+        reader.scheduleWithFixedDelay(files::clean, 1, 1, TimeUnit.MINUTES);
         every(1, chat::run);
         every(1, accounts::endSanctions);
         every(1, deletions::run);
@@ -698,7 +706,7 @@ final class Hub implements WsServer.Handler {
                 .put("conversations", Js.array(convs, ConversationInfo::json))
                 .put("party", parties.json(uuid)).put("partyInvites", parties.invitesJson(uuid))
                 .put("settings", accounts.settingsJson(uuid)).put("blocked", friends.blockedJson(uuid))
-                .put("caps", Js.array(CAPS, Js::prim)).put("limits", limits.forClients()).json();
+                .put("caps", Js.array(files.ready() ? CAPS_FILES : CAPS, Js::prim)).put("limits", limits.forClients()).json();
     }
 
     private void logout(Client c) {

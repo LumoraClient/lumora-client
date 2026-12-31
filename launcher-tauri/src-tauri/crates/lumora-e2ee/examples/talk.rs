@@ -51,6 +51,11 @@ fn main() -> Outcome<()> {
                 command["do"] = "trusted".into();
                 run(&mut courier, &mut store, &trust, &command, now)?
             }
+            "seal" => {
+                let sealed = seal_file(command["name"].as_str().unwrap_or_default(), blob(&command, "data")?)?;
+                json!({"file": sealed.file.json(), "data": B64.encode(&sealed.data)})
+            }
+            "unseal" => json!({"data": B64.encode(&*open_file(&FileRef::from_json(&command["file"])?, &blob(&command, "data")?)?)}),
             // as after the end of the program: what is not on the disk is gone
             "reopen" => {
                 drop((store, trust));

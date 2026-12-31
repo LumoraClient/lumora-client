@@ -7,7 +7,7 @@ package dev.lumora.social.e2ee;
  */
 final class Native {
     /** The {@link #abi} this class was written for. */
-    static final int ABI = 3;
+    static final int ABI = 4;
 
     // results of trustCheck
     static final int FIRST = 0;
@@ -83,4 +83,18 @@ final class Native {
 
     /** Everything about the encrypted chats: a command and its answer, both JSON in UTF-8. {@link Chats} knows what is in them. */
     static native byte[] chat(long handle, byte[] command) throws E2eeException;
+
+    /**
+     * Encrypts a file for the server: {@code u32 length · what a message has to say about it, JSON in UTF-8 · the encrypted file}.
+     * A picture loses what a camera or a program wrote into it; {@code corrupt} if it is damaged.
+     */
+    static native byte[] sealFile(byte[] name, byte[] data) throws E2eeException;
+
+    /**
+     * Decrypts what the server sent; {@code invalid} if it is not what the message says.
+     *
+     * @param file    the answer to the command {@code file}
+     * @param picture only a picture, without anything else in it
+     */
+    static native byte[] openFile(byte[] file, byte[] data, boolean picture) throws E2eeException;
 }

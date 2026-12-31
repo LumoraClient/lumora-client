@@ -8,6 +8,7 @@ mod commands;
 mod courier;
 #[cfg(feature = "cipher")]
 mod crash;
+mod files;
 #[cfg(feature = "cipher")]
 mod groups;
 #[cfg(feature = "cipher")]
@@ -40,6 +41,12 @@ fn data(account: Account, by: &Identity, generation: u32, number: u64, devices: 
     let mut list = DeviceList::first(account, generation, by.public(), 1, devices).unwrap();
     list.number = number;
     IdentityData { sig: by.sign_list(&list).unwrap(), list: list.bytes(), blocked: vec![] }
+}
+
+/// What the server gives back with a message.
+#[cfg(feature = "cipher")]
+fn proof(sealed: &Sealed) -> Option<Proof> {
+    [sealed.commitment, [0x5a; 32]].concat().try_into().ok()
 }
 
 #[test]

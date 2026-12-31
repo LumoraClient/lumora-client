@@ -288,6 +288,11 @@ class E2eeTalkTest extends DeviceFixture {
         return name + "-" + E2ee.hex(E2ee.random(12)); // long enough to be nowhere by chance
     }
 
+    private static String report(JsonArray messages) {
+        return Js.op("report").put("uuid", MAX.uuid).put("reason", Rules.REPORT_REASONS.iterator().next()).put("text", "").put("messages", messages)
+                .json().toString();
+    }
+
     @Test
     void nobodyFindsWhatWasWritten() throws Exception {
         String first = secret("Geheimnis");
@@ -336,8 +341,19 @@ class E2eeTalkTest extends DeviceFixture {
             // the only way the server ever learns a text; it also shows that the search below finds one
             max.write("text", Js.obj().put("text", reported));
             until("the last one", () -> toby.texts().equals(List.of(changed, reply, reported)));
-            toby.on.ok("{'op':'report','uuid':'" + MAX.uuid + "','reason':'" + Rules.REPORT_REASONS.iterator().next()
-                    + "','text':'','messages':[{'mine':false,'at':1,'text':'" + reported + "'}]}");
+            JsonArray evidence = toby.ask(command("evidence").put("uuid", MAX.uuid)
+                    .put("ids", Js.array(List.of(Js.str(toby.line(2), "id", "")), Js::prim))).getAsJsonArray("result");
+            assertEquals(1, evidence.size());
+            // the time, the proof and the words: nothing of it can be made up
+            JsonObject real = evidence.get(0).getAsJsonObject();
+            byte[] other = E2ee.b64(Js.str(real, "content", ""));
+            other[other.length - 1] ^= 1;
+            for (JsonObject forged : List.of(Js.obj().putAll(real).put("at", Js.num(real, "at", 0) + 1).json(),
+                    Js.obj().putAll(real).put("stamp", E2ee.b64(new byte[32])).json(), Js.obj().putAll(real).put("content", E2ee.b64(other)).json())) {
+                assertEquals("report.not_proven", toby.on.code(report(Js.array(List.of(forged), x -> x))));
+            }
+            assertEquals(0, store.reports(true, Long.MAX_VALUE, 10).size());
+            toby.on.ok(report(evidence));
 
             for (Device d : List.of(max, toby)) {
                 d.leave();

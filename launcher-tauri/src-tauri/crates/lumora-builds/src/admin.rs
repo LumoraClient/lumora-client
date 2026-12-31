@@ -18,6 +18,8 @@ pub enum Admin {
     /// Open reports, the newest first; `before`: older than this one.
     Reports { before: Option<i64> },
     CloseReport { id: i64, note: String },
+    /// Lets a file of a report be loaded once.
+    ReportedFile { id: i64, file: String },
     /// Every punishment of a player, also lifted ones.
     Sanctions { uuid: String },
     /// `expires`: end in ms, 0 = for good.
@@ -44,6 +46,11 @@ impl Admin {
             }
             Admin::CloseReport { id, note } => {
                 (Method::PATCH, format!("admin/social/reports/{id}"), Some(json!({"status": "closed", "note": note})))
+            }
+            Admin::ReportedFile { id, file } => {
+                let hex = file.len() == 32 && file.bytes().all(|b| b.is_ascii_hexdigit());
+                let path = hex.then(|| format!("admin/social/reports/{id}/files/{file}")).ok_or(Error::NotFound)?;
+                (Method::POST, path, None)
             }
             Admin::Sanctions { uuid } => (Method::GET, player(uuid, "sanctions")?, None),
             Admin::Profile { uuid } => (Method::GET, player(uuid, "profile")?, None),

@@ -9,9 +9,12 @@
 <script lang="ts">
   // The encrypted chat with a friend or in a group (DirectChat.java): its messages come from the database on this computer.
   // Answers, reactions, editing, deleting, forwarding, pins, mentions, invitations, the search and choosing messages for a
-  // report. Text is only ever put in as text, never as HTML.
+  // report, files, link cards and emotes. Text is only ever put in as text, never as HTML.
   import { onDestroy, onMount, tick, untrack } from "svelte";
-  import { dateTime, t, te } from "../../lib/i18n";
+  import { addressIn, chatFiles, FILES_MAX, hostOf, type Chosen, type LinkCard } from "../../lib/chatFiles.svelte";
+  import { emoji, emojiParts } from "../../lib/emoji.svelte";
+  import { dateTime, t, te, tn } from "../../lib/i18n";
+  import { formatBytes } from "../../lib/settings";
   import {
     clock,
     dayLabel,
@@ -31,7 +34,9 @@
   } from "../../lib/social.svelte";
   import type { MenuEntry } from "../ContextMenu.svelte";
   import Icon from "../Icon.svelte";
+  import ChatFiles from "./ChatFiles.svelte";
   import EmojiIcon from "./EmojiIcon.svelte";
+  import EmojiPicker from "./EmojiPicker.svelte";
   import PlayerFace from "./PlayerFace.svelte";
   import type { SocialForm } from "./SocialDialog.svelte";
 
@@ -78,6 +83,13 @@
   /** What stands behind the @ before the cursor, null without one. */
   let mention = $state<string | null>(null);
   let offered = $state(0);
+  let picking = $state(false);
+  /** Files are being read. */
+  let reading = $state(0);
+  /** Files are on their way to the server. */
+  let uploading = $state(false);
+  let card = $state.raw<LinkCard | null>(null);
+  let looking = $state(false);
   let atBottom = true;
   let last = { n: 0, height: 0 };
   let searchTimer: ReturnType<typeof setTimeout> | undefined;
@@ -90,6 +102,10 @@
   const chat = $derived(social.direct?.uuid === uuid ? social.direct : null);
   const info = $derived(social.directOf(uuid));
   const draft = $derived(social.drafts[conv] ?? "");
+  const files = $derived<Chosen[]>(social.attached[conv] ?? []);
+  const attachable = $derived(!!chat && !edited && !uploading && !group?.gone && !social.mutedUntil && social.online && social.can("files"));
+  /** The address in the text that could get a card. */
+  const address = $derived(edited || uploading ? null : addressIn(draft));
   const plainNew = $derived(social.plainUnread(conv));
   /** Everything a friend can do in a direct chat; in a group it depends on the role. */
   const may = $derived((right: number) => !group || ((group.rights ?? 0) & right) !== 0);
@@ -167,11 +183,23 @@
     });
     ro.observe(view);
     ro.observe(content);
+    emoji.load();
     input?.focus();
     return () => ro.disconnect();
   });
 
+  // dropped files belong to the chat while it can take some
+  $effect(() => {
+    social.dropped = attachable && mode === "chat" ? (paths) => attach(paths.length, () => chatFiles.add(social.me, paths)) : null;
+  });
+
+  // the card belongs to the address in the text
+  $effect(() => {
+    if (card && address === null) card = null;
+  });
+
   onDestroy(() => {
+    social.dropped = null;
     clearTimeout(searchTimer);
     clearTimeout(markTimer);
   });
@@ -318,27 +346,114 @@
     setDraft("");
   }
 
+  // ---- files, link cards and emotes
+
+  /** `from`: where the files come from; `n`: how many there will be, if that is known. */
+  async function attach(n: number, from: () => Promise<Chosen[]>) {
+    if (!attachable) return;
+    if (files.length + n > FILES_MAX) return social.say(t("chat.file.too_many", FILES_MAX));
+    const me = social.me;
+    const at = conv;
+    reading++;
+    try {
+      const got = await from();
+      if (me !== social.me) return;
+      const all = [...(social.attached[at] ?? []), ...got];
+      const over = all.slice(FILES_MAX);
+      if (over.length) {
+        chatFiles.leave(me, over.map((f) => f.token));
+        social.say(t("chat.file.too_many", FILES_MAX));
+      }
+      social.attached[at] = all.slice(0, FILES_MAX);
+    } catch (e) {
+      social.say(te(e));
+    } finally {
+      reading--;
+    }
+    input?.focus();
+  }
+
+  function detach(f: Chosen) {
+    chatFiles.leave(social.me, [f.token]);
+    social.attached[conv] = files.filter((x) => x.token !== f.token);
+  }
+
+  function pasted(e: ClipboardEvent) {
+    const pictures = [...(e.clipboardData?.files ?? [])].filter((f) => f.type.startsWith("image/"));
+    if (pictures.length === 0 || !attachable) return;
+    e.preventDefault();
+    for (const p of pictures.slice(0, FILES_MAX)) attach(1, () => chatFiles.paste(social.me, p));
+  }
+
+  async function look() {
+    const url = address;
+    if (!url || looking) return;
+    looking = true;
+    try {
+      const found = await chatFiles.look(social.me, url);
+      if (address === url) card = found;
+    } catch (e) {
+      social.say(te(e));
+    }
+    looking = false;
+  }
+
+  const openLink = (url: string) =>
+    onform({
+      kind: "confirm",
+      title: t("chat.link.open"),
+      text: t("chat.link.open.confirm", url),
+      action: t("chat.link.open.button"),
+      run: () => void chatFiles.openLink(url).catch((e) => social.say(te(e))),
+    });
+
+  async function pick(name: string) {
+    const at = input?.selectionStart ?? draft.length;
+    const end = input?.selectionEnd ?? at;
+    const gap = /[^\s]$/.test(draft.slice(0, at)) ? " " : "";
+    const put = `${gap}:${name}: `;
+    const text = draft.slice(0, at) + put + draft.slice(end);
+    if (text.length > DIRECT_MAX) return;
+    setDraft(text);
+    await tick();
+    input?.setSelectionRange(at + put.length, at + put.length);
+  }
+
   async function send(e: SubmitEvent) {
     e.preventDefault();
     const text = draft.trim();
-    if (!text || sending || !chat) return;
+    const tokens = edited ? [] : files.map((f) => f.token);
+    if ((!text && tokens.length === 0) || sending || reading || !chat) return;
     if (social.mutedUntil) return social.say(social.muteText);
     if (!group && !circle && !social.friend(uuid)) return social.say(t("social.friends_only"));
     const target = edited;
     const quote = answered?.id ?? null;
+    const mentions = mentionsIn(text, people);
+    const link = card;
+    const at = conv; // files take their time, and another chat can be open by then
     sending = true;
+    uploading = tokens.length > 0;
+    picking = false;
     atBottom = true;
-    const done = await social.write(uuid, target ? { do: "edit", id: target.id, text } : { do: "say", text, quote, forwarded: false, mentions: mentionsIn(text, people) });
+    const done = await (target
+      ? social.write(uuid, { do: "edit", id: target.id, text })
+      : tokens.length
+        ? social.sendFiles(uuid, { tokens, text, quote, mentions, link })
+        : social.write(uuid, { do: "say", text, quote, mentions, link }));
     sending = false;
-    if (!done) return; // the text stays
-    if (social.drafts[conv]?.trim() === text) setDraft("");
+    uploading = false;
+    if (!done) return; // the text and the files stay
+    if (social.drafts[at]?.trim() === text) social.drafts[at] = "";
+    if (tokens.length) social.attached[at] = (social.attached[at] ?? []).filter((f) => !tokens.includes(f.token));
     answered = null;
     edited = null;
+    card = null;
   }
 
   function key(e: KeyboardEvent) {
     if (e.key !== "Escape") return;
-    if (reacting) reacting = null;
+    if (picking) picking = false;
+    else if (reacting) reacting = null;
     else if (edited) stopEditing();
     else if (answered) answered = null;
     else if (mode !== "chat") open("chat");
@@ -378,7 +493,7 @@
       action: t("chat.forward"),
       friends: social.state?.friends ?? [],
       pick: async (f) => {
-        if (await social.write(f.uuid, { do: "say", text: m.text ?? "", quote: null, forwarded: true })) {
+        if (await social.write(f.uuid, { do: "forward", from: m.uuid, id: m.id })) {
           social.say(t("chat.forward.done", f.name));
         }
       },
@@ -425,7 +540,7 @@
       }
     }
     if (text) out.push({ icon: "send", text: t("chat.forward"), action: () => forward(m) });
-    if (text && !m.mine && social.can("report")) {
+    if (text && !m.mine && m.provable && social.can("report")) {
       out.push({
         icon: "r_flag",
         text: t("chat.report"),
@@ -456,7 +571,7 @@
 
   /** Whose messages are chosen: a report is about one player. */
   const accused = $derived([...chosen.values()].find((m) => !m.mine)?.sender ?? null);
-  const reportable = (m: Line) => m.kind === "text" && m.state === "sent" && (m.mine || !accused || m.sender === accused);
+  const reportable = (m: Line) => m.kind === "text" && m.state === "sent" && m.provable && (m.mine || !accused || m.sender === accused);
 
   function choose(m: Line) {
     const next = new Map(chosen);
@@ -472,6 +587,9 @@
     open("chat");
   }
 
+  /** A message in one line, also one that is only files. */
+  const brief = (m: { text: string | null; files: number }) => m.text || (m.files ? tn("chat.file.count", m.files) : "");
+
   /** What stands in the bubble instead of a text. */
   const instead = (m: Line) => t(m.kind === "deleted" ? "chat.deleted" : m.kind === "newer" ? "chat.newer" : "chat.unreadable");
 </script>
@@ -479,14 +597,20 @@
 {#snippet words(text: string, active: boolean)}
   {#each profileParts(text) as part, i (i)}{#if part.player && active}<button class="profile" title={part.text} onclick={() => (social.viewed = part.player)}
         >{t("social.profile.link.open")}</button
-      >{:else}{part.text}{/if}{/each}
+      >{:else}{@render emotes(part.text)}{/if}{/each}
+{/snippet}
+
+{#snippet emotes(text: string)}
+  {#if text.includes(":")}
+    {#each emojiParts(text) as part, i (i)}{#if part.name && emoji.index(part.name) !== undefined}<EmojiIcon name={part.name} size={20} />{:else}{part.text}{/if}{/each}
+  {:else}{text}{/if}
 {/snippet}
 
 {#snippet written(m: Line, active: boolean)}
   {#if m.mentions.length && m.text}
     {#each mentionParts(m.text, m.mentions.map((x) => social.nameOf(x))) as part, i (i)}{#if part.name}<b class="mention">{part.text}</b
         >{:else}{@render words(part.text, active)}{/if}{/each}
-  {:else if m.text?.includes("lumora:player/") && social.can("profile")}{@render words(m.text, active)}{:else}{m.text}{/if}
+  {:else if m.text?.includes("lumora:player/") && social.can("profile")}{@render words(m.text, active)}{:else}{@render emotes(m.text ?? "")}{/if}
 {/snippet}
 
 {#snippet bubble(m: Line, active: boolean)}
@@ -495,11 +619,12 @@
     {@const q = m.quote}
     {@const who = author(q)}
     {#if active && q.text !== null}
-      <button class="quote" onclick={() => jump(q.id)}><b>{who}</b><span>{q.text}</span></button>
+      <button class="quote" onclick={() => jump(q.id)}><b>{who}</b><span>{brief(q)}</span></button>
     {:else}
-      <div class="quote"><b>{who}</b><span>{q.text ?? t("chat.quote.gone")}</span></div>
+      <div class="quote"><b>{who}</b><span>{q.text === null ? t("chat.quote.gone") : brief(q)}</span></div>
     {/if}
   {/if}
+  {#if m.files.length || m.link}<ChatFiles {m} {active} onlink={openLink} />{/if}
   <span class="text"
     >{#if m.kind === "text"}{@render written(m, active)}{:else if m.kind === "invite"}{m.mine
         ? t("chat.invite.sent", m.text ?? "")
@@ -688,13 +813,48 @@
       <div class="bar low">
         <span class="grow cut">
           <b>{edited ? t("chat.editing") : t("chat.replying", answered ? author(answered) : "")}</b>
-          {(edited ?? answered)?.text}
+          {#if edited ?? answered}{@const m = (edited ?? answered)!}{brief({ text: m.text, files: m.files.length })}{/if}
         </span>
         <button
           class="borderless"
           title={t("common.cancel")}
           aria-label={t("common.cancel")}
           onclick={() => (edited ? stopEditing() : (answered = null))}><Icon kind="x" size={14} /></button>
+      </div>
+    {/if}
+    {#if uploading}
+      <div class="bar low" role="status">
+        <progress class="grow" max="100" value={social.sending} aria-label={t("chat.file.sending", social.sending)}></progress>
+        <span>{t("chat.file.sending", social.sending)}</span>
+        <button onclick={() => chatFiles.stop(social.me)}>{t("common.cancel")}</button>
+      </div>
+    {:else if !edited && (files.length > 0 || reading > 0)}
+      <div class="bar low attached">
+        {#each files as f (f.token)}
+          <span class="chosen-file" title={f.name}>
+            {#if f.preview}<img src={f.preview} alt="" />{:else}<Icon kind="archive" size={20} />{/if}
+            <span><b>{f.name}</b>{formatBytes(f.size)}</span>
+            <button
+              class="borderless"
+              title={t("chat.file.remove")}
+              aria-label={t("chat.file.remove.name", f.name)}
+              onclick={() => detach(f)}><Icon kind="x" size={13} /></button>
+          </span>
+        {/each}
+        {#if reading > 0}<span class="cut" role="status">{t("chat.file.reading")}</span>{/if}
+      </div>
+    {/if}
+    {#if card}
+      <div class="bar low">
+        <Icon kind="globe" size={16} />
+        <span class="grow cut"><b>{card.title}</b> {hostOf(card.url)}</span>
+        <button class="borderless" title={t("chat.link.preview.remove")} aria-label={t("chat.link.preview.remove")} onclick={() => (card = null)}
+          ><Icon kind="x" size={14} /></button>
+      </div>
+    {:else if address && social.can("files")}
+      <div class="bar low">
+        <span class="grow cut">{t("chat.link.preview.hint", hostOf(address))}</span>
+        <button disabled={looking} onclick={look}>{t(looking ? "chat.link.preview.looking" : "chat.link.preview.add")}</button>
       </div>
     {/if}
     {#if group?.gone}
@@ -708,7 +868,10 @@
         </div>
       </div>
     {:else}
-      <form class="chat-write" onsubmit={send}>
+      <form class="chat-write" onsubmit={send} onpaste={pasted}>
+        {#if picking}
+          <div class="emotes"><EmojiPicker chosen="" onpick={pick} /></div>
+        {/if}
         {#if names.length > 0}
           <div class="names" id="chat-names" role="listbox" aria-label={t("chat.mention")}>
             {#each names as p, i (p.uuid)}
@@ -724,6 +887,15 @@
           </div>
         {/if}
         <div class="chat-field stepped">
+          {#if social.can("files")}
+            <button
+              type="button"
+              class="borderless tool"
+              disabled={!attachable || files.length >= FILES_MAX}
+              title={t("chat.file.attach.hint", FILES_MAX, social.state?.limits.fileSize ?? 0)}
+              aria-label={t("chat.file.attach")}
+              onclick={() => attach(0, () => chatFiles.pick(social.me))}><Icon kind="plus" size={18} /></button>
+          {/if}
           <input
             bind:this={input}
             value={draft}
@@ -739,8 +911,16 @@
             aria-label={t("social.write_message")}
             placeholder={t("chat.write.encrypted")} />
           {#if draft.length > DIRECT_MAX - 100}<span class="chat-count">{draft.length} / {DIRECT_MAX}</span>{/if}
+          <button
+            type="button"
+            class="borderless tool"
+            disabled={!chat}
+            title={t("chat.emotes")}
+            aria-label={t("chat.emotes")}
+            aria-expanded={picking}
+            onclick={() => (picking = !picking)}><EmojiIcon name="lumi" size={20} /></button>
         </div>
-        <button type="submit" class="primary chat-send" title={t("social.send")} aria-label={t("social.send")} disabled={!chat || sending}>
+        <button type="submit" class="primary chat-send" title={t("social.send")} aria-label={t("social.send")} disabled={!chat || sending || reading > 0}>
           <Icon kind={edited ? "check" : "send"} size={22} color="var(--bg)" />
         </button>
       </form>
@@ -791,6 +971,69 @@
   }
   .help {
     margin-top: 14px;
+  }
+  .attached {
+    flex-wrap: wrap;
+    max-height: 128px;
+    overflow-y: auto;
+  }
+  .chosen-file {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    max-width: 220px;
+    padding: 4px 4px 4px 8px;
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    border-radius: 7px;
+  }
+  .chosen-file img {
+    flex: none;
+    width: 36px;
+    height: 36px;
+    object-fit: cover;
+    border-radius: 4px;
+  }
+  .chosen-file > span {
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    font-size: 11.5px;
+    color: var(--muted);
+  }
+  .chosen-file b {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 12.5px;
+    color: var(--text);
+  }
+  progress {
+    height: 6px;
+    accent-color: var(--accent);
+  }
+  .tool {
+    flex: none;
+    width: 34px;
+    height: 34px;
+    min-height: 0;
+    padding: 0;
+    display: grid;
+    place-items: center;
+  }
+  .emotes {
+    position: absolute;
+    right: 16px;
+    bottom: calc(100% - 6px);
+    z-index: 5;
+    width: min(460px, calc(100% - 32px));
+    padding: 10px;
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    border-radius: 9px;
+  }
+  .emotes :global(input) {
+    width: 100%;
   }
   .direct .message:not(.many) {
     padding-left: 0;

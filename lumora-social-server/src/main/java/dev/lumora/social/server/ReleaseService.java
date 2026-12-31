@@ -76,6 +76,11 @@ final class ReleaseService implements AutoCloseable {
         http.add("admin/social", routes);
     }
 
+    /** For other parts of the server that need HTTP. */
+    RestApi http() {
+        return http;
+    }
+
     int port() {
         return http.port();
     }

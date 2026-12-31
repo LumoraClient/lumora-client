@@ -77,6 +77,7 @@
     TAG_MAX,
     TAGS_MAX,
   } from "../../lib/social.svelte";
+  import { isPicture } from "../../lib/chatFiles.svelte";
   import Icon from "../Icon.svelte";
   import ToggleSwitch from "../ToggleSwitch.svelte";
   import VirtualList from "../VirtualList.svelte";
@@ -257,8 +258,9 @@
       case "report": {
         const { uuid, name: who } = form.who;
         if (!reason) return t("social.report.reason_required");
-        const messages = form.messages.map((m) => ({ mine: m.mine, at: m.at, text: m.text ?? "" }));
-        return () => social.act({ do: "report", uuid, reason, text: description, messages }).then(() => social.say(t("social.report.sent", who)));
+        const messages = form.messages.map((m) => m.id);
+        const from = form.messages[0]?.uuid ?? uuid;
+        return () => social.act({ do: "report", uuid, reason, text: description, chat: from === uuid ? null : from, messages }).then(() => social.say(t("social.report.sent", who)));
       }
       case "exception": {
         const uuid = chosen?.uuid;
@@ -545,7 +547,7 @@
           <div class="caption">{t("chat.report.sees")}</div>
           <div class="said">
             {#each form.messages as m (m.id)}
-              <div><b>{m.mine ? t("chat.you") : form.who.name}</b> <span class="when">{dateTime(m.at)}</span><br />{m.text}</div>
+              <div><b>{m.mine ? t("chat.you") : form.who.name}</b> <span class="when">{dateTime(m.at)}</span><br />{m.text}{#each m.files as f (f.id)}<span class="with"><Icon kind={isPicture(f) ? "image" : "archive"} size={13} /> {f.name}</span>{/each}</div>
             {/each}
           </div>
         {/if}
@@ -663,6 +665,10 @@
     background: var(--surface-2);
     border: 1px solid var(--border);
     border-radius: 7px;
+  }
+  .with {
+    display: block;
+    color: var(--muted);
   }
   .when {
     font-size: 11.5px;

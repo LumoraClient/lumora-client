@@ -25,9 +25,9 @@ import java.util.Map;
 public final class EmojiRegistry {
     public static final String FONT = "lumora:emoji";
     public static final String INDEX = "/assets/lumora/emoji/emojis.json";
-    /** Categories in the order of the picker tabs (gemoji's order). */
+    /** Categories in the order of the picker tabs (gemoji's order), last the own emotes of Lumora. */
     public static final List<String> CATEGORIES = List.of("smileys", "people", "nature", "food", "activities", "travel",
-            "objects", "symbols", "flags");
+            "objects", "symbols", "flags", "lumora");
 
     /** One emoji: its main name, all names that work as {@code :name:}, search words, category and atlas cell. */
     public record Emoji(String name, List<String> aliases, List<String> tags, String category, int index) {

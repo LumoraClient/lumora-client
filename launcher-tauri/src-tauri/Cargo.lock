@@ -3012,6 +3012,7 @@ dependencies = [
  "getrandom 0.4.4",
  "hex",
  "hkdf",
+ "hmac",
  "libsqlite3-sys",
  "openmls",
  "openmls_basic_credential",

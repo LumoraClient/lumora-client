@@ -159,6 +159,12 @@ class RestApiTest {
         }
 
         @Override
+        public JsonObject reportedFile(String by, long id, String file) throws IOException {
+            asked("file " + by + " " + id + " " + file);
+            return id == 7 ? obj("ticket", "some") : null;
+        }
+
+        @Override
         public JsonObject profile(String by, String uuid) {
             calls.add("profile " + by + " " + uuid);
             return known.contains(uuid) ? obj("profile", uuid) : null;
@@ -411,7 +417,8 @@ class RestApiTest {
     void nobodyElseGetsIn() throws Exception {
         Map<String, String> routes = Map.of("GET " + users(2), "", "POST " + users(2), sanction("ban", "x", 0), "DELETE admin/social/sanctions/7", "",
                 "GET admin/social/settings", "", "PATCH admin/social/settings", "{\"key\":\"a\",\"value\":1}",
-                "GET admin/social/reports?status=open", "", "PATCH admin/social/reports/7", "{\"status\":\"closed\",\"note\":\"\"}");
+                "GET admin/social/reports?status=open", "", "PATCH admin/social/reports/7", "{\"status\":\"closed\",\"note\":\"\"}",
+                "POST admin/social/reports/7/files/" + uuid(5), "");
         for (String role : List.of("user", "lac_plus", "gremium")) {
             String token = account(1, role);
             for (Map.Entry<String, String> r : routes.entrySet()) {
@@ -448,6 +455,13 @@ class RestApiTest {
                 "close " + uuid(1) + " 7 Ok\nverwarnt"), social.calls);
         refused(send("PATCH " + reports + "/8", team, "{\"status\":\"closed\",\"note\":\"\"}"), 404, "not_found");
         social.calls.clear();
+        String file = uuid(5);
+        assertEquals("some", data(send("POST " + reports + "/7/files/" + file, team)).get("ticket").getAsString());
+        assertEquals(List.of("file " + uuid(1) + " 7 " + file), social.calls);
+        refused(send("POST " + reports + "/8/files/" + file, team), 404, "not_found");
+        social.calls.clear();
+        refused(send("POST " + reports + "/7/files/x", team), 400, "invalid_request");
+        refused(send("GET " + reports + "/7/files/" + file, team), 404, "not_found");
         for (String query : List.of("", "?", "?status=", "?status=all", "?before=1", "?before=1&status=open", "?status=open&before=0",
                 "?status=open&before=-1", "?status=open&before=1.5", "?status=open&before=9999999999999999999", "?status=open&x=1",
                 "?status=open&status=closed", "?status=open%20")) {

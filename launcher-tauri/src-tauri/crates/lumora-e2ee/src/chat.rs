@@ -11,8 +11,9 @@ use openmls_sqlite_storage::SqliteStorageProvider;
 use rusqlite::{Connection, OptionalExtension};
 use serde::Serialize;
 
-use crate::content::{Content, MessageId, Parsed};
-use crate::history::{self, Author, ChatInfo, Delivery, Event, Held, Hex, Kind, Message, What, WAITING};
+use crate::content::{Content, MessageId, Parsed, Text};
+use crate::frank::{self, Commitment, Proof};
+use crate::history::{self, Author, ChatInfo, Delivery, Event, Evidence, Held, Hex, Kind, Message, What, WAITING};
 use crate::package::{credential, key_package, SUITE};
 use crate::roster::{ChatId, Edit, Info, LinkId, Roster, MAX_PLAYERS};
 use crate::store::{capabilities, signer, Provider, ROSTER};
@@ -25,7 +26,7 @@ pub type GroupId = [u8; 32];
 pub const MAX_MEMBERS: usize = 2 * MAX_DEVICES;
 pub const MAX_GROUP_MEMBERS: usize = MAX_PLAYERS * MAX_DEVICES;
 /// Bytes of an encrypted message, and of a commit or welcome.
-pub const MAX_MESSAGE: usize = 4096;
+pub const MAX_MESSAGE: usize = 20 * 1024;
 pub const MAX_HANDSHAKE: usize = 32 * 1024;
 /// The same in a group: everybody new gets the whole tree.
 pub const MAX_GROUP_HANDSHAKE: usize = 256 * 1024;
@@ -94,6 +95,8 @@ pub struct Sealed {
     pub group: GroupId,
     pub epoch: u64,
     pub data: Vec<u8>,
+    /// What the server confirms, so that a report can be proven.
+    pub commitment: Commitment,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -115,6 +118,8 @@ pub struct Entry {
     pub id: MessageId,
     pub at: u64,
     pub data: Option<Vec<u8>>,
+    /// Of a message.
+    pub proof: Option<Proof>,
 }
 
 #[derive(Default, Serialize)]
@@ -574,22 +579,14 @@ impl Store {
     /// Sends a text again that could not be sent.
     pub fn retry(&mut self, partner: &Account, id: &MessageId) -> Result<()> {
         let tx = db::begin(&mut self.db)?;
-        let failed: (String, Option<MessageId>, bool, Option<Vec<u8>>) = tx
-            .query_row(
-                "SELECT text, quote, forwarded, mentions FROM lumora_messages WHERE partner = ?1 AND id = ?2 AND mine = 1 AND kind = 0 AND state = 2",
-                (partner.as_slice(), id.as_slice()),
-                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
-            )
-            .optional()?
-            .ok_or(Error::Invalid)?;
+        let failed = history::written(&tx, partner, id, "mine = 1 AND state = 2")?.ok_or(Error::Invalid)?;
         let chat = row(&tx, partner)?;
         if chat.gone {
             return Err(Error::Invalid);
         }
-        let mentions = failed.3.unwrap_or_default().chunks_exact(16).filter_map(|account| account.try_into().ok()).collect();
         tx.execute("DELETE FROM lumora_messages WHERE partner = ?1 AND id = ?2", (partner.as_slice(), id.as_slice()))?;
         let author = chat.author(self.device.account, &self.device.account);
-        queue(&tx, partner, &author, id, &Content::Text { text: failed.0, quote: failed.1, forwarded: failed.2, mentions })?;
+        queue(&tx, partner, &author, id, &Content::Text(failed))?;
         Ok(tx.commit()?)
     }
 
@@ -628,8 +625,9 @@ impl Store {
             return Err(Error::NotTrusted);
         }
         let epoch = group.epoch().as_u64();
+        let commitment = frank::commitment(&content)?;
         if let Some(data) = old_data.filter(|_| old_group == Some(group_id) && old_epoch == Some(epoch as i64)) {
-            return Ok(Some(Sealed { id, group: group_id, epoch, data }));
+            return Ok(Some(Sealed { id, group: group_id, epoch, data, commitment }));
         }
         let signer = signer(&tx, &self.device)?;
         let data = group.create_message(&provider, &signer, &content).map_err(|_| Error::Io)?.to_bytes().map_err(|_| Error::Invalid)?;
@@ -639,7 +637,7 @@ impl Store {
         tx.execute("UPDATE lumora_outbox SET group_id = ?2, epoch = ?3, data = ?4 WHERE n = ?1", (n, group_id.as_slice(), epoch as i64, &data))?;
         tx.execute("UPDATE lumora_chats SET sent = sent + 1 WHERE partner = ?1", [partner.as_slice()])?;
         tx.commit()?;
-        Ok(Some(Sealed { id, group: group_id, epoch, data }))
+        Ok(Some(Sealed { id, group: group_id, epoch, data, commitment }))
     }
 
     /// The server refuses this message for good. A text stays in the history as failed.
@@ -733,6 +731,7 @@ impl Store {
                 if let Parsed::Known(id, content) = Content::parse(&held.content)? {
                     let author = row(&tx, &held.partner)?.author(held.account, &self.device.account);
                     history::apply(&tx, &held.partner, &author, held.n, held.at, &id, &content, Delivery::Sent)?;
+                    history::prove(&tx, &held.partner, &author, held.at, &id, &content, &held.content, &held.stamp)?;
                 }
                 history::release(&tx, held.n)?;
                 out.insert(held.partner);
@@ -744,6 +743,31 @@ impl Store {
 
     pub fn chats(&self) -> Result<Vec<ChatInfo>> {
         history::chats(&self.db)
+    }
+
+    /// What the moderation needs to see that these messages were written like this, in the order they were sent. `Invalid` if one
+    /// of them is not here any more.
+    pub fn evidence(&self, partner: &Account, ids: &[MessageId]) -> Result<Vec<Evidence>> {
+        let mut out = ids.iter().map(|id| history::evidence(&self.db, partner, id)?.ok_or(Error::Invalid)).collect::<Result<Vec<_>>>()?;
+        out.sort_by_key(|one| one.at);
+        Ok(out)
+    }
+
+    /// All about a text, to write it somewhere else.
+    pub fn written(&self, partner: &Account, id: &MessageId) -> Result<Text> {
+        history::written(&self.db, partner, id, "state < 2")?.ok_or(Error::Invalid)
+    }
+
+    /// The files of an own message that are with no other one.
+    pub fn only_here(&self, partner: &Account, id: &MessageId) -> Result<Vec<[u8; 16]>> {
+        let text = history::written(&self.db, partner, id, "mine")?.unwrap_or_default();
+        let mut files: Vec<_> = text.files.iter().map(|file| file.id).collect();
+        for at in (0..files.len()).rev() {
+            if history::elsewhere(&self.db, partner, id, &files[at])? {
+                files.remove(at);
+            }
+        }
+        Ok(files)
     }
 
     /// Up to 100 messages before this place in the order, the oldest first.
@@ -809,7 +833,7 @@ fn queue(db: &Connection, partner: &Account, author: &Author, id: &MessageId, co
         "INSERT INTO lumora_outbox (partner, id, receipt, content) VALUES (?1, ?2, ?3, ?4)",
         (partner.as_slice(), id.as_slice(), matches!(content, Content::Read { .. }), content.bytes(id)?),
     )?;
-    if let Content::Text { .. } = content {
+    if let Content::Text(_) = content {
         let n = WAITING + db.last_insert_rowid();
         history::apply(db, partner, author, n, now_ms() as i64, id, content, Delivery::Waiting)?;
     }
@@ -992,22 +1016,23 @@ impl Work<'_> {
                 row.get(0)
             })
             .optional()?;
-        let Some(content) = content else { return Ok(()) };
+        let Some(raw) = content else { return Ok(()) };
         self.db.execute("DELETE FROM lumora_outbox WHERE id = ?1", [entry.id.as_slice()])?;
-        match Content::parse(&content)? {
-            Parsed::Known(id, Content::Text { .. }) => {
-                self.db.execute(
-                    "UPDATE lumora_messages SET n = ?3, at = ?4, state = 1 WHERE partner = ?1 AND id = ?2",
-                    (partner.as_slice(), id.as_slice(), n, at),
-                )?;
-                Ok(())
-            }
-            Parsed::Known(id, content) => {
-                let author = row(self.db, partner)?.author(self.me, &self.me);
-                history::apply(self.db, partner, &author, n, at, &id, &content, Delivery::Sent)
-            }
-            _ => Err(Error::Corrupt),
+        let Parsed::Known(id, content) = Content::parse(&raw)? else { return Err(Error::Corrupt) };
+        let author = row(self.db, partner)?.author(self.me, &self.me);
+        if let Content::Text(_) = content {
+            self.db.execute(
+                "UPDATE lumora_messages SET n = ?3, at = ?4, state = 1 WHERE partner = ?1 AND id = ?2",
+                (partner.as_slice(), id.as_slice(), n, at),
+            )?;
+        } else {
+            history::apply(self.db, partner, &author, n, at, &id, &content, Delivery::Sent)?;
         }
+        // it is on its way in any case: without a proof this one cannot be shown to the moderation
+        if let Ok(stamp) = frank::confirmed(&raw, entry.proof.as_ref()) {
+            history::prove(self.db, partner, &author, at, &id, &content, &raw, &stamp)?;
+        }
+        Ok(())
     }
 
     fn renewed(&self, partner: &Account) -> Result<()> {
@@ -1100,13 +1125,15 @@ impl Work<'_> {
         self.groups.insert(entry.partner, group);
         let ProcessedMessageContent::ApplicationMessage(message) = content else { return Err(Error::Invalid) };
         let (partner, n, at, mine) = (&entry.partner, entry.n as i64, entry.at as i64, sender.account == self.me);
-        let content = message.into_bytes();
-        let parsed = Content::parse(&content)?;
+        let raw = message.into_bytes();
+        // what could not be proven later is not shown at all
+        let stamp = frank::confirmed(&raw, entry.proof.as_ref())?;
+        let parsed = Content::parse(&raw)?;
         let lists = self.lists;
         let list = self.known.entry(sender.account).or_insert_with(|| lists(&sender.account));
         if !list.as_ref().is_some_and(|list| listed(list, &sender.account, &sender.key)) {
             self.out.unknown.insert(sender.account);
-            return history::hold(self.db, &Held { n, partner: *partner, account: sender.account, key: sender.key, at, content });
+            return history::hold(self.db, &Held { n, partner: *partner, account: sender.account, key: sender.key, at, content: raw, stamp });
         }
         match parsed {
             Parsed::Ignored => Ok(()),
@@ -1115,10 +1142,10 @@ impl Work<'_> {
                 let author = row(self.db, partner)?.author(sender.account, &self.me);
                 history::apply(self.db, partner, &author, n, at, &id, &content, Delivery::Sent)?;
                 // not twice for a message that was there before
-                if !mine && matches!(content, Content::Text { .. } | Content::Invite { .. }) && self.db.changes() > 0 {
+                if !mine && matches!(content, Content::Text(_) | Content::Invite { .. }) && self.db.changes() > 0 {
                     self.new.push((*partner, id));
                 }
-                Ok(())
+                history::prove(self.db, partner, &author, at, &id, &content, &raw, &stamp)
             }
         }
     }

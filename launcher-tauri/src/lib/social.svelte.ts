@@ -4,6 +4,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import type { UiError } from "./api";
+import { chatFiles, type ChatFile, type Chosen, type LinkCard } from "./chatFiles.svelte";
 import type { DevicesView } from "./devices";
 import type { GroupEntry } from "./friendList";
 import type { IconKind } from "./icons";
@@ -105,7 +106,7 @@ export interface Notes {
 }
 
 /** What a server can do beyond the first version; older servers know none of it. */
-export type Cap = "account" | "privacy" | "friend.meta" | "status" | "report" | "profile" | "notify" | "discover" | "e2ee.keys" | "e2ee.chat" | "e2ee.groups";
+export type Cap = "account" | "privacy" | "friend.meta" | "status" | "report" | "profile" | "notify" | "discover" | "e2ee.keys" | "e2ee.chat" | "e2ee.groups" | "files";
 
 export interface Role {
   id: string;
@@ -174,7 +175,8 @@ export interface Line {
   /** The other one has read it. */
   read: boolean;
   text: string | null;
-  quote: { id: string; mine: boolean; sender: string | null; text: string | null } | null;
+  /** `files`: how many are with it. */
+  quote: { id: string; mine: boolean; sender: string | null; text: string | null; files: number } | null;
   forwarded: boolean;
   edited: boolean;
   pinned: boolean;
@@ -187,6 +189,10 @@ export interface Line {
   events: { what: "created" | "joined" | "gone" | "renamed" | "owner"; who: string[]; text: string | null }[];
   /** The group of an invitation; its name is the text. */
   invite: string | null;
+  files: ChatFile[];
+  link: LinkCard | null;
+  /** The Lumora team can be shown that it was written like this. */
+  provable: boolean;
 }
 
 /** An encrypted chat in the overview; those of groups have more, see {@link GroupChat}. */
@@ -289,7 +295,9 @@ export interface Direct {
 
 /** What the player does in an encrypted chat. */
 export type Write =
-  | { do: "say"; text: string; quote: string | null; forwarded: boolean; mentions?: string[] }
+  | { do: "say"; text: string; quote: string | null; mentions?: string[]; link: LinkCard | null }
+  /** A message of the chat `from` with its files. */
+  | { do: "forward"; from: string; id: string }
   | { do: "edit"; id: string; text: string }
   | { do: "delete" | "retry"; id: string }
   | { do: "react"; id: string; code: number }
@@ -419,6 +427,10 @@ export interface Limits {
   groupName: number;
   groupDescription: number;
   friends: number;
+  /** Megabytes of one file. */
+  fileSize: number;
+  /** Days the server keeps files, 0 = unknown. */
+  fileDays: number;
 }
 
 /** A punishment in force; `expires` 0 = for good. */
@@ -499,8 +511,8 @@ export type Action =
   | { do: "privacyException"; uuid: string; key: string; allow: boolean | null }
   | { do: "privacyReset" }
   | ({ do: "statusText" } & StatusText)
-  /** `messages`: of an encrypted chat, for the Lumora team as plain text. */
-  | { do: "report"; uuid: string; reason: string; text: string; messages: { mine: boolean; at: number; text: string }[] }
+  /** `messages`: IDs in an encrypted chat, for the Lumora team as plain text; `chat`: the group they are in. */
+  | { do: "report"; uuid: string; reason: string; text: string; chat: string | null; messages: string[] }
   | ({ do: "profile" } & Omit<ProfileInfo, "count">)
   /** Off deletes the time that was counted. */
   | { do: "countTime"; on: boolean }
@@ -520,6 +532,7 @@ type SocialEvent =
   | { kind: "conversation"; conv: string }
   | { kind: "direct" }
   | { kind: "typing"; uuid: string; group: string | null }
+  | { kind: "sending"; percent: number }
   | { kind: "notice"; notice: UiError }
   | { kind: "error"; error: UiError };
 
@@ -624,6 +637,12 @@ class Social {
   unreadBadge = $state(true);
   /** The text being typed, per conversation. */
   drafts = $state<Record<string, string>>({});
+  /** Files that wait to be sent, per conversation. */
+  attached = $state<Record<string, Chosen[]>>({});
+  /** Percent of the files of a message that are at the server. */
+  sending = $state(0);
+  /** Takes files that are dropped onto the open chat; null while it takes none. */
+  dropped = $state.raw<((paths: string[]) => void) | null>(null);
   /** Open instead of the chat. */
   panel = $state<Panel | null>(null);
   /** Whose profile is open in front of the page. */
@@ -677,6 +696,7 @@ class Social {
       if (e.kind === "notice") this.#notice(te(e.notice));
       else if (e.kind === "error") this.say(te(e.error));
       else if (e.kind === "typing") this.#types(e.group ?? e.uuid, e.uuid);
+      else if (e.kind === "sending") this.sending = e.percent;
       else {
         if (e.kind === "direct") this.#stale = true;
         this.refresh();
@@ -741,6 +761,7 @@ class Social {
           this.closed = new Set();
           this.typing = [];
           this.direct = null;
+          this.attached = {};
           this.rights = { moderate: false, limits: false };
           this.#rightsOf = "";
           this.#watchNotes();
@@ -841,6 +862,18 @@ class Social {
   async write(uuid: string, what: Write): Promise<boolean> {
     try {
       await invoke("social_direct_write", { me: this.me, uuid, what });
+      return true;
+    } catch (e) {
+      this.say(te(e));
+      return false;
+    }
+  }
+
+  /** Sends chosen files with or without a text; true if it worked. */
+  async sendFiles(uuid: string, message: Parameters<typeof chatFiles.send>[2]): Promise<boolean> {
+    this.sending = 0;
+    try {
+      await chatFiles.send(this.me, uuid, message);
       return true;
     } catch (e) {
       this.say(te(e));

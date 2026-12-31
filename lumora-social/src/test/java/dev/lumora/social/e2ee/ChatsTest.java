@@ -231,7 +231,7 @@ class ChatsTest {
     void anOlderServerIsAskedNothing() throws Exception {
         connect(false);
         chats.pushed(Js.op("mls.changed").put("uuid", ALEX).json());
-        chats.say(ALEX, "Hallo", null, false).get(10, TimeUnit.SECONDS); // waits in the library
+        chats.say(ALEX, "Hallo", null).get(10, TimeUnit.SECONDS); // waits in the library
         assertEquals(List.of(), library.named("connected"));
         assertEquals(List.of(), library.named("pushed"));
         assertEquals(List.of(), calls);
@@ -260,7 +260,7 @@ class ChatsTest {
         library.unread = 3;
         chats.visible(false);
         library.out.put("write", Js.obj().put("chats", Js.array(List.of(ALEX), Js::prim)).json());
-        chats.say(ALEX, "Hallo", null, false).get(10, TimeUnit.SECONDS);
+        chats.say(ALEX, "Hallo", null).get(10, TimeUnit.SECONDS);
         until(() -> chats.unread(ALEX) == 3);
         chats.focus(ALEX);
         until(() -> chats.history(ALEX) != null);
@@ -376,7 +376,7 @@ class ChatsTest {
     @Test
     void whatCannotBeWrittenIsSaid() throws Exception {
         store.broken = true;
-        CompletionException e = assertThrows(CompletionException.class, () -> chats.say(ALEX, "Hallo", null, false).join());
+        CompletionException e = assertThrows(CompletionException.class, () -> chats.say(ALEX, "Hallo", null).join());
         assertEquals("client.chat_failed", SocialClient.SocialException.textOf(e).code);
         store.broken = false;
     }

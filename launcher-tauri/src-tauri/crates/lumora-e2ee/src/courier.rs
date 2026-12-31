@@ -13,6 +13,7 @@ use serde_json::{json, Value};
 
 use crate::chat::{Entry, EntryKind, Lists, Queued, Received, ServerGroup, Step};
 use crate::content::{Content, MessageId};
+use crate::file::MAX_FILES;
 use crate::history::{Hex, Message};
 use crate::roster::{ChatId, Edit, Info, LinkKey, Role, OWNER};
 use crate::{Account, DeviceId, DeviceList, Error, Link, Result, Store, Trust};
@@ -164,6 +165,8 @@ pub struct Courier {
     /// The server had no package for these.
     bare: HashSet<DeviceId>,
     pauses: HashMap<Account, Pause>,
+    /// Files of deleted messages, for the server to delete as well. Not on the disk: one it never hears of ends by itself.
+    dropping: Vec<Value>,
     entries: Vec<Entry>,
     /// The highest number that was handed over.
     seen: u64,
@@ -192,6 +195,7 @@ impl Courier {
             checking: HashMap::new(),
             bare: HashSet::new(),
             pauses: HashMap::new(),
+            dropping: vec![],
             entries: vec![],
             seen: 0,
             acked: 0,
@@ -337,6 +341,11 @@ impl Courier {
         }
     }
 
+    /// Nobody needs these files any more.
+    pub fn drop_files(&mut self, ids: impl IntoIterator<Item = [u8; 16]>) {
+        self.dropping.extend(ids.into_iter().map(|id| Value::from(name(&id))));
+    }
+
     /// The player changed something in this chat.
     pub(crate) fn touched(&mut self, partner: &Account) {
         self.out.chats.insert(*partner);
@@ -448,6 +457,11 @@ impl Courier {
     fn work(&mut self, store: &mut Store, trust: &Trust, now: u64) -> Result<()> {
         self.receive(store, trust)?;
         self.moved(store)?;
+        if matches!(self.line, Line::Live) {
+            for ids in std::mem::take(&mut self.dropping).chunks(MAX_FILES) {
+                self.out.requests.push(Request { id: 0, body: json!({"op": "file.drop", "ids": ids}) });
+            }
+        }
         while self.asked.is_none() {
             match self.line {
                 Line::Sync(at) if at <= now => self.ask(Task::Sync, json!({"op": "mls.sync"})),
@@ -699,7 +713,7 @@ impl Courier {
             Step::Ready => match store.seal(&partner, lists)? {
                 Some(sealed) => {
                     let body = json!({"op": "mls.send", "id": B64.encode(sealed.id), "group": B64.encode(sealed.group),
-                        "epoch": sealed.epoch, "data": B64.encode(&sealed.data)});
+                        "epoch": sealed.epoch, "data": B64.encode(&sealed.data), "proof": B64.encode(sealed.commitment)});
                     self.ask(Task::Send(partner, sealed.id), to(body, &partner, grouped));
                 }
                 None => self.again(partner, now),
@@ -937,6 +951,7 @@ fn entry(value: &Value) -> Option<Entry> {
             None | Some(Value::Null) => None,
             Some(data) => Some(B64.decode(data.as_str()?).ok()?),
         },
+        proof: blob(value, "proof"),
     })
 }
 

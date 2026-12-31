@@ -66,11 +66,15 @@ pub struct Limits {
     pub group_name: usize,
     pub group_description: usize,
     pub friends: usize,
+    /// Megabytes of one file.
+    pub file_size: usize,
+    /// How long the server keeps files; 0: it did not say.
+    pub file_days: usize,
 }
 
 impl Default for Limits {
     fn default() -> Self {
-        Self { message: 500, group_name: 32, group_description: 300, friends: 300 }
+        Self { message: 500, group_name: 32, group_description: 300, friends: 300, file_size: lumora_e2ee::MAX_FILE >> 20, file_days: 0 }
     }
 }
 
@@ -86,6 +90,8 @@ impl Limits {
             group_name: limit("groupName", rules::GROUP_NAME_CAP, old.group_name),
             group_description: limit("groupDescription", rules::GROUP_DESCRIPTION_CAP, old.group_description),
             friends: limit("friends", rules::FRIENDS_CAP, old.friends),
+            file_size: limit("fileSize", old.file_size, old.file_size),
+            file_days: limit("fileDays", 36_500, old.file_days),
         }
     }
 }

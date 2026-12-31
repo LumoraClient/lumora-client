@@ -92,6 +92,9 @@ Verschlüsselt, Regeln und Protokoll: [social-e2ee/CHAT.md](social-e2ee/CHAT.md)
 - **Eine Nachricht:** Reaktion, Antworten und „⋯“ erscheinen beim Darüberfahren, dasselbe Menü beim Rechtsklick. Bearbeiten und Löschen für beide nur bei eigenen. Ein Klick auf ein
   Zitat springt zur Nachricht.
 - **Der Chat („⋯“ oben):** Suche auf diesem PC, Angeheftetes, Nachrichten melden, archivieren, Verlauf auf diesem PC löschen.
+- **Dateien:** mit der Büroklammer, durch Hineinziehen oder Einfügen, höchstens 10 zu je 25 MB. Bilder und GIFs stehen im Chat, ein Klick zeigt sie groß; alles andere lässt sich speichern. Bilder über 10 MB lädt erst ein Klick.
+- **Links:** Unter einem Link bietet der Launcher „Vorschau hinzufügen“ an. Nur dann ruft dein Computer die Seite auf. Empfänger laden nichts.
+- **Emotes:** Auswahl neben dem Eingabefeld oder `:name:`, darunter 12 eigene von Lumora.
 - **Melden:** bis zu 20 Nachrichten auswählen. Der Dialog zeigt genau das, was das Team bekommt.
 - **Archiv:** Archivierte Freunde bleiben in der Freundesliste. Gruppen, archivierte Chats und solche mit früheren Freunden stehen in „Archiv und frühere Chats“.
 - **Unverschlüsselte Nachrichten** von Freunden mit altem Client meldet eine Leiste über dem Chat. Sie zählen erst als gelesen, wenn man sie dort öffnet. Antworten geht nur verschlüsselt.
@@ -186,7 +189,7 @@ Direktnachrichten. Formate: [social-e2ee/README.md](social-e2ee/README.md), Prot
 
 Der Bereich erscheint nur, wenn das Konto einen Team-Rang hat und die Anmeldung das Recht nennt: `lumora.social.moderate` für Meldungen,
 Verwarnung, Stummschaltung, Sperre und Aufheben, `lumora.social.settings` für die Limits. Der Server prüft jede Anfrage erneut.
-Eine Meldung zeigt die Nachrichten, die der Meldende ausgewählt hat, mit dem Hinweis, dass sie sich nicht nachweisen lassen.
+Eine Meldung zeigt die Nachrichten, die der Meldende ausgewählt hat, samt Dateien. Der Server hat geprüft, dass sie genau so geschrieben wurden.
 Limits heißen `social.limit.<Schlüssel>` in den Sprachdateien. Ein Limit ohne Namen, etwa von einem neueren Server, zeigt seinen Schlüssel.
 
 ## Technik
@@ -205,6 +208,7 @@ Limits heißen `social.limit.<Schlüssel>` in den Sprachdateien. Ein Limit ohne 
 | Schlüsseldateien, Schritte darauf | `src/e2ee/files.rs`, `src/e2ee/pc.rs` |
 | Geräte und Schlüssel über das Protokoll | `src/social/devices.rs`, Befehle in `src/social/device_commands.rs` |
 | Direktchat | `src/social/chats.rs`, `components/social/DirectChat.svelte`, `styles/chat.css` (auch für Gruppen) |
+| Dateien, Link-Vorschau | `src/social/files.rs`, `src/social/links.rs`, `lib/chatFiles.svelte.ts`, `components/social/ChatFiles.svelte`, `ChatPicture.svelte` |
 | Kryptografie | `crates/lumora-e2ee`, für das Spiel `crates/lumora-e2ee-jni` |
 | Oberfläche dazu | `lib/devices.ts`, `components/social/SocialDevices.svelte`, `SocialRecovery.svelte`, `SocialSafety.svelte` |
 | Anfragen an `/api/v1/me` | `crates/lumora-builds/src/own.rs` (`ReleaseApi::own`) |
@@ -220,7 +224,7 @@ Limits heißen `social.limit.<Schlüssel>` in den Sprachdateien. Ein Limit ohne 
 
 ## Protokoll
 
-- `hello.caps` ist `["account", "privacy", "friend.meta", "status", "report", "profile", "notify", "discover"]`, dazu `e2ee.keys`, `e2ee.chat` und `e2ee.groups`, wo der PC Schlüssel sicher speichern kann. Nennt `welcome.caps` einen dieser Namen nicht, blendet der
+- `hello.caps` ist `["account", "privacy", "friend.meta", "status", "report", "profile", "notify", "discover"]`, dazu `e2ee.keys`, `e2ee.chat`, `e2ee.groups` und `files`, wo der PC Schlüssel sicher speichern kann. Nennt `welcome.caps` einen dieser Namen nicht, blendet der
   Launcher den Bereich aus. Notizen und Suche gehen auch ohne.
 - Eine neue Reihenfolge ist sofort zu sehen und wird zurückgenommen, wenn der Server ablehnt. Verschieben ändert die Position
   eines Freundes; erst wenn zwischen zwei Nachbarn kein Platz mehr ist, gehen mit `friend.order` alle neu nummeriert hinaus.

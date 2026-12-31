@@ -3,8 +3,10 @@
   // player, limits of the server. The server checks and logs every request.
   import { untrack, type Snippet } from "svelte";
   import { account } from "../../lib/account";
+  import { isPicture, type ChatFile } from "../../lib/chatFiles.svelte";
   import { dateTime, t, te } from "../../lib/i18n";
   import { moderation, type Entry, type Limit, type Report, type Who } from "../../lib/moderation";
+  import { formatBytes } from "../../lib/settings";
   import { SERVICES, social, type ProfileInfo } from "../../lib/social.svelte";
   import Icon from "../Icon.svelte";
   import TabBar from "../TabBar.svelte";
@@ -39,6 +41,8 @@
   let reports = $state.raw<Report[] | null>(null);
   let more = $state(false);
   let notes = $state<Record<number, string>>({});
+  /** Reported pictures that were opened, by report and file. */
+  let pictures = $state.raw<Record<string, string>>({});
 
   let name = $state("");
   let player = $state.raw<Who | null>(null);
@@ -66,6 +70,17 @@
       busy--;
     }
   }
+
+  const look_at = (r: Report, f: ChatFile) =>
+    run(async () => {
+      pictures = { ...pictures, [`${r.id} ${f.id}`]: await admin.picture(r.id, f.id) };
+    });
+
+  const keep = (r: Report, f: ChatFile) =>
+    run(async () => {
+      const where = await admin.save(r.id, f.id);
+      if (where) social.say(t("chat.file.saved.unchecked", where));
+    });
 
   const loadReports = (before: number | null) =>
     run(async () => {
@@ -215,8 +230,18 @@
               {#each r.messages as m, i (i)}
                 <div>
                   <b>{m.mine ? (r.reporter ? called(r.reporter) : t("social.moderation.reporter")) : called(r.target)}</b>
-                  <span class="muted">{dateTime(m.at)}</span>
+                  <span class="muted">{dateTime(m.at)}{#if m.edited}{" · "}{t("chat.edited")}{/if}</span>
                   <div class="words">{m.text}</div>
+                  {#if m.link}<div class="muted words">{m.link}</div>{/if}
+                  {#each m.files as f (f.id)}
+                    {@const shown = pictures[`${r.id} ${f.id}`]}
+                    <div class="act with">
+                      <span class="words"><Icon kind={isPicture(f) ? "image" : "archive"} size={14} /> {f.name} · {formatBytes(f.size)}</span>
+                      {#if isPicture(f) && !shown}<button disabled={busy > 0} onclick={() => look_at(r, f)}>{t("social.moderation.file.show")}</button>{/if}
+                      <button disabled={busy > 0} onclick={() => keep(r, f)}>{t("chat.file.save")}</button>
+                    </div>
+                    {#if shown}<img src={shown} alt={f.name} />{/if}
+                  {/each}
                 </div>
               {/each}
             </div>
@@ -388,6 +413,16 @@
     flex-wrap: wrap;
     gap: 8px;
     margin-top: 10px;
+  }
+  .with {
+    align-items: center;
+    margin-top: 6px;
+  }
+  .said img {
+    display: block;
+    max-width: 100%;
+    max-height: 420px;
+    margin-top: 6px;
   }
   .act input {
     flex: 1;

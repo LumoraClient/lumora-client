@@ -6,3 +6,5 @@ The hub icons textures/gui/hub/emojichat.png (1f603) and freelook.png (1f440) ar
 
 Emoji names, aliases, tags and categories: gemoji by GitHub, Inc. (github/gemoji v4.1.0, db/emoji.json),
 MIT License (see LICENSE-gemoji-MIT.txt).
+
+The emotes of the category "lumora" (:lumi: and the others in the last sheet) are own drawings of the Lumora project.

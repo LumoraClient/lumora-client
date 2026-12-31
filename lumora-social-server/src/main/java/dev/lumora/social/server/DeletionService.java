@@ -103,6 +103,7 @@ final class DeletionService {
         hub.profiles.forgetAccount(uuid);
         hub.notices.forgetAccount(uuid);
         hub.chat.forgetAccount(uuid);
+        hub.files.forgetAccount(uuid);
         hub.devices.forgetAccount(uuid);
         hub.limits.forget(uuid);
         hub.state.remove(uuid);

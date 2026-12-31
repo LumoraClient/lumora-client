@@ -46,7 +46,7 @@ public final class SocialSmoke {
         group = c.circles().keySet().iterator().next();
         social.openNext(Conv.group(group));
         text = "Hallo aus Minecraft " + minecraftVersion + " (Lumora-Smoke-Test " + (System.currentTimeMillis() % 100000) + ")";
-        c.chats().say(group, text, null, false);
+        c.chats().say(group, text, null);
     }
 
     /** "PASSED: …" or "FAILED: …" ("not run" without a configured server). */

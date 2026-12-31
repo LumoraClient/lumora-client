@@ -270,7 +270,7 @@ Stufen aufgefüllt, damit die Länge wenig verrät. Gruppenname, Beschreibung un
 
 ### Anhänge
 
-Zufälliger Schlüssel je Datei, Verschlüsselung in Blöcken mit einer gepflegten Bibliothek, Hochladen nur als Geheimtext. Schlüssel und Hash stehen
+Zufälliger Schlüssel je Datei, Verschlüsselung mit einer gepflegten Bibliothek (als Ganzes, siehe [social-e2ee/CHAT.md](social-e2ee/CHAT.md)), Hochladen nur als Geheimtext. Schlüssel und Hash stehen
 in der verschlüsselten Nachricht. Standortdaten in Bildern werden vorher entfernt. Bilder werden nur nach Prüfung des tatsächlichen Formats angezeigt,
 Programme nie automatisch geöffnet. Der Server kann Dateien **nicht auf Viren prüfen**, darauf weist die Oberfläche hin.
 
@@ -307,9 +307,8 @@ Meldebeweise nach 180. Kontolöschung mit 7 Tagen Bedenkzeit löscht danach alle
 alles, was der Server über das Konto hat. Datenschutzerklärung und rechtliche Pflichten (DSGVO, Melde- und Löschpflichten, Jugendschutz) brauchen
 **Prüfung durch eine Fachperson**, das kann Code nicht ersetzen.
 
-**Meldungen:** Der Spieler wählt Nachrichten aus und sieht vor dem Absenden genau, was die Moderation bekommt. Zunächst sind solche Meldungen als „nicht
-beweisbar“ markiert, weil sie gefälscht sein könnten, und führen nie automatisch zu Strafen. Das Feld für einen fälschungssicheren Nachweis (Message
-Franking) ist ab der ersten Nachricht im Format vorgesehen und kommt in Phase 9.
+**Meldungen:** Der Spieler wählt Nachrichten aus und sieht vor dem Absenden genau, was die Moderation bekommt. Der Server prüft, dass sie genau so
+geschrieben wurden (Message Franking), und lehnt gefälschte ab. Eine Meldung führt nie automatisch zu einer Strafe.
 
 ## 8. Berechtigungsmodell
 
@@ -418,7 +417,12 @@ laufenden Spiel.
 eigenen Schalter und ist ab Werk aus. Bei jedem Push wird geprüft, dass keiner dieser Wege mehr sagt, als die Privatsphäre erlaubt, auch nicht über Unsichtbare und Blockierte. Anders als geplant:
 Die Tabellen stehen in `V12` (`user_discover`, `follows`, `discover_hidden`, `activities`, `worn_cosmetics`, `friend_servers`), alles läuft über die Echtzeit-Verbindung statt über REST, und die Suche
 findet nur vollständige Namen. Nicht gebaut: Freunde einlesen und Verabredungen ([SOCIAL.md](SOCIAL.md), „Grenzen“). Noch nicht geprüft: Launcher, Spiel und Server zusammen von Hand und das
-Aussehen im laufenden Spiel. Phase 9 beginnt erst nach Freigabe.
+Aussehen im laufenden Spiel.
+
+**Phase 9:** Dateien, Bilder, GIFs, eigene Emotes, Link-Vorschau und der Nachweis von Meldungen in Server, Launcher und Spiel ([social-e2ee/CHAT.md](social-e2ee/CHAT.md), „Dateien“ und „Melden“). Bei jedem Push
+wird geprüft, dass die Kontingente halten, ein Ticket nur für eine Übertragung gilt und eine gefälschte Meldung abgelehnt wird, auch mit der echten Bibliothek. Anders als geplant: Dateien werden als Ganzes verschlüsselt statt in
+Blöcken, eine abgebrochene Übertragung beginnt von vorne, und Dateien liegen nicht im Backup. Im Spiel lassen sich nur Screenshots anhängen, GIFs stehen dort still, und WebP gibt es nur als Datei: Java kann das Format nicht lesen. Der
+Text bleibt bei 500 Zeichen. Noch nicht geprüft: Launcher, Spiel und Server zusammen von Hand und das Aussehen im laufenden Spiel. Phase 10 beginnt erst nach Freigabe.
 
 Jede Phase wird einzeln auf GitHub getestet und dokumentiert, bevor die nächste beginnt. Der Server bekommt **ein** Update nach Phase 10, mit Backup
 (Entscheidung des Betreibers vom 26.12.2026). Bis dahin bleibt alles auf dem Branch `social-system`; Snapshot und Production folgen danach, jeweils nach Freigabe. **Öffentlich mit

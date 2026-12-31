@@ -24,6 +24,9 @@ Alles gilt für 1.8.9 bis 26.3.
 - **Profile:** Erzähl etwas über dich, wähle Farbe und Muster, trage deine Namen bei Discord, YouTube und anderen ein und zeig deine Lieblingsserver. Wer was sieht, legst du einzeln fest. Spielzeit und Statistik sieht ab Werk nur du. Geht auch im Spiel.
 - **Hinweise mit Verlauf, Tönen und Ruhezeiten:** An der Glocke siehst du, was du verpasst hast. Für jede Art von Hinweis wählst du Desktop, Spiel und Ton, und nachts bleibt auf Wunsch alles still. Launcher und Spiel teilen sich die Einstellungen.
 - **Spieler entdecken:** Such nach Spielern, lass dir welche mit gleichen Interessen vorschlagen, folge ihnen und sieh, was es bei deinen Freunden Neues gibt. Dazu kommen Freundschaftslevel mit Abzeichen, gemeinsame Server und ein Vergleich eurer Spielzeit. Alles ist aus, bis du es einschaltest, und jeder Teil hat seinen eigenen Schalter. Geht auch im Spiel.
+- **Dateien im Chat:** Sende bis zu 10 Dateien auf einmal, je bis 25 MB, mit der Büroklammer, durch Hineinziehen oder Einfügen. Bilder und GIFs siehst du direkt im Chat. Alles geht verschlüsselt raus, und aus Bildern entfernt Lumora vorher den Standort. Im Spiel hängst du deine Screenshots mit „+“ an.
+- **Eigene Emotes und Link-Vorschau:** 12 Lumora-Emotes wie `:lumi_gg:` für den Chat. Zu Links kannst du auf Wunsch eine Vorschau mitschicken, dein Gegenüber ruft dafür nichts auf. Geht auch im Spiel.
+- **Sichere Meldungen:** Gemeldete Nachrichten prüft der Server jetzt auf Echtheit. Niemand kann dir etwas unterschieben, das du nicht geschrieben hast.
 - **Leere Seiten behoben:** Mit „Bewegung reduzieren“ blieben Seiten, Artikel und die Versionsauswahl leer.
 
 ## 0.4.6 (2026-12-26)

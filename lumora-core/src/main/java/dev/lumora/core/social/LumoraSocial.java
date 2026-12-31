@@ -9,6 +9,7 @@ import dev.lumora.api.screen.AddonView;
 import dev.lumora.core.LumoraCore;
 import dev.lumora.core.Platform;
 import dev.lumora.core.chat.emoji.EmojiRegistry;
+import dev.lumora.core.chat.preview.LinkPreviews;
 import dev.lumora.social.Conv;
 import dev.lumora.social.Endpoint;
 import dev.lumora.social.LocalNotes;
@@ -49,6 +50,8 @@ import java.util.function.Consumer;
  * "busy", in quiet hours and when muted nothing does; the numbers on the buttons still count.
  */
 public final class LumoraSocial {
+    /** Where files of messages are saved, in the folder of the game. */
+    static final String DOWNLOADS = "lumora/downloads";
     private final LumoraCore core;
     private final Platform platform;
     private final SocialClient client;
@@ -84,6 +87,8 @@ public final class LumoraSocial {
     private final Alerts alerts;
     private volatile EmojiRegistry emojis;
     private boolean emojisAsked;
+    /** Pictures of encrypted chats. */
+    private final ChatPictures pictures;
     /** The state of the keys in the log. */
     private DeviceKeys.Status keysLogged;
 
@@ -96,6 +101,17 @@ public final class LumoraSocial {
         this.disabledArg = disabledArg;
         this.shareServer = shareServer;
         this.texts = newTexts();
+        this.pictures = new ChatPictures(new LinkPreviews.Textures() {
+            @Override
+            public boolean upload(String path, int width, int height, int[] argb) {
+                return platform.uploadTexture(path, width, height, argb);
+            }
+
+            @Override
+            public void release(String path) {
+                platform.releaseTexture(path);
+            }
+        });
         this.notes = client == null ? null : new LocalNotes(notesDir(platform), client.self().uuid);
         this.alerts = client == null ? null : new Alerts(core, platform, client);
         if (client != null) {
@@ -235,6 +251,30 @@ public final class LumoraSocial {
             }
         }
         return emojis;
+    }
+
+    ChatPictures pictures() {
+        return pictures;
+    }
+
+    /** The folder for {@link #DOWNLOADS}; null if this version has none. */
+    Path downloads() {
+        Path game = platform.gameDir();
+        return game == null ? null : game.resolve(DOWNLOADS);
+    }
+
+    Path screenshots() {
+        Path game = platform.gameDir();
+        return game == null ? null : game.resolve("screenshots");
+    }
+
+    /** Something with files, on the thread for them. */
+    void later(Runnable task) {
+        try {
+            core.taskService().io().execute(task);
+        } catch (RejectedExecutionException ended) {
+            // the game is being closed
+        }
     }
 
     /** A text of the emoji list. */

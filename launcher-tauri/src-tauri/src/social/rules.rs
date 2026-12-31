@@ -8,8 +8,10 @@ use regex::Regex;
 /// Protocol version; a server rejects clients with another major version.
 pub const PROTOCOL: u32 = 1;
 /// What this client understands beyond the first version of the protocol (`hello.caps`).
-pub const CAPS: &[&str] = &["account", PRIVACY, FRIEND_META, STATUS, REPORT, PROFILE, NOTIFY, DISCOVER, KEYS, CHAT, GROUPS];
+pub const CAPS: &[&str] = &["account", PRIVACY, FRIEND_META, STATUS, REPORT, PROFILE, NOTIFY, DISCOVER, KEYS, CHAT, GROUPS, FILES];
 pub const PRIVACY: &str = "privacy";
+/// Files in encrypted chats.
+pub const FILES: &str = "files";
 pub const FRIEND_META: &str = "friend.meta";
 pub const STATUS: &str = "status";
 pub const REPORT: &str = "report";

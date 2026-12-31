@@ -73,7 +73,9 @@ class SocialTextsTest {
         for (String file : List.of("SocialClient.java", "MojangSession.java", "e2ee/DeviceKeys.java")) {
             find(used, "lumora.social.client.", CLIENT.resolve(file), "\\bclient\\(\"([a-z_]+)\"");
         }
-        find(used, "lumora.social.client.", CLIENT.resolve("e2ee/Chats.java"), "\\bfailure\\(\"([a-z_]+)\"");
+        for (String file : List.of("e2ee/Chats.java", "e2ee/ChatFiles.java")) {
+            find(used, "lumora.social.client.", CLIENT.resolve(file), "\\bfailure\\(\"([a-z_]+)\"");
+        }
         Map<String, String> server = LanguageFiles.read(SERVER);
         server.keySet().forEach(code -> used.add(key(code)));
         assertTrue(used.size() > 190, used.toString());

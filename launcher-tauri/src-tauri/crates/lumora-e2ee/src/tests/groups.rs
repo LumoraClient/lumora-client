@@ -403,7 +403,7 @@ fn mentions_and_moderation() {
     let chat = net.found(0);
     net.bring(0, chat, BOB);
     net.bring(0, chat, CARLA);
-    let mention = Content::Text { text: "@Bob schau".into(), quote: None, forwarded: false, mentions: vec![BOB] };
+    let mention = Content::Text(Text { text: "@Bob schau".into(), quote: None, forwarded: false, mentions: vec![BOB], ..Text::default() });
     let hello = net.put(0, chat, mention);
     net.run();
     let shown = |net: &Net, i: usize| net.clients[i].store.message(&chat, &hello).unwrap().unwrap();

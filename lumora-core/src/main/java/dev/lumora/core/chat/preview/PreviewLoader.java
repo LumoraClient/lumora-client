@@ -52,6 +52,15 @@ class PreviewLoader {
         return PreviewImage.decode(image.bytes(), found.title());
     }
 
+    /** What a page says about itself; only https on the whole way. */
+    PageImage.Found page(String url) throws IOException, InterruptedException {
+        Fetched f = fetch(url, u -> "https".equals(u.getScheme()), System.currentTimeMillis() + DEADLINE_MS);
+        if (f.image()) {
+            throw new IOException("a picture and no page");
+        }
+        return PageImage.find(new String(f.bytes(), StandardCharsets.UTF_8), f.uri());
+    }
+
     /** A picture from the own screenshots folder; every other file is refused. */
     static PreviewImage screenshot(String file, Path screenshots) throws IOException {
         Path p = ownScreenshot(file, screenshots);

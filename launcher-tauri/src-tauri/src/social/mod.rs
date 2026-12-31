@@ -10,6 +10,8 @@ mod chats;
 mod client;
 pub mod device_commands;
 mod devices;
+pub mod files;
+pub mod links;
 mod model;
 pub mod moderation;
 mod notes;
@@ -362,14 +364,6 @@ pub fn social_reconnect(state: State<'_, AppState>) {
 
 // `me` in the commands: the account they are meant for
 
-/// A message in a report, exactly as the player saw it.
-#[derive(Deserialize, Serialize)]
-pub struct Quoted {
-    mine: bool,
-    at: i64,
-    text: String,
-}
-
 /// The name of the player at another service.
 #[derive(Deserialize)]
 pub struct Named {
@@ -420,13 +414,16 @@ pub enum Action {
     ShowSuggestions,
     /// An own activity.
     DeleteActivity { at: i64 },
-    /// `messages`: of an encrypted chat, chosen by the player. The only way the server learns what they say.
+    /// `messages`: the ones of an encrypted chat the player chose; `chat`: the group, None for the chat with the player. The only
+    /// way the server learns what they say, and it can check it.
     Report {
         uuid: String,
         reason: String,
         text: String,
         #[serde(default)]
-        messages: Vec<Quoted>,
+        chat: Option<String>,
+        #[serde(default)]
+        messages: Vec<String>,
     },
     /// Puts a conversation away or brings it back, on all devices of the player.
     Archive { conv: String, on: bool },
@@ -487,7 +484,7 @@ impl Action {
             Action::ShowSuggestions => json!({"op": "discover.unhide"}),
             Action::DeleteActivity { at } => json!({"op": "feed.delete", "at": at}),
             Action::Archive { conv, on } => json!({"op": "conv.archive", "conv": conv, "on": on}),
-            Action::Report { uuid, reason, text, messages } => {
+            Action::Report { uuid, reason, text, chat, messages } => {
                 if !rules::REPORT_REASONS.contains(&reason.as_str()) {
                     return Err(UiError { key: "social.report.reason_required".into(), args: Vec::new() });
                 }
@@ -495,8 +492,8 @@ impl Action {
                 if messages.len() > rules::REPORT_MESSAGES_MAX {
                     return Err(UiError { key: "common.failed".into(), args: Vec::new() });
                 }
-                if !messages.is_empty() {
-                    o["messages"] = json!(messages);
+                if let (Some(chat), false) = (chat, messages.is_empty()) {
+                    o["chat"] = chat.into();
                 }
                 o
             }
@@ -536,7 +533,16 @@ fn profile(about: &str, color: i64, banner: &str, links: &[Named], servers: &[St
 /// Runs an action and waits for the server's answer.
 #[tauri::command]
 pub async fn social_action(state: State<'_, AppState>, me: String, action: Action) -> Result<(), Failure> {
-    state.social.of(&me)?.call(action.request()?).await.map(drop)
+    let client = state.social.of(&me)?;
+    let chosen = match &action {
+        Action::Report { uuid, chat, messages, .. } if !messages.is_empty() => Some((player(chat.as_ref().unwrap_or(uuid))?, messages.clone())),
+        _ => None,
+    };
+    let mut request = action.request()?;
+    if let Some((chat, ids)) = chosen {
+        request["messages"] = client.chats.evidence(&chat, &ids).await?;
+    }
+    client.call(request).await.map(drop)
 }
 
 // ---- order of the friends, folders

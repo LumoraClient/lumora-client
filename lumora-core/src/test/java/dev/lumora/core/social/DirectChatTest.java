@@ -149,12 +149,48 @@ class DirectChatTest {
         assertNull(SocialFixture.last(sent, "report"), "nothing before the player decides");
         SocialFixture.click(view, "Insult");
         SocialFixture.click(view, "Report");
+        ChatStore.settle(f); // the library looks for the proof first
         JsonObject report = SocialFixture.last(sent, "report");
         assertNotNull(report);
         List<JsonObject> said = Js.list(report, "messages", x -> x);
-        assertEquals(List.of("Insult one", "Stop it"), said.stream().map(m -> Js.str(m, "text", "")).toList());
-        assertFalse(Js.bool(said.get(0), "mine", true));
-        assertTrue(Js.bool(said.get(1), "mine", false));
+        assertEquals(List.of("content", "at", "stamp"), List.copyOf(said.get(0).entrySet().stream().map(java.util.Map.Entry::getKey).toList()));
+        assertEquals(2, said.size(), "what proves the two of them");
+        assertFalse(report.has("chat"));
+    }
+
+    @Test
+    void whatCannotBeProvenIsNotReported() throws Exception {
+        store.add(ALEX.uuid, "text", "Old one", Js.obj().put("provable", false).json());
+        open();
+        SocialFixture.click(view, "⋯");
+        SocialFixture.click(view, "Report messages");
+        SocialFixture.click(view, "Old one");
+        assertTrue(shows(SocialFixture.draw(view), s -> s.contains("0/")), "it is not chosen");
+    }
+
+    @Test
+    void filesLinksAndEmotesStandInTheMessage() throws Exception {
+        JsonObject more = Js.obj().put("files", Js.array(List.of("notes.txt", "photo.webp"), n -> Js.obj().put("id", ALEX.uuid).put("name", n)
+                        .put("size", 2500).put("kind", n.endsWith("webp") ? "webp" : "file").put("width", n.endsWith("webp") ? 40 : 0)
+                        .put("height", n.endsWith("webp") ? 30 : 0).json()))
+                .put("link", Js.obj().put("url", "https://example.com/a").put("title", "A title").put("description", "Words").json()).json();
+        store.add(ALEX.uuid, "text", "", more);
+        open();
+        FakeGraphics g = SocialFixture.draw(view);
+        for (String s : List.of("notes.txt", "photo.webp", "2 KB", "A title", "Words", "example.com")) {
+            assertTrue(shows(g, t -> t.equals(s)), s);
+        }
+    }
+
+    @Test
+    void aMessageIsForwardedByTheLibrary() throws Exception {
+        store.line(false, "Pass it on");
+        open();
+        f.client.chats().forward(TOBY.uuid, ALEX.uuid, ChatStore.id(1)).get(10, java.util.concurrent.TimeUnit.SECONDS);
+        JsonObject c = store.written.get(0);
+        assertEquals("forward", Js.str(c, "kind", ""));
+        assertEquals(List.of(TOBY.uuid, ALEX.uuid, ChatStore.id(1)), List.of(Js.str(c, "uuid", ""), Js.str(c, "from", ""), Js.str(c, "id", "")));
+        assertFalse(c.has("text"), "the words stay in the library");
     }
 
     private static final String GROUP = "a5".repeat(16);

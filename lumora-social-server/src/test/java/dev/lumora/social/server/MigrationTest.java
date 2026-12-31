@@ -444,7 +444,8 @@ class MigrationTest {
     private static final List<String> KEYS = List.of("user_identities", "identity_resets", "user_devices", "device_requests",
             "key_packages", "recovery_blobs");
     private static final List<String> CHATS = List.of("mls_groups", "mls_members", "mls_entries", "mls_deliveries",
-            "chat_groups", "chat_group_roles", "chat_group_members", "chat_group_invites", "chat_group_links");
+            "chat_groups", "chat_group_roles", "chat_group_members", "chat_group_invites", "chat_group_links",
+            "chat_files", "server_keys");
     private static final List<String> PROFILES = List.of("user_profiles", "profile_links", "profile_servers", "user_playtime",
             "friend_playtime", "notifications");
     private static final List<String> DISCOVER = List.of("user_discover", "follows", "discover_hidden", "activities", "worn_cosmetics",
@@ -482,7 +483,7 @@ class MigrationTest {
         }
         new PgStore(url, TestPostgres.USER, null).close();
         try (Connection c = connect(); Statement st = c.createStatement()) {
-            assertEquals(before, dump(c, columns), "versions 8 to 12 only add");
+            assertEquals(before, dump(c, columns), "versions 8 to 13 only add");
             assertEquals(columns.size() + 2 + KEYS.size() + CHATS.size() + PROFILES.size() + DISCOVER.size(), columns(c).size());
             for (String table : KEYS) {
                 assertEquals(0, SocialServerPgTest.count(st, "SELECT COUNT(*) FROM " + table), table);

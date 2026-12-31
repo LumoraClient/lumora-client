@@ -54,6 +54,14 @@ final class LimitService {
         FOLLOWERS("follows.followers.max", 500, 0, 2000),
         /** Shared status lines of one connection: one for each addon that has one. */
         STATUS_KEYS("status.keys.max", 32, 1, 200),
+        /** Of one file, in MB. Clients take no larger ones. */
+        FILE_SIZE("files.size.max", 25, 1, 25),
+        /** What one account may upload and download in 24 hours, in MB. */
+        FILES_DAY("files.day.max", 250, 1, 10_000),
+        FILES_DOWN("files.downloads.day.max", 2000, 10, 100_000),
+        /** All files together, in GB. */
+        FILES_TOTAL("files.total.max", 20, 1, 2000),
+        FILES_KEEP("files.keep.days", 30, 1, 365),
 
         RATE_MESSAGES("rate.messages", 12, 1, 1000, 10_000, "rate.messages"),
         RATE_MESSAGE_CHANGES("rate.messages.changes", 20, 1, 600, MINUTE, "rate.changes"),
@@ -118,6 +126,9 @@ final class LimitService {
         /** Codes of links. They cannot be guessed, but nobody needs many. */
         RATE_LINKS("rate.groups.links", 20, 1, 600, MINUTE, "rate.queries"),
         RATE_CHAT_QUERIES("rate.chat.queries", 600, 60, 4800, MINUTE, "rate.queries"),
+        RATE_FILES("rate.files", 60, 5, 600, 10 * MINUTE, "rate.files"),
+        /** Clients load the pictures of a chat by themselves, but only once. */
+        RATE_FILES_OPEN("rate.files.open", 300, 10, 2400, MINUTE, "rate.queries"),
         /** For one player. */
         RATE_TYPING("rate.chat.typing", 1, 1, 10, 3000, "rate.changes");
 
@@ -216,7 +227,7 @@ final class LimitService {
         return Js.obj().put("message", get(Limit.MESSAGE_LENGTH)).put("groupName", get(Limit.GROUP_NAME))
                 .put("groupDescription", get(Limit.GROUP_DESCRIPTION)).put("groups", get(Limit.GROUPS))
                 .put("groupMembers", get(Limit.GROUP_MEMBERS)).put("friends", get(Limit.FRIENDS)).put("folders", get(Limit.FOLDERS))
-                .put("exceptions", get(Limit.EXCEPTIONS)).json();
+                .put("exceptions", get(Limit.EXCEPTIONS)).put("fileSize", get(Limit.FILE_SIZE)).put("fileDays", get(Limit.FILES_KEEP)).json();
     }
 
     /** The limit as an argument of a refusal. */

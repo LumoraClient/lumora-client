@@ -8,7 +8,7 @@ import java.util.Map;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
-/** Finds the preview image and the title a web page names in its head (Open Graph, Twitter card). */
+/** Finds the preview image, the title and the description a web page names in its head (Open Graph, Twitter card). */
 final class PageImage {
     private static final Pattern TAG = Pattern.compile("<(meta|link)\\b([^>]{0,4096})>", Pattern.CASE_INSENSITIVE);
     private static final Pattern ATTRIBUTE = Pattern.compile("([a-zA-Z:_-]{1,40})\\s*=\\s*(?:\"([^\"]*)\"|'([^']*)'|([^\\s\"'>]+))");
@@ -19,8 +19,8 @@ final class PageImage {
     private static final List<String> IMAGES = List.of("og:image:secure_url", "og:image:url", "og:image", "twitter:image",
             "twitter:image:src", "image_src");
 
-    /** @param image address of the image, or null */
-    record Found(String image, String title) {
+    /** @param image address of the image, or null like the others */
+    record Found(String image, String title, String description) {
     }
 
     private PageImage() {
@@ -42,17 +42,18 @@ final class PageImage {
             Matcher t = TITLE.matcher(html);
             title = t.find() ? unescape(t.group(1)).strip().replaceAll("\\s+", " ") : null;
         }
+        String description = values.getOrDefault("og:description", values.get("description"));
         for (String k : IMAGES) {
             String v = values.get(k);
             if (v != null) {
                 try {
-                    return new Found(page.resolve(v.replace(" ", "%20")).toString(), title);
+                    return new Found(page.resolve(v.replace(" ", "%20")).toString(), title, description);
                 } catch (IllegalArgumentException broken) {
                     // the next one
                 }
             }
         }
-        return new Found(null, title);
+        return new Found(null, title, description);
     }
 
     private static Map<String, String> attributes(String tag) {

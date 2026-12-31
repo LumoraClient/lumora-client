@@ -69,6 +69,12 @@ interface SocialApi {
      */
     JsonObject reports(String by, boolean open, long before) throws IOException;
 
+    /**
+     * {@code {size, ticket}}: to download a file that is part of a report ({@code GET /api/v1/social/files/{file}}), once and within
+     * ten minutes. Null if there is none, or none this moderator sees.
+     */
+    JsonObject reportedFile(String by, long id, String file) throws IOException;
+
     /** Notes that somebody looked at a report; gives it as in {@link #reports}, null if there is no open one the moderator sees. */
     JsonObject closeReport(String by, long id, String note) throws IOException;
 

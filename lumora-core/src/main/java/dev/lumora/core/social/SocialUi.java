@@ -345,6 +345,15 @@ final class SocialUi {
         clipY2 = y2;
     }
 
+    /** What is above or below these two is not seen. */
+    int clipTop() {
+        return clipY1;
+    }
+
+    int clipBottom() {
+        return clipY2;
+    }
+
     void unclip(HudGraphics g) {
         g.disableScissor();
         clipX1 = clipY1 = -OPEN;

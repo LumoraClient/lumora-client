@@ -76,10 +76,40 @@ public final class Chats {
     /**
      * @param sender null if the message is not on this device
      * @param text   the beginning, null if the message is deleted or not on this device
+     * @param files  how many are with it
      */
-    public record Quote(String id, boolean mine, String sender, String text) {
+    public record Quote(String id, boolean mine, String sender, String text, int files) {
         static Quote read(JsonObject o) {
-            return o == null ? null : new Quote(Js.str(o, "id", ""), Js.bool(o, "mine", false), Js.str(o, "sender", null), Js.str(o, "text", null));
+            return o == null ? null : new Quote(Js.str(o, "id", ""), Js.bool(o, "mine", false), Js.str(o, "sender", null), Js.str(o, "text", null),
+                    (int) Js.num(o, "files", 0));
+        }
+    }
+
+    /**
+     * A file of a message; what opens it stays in the library.
+     *
+     * @param kind   "png", "jpeg", "gif", "webp" or "file"
+     * @param width  of a picture, else 0
+     */
+    public record Attachment(String id, String name, long size, String kind, int width, int height) {
+        static Attachment read(JsonObject o) {
+            return new Attachment(Js.str(o, "id", ""), Js.str(o, "name", ""), Js.num(o, "size", 0), Js.str(o, "kind", "file"),
+                    (int) Js.num(o, "width", 0), (int) Js.num(o, "height", 0));
+        }
+
+        /** Whether the game can show it; Java knows no WebP. */
+        public boolean picture() {
+            return width > 0 && height > 0 && (kind.equals("png") || kind.equals("jpeg") || kind.equals("gif"));
+        }
+    }
+
+    /** What the sender saw behind a link. Only the address is certain, the words are what the sender says about it. */
+    public record Card(String url, String title, String description) {
+        /** Characters the library takes. */
+        public static final int URL_MAX = 1000, TITLE_MAX = 120, DESCRIPTION_MAX = 200;
+
+        static Card read(JsonObject o) {
+            return o == null ? null : new Card(Js.str(o, "url", ""), Js.str(o, "title", ""), Js.str(o, "description", ""));
         }
     }
 
@@ -114,10 +144,12 @@ public final class Chats {
      * @param mentions    players named in it
      * @param mentioned   this player is one of them
      * @param invite      the group of an invitation, else null
+     * @param link        null without one
+     * @param provable    the Lumora team can be shown that it was written like this
      */
     public record Line(long n, String id, String uuid, boolean group, String sender, boolean mine, long at, Kind kind, Delivery state,
             boolean read, String text, Quote quote, boolean forwarded, boolean edited, boolean pinned, List<Reaction> reactions,
-            List<String> mentions, boolean mentioned, List<Event> events, String invite) {
+            List<String> mentions, boolean mentioned, List<Event> events, String invite, List<Attachment> files, Card link, boolean provable) {
         static Line read(JsonObject o) {
             if (o == null) {
                 return null;
@@ -127,7 +159,8 @@ public final class Chats {
                     value(Delivery.values(), Js.str(o, "state", ""), Delivery.SENT), Js.bool(o, "read", false), Js.str(o, "text", ""),
                     Quote.read(Js.obj(o, "quote")), Js.bool(o, "forwarded", false), Js.bool(o, "edited", false), Js.bool(o, "pinned", false),
                     Js.list(o, "reactions", r -> new Reaction((int) Js.num(r, "code", 0), strings(r, "by"))), strings(o, "mentions"),
-                    Js.bool(o, "mentioned", false), Js.list(o, "events", Event::read), Js.str(o, "invite", null));
+                    Js.bool(o, "mentioned", false), Js.list(o, "events", Event::read), Js.str(o, "invite", null),
+                    Js.list(o, "files", Attachment::read), Card.read(Js.obj(o, "link")), Js.bool(o, "provable", false));
         }
 
         /** The reaction of a player, 0 for none. */
@@ -454,14 +487,48 @@ public final class Chats {
     }
 
     /** @param quote the message this one answers, or null */
-    public CompletableFuture<Void> say(String uuid, String text, String quote, boolean forwarded) {
-        return say(uuid, text, quote, forwarded, List.of());
+    public CompletableFuture<Void> say(String uuid, String text, String quote) {
+        return say(uuid, text, quote, List.of(), null);
     }
 
-    /** @param mentions members of the group who are named in the text, at most {@link #MENTIONS_MAX} */
-    public CompletableFuture<Void> say(String uuid, String text, String quote, boolean forwarded, List<String> mentions) {
+    /**
+     * @param mentions members of the group who are named in the text, at most {@link #MENTIONS_MAX}
+     * @param link     null without one
+     */
+    public CompletableFuture<Void> say(String uuid, String text, String quote, List<String> mentions, Card link) {
+        return say(uuid, text, quote, mentions, link, new JsonArray());
+    }
+
+    /** @param files at the server already, as {@link ChatFiles} has them */
+    CompletableFuture<Void> say(String uuid, String text, String quote, List<String> mentions, Card link, JsonArray files) {
         return change(command("write").put("uuid", uuid).put("kind", "text").put("text", text).put("quote", quote)
-                .put("forwarded", forwarded).put("mentions", Js.array(mentions, Js::prim)));
+                .put("mentions", Js.array(mentions, Js::prim)).put("files", files).put("link", link == null ? null
+                        : Js.obj().put("url", link.url).put("title", link.title).put("description", link.description).json()));
+    }
+
+    /** Writes a message of the chat {@code from} again, with its files. */
+    public CompletableFuture<Void> forward(String uuid, String from, String id) {
+        return change(command("write").put("uuid", uuid).put("kind", "forward").put("from", from).put("id", id));
+    }
+
+    /** Where a file of a message is and what opens it, for {@link ChatFiles}. */
+    CompletableFuture<JsonObject> file(String uuid, String id, int index) {
+        CompletableFuture<JsonObject> done = new CompletableFuture<>();
+        later(done, () -> done.complete(Js.obj(ask(command("file").put("uuid", uuid).put("id", id).put("index", index)), "result")));
+        return done;
+    }
+
+    /** What proves messages to the Lumora team: all of them, or it fails. */
+    public CompletableFuture<JsonArray> evidence(String uuid, List<String> ids) {
+        CompletableFuture<JsonArray> done = new CompletableFuture<>();
+        later(done, () -> {
+            try {
+                done.complete(ask(command("evidence").put("uuid", uuid).put("ids", Js.array(ids, Js::prim))).getAsJsonArray("result"));
+            } catch (E2eeException e) {
+                done.completeExceptionally(new SocialClient.SocialException(new SocialText("report.not_proven", List.of(), "report.not_proven")));
+            }
+        });
+        return done;
     }
 
     /** Changes an own text. */

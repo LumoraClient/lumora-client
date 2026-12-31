@@ -129,6 +129,9 @@ class InvisibleTest {
         QUIET.put("mls.lost", List.of("{'op':'mls.lost','uuid':'$friend','group':'" + "A".repeat(43) + "='}")); // ChatTest has a real one
         QUIET.put("typing", List.of("{'op':'typing','uuid':'$friend'}"));
         QUIET.put("group.link.open", List.of("{'op':'group.link.open','lookup':'" + "A".repeat(43) + "='}")); // GroupChatTest has a real one
+        QUIET.put("file.new", List.of("{'op':'file.new','size':528,'hash':'" + "A".repeat(43) + "='}")); // FileTest has real ones
+        QUIET.put("file.open", List.of("{'op':'file.open','id':'" + "a".repeat(32) + "'}"));
+        QUIET.put("file.drop", List.of("{'op':'file.drop','ids':['" + "a".repeat(32) + "']}"));
         QUIET.put("conv.archive", List.of("{'op':'conv.archive','conv':'$dm','on':true}", "{'op':'conv.archive','conv':'$dm','on':false}"));
 
         String others = "says or changes something for others, which shows that the player is there";
@@ -211,6 +214,9 @@ class InvisibleTest {
         }
         for (String op : List.of("group.accept", "group.decline", "group.uninvite", "group.link.open", "group.link.join")) {
             NOT_ASKED.put(op, "the answer depends on the encrypted group only, see GroupChatTest");
+        }
+        for (String op : List.of("file.new", "file.open", "file.drop")) {
+            NOT_ASKED.put(op, "the answer depends on the file only, see FileTest");
         }
         for (String op : List.of("party.accept", "party.decline", "party.leave")) {
             NOT_ASKED.put(op, "about a party the viewer is in or was invited to");

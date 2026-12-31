@@ -34,7 +34,7 @@ import java.util.concurrent.ThreadLocalRandom;
  */
 final class ChatService {
     static final String CAP = "e2ee.chat";
-    static final int MESSAGE_MAX = 4096;
+    static final int MESSAGE_MAX = 20 * 1024;
     static final int HANDSHAKE_MAX = 32 * 1024;
     /** In a group everybody new gets the keys of all others. */
     static final int GROUP_HANDSHAKE_MAX = 256 * 1024;
@@ -448,7 +448,7 @@ final class ChatService {
         members.forEach(d -> on.put(d, true));
         ChatGroup g = new ChatGroup(group, 1, on);
         save(conv, g);
-        confirm(r, conv, add(conv, device, g, 1, "welcome", id, welcome, members));
+        confirm(r, conv, add(conv, device, g, 1, "welcome", id, welcome, null, members));
         tidied(conv);
     }
 
@@ -507,9 +507,9 @@ final class ChatService {
         add.forEach(d -> members.put(d, true));
         ChatGroup next = new ChatGroup(g.id(), g.epoch() + 1, members);
         save(conv, next);
-        long n = add(conv, device, g, g.epoch(), "commit", id, commit, stay);
+        long n = add(conv, device, g, g.epoch(), "commit", id, commit, null, stay);
         if (welcome != null) {
-            add(conv, device, next, next.epoch(), "welcome", id, welcome, add);
+            add(conv, device, next, next.epoch(), "welcome", id, welcome, null, add);
         }
         confirm(r, conv, n);
         tidied(conv);
@@ -624,6 +624,7 @@ final class ChatService {
         String conv = writable(r);
         byte[] id = bytesArg(r.body(), "id", ID, ID);
         byte[] data = bytesArg(r.body(), "data", 1, MESSAGE_MAX);
+        byte[] value = bytesArg(r.body(), "proof", Franking.VALUE, Franking.VALUE);
         ChatGroup g = groups.get(conv);
         String refusal = refusal(r.body(), g, device);
         if (refusal != null) {
@@ -633,7 +634,7 @@ final class ChatService {
         if (to.size() < g.members().size()) {
             return late(r, "chat.rekey"); // whoever is out must not be able to read it
         }
-        confirm(r, conv, add(conv, device, g, g.epoch(), "message", id, data, to));
+        confirm(r, conv, add(conv, device, g, g.epoch(), "message", id, data, value, to));
         return Hub.ANSWERED;
     }
 
@@ -644,10 +645,12 @@ final class ChatService {
         return Hub.ANSWERED;
     }
 
-    private long add(String conv, String device, ChatGroup g, long epoch, String kind, byte[] id, byte[] data, Set<String> to) {
+    private long add(String conv, String device, ChatGroup g, long epoch, String kind, byte[] id, byte[] data, byte[] value,
+                     Set<String> to) {
         long now = System.currentTimeMillis();
         last = Math.max(last + 1, now * 1000); // above everything clients know, also after an older copy of the data came back
-        ChatEntry e = new ChatEntry(last, conv, device, g.id(), epoch, kind, id, now, data);
+        byte[] proof = value == null ? null : hub.franking.proof(value, conv, hub.devices.owner(device), now);
+        ChatEntry e = new ChatEntry(last, conv, device, g.id(), epoch, kind, id, now, data, proof);
         hub.store.addEntry(e, to);
         hub.whenStored(e.n(), () -> deliver(e, to), () -> Log.warn("An entry of a chat was not stored"));
         return e.n();
@@ -699,6 +702,9 @@ final class ChatService {
         boolean two = Conv.isDm(e.conv());
         Js.Obj o = Js.obj().put("n", e.n()).put(two ? "uuid" : "chat", two ? Conv.other(e.conv(), uuid) : Conv.groupId(e.conv()))
                 .put("group", KeyFormat.text(e.group())).put("epoch", e.epoch()).put("kind", e.kind()).put("id", KeyFormat.text(e.id())).put("at", e.at());
+        if (e.proof() != null) {
+            o.put("proof", KeyFormat.text(e.proof()));
+        }
         return (device.equals(e.sender()) ? o : o.put("data", KeyFormat.text(e.data()))).json();
     }
 

@@ -15,7 +15,7 @@ import java.util.function.Predicate;
 final class TestPlayer implements AutoCloseable {
     /** What the newest clients understand. */
     static final List<String> CAPS = List.of("account", "privacy", "friend.meta", "status", "report", "e2ee.keys", "e2ee.chat",
-            "e2ee.groups", "profile", "notify", "discover");
+            "e2ee.groups", "profile", "notify", "discover", "files");
     /** These never get an answer. */
     static final List<String> SILENT = List.of("presence", "msg.read", "typing", "mls.ack");
 

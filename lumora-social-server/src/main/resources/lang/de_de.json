@@ -104,6 +104,7 @@
   "privacy.too_many_exceptions": "Höchstens {0} Ausnahmen.",
   "rate.changes": "Zu viele Änderungen, bitte kurz warten.",
   "rate.emotes": "Zu viele Emotes, bitte kurz warten.",
+  "rate.files": "Zu viele Dateien auf einmal, bitte kurz warten.",
   "rate.friend_requests": "Zu viele Freundschaftsanfragen, bitte kurz warten.",
   "rate.groups": "Zu viele neue Gruppen, bitte später erneut.",
   "rate.messages": "Langsamer bitte: höchstens {0} Nachrichten in 10 Sekunden.",
@@ -111,6 +112,7 @@
   "rate.queries": "Zu viele Abfragen, bitte kurz warten.",
   "report.already_open": "Du hast diesen Spieler schon gemeldet. Das Team sieht sich die Meldung an.",
   "report.invalid": "Ungültige Meldung: Grund prüfen, höchstens {0} Zeichen.",
+  "report.not_proven": "Eine der Nachrichten lässt sich nicht nachweisen. Bitte wähle sie ab.",
   "report.self": "Du kannst dich nicht selbst melden.",
   "report.too_many": "Du kannst höchstens {0} Spieler am Tag melden.",
   "request.unknown": "Unbekannte Anfrage: {0}",
@@ -132,5 +134,11 @@
   "follow.too_many": "Du kannst höchstens {0} Spielern folgen.",
   "follow.not_accepting": "Diesem Spieler kannst du nicht folgen.",
   "profile.cleared": "Die Moderation hat die Texte in deinem Profil entfernt.",
-  "notify.invalid": "Diese Hinweise gibt es nicht."
+  "notify.invalid": "Diese Hinweise gibt es nicht.",
+  "file.off": "Dieser Server nimmt keine Dateien an.",
+  "file.too_large": "Dateien dürfen höchstens {0} MB groß sein.",
+  "file.day_full": "Du kannst höchstens {0} MB am Tag senden.",
+  "file.downloads_full": "Du kannst höchstens {0} MB am Tag herunterladen.",
+  "file.server_full": "Auf dem Server ist gerade kein Platz für weitere Dateien.",
+  "file.gone": "Diese Datei gibt es nicht mehr."
 }

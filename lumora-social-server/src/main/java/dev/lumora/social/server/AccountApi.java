@@ -146,12 +146,13 @@ final class AccountApi implements RestApi.Area {
             case 3 -> p[2];
             case 4 -> p[2] + "/{id}";
             case 5 -> p[2] + "/{uuid}/" + p[4];
+            case 6 -> p[2] + "/{id}/" + p[4] + "/{file}";
             default -> "";
         };
         String permission = switch (route) {
             case "GET users/{uuid}/sanctions", "POST users/{uuid}/sanctions", "DELETE sanctions/{id}", "GET reports",
                  "GET users/{uuid}/profile", "DELETE users/{uuid}/profile",
-                 "PATCH reports/{id}" -> MODERATE;
+                 "PATCH reports/{id}", "POST reports/{id}/files/{file}" -> MODERATE;
             case "GET settings", "PATCH settings" -> SETTINGS;
             default -> throw new Refused(404, "not_found");
         };
@@ -190,6 +191,13 @@ final class AccountApi implements RestApi.Area {
                 yield ask(() -> api.reports(by, q.group(1).equals("open"), before));
             }
             case "PATCH reports/{id}" -> closeReport(x, by, id(p[3]));
+            case "POST reports/{id}/files/{file}" -> {
+                long id = id(p[3]);
+                if (!KeyFormat.isId(p[5])) {
+                    throw invalid();
+                }
+                yield found(ask(() -> api.reportedFile(by, id, p[5])));
+            }
             case "PATCH settings" -> {
                 JsonObject b = body(x, Set.of("key", "value"));
                 String key = string(b, "key");

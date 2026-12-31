@@ -44,7 +44,8 @@ fn operation(name: &str, dir: &Path) -> Result<()> {
         "chat receive" | "chat sent" | "chat commit" | "chat committed" => {
             let (kind, id) = (if name.contains("commit") { EntryKind::Commit } else { EntryKind::Message }, read_id(dir));
             let data = std::fs::read(dir.join("entry.bin")).ok();
-            let entry = Entry { n: 100, partner: BOB, grouped: false, group: group(&open(&store)?), kind, id, at: 5, data };
+            let proof = std::fs::read(dir.join("proof.bin")).ok().map(|proof| proof.try_into().unwrap());
+            let entry = Entry { n: 100, partner: BOB, grouped: false, group: group(&open(&store)?), kind, id, at: 5, data, proof };
             let out = with_lists(dir, |lists| open_store()?.receive(&[entry], &|account| {
                 Some(if *account == ALICE { lists.mine } else { &lists.others[0] }.clone())
             }))?;
@@ -76,7 +77,7 @@ fn operation(name: &str, dir: &Path) -> Result<()> {
 }
 
 fn words() -> Content {
-    Content::Text { text: "Hallo".into(), quote: None, forwarded: false, mentions: vec![] }
+    Content::Text(Text { text: "Hallo".into(), ..Text::default() })
 }
 
 fn read_id(dir: &Path) -> MessageId {
@@ -110,7 +111,7 @@ fn prepare_chat(name: &str, dir: &Path, alice: &mut Store) {
         let missing = ServerGroup { missing: vec![ids[1]], ..ServerGroup::default() };
         let package = bob.key_packages(1).unwrap();
         let new = alice.chat_change(&BOB, lists, &missing, &package, None).unwrap().unwrap();
-        let entry = |partner, kind, id, n, data| Entry { n, partner, grouped: false, group: new.group, kind, id, at: 1, data };
+        let entry = |partner, kind, id, n, data| Entry { n, partner, grouped: false, group: new.group, kind, id, at: 1, data, proof: None };
         alice.receive(&[entry(BOB, EntryKind::Welcome, new.id, 1, None)], &both).unwrap();
         bob.receive(&[entry(ALICE, EntryKind::Welcome, new.id, 1, new.welcome.clone())], &both).unwrap();
         // a reason for a commit: the server lost the own device, or so it says
@@ -131,6 +132,7 @@ fn prepare_chat(name: &str, dir: &Path, alice: &mut Store) {
             "chat receive" => {
                 bob.write(&ALICE, words()).unwrap();
                 let sealed = bob.seal(&ALICE, turned).unwrap().unwrap();
+                std::fs::write(dir.join("proof.bin"), proof(&sealed).unwrap()).unwrap();
                 keep(sealed.id, Some(sealed.data));
             }
             "chat commit" => {

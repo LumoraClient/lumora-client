@@ -89,6 +89,7 @@ final class SocialAdmin implements SocialApi {
             o.put("profile", hub.profiles.export(uuid));
             o.put("notifications", hub.notices.list(uuid));
             o.put("discover", hub.discover.export(uuid));
+            o.put("files", hub.files.export(uuid));
         }
         // off the lock: this can be a lot
         return o.put("messages", Js.array(stored.messages(), m -> Js.obj().put("id", m.id).put("conversation", m.conv)
@@ -403,6 +404,20 @@ final class SocialAdmin implements SocialApi {
         }
         hub.flush();
         return true;
+    }
+
+    @Override
+    public JsonObject reportedFile(String by, long id, String file) throws IOException {
+        // the one with this id is the first below the next one
+        List<Persistence.Report> found = new ArrayList<>(hub.store.reports(true, id + 1, 1));
+        found.addAll(hub.store.reports(false, id + 1, 1));
+        synchronized (hub) {
+            checkModerator(by);
+            boolean part = found.stream().filter(r -> r.id() == id && sees(by, r)).flatMap(r -> r.messages().stream())
+                    .flatMap(s -> s.files().asList().stream()).anyMatch(f -> file.equals(Js.str(f.getAsJsonObject(), "id", null)));
+            Js.Obj ticket = part ? hub.files.forModerator(file) : null;
+            return ticket == null ? null : ticket.json();
+        }
     }
 
     private JsonObject report(Persistence.Report r) {

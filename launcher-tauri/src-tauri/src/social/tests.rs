@@ -407,7 +407,7 @@ async fn limits_mute_and_deletion_come_from_the_server() {
                 tokio::time::sleep(Duration::from_secs(5)).await;
                 return;
             }
-            let limits = json!({"message": 5, "groupName": 0, "groupDescription": "x", "friends": 10});
+            let limits = json!({"message": 5, "groupName": 0, "groupDescription": "x", "friends": 10, "fileSize": 10, "fileDays": 30});
             write(&mut ws, json!({"op": "welcome", "caps": ["account"], "limits": limits})).await;
             assert_eq!(read(&mut ws).await["op"], "presence");
             write(&mut ws, json!({"op": "account", "deletion": {"requested": 1, "due": 2}, "mutedUntil": -1})).await;
@@ -422,7 +422,7 @@ async fn limits_mute_and_deletion_come_from_the_server() {
     let (c, _) = client(&url, "Alex", ALEX, proven());
     until("muted", || state(&c)["account"]["mutedUntil"] == -1).await;
     assert_eq!(state(&c)["account"]["deletion"], json!({"requested": 1, "due": 2}));
-    assert_eq!(state(&c)["limits"], json!({"message": 5, "groupName": 32, "groupDescription": 300, "friends": 10}), "nonsense is ignored");
+    assert_eq!(state(&c)["limits"], json!({"message": 5, "groupName": 32, "groupDescription": 300, "friends": 10, "fileSize": 10, "fileDays": 30}), "nonsense is ignored");
     let refused = c.call(json!({"op": "friend.request", "name": "Steve"})).await.unwrap_err();
     let muted = json!({"key": "social.server.account.muted_until", "args": ["1798300000000"], "retryAfter": 4000});
     assert_eq!(serde_json::to_value(refused).unwrap(), muted);
@@ -446,8 +446,8 @@ fn unreasonable_limits_are_ignored() {
     for v in [json!(null), json!([]), json!({"message": -1}), json!({"message": 1e9}), json!({"message": 4001}), json!({"message": "9"})] {
         assert_eq!(read(v.clone()), Limits::default(), "{v}");
     }
-    let all = json!({"message": 1000, "groupName": 40, "groupDescription": 500, "friends": 600});
-    assert_eq!(read(all), Limits { message: 1000, group_name: 40, group_description: 500, friends: 600 });
+    let all = json!({"message": 1000, "groupName": 40, "groupDescription": 500, "friends": 600, "fileSize": 26});
+    assert_eq!(read(all), Limits { message: 1000, group_name: 40, group_description: 500, friends: 600, file_size: 25, file_days: 0 }, "a newer server may take more than this client");
 }
 
 #[test]
@@ -664,7 +664,7 @@ fn reports_punishments_and_limits_are_read_tolerantly() {
     assert_eq!((&profile["reporter"]["name"], &profile["target"]["name"]), (&json!("Alex"), &json!("")));
     let said = json!([{"mine": true, "at": 7, "text": "§chi\u{202e}"}, {"text": 5}, "x"]);
     let said = read(json!({"id": 3, "target": STEVE, "messages": said})).unwrap();
-    assert_eq!(said["messages"][0], json!({"mine": true, "at": 7, "text": "hi"}), "what a player wrote is cleaned here too");
+    assert_eq!(said["messages"][0], json!({"mine": true, "at": 7, "text": "hi", "edited": false, "files": [], "link": ""}), "what a player wrote is cleaned here too");
     assert!(read(json!({"id": 3, "target": "x"})).is_none() && read(json!({"target": STEVE})).is_none());
     let e = json!({"id": 1, "kind": "mute", "reason": "x", "by": ALEX, "issued": 2, "expires": 3, "lifted": null, "liftedBy": null});
     let e = serde_json::to_value(Entry::read(&e).unwrap()).unwrap();
@@ -1041,8 +1041,12 @@ async fn a_message_leaves_this_pc_only_encrypted() {
                             (group, members) = (m["group"].clone(), m["members"].clone());
                         }
                         // the own entry comes before the answer
-                        write(&mut ws, json!({"op": "mls.entry", "n": n, "uuid": STEVE, "group": group, "epoch": 1, "kind": kind,
-                            "id": m["id"], "at": 5000 + n})).await;
+                        let mut entry = json!({"op": "mls.entry", "n": n, "uuid": STEVE, "group": group, "epoch": 1, "kind": kind,
+                            "id": m["id"], "at": 5000 + n});
+                        if let Some(value) = m["proof"].as_str() {
+                            entry["proof"] = B64.encode([B64.decode(value).unwrap(), vec![9; 32]].concat()).into();
+                        }
+                        write(&mut ws, entry).await;
                         json!({"n": n})
                     }
                     _ if m["rid"].is_null() => continue,
@@ -1056,7 +1060,7 @@ async fn a_message_leaves_this_pc_only_encrypted() {
     .await;
     let c = keys_client(&url, dir.path());
     until("signed in", || state(&c)["devices"]["signedIn"] == true).await;
-    let say = Write::Say { text: TEXT.into(), quote: None, forwarded: false, mentions: vec![] };
+    let say = Write::Say { text: TEXT.into(), quote: None, mentions: vec![], link: None };
     note("signed in");
     c.chats.write(STEVE, say).await.map_err(|e| e.error.key).unwrap();
     note("written");
@@ -1191,9 +1195,10 @@ fn actions_are_cleaned_before_sending() {
     assert_eq!((status["text"].as_str().map(str::len), &status["emoji"], &status["until"]), (Some(80), &json!(""), &json!(0)));
     assert_eq!(sent(json!({"do": "report", "uuid": STEVE, "reason": "x", "text": ""})).unwrap_err().key, "social.report.reason_required");
     assert_eq!(sent(json!({"do": "report", "uuid": STEVE, "reason": "spam", "text": "a\nb"})).unwrap()["text"], "a\nb");
-    let said = |n: usize| json!({"do": "report", "uuid": STEVE, "reason": "spam", "text": "", "messages": vec![json!({"mine": true, "at": 5, "text": " x\ny "}); n]});
-    assert_eq!(sent(said(2)).unwrap()["messages"][1], json!({"mine": true, "at": 5, "text": " x\ny "}), "exactly as it was shown");
-    assert!(sent(said(0)).unwrap().get("messages").is_none() && sent(said(21)).is_err());
+    let said = |n: usize| json!({"do": "report", "uuid": STEVE, "reason": "spam", "text": "", "chat": CARL, "messages": vec!["ab"; n]});
+    let report = sent(said(2)).unwrap();
+    assert!(report["chat"] == CARL && report.get("messages").is_none(), "what proves them comes from the database");
+    assert!(sent(said(0)).unwrap().get("chat").is_none() && sent(said(21)).is_err());
     let away = sent(json!({"do": "archive", "conv": "g:1", "on": true})).unwrap();
     assert_eq!(away, json!({"op": "conv.archive", "conv": "g:1", "on": true}));
 }
@@ -1380,4 +1385,52 @@ async fn real_server() {
     until("blocked", || state(&alex)["friends"].as_array().unwrap().is_empty() && state(&steve)["blocked"][0]["name"] == "Alex").await;
     alex.close();
     steve.close();
+}
+
+/// A file goes to the server and comes back; what is not what the message says is not taken.
+#[tokio::test]
+async fn files_go_there_and_back() {
+    use super::files::{give, load, whole};
+    use wiremock::matchers::{header, method, path};
+    use wiremock::{Mock, MockServer, ResponseTemplate};
+
+    let http = MockServer::start().await;
+    let sealed = lumora_e2ee::seal_file("Liste.txt", vec![7; 200_000]).map_err(|e| e.code()).unwrap();
+    let file = lumora_e2ee::FileRef { id: [0xab; 16], ..sealed.file };
+    let route = format!("/api/v1/social/files/{}", "ab".repeat(16));
+    let size = sealed.data.len().to_string();
+    let put = Mock::given(method("PUT")).and(path(&route)).and(header("Authorization", "Bearer t1")).and(header("Content-Length", size.as_str()));
+    put.respond_with(ResponseTemplate::new(204)).expect(1).mount(&http).await;
+    let get = |ticket: &str| Mock::given(method("GET")).and(path(&route)).and(header("Authorization", format!("Bearer {ticket}").as_str()));
+    get("t2").respond_with(ResponseTemplate::new(200).set_body_bytes(sealed.data.clone())).mount(&http).await;
+    let mut wrong = sealed.data.clone();
+    wrong[5] ^= 1;
+    get("t3").respond_with(ResponseTemplate::new(200).set_body_bytes(wrong)).mount(&http).await;
+    get("t4").respond_with(ResponseTemplate::new(200).set_body_bytes([&sealed.data[..], b"x"].concat())).mount(&http).await;
+    let away = ResponseTemplate::new(307).insert_header("Location", "/other");
+    get("t5").respond_with(away).mount(&http).await;
+
+    let url = server(|mut ws, _| async move {
+        sign_in(&mut ws, json!({"op": "welcome", "self": {"uuid": ALEX, "name": "Alex"}})).await;
+        for n in 2.. {
+            let m = read(&mut ws).await;
+            assert_eq!((&m["op"], &m["id"]), (&json!("file.open"), &json!("ab".repeat(16))));
+            write(&mut ws, json!({"op": "ok", "rid": m["rid"], "size": 1, "ticket": format!("t{n}")})).await;
+        }
+    })
+    .await;
+    let (c, log) = client(&url, "Alex", ALEX, proven());
+    c.files.at(&http.uri());
+    until("signed in", || state(&c)["status"] == "online").await;
+    give(&c, &"ab".repeat(16), "t1", sealed.data.clone(), |part| part).await.map_err(|e| e.error.key).unwrap();
+    let body = &http.received_requests().await.unwrap()[0].body;
+    assert!(*body == sealed.data);
+    let told: Vec<u64> = log.lock().unwrap().iter().filter_map(|e| if let Event::Sending { percent } = e { Some(*percent) } else { None }).collect();
+    assert!(told.len() > 2 && told.is_sorted() && told.last() == Some(&100), "{told:?}");
+
+    assert_eq!(load(&c, file.clone(), whole).await.map_err(|e| e.error.key).unwrap(), vec![7; 200_000]);
+    assert_eq!(load(&c, file.clone(), whole).await.err().unwrap().error.key, "chat.file.wrong");
+    assert_eq!(load(&c, file.clone(), whole).await.err().unwrap().error.key, "chat.file.wrong", "longer");
+    assert_eq!(load(&c, file, whole).await.err().unwrap().error.key, "chat.file.failed");
+    assert!(http.received_requests().await.unwrap().iter().all(|r| r.url.path() != "/other"), "a ticket goes nowhere else");
 }

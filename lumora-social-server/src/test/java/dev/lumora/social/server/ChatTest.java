@@ -17,11 +17,14 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.List;
 import java.util.Set;
 import java.util.TreeSet;
+import java.util.function.Consumer;
 import java.util.stream.Stream;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
@@ -114,7 +117,20 @@ class ChatTest extends DeviceFixture {
         }
 
         JsonObject message(byte[] group, long epoch, String text) {
-            return request("mls.send").put("group", E2ee.b64(group)).put("epoch", epoch).put("data", E2ee.b64(bytes(text))).json();
+            return request("mls.send").put("group", E2ee.b64(group)).put("epoch", epoch).put("data", E2ee.b64(bytes(text)))
+                    .put("proof", E2ee.b64(E2ee.random(32))).json();
+        }
+
+        /** What a client does: beside the message goes what fixes its content. Gives what the others get as the proof. */
+        JsonObject say(byte[] group, long epoch, byte[] content, Device to) throws IOException {
+            TestPc.ok(on, request("mls.send").put("group", E2ee.b64(group)).put("epoch", epoch).put("data", E2ee.b64(E2ee.random(40)))
+                    .put("proof", E2ee.b64(Franking.value(content))).json());
+            JsonObject entry = to.read().get(to.entries.size() - 1);
+            assertEquals(Js.str(entry, "proof", "-"), Js.str(read().get(entries.size() - 1), "proof", ""), "the same for the sender");
+            byte[] proof = E2ee.b64(Js.str(entry, "proof", ""));
+            assertArrayEquals(Franking.value(content), Arrays.copyOf(proof, 32));
+            return Js.obj().put("content", E2ee.b64(content)).put("at", Js.num(entry, "at", 0))
+                    .put("stamp", E2ee.b64(Arrays.copyOfRange(proof, 32, 64))).json();
         }
 
         String send(byte[] group, long epoch, String text) throws IOException {
@@ -672,17 +688,75 @@ class ChatTest extends DeviceFixture {
     @Test
     void aReportHoldsTheMessagesThatWereChosen() throws Exception {
         talking();
-        String said = "{'mine':false,'at':5,'text':'Boeser Text'},{'mine':true,'at':6,'text':'Lass das'}";
         String report = "{'op':'report','uuid':'" + MAX.uuid + "','reason':'insult','text':'','messages':[%s]}";
-        String reason = dev.lumora.social.Rules.REPORT_REASONS.iterator().next();
-        report = report.replace("insult", reason);
+        JsonObject bad = game.say(group, 1, content("Boeser Text"), toby);
+        JsonObject own = toby.say(group, 1, content("Lass das"), game);
+        JsonObject edit = game.say(group, 1, changed("Noch schlimmer"), toby);
         assertEquals("report.invalid", toby.on.code(report.formatted("'x'")));
-        assertEquals("report.invalid", toby.on.code(report.formatted(String.join(",", java.util.Collections.nCopies(21, "{'text':'x'}")))));
-        toby.on.ok(report.formatted(said));
+        assertEquals("report.invalid", toby.on.code(report.formatted(String.join(",", Collections.nCopies(21, bad.toString())))));
+        for (Consumer<JsonObject> forge : FORGERIES) {
+            JsonObject forged = bad.deepCopy();
+            forge.accept(forged);
+            assertEquals("report.not_proven", toby.on.code(report.formatted(own + "," + forged)), forged::toString);
+        }
+        // a real one, but from another chat: nobody can use it against somebody else
+        friends(TOBY, SARAH);
+        assertEquals("report.not_proven", toby.on.code(report.formatted(bad).replace(MAX.uuid, SARAH.uuid)));
+        assertEquals("report.not_proven", toby.on.code(report.formatted(bad).replace("'messages'", "'chat':'" + "a".repeat(32) + "','messages'")));
+        // proven, but no client shows it: then it says nothing about anybody
+        byte[] odd = content("x");
+        odd[1] = 77;
+        assertEquals("report.not_proven", toby.on.code(report.formatted(game.say(group, 1, odd, toby))));
+
+        restart(); // the key of the server is still the same
+        toby.synced();
+        toby.on.ok(report.formatted(bad + "," + own + "," + edit));
         restart();
         List<Persistence.Report> all = store.reports(true, Long.MAX_VALUE, 10);
         assertEquals(1, all.size());
-        assertEquals(List.of(new Persistence.Said(false, 5, "Boeser Text"), new Persistence.Said(true, 6, "Lass das")), all.get(0).messages());
+        assertEquals(List.of("false Boeser Text false", "true Lass das false", "false Noch schlimmer true"),
+                all.get(0).messages().stream().map(s -> s.mine() + " " + s.text() + " " + s.edited()).toList());
+        assertEquals(Js.num(bad, "at", 0), all.get(0).messages().get(0).at());
+    }
+
+    /** What somebody could try with a message that is proven. */
+    private static final List<Consumer<JsonObject>> FORGERIES = List.of(
+            m -> m.addProperty("content", E2ee.b64(content("Etwas ganz anderes"))),
+            m -> {
+                byte[] c = E2ee.b64(Js.str(m, "content", ""));
+                c[c.length - 1] ^= 1; // one letter
+                m.addProperty("content", E2ee.b64(c));
+            },
+            m -> {
+                byte[] c = E2ee.b64(Js.str(m, "content", ""));
+                c[20] ^= 1; // its key
+                m.addProperty("content", E2ee.b64(c));
+            },
+            m -> m.addProperty("at", Js.num(m, "at", 0) + 1),
+            m -> m.addProperty("stamp", E2ee.b64(E2ee.random(32))),
+            m -> m.addProperty("stamp", ""),
+            m -> m.remove("stamp"),
+            m -> m.addProperty("content", E2ee.b64(new byte[10])));
+
+    /** A text as the clients write it, see content.rs. */
+    static byte[] content(String text) {
+        return new KeyFormat.Bytes().u8(1).u8(1).add(E2ee.random(16 + 32)).u8(0).add(new byte[16]).u8(0).u8(0).u8(0)
+                .u8(text.length() >> 8).u8(text.length()).add(bytes(text)).get();
+    }
+
+    private static byte[] changed(String text) {
+        return new KeyFormat.Bytes().u8(1).u8(2).add(E2ee.random(16 + 32)).add(new byte[16]).u8(text.length() >> 8).u8(text.length())
+                .add(bytes(text)).get();
+    }
+
+    @Test
+    void aMessageHasToBeFixed() throws Exception {
+        talking();
+        JsonObject m = game.message(group, 1, "x");
+        m.remove("proof");
+        assertEquals("chat.invalid", TestPc.code(game.on, m));
+        m.addProperty("proof", E2ee.b64(E2ee.random(31)));
+        assertEquals("chat.invalid", TestPc.code(game.on, m));
     }
 
     // ------------------------------------------------------------------ nothing stays

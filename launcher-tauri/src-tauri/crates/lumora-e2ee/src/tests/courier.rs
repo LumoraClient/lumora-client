@@ -55,6 +55,8 @@ pub(super) struct Net {
     /// The other player of the chat a request is about.
     partner: Account,
     pub packages: BTreeMap<DeviceId, Vec<Vec<u8>>>,
+    /// Files nobody needs any more.
+    pub dropped: Vec<String>,
     /// Requests so far, without confirmations.
     pub requests: Vec<String>,
     /// The connection breaks before the answer to this one.
@@ -77,7 +79,7 @@ fn pair(a: Account, b: Account) -> String {
 }
 
 pub(super) fn words(text: &str) -> Content {
-    Content::Text { text: text.into(), quote: None, forwarded: false, mentions: vec![] }
+    Content::Text(Text { text: text.into(), ..Text::default() })
 }
 
 fn known(account: &Value) -> Option<Account> {
@@ -102,6 +104,7 @@ impl Net {
             sent: vec![],
             partner: BOB,
             packages: BTreeMap::new(),
+            dropped: vec![],
             requests: vec![],
             cut: None,
             refuse: None,
@@ -318,9 +321,13 @@ impl Net {
                     return no("chat.rekey");
                 }
                 let all = chat.members.keys().copied().collect();
-                let entry = json!({"group": o["group"], "epoch": o["epoch"], "kind": "message", "id": o["id"]});
+                let proof = [B64.decode(o["proof"].as_str().unwrap()).unwrap(), vec![0x5a; 32]].concat();
+                assert_eq!(proof.len(), 64);
+                let proof = B64.encode(proof);
+                let entry = json!({"group": o["group"], "epoch": o["epoch"], "kind": "message", "id": o["id"], "proof": proof});
                 return Ok(json!({"n": self.deliver(i, &to, &all, entry, &o["data"])}));
             }
+            "file.drop" => self.dropped.extend(o["ids"].as_array().unwrap().iter().map(|id| id.as_str().unwrap().to_string())),
             _ => panic!("{op}"),
         }
         Ok(json!({}))
@@ -625,4 +632,43 @@ fn nonsense_from_the_server() {
     }
     assert_eq!(net.texts(1).len(), 4);
     assert_eq!(net.texts(0), net.texts(1));
+}
+
+/// Who deletes a message does not leave its files at the server, unless they are needed somewhere else.
+#[test]
+fn files_go_with_their_message() {
+    let mut net = Net::new(&[ALICE, BOB]);
+    net.connect(0);
+    net.connect(1);
+    let file = |n: u8| FileRef { id: [n; 16], ..seal_file("a.txt", vec![n; 10]).unwrap().file };
+    let with = |files: Vec<FileRef>| Content::Text(Text { files, ..Text::default() });
+    let both = file(1);
+    let first = net.write(0, with(vec![both.clone(), file(2)]));
+    let second = net.write(0, with(vec![both]));
+    let theirs = net.write(1, with(vec![file(3)]));
+    net.run();
+    let delete = |net: &mut Net, id: MessageId| {
+        let client = &mut net.clients[0];
+        let command = json!({"do": "write", "uuid": name(&BOB), "kind": "delete", "id": name(&id)});
+        let out = run(&mut client.courier, &mut client.store, &client.trust, &command, net.now);
+        // carried out like everything else that has to be sent
+        let requests = out.unwrap()["out"]["requests"].take();
+        for request in requests.as_array().unwrap() {
+            let answer = net.server(0, &request["body"]);
+            let client = &mut net.clients[0];
+            while let Some(message) = client.inbox.pop_front() {
+                client.courier.pushed(&message);
+            }
+            client.courier.answered(&mut client.store, &client.trust, request["id"].as_u64().unwrap(), answer, net.now).unwrap();
+        }
+        net.run();
+        std::mem::take(&mut net.dropped)
+    };
+    assert_eq!(delete(&mut net, first), [name(&[2; 16])]);
+    assert!(net.clients[0].store.only_here(&BOB, &theirs).unwrap().is_empty(), "not an own one");
+    net.cut(0);
+    assert_eq!(delete(&mut net, second), [""; 0], "nobody to tell");
+    net.connect(0);
+    net.run();
+    assert_eq!(net.dropped, [name(&[1; 16])]);
 }

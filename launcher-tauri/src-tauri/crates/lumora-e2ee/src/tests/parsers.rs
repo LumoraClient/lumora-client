@@ -48,7 +48,15 @@ impl Random {
 #[test]
 fn messages() {
     let mut random = Random(0x9e37_79b9_7f4a_7c15);
-    let good = Content::Text { text: "Hallo Welt, wie geht es dir?".into(), quote: Some([1; 16]), forwarded: true, mentions: vec![] }.bytes(&[2; 16]).unwrap();
+    let good = Content::Text(Text {
+        text: "Hallo Welt, wie geht es dir?".into(),
+        quote: Some([1; 16]),
+        forwarded: true,
+        files: vec![seal_file("notiz.txt", vec![7; 100]).unwrap().file],
+        link: Some(Page { url: "https://example.com/".into(), title: "Beispiel".into(), description: "Text".into() }),
+        ..Text::default()
+    });
+    let good = good.bytes(&[2; 16]).unwrap();
     for round in 0..20_000 {
         let bytes = if round % 2 == 0 { random.bytes(200) } else { random.damage(&good) };
         let _ = Content::parse(&bytes);
@@ -134,5 +142,28 @@ fn key_packages() {
     // long lists inside of lists, as deep as they fit
     for byte in [0, 1, 0x40, 0x7f, 0x80, 0xbf, 0xff] {
         assert!(verify_key_package(&[byte; MAX_KEY_PACKAGE], &list, &[]).is_err());
+    }
+}
+
+/// Everybody can send a picture.
+#[test]
+fn pictures() {
+    let mut random = Random(0x7777_1234_abcd_0001);
+    let good: [&[u8]; 4] = [
+        b"\x89PNG\r\n\x1a\n\0\0\0\x0dIHDR\0\0\0\x03\0\0\0\x02\x08\x06\0\0\0crc!\0\0\0\x02IDATxycrc!\0\0\0\0IENDcrc!",
+        b"\xff\xd8\xff\xe1\0\x22Exif\0\0MM\0\x2a\0\0\0\x08\0\x01\x01\x12\0\x03\0\0\0\x01\0\x06\0\0\0\0\0\0\xff\xc0\0\x0b\x08\0\x14\0\x1e\x01\x01\x11\0\xff\xda\0\x08\x01\x01\0\0\x3f\0pix\xff\xd9",
+        b"GIF89a\x05\0\x04\0\x80\0\0abcdef\x21\xf9\x04\0\x0a\0\0\0\x2c\0\0\0\0\x05\0\x04\0\0\x02\x02\x4c\x01\0\x3b",
+        b"RIFF\x14\0\0\0WEBPVP8L\x07\0\0\0\x2f\x09\x80\x01\0\x01\x02\0",
+    ];
+    for data in good {
+        assert!(crate::picture::clean(FileKind::of(data), data).is_some());
+    }
+    for round in 0..40_000 {
+        let start = good[round % 4];
+        let bytes = random.damage(start);
+        if let Some(clean) = crate::picture::clean(FileKind::of(start), &bytes) {
+            let again = crate::picture::clean(FileKind::of(start), &clean.data).expect("it was fine before");
+            assert!(again.data == clean.data);
+        }
     }
 }

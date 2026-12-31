@@ -1,5 +1,6 @@
 // Reports, punishments and limits for the Lumora team (Rust: social/moderation.rs).
 import { invoke } from "@tauri-apps/api/core";
+import type { ChatFile } from "./chatFiles.svelte";
 import type { ProfileInfo } from "./social.svelte";
 
 /** The name is empty where the server only knows the id. */
@@ -15,8 +16,9 @@ export interface Report {
   target: Who;
   reason: string;
   text: string;
-  /** What the reporter chose to show; `mine`: written by the reporter. Not proven. */
-  messages: { mine: boolean; at: number; text: string }[];
+  /** What the reporter chose to show; `mine`: written by the reporter. The server has checked
+   * that they were written like this; `edited`: what an older message was changed to; `link`: the address of a card. */
+  messages: { mine: boolean; at: number; text: string; edited: boolean; files: ChatFile[]; link: string }[];
   created: number;
 }
 
@@ -46,6 +48,10 @@ export interface Limit {
 export const moderation = (me: string) => ({
   /** Open reports, the newest first; `before`: older than this one. */
   reports: (before: number | null) => invoke<Report[]>("social_reports", { me, before }),
+  /** A picture somebody reported. */
+  picture: (report: number, id: string) => invoke<string>("social_report_file_show", { me, report, id }),
+  /** Where it was saved, null: not wanted. */
+  save: (report: number, id: string) => invoke<string | null>("social_report_file_save", { me, report, id }),
   close: (id: number, note: string) => invoke<void>("social_report_close", { me, id, note }),
   sanctions: (uuid: string) => invoke<Entry[]>("social_sanctions", { me, uuid }),
   /** `minutes` null: for good. */

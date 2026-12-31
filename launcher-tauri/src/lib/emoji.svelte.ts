@@ -14,6 +14,7 @@ interface Entry {
   name: string;
   aliases: string[];
   tags: string[];
+  category: string;
 }
 
 export interface Emoji {
@@ -39,7 +40,10 @@ class EmojiTable {
         all.forEach((e, i) => names.set(e.name, i));
         this.#names = names;
         const words = (e: Entry) => [e.name, ...e.aliases, ...e.tags].join(" ").replaceAll("_", " ");
-        this.list = all.map((e, index) => ({ key: e.name, index, words: words(e) }));
+        const list = all.map((e, index) => ({ key: e.name, index, words: words(e) }));
+        // the own emotes are the last in the sheets and the first to choose from
+        const own = all.findIndex((e) => e.category === "lumora");
+        this.list = own < 0 ? list : [...list.slice(own), ...list.slice(0, own)];
       },
       () => {
         this.#loading = null;
@@ -55,6 +59,10 @@ class EmojiTable {
 }
 
 export const emoji = new EmojiTable();
+
+/** A text in parts: `name` for those that may be an emoji, like `:lumi:`. */
+export const emojiParts = (text: string): { text: string; name: string }[] =>
+  text.split(/(:[a-z0-9_+-]{1,40}:)/).filter(Boolean).map((part) => ({ text: part, name: /^:[a-z0-9_+-]+:$/.test(part) ? part.slice(1, -1) : "" }));
 
 /** Sheet, column and row of an emoji. */
 export function cell(index: number): { sheet: string; x: number; y: number } {

@@ -35,9 +35,11 @@ impl Crowd {
         run(&mut self.stores[i], &self.chat, Lists { mine: &self.lists[i], others: &others }, &self.server)
     }
 
-    fn receive(&mut self, i: usize, kind: EntryKind, id: MessageId, data: Option<Vec<u8>>) -> Outcome<()> {
+    fn receive(&mut self, i: usize, kind: EntryKind, id: MessageId, data: Option<Vec<u8>>, commitment: Option<Commitment>) -> Outcome<()> {
         self.n += 1;
-        let entry = Entry { n: self.n, partner: self.chat, grouped: true, group: self.server.group.ok_or("no group")?, kind, id, at: self.n, data };
+        // nobody checks what the server adds
+        let proof = commitment.map(|value| [value, [0; 32]].concat().try_into().expect("64 bytes"));
+        let entry = Entry { n: self.n, partner: self.chat, grouped: true, group: self.server.group.ok_or("no group")?, kind, id, at: self.n, data, proof };
         let lists = &self.lists;
         let out = self.stores[i].receive(&[entry], &|account| lists.iter().find(|list| list.account == *account).cloned())?;
         if out.lost.is_empty() && out.unknown.is_empty() { Ok(()) } else { Err("lost the group".into()) }
@@ -60,22 +62,22 @@ impl Crowd {
         let size = |data: &Option<Vec<u8>>| data.as_ref().map_or(0, Vec::len) / 1024;
         println!("  commit {} KB, welcome {} KB, {} members", size(&change.commit), size(&change.welcome), self.server.members.len());
         let kind = if change.commit.is_some() { EntryKind::Commit } else { EntryKind::Welcome };
-        self.receive(i, kind, change.id, None)?;
+        self.receive(i, kind, change.id, None, None)?;
         for other in others {
-            took("  one member reads the commit", 5000, || self.receive(*other, EntryKind::Commit, change.id, change.commit.clone()))?;
+            took("  one member reads the commit", 5000, || self.receive(*other, EntryKind::Commit, change.id, change.commit.clone(), None))?;
         }
         Ok(change)
     }
 
     fn say(&mut self, i: usize, to: &[usize]) -> Outcome<()> {
-        let words = Content::Text { text: "Hallo zusammen".into(), quote: None, forwarded: false, mentions: vec![] };
+        let words = Content::Text(Text { text: "Hallo zusammen".into(), ..Text::default() });
         let chat = self.chat;
         self.stores[i].write(&chat, words)?;
         let sealed = took("a message is sealed", 2000, || self.with(i, |store, chat, lists, _| store.seal(chat, lists)))?.ok_or("nothing")?;
         for other in to {
-            took("  and read", 1000, || self.receive(*other, EntryKind::Message, sealed.id, Some(sealed.data.clone())))?;
+            took("  and read", 1000, || self.receive(*other, EntryKind::Message, sealed.id, Some(sealed.data.clone()), Some(sealed.commitment)))?;
         }
-        self.receive(i, EntryKind::Message, sealed.id, None)
+        self.receive(i, EntryKind::Message, sealed.id, None, Some(sealed.commitment))
     }
 }
 
@@ -111,7 +113,7 @@ fn main() -> Outcome<()> {
     let edit = Edit::AddLink(link.key());
     let change = crowd.with(0, |store, chat, lists, server| store.chat_change(chat, lists, server, &[], Some(&edit)))?.ok_or("nothing")?;
     crowd.server.epoch += 1;
-    crowd.receive(0, EntryKind::Commit, change.id, None)?;
+    crowd.receive(0, EntryKind::Commit, change.id, None, None)?;
 
     let come = |crowd: &mut Crowd, players: std::ops::Range<usize>| {
         for player in players {
@@ -123,7 +125,7 @@ fn main() -> Outcome<()> {
     };
     come(&mut crowd, 1..MAX_PLAYERS - 1);
     let change = crowd.change("98 players come at once", 0, &[])?;
-    took("one of them opens the invitation", 10_000, || crowd.receive(1, EntryKind::Welcome, change.id, change.welcome.clone()))?;
+    took("one of them opens the invitation", 10_000, || crowd.receive(1, EntryKind::Welcome, change.id, change.welcome.clone(), None))?;
     while !crowd.server.missing.is_empty() {
         let change = crowd.change("the others of them", 0, &[1])?;
         assert!(!change.add.is_empty());
@@ -132,7 +134,7 @@ fn main() -> Outcome<()> {
     come(&mut crowd, MAX_PLAYERS - 1..MAX_PLAYERS);
     let change = crowd.change("the last one comes", 1, &[0])?;
     let last = MAX_PLAYERS - 1;
-    took("and opens the invitation", 10_000, || crowd.receive(last, EntryKind::Welcome, change.id, change.welcome.clone()))?;
+    took("and opens the invitation", 10_000, || crowd.receive(last, EntryKind::Welcome, change.id, change.welcome.clone(), None))?;
     crowd.server.joins.clear();
     for i in [0, last, 1] {
         let others: Vec<_> = [0, 1, last].into_iter().filter(|other| *other != i).collect();

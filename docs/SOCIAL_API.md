@@ -34,6 +34,7 @@ Kontos wirken sofort. Tokens der Build-Pipeline haben hier keinen Zugang.
 | `DELETE /admin/social/sanctions/{id}` | `lumora.social.moderate` | ebenso | `{"lifted":true}` |
 | `GET /admin/social/reports?status=open` | `lumora.social.moderate` | ebenso | `{"reports":[…],"more"}`, neueste zuerst, höchstens 50 |
 | `PATCH /admin/social/reports/{id}` | `lumora.social.moderate` | ebenso | die geschlossene Meldung |
+| `POST /admin/social/reports/{id}/files/{file}` | `lumora.social.moderate` | ebenso | `{"size","ticket"}`: damit einmal `GET /social/files/{file}` |
 | `GET /admin/social/settings` | `lumora.social.settings` | ebenso | `{"settings":[…]}` |
 | `PATCH /admin/social/settings` | `lumora.social.settings` | ebenso | danach geltende `{"settings":[…]}` |
 
@@ -54,7 +55,7 @@ Alle Zeiten sind Millisekunden seit 1970. UUIDs gehen mit und ohne Bindestriche.
 - **Neue Strafe:** genau `kind` (`warning`, `mute`, `ban`), `reason` (1 bis 500 Zeichen) und `expires` (Ende in der Zukunft, `0` = dauerhaft)
 - **Meldung:** `id`, `reporter` (`{"uuid","name"}` oder `null`, wenn das Konto gelöscht ist), `target` (`{"uuid","name"}`), `reason`
   (`spam`, `insult`, `cheating`, `name`, `skin`, `profile`, `other`), `text` (kann leer sein), `messages` (vom
-  Meldenden ausgewählt, höchstens 20: `mine` = von ihm selbst geschrieben, `at`, `text`; nicht nachweisbar), `created`, `status` (`open`, `closed`), `closed`
+  Meldenden ausgewählt, höchstens 20: `mine` = von ihm selbst geschrieben, `at`, `text`, dazu `edited`, `files` und `link`, wenn es sie gibt; vom Server geprüft, siehe [social-e2ee/CHAT.md](social-e2ee/CHAT.md)), `created`, `status` (`open`, `closed`), `closed`
   (`0`, solange sie offen ist), `closedBy` (`{"uuid","name"}` oder `null`), `note`
 - **Meldungen abfragen:** `status` (`open` oder `closed`) ist Pflicht, danach auf Wunsch `&before=<id>` für die Seite mit älteren. `more`
   sagt, ob es noch welche gibt.

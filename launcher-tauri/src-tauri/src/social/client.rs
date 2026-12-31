@@ -27,6 +27,7 @@ use super::model::{
 use super::alerts::{Alert, Entry, Log, Watch};
 use super::chats::{self, Chats};
 use super::devices::{self, Devices};
+use super::files::Files;
 use super::sort::{self, MetaPatch, Place, Placing};
 use super::{rules, Said};
 use crate::UiError;
@@ -76,6 +77,8 @@ pub enum Event {
     /// What the server said about the deletion of the own account.
     #[serde(skip)]
     Account(Said),
+    /// How much of the files of a message is at the server.
+    Sending { percent: u64 },
     Notice { notice: UiError },
     Error { error: Failure },
 }
@@ -246,6 +249,7 @@ pub struct Client {
     listener: Listener,
     pub(super) devices: Devices,
     pub(super) chats: Chats,
+    pub(super) files: Files,
     state: Mutex<State>,
     out: Mutex<Option<mpsc::UnboundedSender<String>>>,
     calls: Mutex<HashMap<i64, Answer>>,
@@ -264,12 +268,14 @@ impl Client {
                 u.port().map_or_else(|| host.to_string(), |p| format!("{host}:{p}"))
             },
         );
+        let devices = Devices::new(keys);
         Arc::new(Self {
             url: url.to_string(),
             server,
             join,
             listener,
-            devices: Devices::new(keys),
+            files: Files::new(url, devices.folder()),
+            devices,
             chats: Chats::default(),
             state: Mutex::new(State {
                 status: Status::Offline,
@@ -312,6 +318,11 @@ impl Client {
             retry: Notify::new(),
             closed: CancellationToken::new(),
         })
+    }
+
+    /// Bytes of the longest file this server and this client take.
+    pub(super) fn file_max(&self) -> usize {
+        self.state().limits.file_size << 20
     }
 
     pub fn is_for(&self, url: &str, uuid: &str) -> bool {
@@ -557,7 +568,7 @@ impl Client {
 
     /// What this client says it understands.
     fn caps(&self) -> Vec<&'static str> {
-        rules::CAPS.iter().filter(|c| !matches!(**c, rules::KEYS | rules::CHAT | rules::GROUPS) || self.devices.offered()).copied().collect()
+        rules::CAPS.iter().filter(|c| !matches!(**c, rules::KEYS | rules::CHAT | rules::GROUPS | rules::FILES) || self.devices.offered()).copied().collect()
     }
 
     /// False without a connection.

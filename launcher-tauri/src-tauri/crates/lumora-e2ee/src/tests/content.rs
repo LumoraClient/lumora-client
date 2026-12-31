@@ -16,9 +16,9 @@ fn read(bytes: &[u8]) -> Option<(MessageId, Content)> {
 fn everything_comes_back() {
     let longest = "\u{1f600}".repeat(MAX_TEXT);
     for content in [
-        Content::Text { text: "Hallo\n\nWelt".into(), quote: None, forwarded: false, mentions: vec![] },
-        Content::Text { text: longest.clone(), quote: Some([1; 16]), forwarded: true, mentions: vec![] },
-        Content::Text { text: longest.clone(), quote: None, forwarded: false, mentions: (0..MAX_MENTIONS as u8).map(|n| [n; 16]).collect() },
+        Content::Text(Text { text: "Hallo\n\nWelt".into(), ..Text::default() }),
+        Content::Text(Text { text: longest.clone(), quote: Some([1; 16]), forwarded: true, mentions: vec![], ..Text::default() }),
+        Content::Text(Text { text: longest.clone(), quote: None, forwarded: false, mentions: (0..MAX_MENTIONS as u8).map(|n| [n; 16]).collect(), ..Text::default() }),
         Content::Invite { chat: [8; 16], name: "Die Bauleute".into() },
         Content::Edit { target: [2; 16], text: longest },
         Content::Delete { target: [3; 16] },
@@ -55,8 +55,8 @@ fn newer_builds() {
 /// The same results as `Rules.clean` in Java.
 #[test]
 fn texts_are_clean() {
-    let clean = |text: &str| match (Content::Text { text: text.into(), quote: None, forwarded: false, mentions: vec![] }).checked() {
-        Ok(Content::Text { text, .. }) => Some(text),
+    let clean = |text: &str| match (Content::Text(Text { text: text.into(), ..Text::default() })).checked() {
+        Ok(Content::Text(Text { text, .. })) => Some(text),
         _ => None,
     };
     for (dirty, expected) in [
@@ -74,4 +74,13 @@ fn texts_are_clean() {
         assert_eq!(clean(nothing), None);
     }
     assert!(clean(&"x".repeat(MAX_TEXT)).is_some() && clean(&"x".repeat(MAX_TEXT + 1)).is_none());
+}
+
+/// The server (`FrankingTest` in Java) comes to the same one.
+#[test]
+fn the_value_of_a_proof() {
+    let content: Vec<u8> = (0..100).collect();
+    let value = crate::frank::commitment(&content).unwrap();
+    assert_eq!(value.iter().map(|byte| format!("{byte:02x}")).collect::<String>(), "8a2df14bda4d482d1d3cd00fb62d935eead6dfe74c823463771f768b3f2bbf72");
+    assert!(crate::frank::commitment(&content[..49]).is_err());
 }

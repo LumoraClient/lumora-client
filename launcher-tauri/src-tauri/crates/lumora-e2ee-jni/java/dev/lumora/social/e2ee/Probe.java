@@ -32,6 +32,7 @@ public final class Probe {
         System.load(Path.of(args[0]).toAbsolutePath().toString());
         check(Native.abi() == Native.ABI, "abi");
         check(Native.selfTest(), "self test");
+        files();
         Path dir = Path.of(args[1]).toAbsolutePath();
         refused("invalid", () -> Native.open("relative"));
         refused("unavailable", () -> Native.account(42));
@@ -102,6 +103,23 @@ public final class Probe {
         Native.close(handle);
         refused("unavailable", () -> Native.packageCount(handle));
         System.out.println("OK: " + System.getProperty("os.name") + " " + System.getProperty("os.arch") + ", Java " + Runtime.version());
+    }
+
+    private static void files() throws Exception {
+        byte[] data = filled(0x33, 5000);
+        ByteBuffer sealed = ByteBuffer.wrap(Native.sealFile("Liste.txt".getBytes("UTF-8"), data));
+        byte[] about = new byte[sealed.getInt()];
+        sealed.get(about);
+        byte[] file = new byte[sealed.remaining()];
+        sealed.get(file);
+        // the server gives the ID, here it is only zeros
+        check(new String(about, "UTF-8").contains("\"Liste.txt\"") && file.length > data.length, "sealed file");
+        check(Arrays.equals(Native.openFile(about, file, false), data), "file");
+        refused("invalid", () -> Native.openFile(about, file, true));
+        file[9] ^= 1;
+        refused("invalid", () -> Native.openFile(about, file, false));
+        refused("invalid", () -> Native.sealFile(new byte[0], new byte[0]));
+        refused("corrupt", () -> Native.sealFile("x.png".getBytes("UTF-8"), HexFormat.of().parseHex("89504e470d0a1a0a00")));
     }
 
     private static int trust(long handle, Path dir, byte[] uuid, String name) throws Exception {

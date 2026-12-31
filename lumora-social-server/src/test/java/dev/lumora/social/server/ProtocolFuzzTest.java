@@ -124,7 +124,10 @@ class ProtocolFuzzTest {
             "{'op':'feed.list','before':4102444800000}",
             "{'op':'feed.delete','at':1}",
             "{'op':'notify.delete','all':true}",
-            "{'op':'report','uuid':'$mate','reason':'spam','text':'Zu viel','messages':[{'mine':true,'at':1,'text':'Hallo'}]}",
+            "{'op':'report','uuid':'$mate','reason':'spam','text':'Zu viel','messages':[{'content':'$content','at':1,'stamp':'$random'}]}",
+            "{'op':'file.new','size':4112,'hash':'$random'}",
+            "{'op':'file.open','id':'$oldpc'}",
+            "{'op':'file.drop','ids':['$oldpc','$newpc']}",
             "{'op':'device.hello','device':'$device','sig':'$hello'}",
             "{'op':'device.all'}",
             "{'op':'device.register','pc':'$newpc','name':'Neuer PC','identity':'$identity','nonce':'$random','devices':$proofs}",
@@ -145,7 +148,7 @@ class ProtocolFuzzTest {
             "{'op':'mls.create','uuid':'$mate','id':'$mlsid','group':'$mlsnew','replaces':null,'welcome':'$random','members':$members}",
             "{'op':'mls.create','uuid':'$mate','id':'$mlsid','group':'$random','replaces':'$mlsnew','welcome':'$random','members':$members}",
             "{'op':'mls.commit','uuid':'$mate','id':'$mlsid','group':'$mlsnew','epoch':1,'commit':'$random','add':[],'remove':[]}",
-            "{'op':'mls.send','uuid':'$mate','id':'$mlsid','group':'$mlsnew','epoch':1,'data':'$random'}",
+            "{'op':'mls.send','uuid':'$mate','id':'$mlsid','group':'$mlsnew','epoch':1,'data':'$random','proof':'$random'}",
             "{'op':'mls.ack','n':1}",
             "{'op':'mls.lost','uuid':'$mate','group':'$mlsnew'}",
             "{'op':'typing','uuid':'$mate'}",
@@ -169,7 +172,7 @@ class ProtocolFuzzTest {
                     + "{'id':'$oldpc','data':'$random','uses':5,'until':4102444800000}}}",
             "{'op':'mls.commit','chat':'$chat','id':'$mlsid','group':'$secret','epoch':$epoch,'commit':'$random','act':{'unlink':'$oldpc'}}",
             "{'op':'mls.commit','chat':'$chat','id':'$mlsid','group':'$secret','epoch':$epoch,'commit':'$random','act':{'owner':'$mate'}}",
-            "{'op':'mls.send','chat':'$chat','id':'$mlsid','group':'$secret','epoch':$epoch,'data':'$random'}",
+            "{'op':'mls.send','chat':'$chat','id':'$mlsid','group':'$secret','epoch':$epoch,'data':'$random','proof':'$random'}",
             "{'op':'mls.lost','chat':'$chat','group':'$secret'}",
             "{'op':'keys.claim','chat':'$chat','devices':$members}",
             "{'op':'typing','chat':'$chat'}",
@@ -234,6 +237,7 @@ class ProtocolFuzzTest {
             keys.put("$mlsnone", E2ee.hex(E2ee.random(16)));
             keys.put("$secret", E2ee.b64(SECRET));
             keys.put("$random", E2ee.b64(E2ee.random(32)));
+            keys.put("$content", E2ee.b64(ChatTest.content("Hallo")));
             keys.put("$proofs", fresh.proofs(challenge).toString());
             JsonObject list = TestPc.signed("device.list", pc.list.next(2, pc.list.devices()), pc.identity);
             keys.put("$list", Js.str(list, "list", ""));

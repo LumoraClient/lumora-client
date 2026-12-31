@@ -44,7 +44,7 @@ final class ChatStore implements DeviceStore {
         int n = lines.size() + 1;
         lines.add(Js.obj().put("n", n).put("id", id(n)).put("uuid", partner).put("group", !members.isEmpty()).put("sender", sender)
                 .put("mine", sender.equals(SocialFixture.ME.uuid)).put("at", 1_700_000_000_000L + n * 60_000L)
-                .put("kind", kind).put("state", "sent").put("read", true).put("text", text).putAll(more).json());
+                .put("kind", kind).put("state", "sent").put("read", true).put("provable", true).put("text", text).putAll(more).json());
         return this;
     }
 
@@ -104,6 +104,9 @@ final class ChatStore implements DeviceStore {
                 List<JsonObject> found = new ArrayList<>(lines.stream().filter(l -> Js.str(l, "text", "").contains(text)).toList());
                 java.util.Collections.reverse(found);
                 return Js.obj().put("result", Js.array(found, x -> x)).json();
+            }
+            case "evidence" -> {
+                return Js.obj().put("result", Js.array(Js.strings(c, "ids"), i -> Js.obj().put("content", i).put("at", 1).put("stamp", "s").json())).json();
             }
             case "pins" -> {
                 return Js.obj().put("result", new JsonArray()).json();

@@ -61,6 +61,11 @@ public final class Main {
             return hub.admin;
         }
 
+        /** Takes files of encrypted messages, into this folder. */
+        void files(Path dir, RestApi http) throws IOException {
+            hub.files.open(dir, http);
+        }
+
         @Override
         public void close() {
             ws.close();
@@ -170,6 +175,7 @@ public final class Main {
         ReleaseService releases = releasesPort == 0 ? null : releases(releasesPort, data, dev);
         if (releases != null) {
             releases.social(r.hub());
+            r.files(data.resolve("files"), releases.http());
         }
         CountDownLatch stop = new CountDownLatch(1);
         Runtime.getRuntime().addShutdownHook(new Thread(() -> {

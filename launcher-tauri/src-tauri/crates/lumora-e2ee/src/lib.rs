@@ -14,6 +14,8 @@ mod content;
 mod courier;
 mod db;
 mod error;
+mod file;
+mod frank;
 mod history;
 #[cfg(feature = "identity")]
 mod identity;
@@ -21,6 +23,7 @@ mod link;
 mod list;
 mod number;
 mod package;
+mod picture;
 #[cfg(feature = "identity")]
 mod recovery;
 mod roster;
@@ -38,16 +41,19 @@ pub use chat::{
 };
 pub use check::self_test;
 pub use commands::{run, MAX_COMMAND};
-pub use content::{Content, MessageId, MAX_MENTIONS, MAX_TEXT, REACTIONS};
+pub use content::{Content, MessageId, Page, Text, MAX_ADDRESS, MAX_DESCRIPTION, MAX_MENTIONS, MAX_TEXT, MAX_TITLE, REACTIONS};
 pub use courier::{Courier, Done, Output, Problem, Refusal, Request, MAX_ADDED};
 pub use error::{Error, Result};
+pub use file::{clean_picture, file_name, open_file, open_picture, read_file, seal_file, sealed_size, FileRef, SealedFile, MAX_FILE, MAX_FILES, MAX_FILE_NAME};
+pub use frank::{Commitment, Proof};
 #[cfg(feature = "identity")]
 pub use identity::Identity;
-pub use history::{ChatInfo, Delivery, Event, Kind, Message, Quote, Reaction, What, MAX_PAGE, MAX_PINS};
+pub use history::{ChatInfo, Delivery, Event, Evidence, Kind, Message, Quote, Reaction, What, MAX_PAGE, MAX_PINS};
 pub use link::{Link, MAX_PREVIEW};
 pub use list::{Device, DeviceKind, DeviceList, MAX_DEVICES, MAX_LIST, MAX_PCS};
 pub use number::safety_number;
 pub use package::{verify_key_package, KeyPackageInfo, MAX_KEY_PACKAGE};
+pub use picture::{FileKind, MAX_PIXELS, MAX_SIDE};
 #[cfg(feature = "identity")]
 pub use recovery::{RecoveryKey, RECOVERY_BLOB};
 pub use roster::{ChatId, Edit, Info, LinkId, LinkKey, Player, Role, Roster, MAX_LINKS, MAX_PLAYERS, MAX_ROLES};

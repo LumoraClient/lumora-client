@@ -6,13 +6,14 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::{mpsc, Arc, Mutex, MutexGuard, Weak};
 use std::time::{Duration, Instant};
 
-use lumora_e2ee::{Courier, DeviceId, Error};
+use lumora_e2ee::{Courier, DeviceId, Error, FileRef};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use tokio::sync::oneshot;
 
 use super::client::{code_text, Client, Event};
 use super::devices;
+use super::links::Link;
 use super::model::{num, text, Failure};
 use super::rules;
 use crate::e2ee::files::Folder;
@@ -58,10 +59,13 @@ pub enum Write {
     Say {
         text: String,
         quote: Option<String>,
-        forwarded: bool,
         #[serde(default)]
         mentions: Vec<String>,
+        #[serde(default)]
+        link: Option<Link>,
     },
+    /// A message of the chat `from` with everything in it.
+    Forward { from: String, id: String },
     Edit { id: String, text: String },
     /// For both sides.
     Delete { id: String },
@@ -76,9 +80,10 @@ pub enum Write {
 impl Write {
     fn command(self, uuid: &str) -> Value {
         let mut o = match self {
-            Write::Say { text, quote, forwarded, mentions } => {
-                json!({"do": "write", "kind": "text", "text": text, "quote": quote, "forwarded": forwarded, "mentions": mentions})
+            Write::Say { text, quote, mentions, link } => {
+                json!({"do": "write", "kind": "text", "text": text, "quote": quote, "mentions": mentions, "link": link})
             }
+            Write::Forward { from, id } => json!({"do": "write", "kind": "forward", "from": from, "id": id}),
             Write::Edit { id, text } => json!({"do": "write", "kind": "edit", "id": id, "text": text}),
             Write::Delete { id } => json!({"do": "write", "kind": "delete", "id": id}),
             Write::React { id, code } => json!({"do": "write", "kind": "react", "id": id, "code": code}),
@@ -264,8 +269,24 @@ impl Chats {
     }
 
     pub async fn write(&self, uuid: &str, what: Write) -> Result<()> {
-        let command = what.command(uuid);
+        self.say(what.command(uuid)).await
+    }
+
+    /// A text with files, whose keys the page does not know.
+    pub(super) async fn say(&self, command: Value) -> Result<()> {
         self.ask(move |w| w.run(&command).map(drop)).await
+    }
+
+    /// Where a file of a message is and what opens it.
+    pub(super) async fn file(&self, uuid: &str, id: &str, index: usize) -> Result<FileRef> {
+        let command = json!({"do": "file", "uuid": uuid, "id": id, "index": index});
+        self.ask(move |w| Ok(FileRef::from_json(&w.look(&command)?)?)).await
+    }
+
+    /// What proves these messages to the moderation; all of them or none.
+    pub async fn evidence(&self, uuid: &str, ids: &[String]) -> Result<Value> {
+        let command = json!({"do": "evidence", "uuid": uuid, "ids": ids});
+        self.ask(move |w| w.look(&command)).await.map_err(|_| plain("social.server.report.not_proven"))
     }
 
     /// Everything about a group that is shown; null for one that is not on this computer.
@@ -647,8 +668,10 @@ mod tests {
     #[test]
     fn the_page_can_only_do_what_a_player_can() {
         let command = |v: Value| serde_json::from_value::<Write>(v).map(|w| w.command("a0"));
-        let said = command(json!({"do": "say", "text": "Hi", "quote": null, "forwarded": false})).unwrap();
-        assert_eq!(said, json!({"do": "write", "kind": "text", "text": "Hi", "quote": null, "forwarded": false, "mentions": [], "uuid": "a0"}));
+        let said = command(json!({"do": "say", "text": "Hi", "quote": null})).unwrap();
+        assert_eq!(said, json!({"do": "write", "kind": "text", "text": "Hi", "quote": null, "mentions": [], "link": null, "uuid": "a0"}));
+        let passed = command(json!({"do": "forward", "from": "c0", "id": "b1", "text": "x"})).unwrap();
+        assert_eq!(passed, json!({"do": "write", "kind": "forward", "from": "c0", "id": "b1", "uuid": "a0"}), "not with other words");
         // an `id` that is there but null would not mean the whole chat to the core
         assert_eq!(command(json!({"do": "forget", "id": null})).unwrap(), json!({"do": "forget", "uuid": "a0"}));
         assert_eq!(command(json!({"do": "forget", "id": "b1"})).unwrap(), json!({"do": "forget", "id": "b1", "uuid": "a0"}));

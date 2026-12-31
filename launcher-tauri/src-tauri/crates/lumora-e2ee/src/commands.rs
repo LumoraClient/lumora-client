@@ -4,8 +4,9 @@
 use base64::prelude::{Engine, BASE64_STANDARD as B64};
 use serde_json::{json, Map, Value};
 
-use crate::content::{Content, MessageId};
+use crate::content::{Content, MessageId, Text};
 use crate::courier::{hex, name, text, Courier, Output, Refusal};
+use crate::file::FileRef;
 use crate::roster::{ChatId, Edit, Info, Roster, OWNER};
 use crate::{Account, Error, Link, Result, Store, Trust};
 
@@ -30,7 +31,7 @@ fn json<T: serde::Serialize>(value: T) -> Result<Value> {
     serde_json::to_value(value).map_err(|_| Error::Io)
 }
 
-fn content(command: &Value) -> Result<Content> {
+fn content(store: &Store, command: &Value) -> Result<Content> {
     let target = || id(command, "id");
     let written = || text(command, "text").to_string();
     Ok(match text(command, "kind") {
@@ -38,7 +39,16 @@ fn content(command: &Value) -> Result<Content> {
             let quote: Option<MessageId> = command.get("quote").filter(|quote| !quote.is_null()).map(|_| id(command, "quote")).transpose()?;
             let mentions = command.get("mentions").and_then(Value::as_array).into_iter().flatten();
             let mentions = mentions.map(|account| account.as_str().and_then(hex).ok_or(Error::Invalid)).collect::<Result<_>>()?;
-            Content::Text { text: written(), quote, forwarded: flag(command, "forwarded"), mentions }
+            let files = command.get("files").and_then(Value::as_array).into_iter().flatten();
+            let files = files.map(FileRef::from_json).collect::<Result<_>>()?;
+            let link = command.get("link").filter(|link| !link.is_null()).cloned();
+            let link = link.map(serde_json::from_value).transpose().map_err(|_| Error::Invalid)?;
+            Content::Text(Text { text: written(), quote, forwarded: false, mentions, files, link })
+        }
+        // whoever gets it can open the same files: their keys go along
+        "forward" => {
+            let Text { text, files, link, .. } = store.written(&id(command, "from")?, &target()?)?;
+            Content::Text(Text { text, files, link, forwarded: true, ..Text::default() })
         }
         "edit" => Content::Edit { target: target()?, text: written() },
         "delete" => Content::Delete { target: target()? },
@@ -185,6 +195,20 @@ pub fn run(courier: &mut Courier, store: &mut Store, trust: &Trust, command: &Va
             let partner = command.get("uuid").filter(|uuid| !uuid.is_null()).map(|_| partner()).transpose()?;
             return Ok(json!({"result": json(store.search(partner.as_ref(), text(command, "text"), before(command), PAGE)?)?}));
         }
+        // the key of a file, for the part of the client that loads it: never for the page
+        "file" => {
+            let index = usize::try_from(count(command, "index")).map_err(|_| Error::Invalid)?;
+            let written = store.written(&partner()?, &id(command, "id")?)?;
+            return Ok(json!({"result": written.files.get(index).ok_or(Error::Invalid)?.json()}));
+        }
+        // what goes to the moderation with a report
+        "evidence" => {
+            let ids = command.get("ids").and_then(Value::as_array).into_iter().flatten();
+            let ids = ids.map(|id| id.as_str().and_then(hex).ok_or(Error::Invalid)).collect::<Result<Vec<_>>>()?;
+            let all = store.evidence(&partner()?, &ids)?;
+            let all = all.iter().map(|one| json!({"content": B64.encode(&one.content), "at": one.at, "stamp": B64.encode(one.stamp)}));
+            return Ok(json!({"result": all.collect::<Vec<_>>()}));
+        }
         // the connection
         "connected" => {
             courier.connected();
@@ -226,7 +250,13 @@ pub fn run(courier: &mut Courier, store: &mut Store, trust: &Trust, command: &Va
         }
         "write" => {
             let partner = partner()?;
-            let id = store.write(&partner, content(command)?)?;
+            let content = content(store, command)?;
+            let files = match &content {
+                Content::Delete { target } => store.only_here(&partner, target)?,
+                _ => vec![],
+            };
+            let id = store.write(&partner, content)?;
+            courier.drop_files(files);
             courier.hurry(&partner);
             courier.touched(&partner);
             name(&id).into()
