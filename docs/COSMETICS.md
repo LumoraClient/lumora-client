@@ -88,6 +88,10 @@ eigenen Textur (`PlayerInput.skin`). Die eigene Textur springt ein, solange der 
 Was die Figur selbst trägt (Flügel, Krone, Dreizack), liegt in Knochen, deren Name auf `_part` endet. Sie nehmen die Textur aus
 `"parts"`, und auch die Varianten gelten für diese Textur.
 
+**Schritte:** Bei Haustieren am Boden zählt `query.limb_swing` die Schritte in Grad: 360 sind ein Schritt mit jedem Bein, und es geht
+nur weiter, solange das Tier läuft. `mini_me` und `king_mini_me` nutzen das zusammen mit Knien und Ellbogen (`shin_*`, `fore_*`), damit
+die Füße nicht rutschen.
+
 **Skin eines anderen Spielers:** Die Einstellung „Skin von Spieler“ (`CosmeticOption.SKIN`) nimmt einen Spielernamen. `PlayerSkins`
 fragt Mojang einmal nach dem Skin (gesendet wird nur der Name); bis er da ist oder wenn es keinen gibt, trägt die Figur den eigenen.
 An andere Lumora-Spieler geht der Name im Feld der Variante mit (`skin-<name>[-<variante>]`). So braucht der Server keine Änderung,

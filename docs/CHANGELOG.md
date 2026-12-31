@@ -7,9 +7,10 @@ Alles gilt für 1.8.9 bis 26.3.
 
 **Cosmetics & Emotes**
 - **Neues Haustier „Baby-Elefant“:** Er stapft dir hinterher, wedelt mit den großen Ohren, trompetet mit erhobenem Rüssel und setzt sich hin, wenn du stehen bleibst. Ab und zu spritzt er Wasser. In Silber, Blau, Rosa und Weiß.
-- **Neues Haustier „Husky“:** Er trabt dir hechelnd hinterher, legt den Kopf schief, fordert dich zum Spielen auf und heult manchmal. In Silber, Schwarz, Braun und Weiß, der schwarze mit zwei verschiedenen Augenfarben.
+- **Neues Haustier „Husky“:** Er trabt dir hechelnd hinterher, legt den Kopf schief, fordert dich zum Spielen auf und heult manchmal. Mit weißer Gesichtsmaske, blauen Augen, Halskrause und buschigem Ringelschwanz. In Silber, Schwarz, Braun und Weiß, der schwarze mit zwei verschiedenen Augenfarben.
 - **Vier neue Mini-Mes:** Engel (fliegt mit Federflügeln und Heiligenschein), Teufel (fliegt mit Hörnern, Schwanz und Dreizack), König (läuft mit Krone und Umhang) und Schulter-Mini-Me (sitzt auf deiner Schulter und winkt).
 - **Mini-Mes mit fremdem Skin:** Trag unter „Anpassen“ einen Spielernamen ein, und dein Mini-Me trägt dessen Skin. Das geht bei jedem Mini-Me, und andere Lumora-Spieler sehen es auch.
+- **Mini-Mes laufen natürlicher:** Mini-Me und König haben jetzt Knie und Ellbogen, schwingen mit den Armen und machen beim Rennen größere Schritte. Die Schritte passen zum Tempo.
 - **Schulterfuchs überarbeitet:** Jetzt ein richtiger Fuchs mit spitzer Schnauze, dunklen Pfoten und buschigem Schwanz. Er schaut sich um und hält manchmal ein Nickerchen.
 - **Mini-Drache:** Die Flügel sitzen jetzt richtig an den Schultern und schlagen auf und ab.
 - **Biene überarbeitet:** Rund und flauschig, mit großen Augen, vier Flügeln und einem Lächeln. Sie verliert Blütenstaub, blinzelt und tanzt manchmal mit dem Hinterteil.

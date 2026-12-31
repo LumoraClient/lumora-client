@@ -102,7 +102,7 @@ class PlayerSkinTest {
                 assertEquals(v.texture(), f.item(0).texture());
                 assertNotNull(CosmeticTint.load(v.texture()), v.texture());
                 assertEquals(OWN, f.item(1).texture());
-                assertEquals(12 * 24, f.item(1).mesh().vertices(AttachPoint.ROOT));
+                assertEquals((id.equals("king_mini_me") ? 20 : 12) * 24, f.item(1).mesh().vertices(AttachPoint.ROOT));
                 assertTrue(f.item(0).mesh().vertices(AttachPoint.ROOT) > 24);
             }
         }
@@ -186,15 +186,15 @@ class PlayerSkinTest {
         PetFrame f = cosmetics.pets(in);
         assertEquals(1, f.count());
         assertEquals(OWN, f.pet(0).texture());
-        assertEquals(12 * 24, f.pet(0).vertices());
+        assertEquals(20 * 24, f.pet(0).vertices());
     }
 
-    /** Six parts with their second layer, each with its place in the skin; arms of a slim skin are three pixels wide. */
+    /** Six parts with their second layer, arms and legs in two halves, each with its place in the skin; arms of a slim skin are three pixels wide. */
     @Test
     void armsFitTheSkin() {
         for (boolean slim : new boolean[] {false, true, false}) {
             CosmeticMesh m = cosmetics.frame(preview(OWN, slim)).item(0).mesh();
-            assertEquals(12 * 24, m.vertices(AttachPoint.ROOT), "only one kind of arms");
+            assertEquals(20 * 24, m.vertices(AttachPoint.ROOT), "only one kind of arms");
             float w = slim ? 3 : 4;
             assertArea(m, 40, 16, 8 + 2 * w, true);
             assertArea(m, 40, 32, 8 + 2 * w, true);
@@ -203,7 +203,7 @@ class PlayerSkinTest {
         }
     }
 
-    /** One cube uses exactly the area at u, v, and stands on this side of the body. */
+    /** One cube (the upper half of an arm) uses exactly the area at u, v, and stands on this side of the body. */
     private static void assertArea(CosmeticMesh m, float u, float v, float width, boolean right) {
         float[] d = m.data(AttachPoint.ROOT);
         for (int cube = 0; cube < m.vertices(AttachPoint.ROOT); cube += 24) {
@@ -222,7 +222,7 @@ class PlayerSkinTest {
             }
             if (Math.abs(u0 - u) < 0.01 && Math.abs(v0 - v) < 0.01) {
                 assertEquals(u + width, u1, 0.01);
-                assertEquals(v + 16, v1, 0.01);
+                assertEquals(v + 10, v1, 0.01);
                 // in the menu it stands 0.8 to the right of the player and looks the same way; right is -x
                 assertEquals(right, x < -0.8f, "side of " + u + " " + v);
                 return;
@@ -246,7 +246,12 @@ class PlayerSkinTest {
             Cosmetics.CosmeticInstance c = new Cosmetics.CosmeticInstance(d, scope);
             c.builder.without("_slim");
             float[] b = new float[6];
+            scope.set(Molang.Query.GROUND_SPEED, state.equals("run") ? 5 : state.equals("walk") ? 1.5 : 0);
             for (double t = 0; t < 25; t += 0.05) {
+                scope.set(Molang.Query.LIMB_SWING, t * 700 % 720);
+                if (state.equals("walk")) {
+                    scope.set(Molang.Query.GROUND_SPEED, 0.25 + t % 3);
+                }
                 CosmeticMesh m = c.build(100 + t, state, false, true, 100, t);
                 if (t < 0.4) {
                     continue; // still changing over from the resting model
@@ -262,7 +267,7 @@ class PlayerSkinTest {
             float[] pose = c.build(200, state, false, true, 100, 30.03).data(AttachPoint.ROOT).clone();
             for (float[] other : poses) {
                 float far = 0;
-                for (int i = 0; i < 12 * 24 * CosmeticMesh.STRIDE; i++) {
+                for (int i = 0; i < 20 * 24 * CosmeticMesh.STRIDE; i++) {
                     far = Math.max(far, Math.abs(pose[i] - other[i]));
                 }
                 assertNotEquals(0, far, 0.05, state);

@@ -72,6 +72,42 @@ class FollowerTest {
         }
     }
 
+    /** The steps follow the way it goes: none while it stands, and longer ones the faster it is. */
+    @Test
+    void stepsFollowTheWay() {
+        Follower f = new Follower(Follower.Mode.GROUND, 1);
+        PlayerInput in = player(FollowerTest::flat);
+        frame(f, in);
+        double before = 0;
+        for (double speed : new double[]{3, 5.6}) {
+            double way = 0;
+            double turned = 0;
+            for (int i = 0; i < 600; i++) {
+                in.z += speed * FRAME;
+                double x = f.x();
+                double z = f.z();
+                double steps = f.steps();
+                frame(f, in);
+                if (i > 200) {
+                    way += Math.hypot(f.x() - x, f.z() - z);
+                    turned += (f.steps() - steps + 720) % 720;
+                }
+            }
+            double length = way / (turned / 360);
+            assertTrue(length > before + 0.2 && length < 1.7, speed + ": " + length);
+            before = length;
+        }
+        for (int i = 0; i < 600; i++) {
+            double x = f.x();
+            double z = f.z();
+            double steps = f.steps();
+            frame(f, in);
+            if (f.x() == x && f.z() == z) {
+                assertEquals(steps, f.steps(), 1e-9);
+            }
+        }
+    }
+
     /** While the player stands it does not stand still like a statue, but stays near. */
     @Test
     void strollsAndSitsWhileThePlayerStands() {

@@ -49,6 +49,7 @@ public final class Follower {
     private double vz;
     private double yaw;
     private double speed;
+    private double steps;
     private boolean grounded = true;
     private boolean following;
     private boolean back;
@@ -307,6 +308,10 @@ public final class Follower {
         } else {
             x = nx;
             z = nz;
+            if (grounded) {
+                // longer steps the faster it is; 720 so that half as fast movements go on without a jump, too
+                steps = (steps + 360 * speed * dt / Math.min(1.6, 0.35 + 0.2 * speed)) % 720;
+            }
             stuck = Math.max(0, stuck - dt * 2);
         }
         if (grounded && !Double.isNaN(f) && f >= y - 0.55) {
@@ -329,6 +334,11 @@ public final class Follower {
 
     double groundSpeed() {
         return mode == Mode.AIR ? Math.hypot(vx, vz) : speed;
+    }
+
+    /** Where it is in its steps (degrees): one step of each leg is 360, and it only goes on while it moves. */
+    double steps() {
+        return steps;
     }
 
     double verticalSpeed() {

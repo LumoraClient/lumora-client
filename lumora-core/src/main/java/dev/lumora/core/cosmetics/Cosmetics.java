@@ -990,6 +990,7 @@ public final class Cosmetics {
             follower.update(in, now);
             scope.set(Molang.Query.LIFE_TIME, in.age / 20.0);
             scope.set(Molang.Query.GROUND_SPEED, follower.groundSpeed());
+            scope.set(Molang.Query.LIMB_SWING, follower.steps());
             scope.set(Molang.Query.VERTICAL_SPEED, follower.verticalSpeed());
             scope.set(Molang.Query.IS_ON_GROUND, follower.onGround() ? 1 : 0);
             scope.set(Molang.Query.IS_MOVING, follower.groundSpeed() > 0.25 ? 1 : 0);
