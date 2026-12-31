@@ -10,14 +10,17 @@ import dev.lumora.social.SocialClient;
 import dev.lumora.social.e2ee.Chats;
 import dev.lumora.social.e2ee.DeviceKeys;
 import dev.lumora.social.model.ConversationInfo;
+import dev.lumora.social.model.Discover;
 import dev.lumora.social.model.Folder;
 import dev.lumora.social.model.Friend;
 import dev.lumora.social.model.FriendMeta;
+import dev.lumora.social.model.PlayTime;
 import dev.lumora.social.model.PlayerCard;
 import dev.lumora.social.model.Presence;
 import dev.lumora.social.model.Profile;
 import dev.lumora.social.model.ProfileCard;
 import dev.lumora.social.model.ProfileInfo;
+import dev.lumora.social.model.SharedServer;
 import dev.lumora.social.model.StatusText;
 
 import java.util.ArrayList;
@@ -71,9 +74,19 @@ final class FriendDetails {
         int bannerColor;
         /** Times and dates of the profile, ready to draw. */
         List<Fact> facts;
+        /** The interests in words, "" for none. */
+        String interests;
+        List<String> badges;
+        List<Fact> servers;
+        boolean comparable;
+        boolean following;
+        boolean follower;
+        /** Whether there is a button to follow the player or to end that. */
+        boolean follow;
     }
 
-    private record Fact(String label, String value) {
+    /** @param own the same of the own profile, null while nothing is compared or if there is nothing to compare */
+    private record Fact(String label, String value, String own) {
     }
 
     /** A group both are in. */
@@ -100,6 +113,11 @@ final class FriendDetails {
     private long wait;
     /** The own profile as it was when the server was asked. */
     private ProfileInfo askedProfile;
+    private Discover askedDiscover;
+    /** The own times stand beside the ones of the player. */
+    private boolean beside;
+    /** Null until the server answered. */
+    private ProfileCard own;
     private double scroll;
     private int x1, y1, x2, y2;
     private Shown shown;
@@ -128,6 +146,8 @@ final class FriendDetails {
         scroll = 0;
         card = null;
         shown = null;
+        beside = false;
+        own = null;
         askedLogin = 0;
         asking = false;
         failed = false;
@@ -139,6 +159,10 @@ final class FriendDetails {
         long now = System.currentTimeMillis();
         if (uuid.equals(c.self().uuid) && c.profile() != askedProfile) {
             askedProfile = c.profile();
+            askedLogin = 0;
+        }
+        if (c.discover() != askedDiscover) { // levels, shared servers and follows are part of the card
+            askedDiscover = c.discover();
             askedLogin = 0;
         }
         if (asking || askedLogin == c.logins() && !(failed && now - askedAt >= wait) || c.status() != SocialClient.Status.ONLINE) {
@@ -230,6 +254,12 @@ final class FriendDetails {
             s.warning = warning(s.contact, s.profile.name);
         }
         profile(s, k, now);
+        Discover d = c.discover();
+        if (d != null && !s.self) {
+            s.following = d.follows(player);
+            s.follower = d.followers().stream().anyMatch(x -> x.uuid.equals(player));
+            s.follow = f == null && !s.blocked && (s.following || k != null && k.follow.offered());
+        }
         if (f == null) {
             return s;
         }
@@ -262,26 +292,65 @@ final class FriendDetails {
         s.profileCard = p;
         s.bannerColor = p == null || p.info().color() == 0 ? Rules.nameColor(uuid) & 0xFFFFFF : p.info().color();
         s.facts = new ArrayList<>();
+        s.servers = new ArrayList<>();
+        s.badges = new ArrayList<>();
+        s.interests = "";
         if (p == null) {
             return;
         }
+        s.interests = String.join(" · ", p.info().interests().stream().map(ui::interest).toList());
+        ProfileCard me = beside ? own : null;
         if (p.playing() > 0) {
-            s.facts.add(new Fact(ui.t("profile.playing"), ui.span(Math.max(0, now - p.playing()) / 60_000)));
+            s.facts.add(new Fact(ui.t("profile.playing"), ui.span(Math.max(0, now - p.playing()) / 60_000), null));
         }
         if (p.total() >= 0) {
-            s.facts.add(new Fact(ui.t("profile.total"), ui.span(p.total())));
+            s.facts.add(new Fact(ui.t("profile.total"), ui.span(p.total()), me == null || me.total() < 0 ? null : ui.span(me.total())));
         }
         if (p.together() > 0) {
-            s.facts.add(new Fact(ui.t("profile.together"), ui.span(p.together())));
+            s.facts.add(new Fact(ui.t("profile.together"), ui.span(p.together()), null));
         }
         if (p.stats() != null) {
-            s.facts.add(new Fact(ui.t("profile.multiplayer"), ui.span(p.stats().multiplayer())));
-            s.facts.add(new Fact(ui.t("profile.sessions"), Integer.toString(p.stats().sessions())));
-            s.facts.add(new Fact(ui.t("profile.longest"), ui.span(p.stats().longest())));
+            PlayTime mine = me == null ? null : me.stats();
+            s.facts.add(new Fact(ui.t("profile.multiplayer"), ui.span(p.stats().multiplayer()), mine == null ? null : ui.span(mine.multiplayer())));
+            s.facts.add(new Fact(ui.t("profile.sessions"), Integer.toString(p.stats().sessions()),
+                    mine == null ? null : Integer.toString(mine.sessions())));
+            s.facts.add(new Fact(ui.t("profile.longest"), ui.span(p.stats().longest()), mine == null ? null : ui.span(mine.longest())));
         }
         if (p.joined() > 0) {
-            s.facts.add(new Fact(ui.t("profile.joined"), ui.date(p.joined())));
+            s.facts.add(new Fact(ui.t("profile.joined"), ui.date(p.joined()), me == null || me.joined() <= 0 ? null : ui.date(me.joined())));
         }
+        s.comparable = !s.self && (p.total() >= 0 || p.stats() != null || p.joined() > 0);
+        if (p.friendship() != null) {
+            for (String b : p.friendship().badges()) {
+                String n = b.substring(b.indexOf('_') + 1);
+                s.badges.add(b.startsWith("days_") ? ui.t("friendship.days", n) : ui.t("friendship.hours", n));
+            }
+        }
+        for (SharedServer one : p.shared()) {
+            s.servers.add(new Fact(one.address(), ui.span(one.minutes()), null));
+        }
+    }
+
+    /** Puts the own times beside the ones of the player, or takes them away. */
+    private void compare(SocialClient c) {
+        beside = !beside;
+        shown = null;
+        if (!beside) {
+            return;
+        }
+        String player = uuid;
+        c.playerCard(c.self().uuid).whenComplete((got, e) -> ui.social.onClient(() -> {
+            if (!player.equals(uuid)) {
+                return;
+            }
+            if (e != null) {
+                beside = false;
+                ui.toastFailure(e);
+            } else {
+                own = got.profile;
+            }
+            shown = null;
+        }));
     }
 
     /** What the player wrote, where else to find him, and the times. */
@@ -294,6 +363,10 @@ final class FriendDetails {
         if (!info.about().isEmpty()) {
             yy = SocialUi.section(g, ui.t("profile.about"), x, yy);
             yy = ui.paragraph(g, info.about(), x + 6, yy, w - 12, SocialUi.TEXT) + 2;
+        }
+        if (!d.interests.isEmpty()) {
+            yy = SocialUi.section(g, ui.t("profile.interests"), x, yy);
+            yy = ui.paragraph(g, d.interests, x + 6, yy, w - 12, SocialUi.TEXT) + 2;
         }
         if (!info.links().isEmpty()) {
             yy = SocialUi.section(g, ui.t("profile.links"), x, yy);
@@ -320,14 +393,52 @@ final class FriendDetails {
         }
         if (!d.facts.isEmpty()) {
             yy = SocialUi.section(g, ui.t("profile.facts"), x, yy);
+            if (beside) {
+                int part = (w - 20) / 3;
+                ui.small(g, d.profile.name, x + 10 + part, yy + 1, part, SocialUi.DIM);
+                ui.small(g, ui.t("profile.compare.you"), x + 14 + 2 * part, yy + 1, part, SocialUi.DIM);
+                yy += 10;
+            }
+            yy = facts(g, d.facts, beside, x, yy, w);
+            if (d.comparable) {
+                ui.button(g, x + 6, yy + 2, w - 12, 13, beside ? ui.t("profile.compare.end") : ui.t("profile.compare"), SocialUi.SURFACE_2,
+                        SocialUi.TEXT, () -> compare(ui.social.client()));
+                yy += 18;
+            }
+        }
+        if (p.friendship() != null) {
+            yy = SocialUi.section(g, ui.t("friendship"), x, yy);
             int half = (w - 16) / 2;
-            for (Fact f : d.facts) {
-                ui.small(g, f.label, x + 6, yy + 1, half, SocialUi.MUTED);
-                ui.small(g, f.value, x + 10 + half, yy + 1, half, SocialUi.TEXT);
+            ui.small(g, ui.t("friendship.level", Integer.toString(p.friendship().level())), x + 6, yy + 1, half, SocialUi.TEXT);
+            g.roundedRect(x + 10 + half, yy + 2, half, 4, 2, SocialUi.SURFACE_2);
+            int full = half * p.friendship().percent() / 100;
+            if (full > 0) {
+                g.roundedRect(x + 10 + half, yy + 2, Math.max(4, full), 4, 2, LumoraTheme.accent());
+            }
+            yy += 11;
+            for (String b : d.badges) {
+                ui.small(g, b, x + 6, yy + 1, w - 12, SocialUi.MUTED);
                 yy += 10;
             }
         }
+        if (!d.servers.isEmpty()) {
+            yy = SocialUi.section(g, ui.t("friendship.servers"), x, yy);
+            yy = facts(g, d.servers, false, x, yy, w);
+        }
         return yy + 2;
+    }
+
+    private int facts(HudGraphics g, List<Fact> facts, boolean three, int x, int yy, int w) {
+        int part = three ? (w - 20) / 3 : (w - 16) / 2;
+        for (Fact f : facts) {
+            ui.small(g, f.label, x + 6, yy + 1, part, SocialUi.MUTED);
+            ui.small(g, f.value, x + 10 + part, yy + 1, part, SocialUi.TEXT);
+            if (three && f.own != null) {
+                ui.small(g, f.own, x + 14 + 2 * part, yy + 1, part, LumoraTheme.accentHover());
+            }
+            yy += 10;
+        }
+        return yy;
     }
 
     /** Asks before the page is opened; a name without a page is copied. */
@@ -617,6 +728,15 @@ final class FriendDetails {
         yy = ui.paragraph(g, k != null && !k.lumora && request == PlayerCard.Request.NONE ? ui.t("menu.reason.no_lumora")
                 : ui.t("info.friend.none"),
                 x + 6, yy, w - 12, SocialUi.MUTED) + 3;
+        if (d.follower) {
+            yy = ui.paragraph(g, ui.t("follow.follows_you"), x + 6, yy, w - 12, SocialUi.MUTED) + 3;
+        }
+        if (d.follow) {
+            boolean on = !d.following;
+            ui.button(g, x + 6, yy, w - 12, 13, on ? ui.t("follow") : ui.t("discover.unfollow"), SocialUi.SURFACE_2, SocialUi.TEXT,
+                    () -> ui.run(c.follow(player, on), null));
+            yy += 16;
+        }
         switch (request) {
             case INCOMING -> ui.button(g, x + 6, yy, w - 12, 13, ui.t("menu.friend.accept"), SocialUi.SELECTED, SocialUi.TEXT,
                     () -> ui.run(c.acceptFriend(player), null));

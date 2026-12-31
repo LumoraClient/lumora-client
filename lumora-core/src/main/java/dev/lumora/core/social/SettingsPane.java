@@ -329,6 +329,9 @@ final class SettingsPane {
             case JOINED -> ui.t("privacy.joined");
             case PLAYTIME -> ui.t("privacy.playtime");
             case STATS -> ui.t("privacy.stats");
+            case DISCOVER -> ui.t("privacy.discover");
+            case FOLLOW -> ui.t("privacy.follow");
+            case FEED -> ui.t("privacy.feed");
         };
     }
 
@@ -351,10 +354,10 @@ final class SettingsPane {
         }
         yy = ui.paragraph(g, ui.t("privacy.hint"), x + 6, yy + 2, w - 12, SocialUi.MUTED) + 3;
         for (Privacy.Key key : Privacy.Key.values()) {
-            if (!key.known(c.can("profile"))) {
+            if (!key.known(c.can("profile"), c.can("discover"))) {
                 continue;
             }
-            level(g, key, p.level(key), x, yy, w, l -> ui.run(c.setPrivacy(key, l), null));
+            level(g, c, key, x, yy, w);
             yy += ROW;
         }
         if (made != ui.state()) {
@@ -382,6 +385,14 @@ final class SettingsPane {
         ui.danger(g, x + 6, yy + 4, w - 12, 14, "privacy.reset", ui.t("privacy.reset"), ui.t("privacy.reset.confirm"),
                 () -> ui.run(c.resetPrivacy(), ui.t("privacy.reset.done")));
         return yy + 22;
+    }
+
+    /** One setting with its level, also for other parts of the view. */
+    void level(HudGraphics g, SocialClient c, Privacy.Key key, int x, int y, int w) {
+        Privacy p = c.privacy();
+        if (p != null) {
+            level(g, key, p.level(key), x, y, w, l -> ui.run(c.setPrivacy(key, l), null));
+        }
     }
 
     private void level(HudGraphics g, Privacy.Key key, Privacy.Level now, int x, int y, int w,

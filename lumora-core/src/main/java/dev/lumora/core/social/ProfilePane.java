@@ -18,6 +18,7 @@ final class ProfilePane {
     private final List<TextInput> servers = new ArrayList<>();
     private int color;
     private String banner = "";
+    private List<String> interests = List.of();
     /** Something else than a text was chosen and not saved yet. */
     private boolean chosen;
     /** The profile the fields show; read again when another device changed it. */
@@ -70,6 +71,9 @@ final class ProfilePane {
         if (!about.isEmpty()) {
             yy = ui.paragraph(g, about.value(), x + 6, yy, w - 12, SocialUi.MUTED) + 2;
         }
+        if (c.can("discover")) {
+            yy = interests(g, x, yy, w);
+        }
         yy = SocialUi.section(g, ui.t("profile.links"), x, yy);
         for (ProfileInfo.Service s : ProfileInfo.Service.values()) {
             ui.small(g, name(s), x + 6, yy + 5, 50, SocialUi.TEXT);
@@ -100,6 +104,28 @@ final class ProfilePane {
             ui.button(g, x + 6, yy, w - 12, 14, ui.t("profile.time.on"), SocialUi.SURFACE_2, SocialUi.TEXT, () -> ui.run(c.countTime(true), null));
         }
         return yy + 18;
+    }
+
+    private int interests(HudGraphics g, int x, int yy, int w) {
+        yy = SocialUi.section(g, ui.t("profile.interests.choose", Integer.toString(Rules.INTERESTS_MAX)), x, yy);
+        int bw = (w - 20) / 3;
+        for (int i = 0; i < Rules.INTERESTS.size(); i++) {
+            String id = Rules.INTERESTS.get(i);
+            boolean on = interests.contains(id);
+            ui.button(g, x + 6 + i % 3 * (bw + 4), yy + i / 3 * 15, bw, 12, ui.interest(id), on ? SocialUi.SELECTED : SocialUi.SURFACE_2,
+                    on ? SocialUi.TEXT : SocialUi.MUTED, () -> {
+                        List<String> next = new ArrayList<>(interests);
+                        if (!next.remove(id)) {
+                            if (next.size() >= Rules.INTERESTS_MAX) {
+                                return;
+                            }
+                            next.add(id);
+                        }
+                        interests = List.copyOf(next);
+                        chosen = true;
+                    });
+        }
+        return yy + (Rules.INTERESTS.size() + 2) / 3 * 15 + 1;
     }
 
     /** Color and pattern, with how it looks. */
@@ -175,6 +201,7 @@ final class ProfilePane {
         about.set(p.about());
         color = p.color();
         banner = p.banner();
+        interests = p.interests();
         links.forEach(f -> f.set(""));
         p.links().forEach(l -> links.get(l.service().ordinal()).set(l.name()));
         for (int i = 0; i < servers.size(); i++) {
@@ -209,7 +236,7 @@ final class ProfilePane {
                 return;
             }
         }
-        ui.run(c.saveProfile(new ProfileInfo(Rules.clean(about.value(), Rules.PROFILE_ABOUT_MAX, true), color, banner, l, addresses,
+        ui.run(c.saveProfile(new ProfileInfo(Rules.clean(about.value(), Rules.PROFILE_ABOUT_MAX, true), color, banner, l, addresses, interests,
                 shown == null || shown.count())).thenRun(() -> ui.social.onClient(() -> {
                     clean();
                     shown = null;

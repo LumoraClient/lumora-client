@@ -48,14 +48,25 @@ public final class Privacy {
         FAVORITE_SERVERS(Level.FRIENDS, Level.values()),
         JOINED(Level.FRIENDS, Level.values()),
         PLAYTIME(Level.NOBODY, Level.values()),
-        STATS(Level.NOBODY, Level.values());
+        STATS(Level.NOBODY, Level.values()),
+        /** Being suggested to others. */
+        DISCOVER(Level.NOBODY, Level.EVERYONE, Level.FRIENDS_OF_FRIENDS, Level.NOBODY),
+        FOLLOW(Level.NOBODY, Level.values()),
+        /** The activities, as far as the player shares any. */
+        FEED(Level.FRIENDS, Level.values());
 
         /** What a server without profiles does not know. */
         public static final List<Key> OF_PROFILE = List.of(ABOUT, LINKS, FAVORITE_SERVERS, JOINED, PLAYTIME, STATS);
 
-        /** @param profiles whether the server has profiles; an older one refuses the levels of their parts */
-        public boolean known(boolean profiles) {
-            return profiles || !OF_PROFILE.contains(this);
+        /** What a server without the discovery of players does not know. */
+        public static final List<Key> OF_DISCOVER = List.of(DISCOVER, FOLLOW, FEED);
+
+        /**
+         * @param profiles whether the server has profiles; an older one refuses the levels of their parts
+         * @param discover the same for {@link #OF_DISCOVER}
+         */
+        public boolean known(boolean profiles, boolean discover) {
+            return (profiles || !OF_PROFILE.contains(this)) && (discover || !OF_DISCOVER.contains(this));
         }
 
         public final String id = name().toLowerCase(java.util.Locale.ROOT);

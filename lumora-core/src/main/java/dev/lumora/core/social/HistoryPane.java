@@ -124,6 +124,7 @@ final class HistoryPane {
             case FRIEND_REQUEST -> ui.t("history.friend_request", who);
             case FRIEND_ACCEPTED -> ui.t("history.friend_accepted", who);
             case FRIEND_REMOVED -> ui.t("history.friend_removed", who);
+            case FOLLOWER -> ui.t("history.follower", who);
             case ONLINE -> ui.t("history.online", who);
             case OFFLINE -> ui.t("history.offline", who);
             case SERVER -> ui.t("history.server", who);

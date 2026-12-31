@@ -50,6 +50,15 @@ public final class Rules {
     public static final int PROFILE_SERVERS_MAX = 3;
     /** Patterns behind the head of a profile; clients draw them. The first one is the standard. */
     public static final List<String> BANNERS = List.of("plain", "gradient", "waves", "blocks", "stars", "stripes");
+    /** What players like to do, chosen from this list: it can be compared and nobody has to look at it. */
+    public static final List<String> INTERESTS = List.of("survival", "hardcore", "building", "creative", "redstone", "technical", "exploring",
+            "farming", "modded", "pvp", "bedwars", "skywars", "skyblock", "minigames", "parkour", "speedrun", "roleplay", "economy", "events",
+            "streaming");
+    public static final int INTERESTS_MAX = 5;
+    /** Players in one list of suggestions, activities in one page, servers kept of two friends. */
+    public static final int SUGGESTIONS_MAX = 30;
+    public static final int ACTIVITY_PAGE = 50;
+    public static final int SHARED_SERVERS_MAX = 10;
     /** Entries of the history of notifications the server keeps for an account. */
     public static final int NOTICES_MAX = 100;
     /** Why a player is reported. */
@@ -341,6 +350,11 @@ public final class Rules {
     public static String server(String s) {
         String v = s == null || s.length() > 100 ? "" : s.strip().toLowerCase(Locale.ROOT);
         return SERVER.matcher(v).matches() ? v : null;
+    }
+
+    /** Those that are known, each once and not too many. */
+    public static List<String> interests(java.util.Collection<String> in) {
+        return in.stream().filter(INTERESTS::contains).distinct().limit(INTERESTS_MAX).toList();
     }
 
     /** A known banner, the standard for anything else. */

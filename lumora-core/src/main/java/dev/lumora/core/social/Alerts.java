@@ -90,7 +90,7 @@ final class Alerts {
      */
     void tell(AlertKind kind, Profile player, String conv, String name, Runnable show) {
         boolean kept = client.can("notify") && switch (kind) {
-            case FRIEND_REQUEST, FRIEND_ACCEPTED, FRIEND_REMOVED, PARTY_INVITE, GROUP_INVITE -> true;
+            case FRIEND_REQUEST, FRIEND_ACCEPTED, FRIEND_REMOVED, PARTY_INVITE, GROUP_INVITE, FOLLOWER -> true;
             default -> false;
         };
         if (!kept) {
@@ -125,7 +125,8 @@ final class Alerts {
         long before = newest;
         newest = Math.max(before, list.isEmpty() ? 0 : list.get(0).id());
         return before < 0 ? List.of() : list.stream().filter(n -> n.id() > before && !n.read()
-                && (n.kind() == Notice.Kind.FRIEND_ACCEPTED || n.kind() == Notice.Kind.FRIEND_REMOVED)).toList();
+                && (n.kind() == Notice.Kind.FRIEND_ACCEPTED || n.kind() == Notice.Kind.FRIEND_REMOVED
+                || n.kind() == Notice.Kind.FOLLOWER)).toList();
     }
 
     // ------------------------------------------------------------------ the history

@@ -206,7 +206,7 @@ final class FriendActions {
     void privacyMenu(String uuid, String name) {
         PopupMenu menu = open().add(PopupMenu.Item.header(name));
         for (Privacy.Key key : Privacy.Key.values()) {
-            if (!key.known(client().can("profile"))) {
+            if (!key.known(client().can("profile"), client().can("discover"))) {
                 continue;
             }
             menu.add(PopupMenu.Item.choice(view.privacyName(key), rule(uuid, key) != null, 0, () -> privacyRule(uuid, name, key)));

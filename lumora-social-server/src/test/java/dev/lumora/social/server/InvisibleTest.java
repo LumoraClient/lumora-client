@@ -104,6 +104,12 @@ class InvisibleTest {
         QUIET.put("notify.read", List.of("{'op':'notify.read','all':true}"));
         QUIET.put("notify.delete", List.of("{'op':'notify.delete','all':true}"));
 
+        QUIET.put("player.find", List.of("{'op':'player.find','q':'Friend'}"));
+        QUIET.put("discover.list", List.of("{'op':'discover.list'}"));
+        QUIET.put("discover.hide", List.of("{'op':'discover.hide','uuid':'$friend'}"));
+        QUIET.put("discover.unhide", List.of("{'op':'discover.unhide'}"));
+        QUIET.put("feed.list", List.of("{'op':'feed.list'}"));
+
         // the signatures are made in Story.signed
         QUIET.put("device.hello", List.of("{'op':'device.hello'}"));
         QUIET.put("device.all", List.of("{'op':'device.all'}"));
@@ -129,10 +135,10 @@ class InvisibleTest {
         for (String op : List.of("friend.request", "friend.accept", "friend.decline", "friend.remove", "block", "unblock", "msg.send",
                 "msg.edit", "msg.delete", "group.create", "group.update", "group.delete", "group.add", "group.kick", "group.leave",
                 "group.accept", "group.decline", "group.uninvite", "group.link.join", "group.role.save", "group.role.delete", "group.member.role", "party.invite", "party.accept", "party.decline", "party.leave",
-                "party.kick", "mls.create", "mls.commit", "mls.send")) {
+                "party.kick", "mls.create", "mls.commit", "mls.send", "follow.add", "follow.remove", "follow.drop", "feed.delete")) {
             OPEN.put(op, others);
         }
-        for (String op : List.of("privacy.set", "privacy.exception", "privacy.reset", "profile.count")) {
+        for (String op : List.of("privacy.set", "privacy.exception", "privacy.reset", "profile.count", "discover.set")) {
             OPEN.put(op, "decides what others get to see from now on; that nobody is told at that moment is part of LeakTest");
         }
         for (String op : List.of("identity.create", "device.list", "device.revoke")) {
@@ -140,6 +146,13 @@ class InvisibleTest {
                     + "moment is part of KeyClaimTest");
         }
 
+        ASKED.put("player.find", List.of("{'op':'player.find','q':'$name'}", "{'op':'player.find','q':'$target'}"));
+        ASKED.put("discover.list", List.of("{'op':'discover.list'}"));
+        ASKED.put("follow.add", List.of("{'op':'follow.add','uuid':'$target'}"));
+        ASKED.put("feed.list", List.of("{'op':'feed.list'}"));
+        ASKED.put("follow.remove", List.of("{'op':'follow.remove','uuid':'$target'}"));
+        ASKED.put("follow.drop", List.of("{'op':'follow.drop','uuid':'$target'}"));
+        ASKED.put("discover.hide", List.of("{'op':'discover.hide','uuid':'$target'}"));
         ASKED.put("friend.accept", List.of("{'op':'friend.accept','uuid':'$target'}"));
         ASKED.put("friend.request", List.of("{'op':'friend.request','name':'$name'}", "{'op':'friend.request','name':'tARGET'}"));
         ASKED.put("friend.decline", List.of("{'op':'friend.decline','uuid':'$target'}"));
@@ -182,7 +195,7 @@ class InvisibleTest {
         for (String op : List.of("presence", "presence.afk", "status.set", "status.text.set", "cosmetics.set", "settings.set",
                 "privacy.set",
                 "privacy.reset", "friend.folder.save", "friend.folder.delete", "profile.set", "profile.count", "notify.read",
-                "notify.delete")) {
+                "notify.delete", "discover.set", "discover.unhide", "feed.delete")) {
             NOT_ASKED.put(op, "only about the one who sends it");
         }
         for (String op : List.of("device.hello", "device.all", "device.rename", "device.register", "device.reject", "device.list",
@@ -489,6 +502,8 @@ class InvisibleTest {
                     viewer(v).ok("{'op':'privacy.set','key':'party','level':'everyone'}");
                 }
             }
+            t.ok("{'op':'discover.set','feed':['rank','cosmetic','server','milestone'],'levels':true,'history':true}");
+            viewer(Viewer.FRIEND).ok("{'op':'discover.set','levels':true,'history':true}");
             JsonObject created = pc.creation(t, "identity.create", key(5), 1);
             TestPc.ok(t, created);
             pc.settle(key(5), created);

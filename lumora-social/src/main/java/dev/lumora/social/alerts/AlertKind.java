@@ -11,6 +11,7 @@ public enum AlertKind {
     FRIEND_REQUEST(Category.FRIENDS, true, "soft"),
     FRIEND_ACCEPTED(Category.FRIENDS, true, "soft"),
     FRIEND_REMOVED(Category.FRIENDS, true, "none"),
+    FOLLOWER(Category.FRIENDS, true, "none"),
     ONLINE(Category.FRIENDS, true, "none"),
     OFFLINE(Category.FRIENDS, false, "none"),
     SERVER(Category.FRIENDS, false, "none"),
@@ -40,6 +41,7 @@ public enum AlertKind {
             case FRIEND_REMOVED -> FRIEND_REMOVED;
             case PARTY_INVITE -> PARTY_INVITE;
             case GROUP_INVITE -> GROUP_INVITE;
+            case FOLLOWER -> FOLLOWER;
         };
     }
 

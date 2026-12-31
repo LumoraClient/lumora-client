@@ -88,6 +88,7 @@ final class SocialAdmin implements SocialApi {
             o.put("encryptedGroups", hub.circles.export(uuid));
             o.put("profile", hub.profiles.export(uuid));
             o.put("notifications", hub.notices.list(uuid));
+            o.put("discover", hub.discover.export(uuid));
         }
         // off the lock: this can be a lot
         return o.put("messages", Js.array(stored.messages(), m -> Js.obj().put("id", m.id).put("conversation", m.conv)

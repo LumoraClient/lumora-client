@@ -14,7 +14,7 @@ import java.util.Locale;
  */
 public record Notice(long id, Kind kind, Profile player, boolean read) {
     public enum Kind {
-        FRIEND_REQUEST, FRIEND_ACCEPTED, FRIEND_REMOVED, PARTY_INVITE, GROUP_INVITE;
+        FRIEND_REQUEST, FRIEND_ACCEPTED, FRIEND_REMOVED, PARTY_INVITE, GROUP_INVITE, FOLLOWER;
 
         public final String id = name().toLowerCase(Locale.ROOT);
 

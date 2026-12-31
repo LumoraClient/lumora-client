@@ -653,6 +653,44 @@ final class SocialUi {
         });
     }
 
+    /** A line with a switch. */
+    void toggle(HudGraphics g, String label, boolean on, int x, int y, int w, Runnable action) {
+        int bw = Math.min(64, (w - 16) / 3);
+        small(g, label, x + 6, y + 5, w - 18 - bw, TEXT);
+        onOff(g, on, x + w - 6 - bw, y + 1, bw, action);
+    }
+
+    void onOff(HudGraphics g, boolean on, int x, int y, int w, Runnable action) {
+        button(g, x, y, w, 14, on ? t("alerts.on") : t("alerts.off"), on ? SELECTED : SURFACE_2, on ? OK : MUTED, action);
+    }
+
+    /** The name of one of {@link dev.lumora.social.Rules#INTERESTS}. */
+    String interest(String id) {
+        return switch (id) {
+            case "survival" -> t("interest.survival");
+            case "hardcore" -> t("interest.hardcore");
+            case "building" -> t("interest.building");
+            case "creative" -> t("interest.creative");
+            case "redstone" -> t("interest.redstone");
+            case "technical" -> t("interest.technical");
+            case "exploring" -> t("interest.exploring");
+            case "farming" -> t("interest.farming");
+            case "modded" -> t("interest.modded");
+            case "pvp" -> t("interest.pvp");
+            case "bedwars" -> t("interest.bedwars");
+            case "skywars" -> t("interest.skywars");
+            case "skyblock" -> t("interest.skyblock");
+            case "minigames" -> t("interest.minigames");
+            case "parkour" -> t("interest.parkour");
+            case "speedrun" -> t("interest.speedrun");
+            case "roleplay" -> t("interest.roleplay");
+            case "economy" -> t("interest.economy");
+            case "events" -> t("interest.events");
+            case "streaming" -> t("interest.streaming");
+            default -> id;
+        };
+    }
+
     static int brighten(int argb) {
         int a = argb >>> 24;
         int r = Math.min(255, ((argb >> 16) & 0xFF) + 24);

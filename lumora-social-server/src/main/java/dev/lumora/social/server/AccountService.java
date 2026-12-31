@@ -30,6 +30,7 @@ final class AccountService {
     private Set<String> banned = Set.of();
     /** uuid -> Lumora rank, only those above a normal user. */
     private Map<String, Rank> ranks = Map.of();
+    private boolean ranksKnown;
     /** uuid -> role in the store, and what the roles may do. */
     private Map<String, String> roles = Map.of();
     private Map<String, Set<String>> permissions = Map.of();
@@ -108,6 +109,8 @@ final class AccountService {
         Map<String, Map<Hub.Client, CosmeticsService.Look>> near = new HashMap<>();
         changed.forEach(u -> near.put(u, hub.cosmetics.looks(u)));
         ranks = next;
+        boolean known = ranksKnown; // when the server starts no rank is new
+        ranksKnown = true;
         for (String u : changed) {
             if (state.users.containsKey(u)) {
                 hub.sendTo(u, Js.op("self").put("self", self(u).json()).toString());
@@ -115,6 +118,9 @@ final class AccountService {
                 hub.groups.of(u).forEach(hub.groups::send);
                 hub.circles.of(u).forEach(hub.circles::send);
                 hub.cosmetics.tell(u, near.get(u));
+                if (known && next.containsKey(u)) {
+                    hub.discover.rank(u, next.get(u).id);
+                }
             }
         }
     }

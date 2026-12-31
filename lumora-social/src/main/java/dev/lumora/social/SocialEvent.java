@@ -14,7 +14,9 @@ public final class SocialEvent {
         /** The own profile. */
         PROFILE,
         /** The history of what happened. */
-        NOTICES
+        NOTICES,
+        /** What the player shares, and who follows whom. */
+        DISCOVER
     }
 
     public final Kind kind;

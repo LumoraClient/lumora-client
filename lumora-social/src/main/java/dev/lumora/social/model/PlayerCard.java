@@ -14,6 +14,22 @@ import java.util.List;
 public final class PlayerCard {
     public enum Request { NONE, INCOMING, OUTGOING }
 
+    /**
+     * @param follower whether the player follows you
+     * @param offered  whether the player lets others follow
+     */
+    public record Follow(boolean following, boolean follower, boolean offered) {
+        public static final Follow NONE = new Follow(false, false, false);
+
+        static Follow read(JsonObject o) {
+            return o == null ? NONE : new Follow(Js.bool(o, "following", false), Js.bool(o, "follower", false), Js.bool(o, "offered", false));
+        }
+
+        public JsonObject json() {
+            return Js.obj().put("following", following).put("follower", follower).put("offered", offered).json();
+        }
+    }
+
     public final String uuid;
     /** The name the server knows, or null if the player never used Lumora with this server. */
     public final String name;
@@ -40,15 +56,16 @@ public final class PlayerCard {
     public final List<Profile> mutual;
     /** Null if the server knows none, or if the account is not to be seen. */
     public final ProfileCard profile;
+    public final Follow follow;
 
     public PlayerCard(String uuid, String name, boolean lumora, boolean friend, long friendSince, Request request, Presence presence,
                       List<String> groups, boolean sameParty, String partyInvite, boolean invited, Rank rank) {
-        this(uuid, name, lumora, friend, friendSince, request, presence, groups, sameParty, partyInvite, invited, rank, null, 0, List.of(), null);
+        this(uuid, name, lumora, friend, friendSince, request, presence, groups, sameParty, partyInvite, invited, rank, null, 0, List.of(), null, Follow.NONE);
     }
 
     public PlayerCard(String uuid, String name, boolean lumora, boolean friend, long friendSince, Request request, Presence presence,
                       List<String> groups, boolean sameParty, String partyInvite, boolean invited, Rank rank, StatusText statusText,
-                      long lastSeen, List<Profile> mutual, ProfileCard profile) {
+                      long lastSeen, List<Profile> mutual, ProfileCard profile, Follow follow) {
         this.uuid = uuid;
         this.name = name;
         this.lumora = lumora;
@@ -65,6 +82,7 @@ public final class PlayerCard {
         this.lastSeen = Math.max(0, lastSeen);
         this.mutual = List.copyOf(mutual);
         this.profile = profile;
+        this.follow = follow;
     }
 
     public static PlayerCard read(JsonObject o) {
@@ -90,7 +108,7 @@ public final class PlayerCard {
                 Js.num(o, "friendSince", 0), r, p == null ? null : Presence.read(p), groups, Js.bool(o, "sameParty", false),
                 Js.str(o, "partyInvite", null), Js.bool(o, "invited", false),
                 Rank.of(Js.str(o, "rank", null)), StatusText.read(Js.obj(o, "statusText")), Js.num(o, "lastSeen", 0),
-                Js.list(o, "mutual", Profile::read), ProfileCard.read(Js.obj(o, "profile")));
+                Js.list(o, "mutual", Profile::read), ProfileCard.read(Js.obj(o, "profile")), Follow.read(Js.obj(o, "follow")));
     }
 
     public JsonObject json() {
@@ -111,6 +129,6 @@ public final class PlayerCard {
         if (statusText != null) {
             o.put("statusText", statusText.json());
         }
-        return o.put("groups", g).put("lastSeen", lastSeen).put("mutual", Js.array(mutual, Profile::json)).json();
+        return o.put("groups", g).put("lastSeen", lastSeen).put("mutual", Js.array(mutual, Profile::json)).put("follow", follow.json()).json();
     }
 }

@@ -20,9 +20,9 @@ final class AlertsPane {
         Alerts alerts = ui.social.alerts();
         AlertSettings s = alerts.settings();
         yy = ui.paragraph(g, ui.t("alerts.hint"), x + 6, yy + 2, w - 12, SocialUi.MUTED) + 3;
-        toggle(g, ui.t("alerts.mute"), s.mute(), x, yy, w, () -> alerts.settings(s.muted(!s.mute())));
+        ui.toggle(g, ui.t("alerts.mute"), s.mute(), x, yy, w, () -> alerts.settings(s.muted(!s.mute())));
         yy += ROW;
-        toggle(g, ui.t("alerts.quiet"), s.quiet(), x, yy, w, () -> alerts.settings(s.quiet(!s.quiet(), s.quietFrom(), s.quietTo())));
+        ui.toggle(g, ui.t("alerts.quiet"), s.quiet(), x, yy, w, () -> alerts.settings(s.quiet(!s.quiet(), s.quietFrom(), s.quietTo())));
         yy += ROW;
         if (s.quiet()) {
             int half = (w - 16) / 2;
@@ -46,22 +46,11 @@ final class AlertsPane {
                 }
                 ui.open(m);
             });
-            onOff(g, c.game(), bx, yy + 1, bw,
+            ui.onOff(g, c.game(), bx, yy + 1, bw,
                     () -> alerts.settings(s.with(k, new AlertSettings.Choice(c.desktop(), !c.game(), c.sound()))));
             yy += ROW;
         }
         return ui.paragraph(g, ui.t("alerts.desktop"), x + 6, yy + 3, w - 12, SocialUi.DIM) + 4;
-    }
-
-    private void toggle(HudGraphics g, String label, boolean on, int x, int y, int w, Runnable action) {
-        int bw = Math.min(64, (w - 16) / 3);
-        ui.small(g, label, x + 6, y + 5, w - 18 - bw, SocialUi.TEXT);
-        onOff(g, on, x + w - 6 - bw, y + 1, bw, action);
-    }
-
-    private void onOff(HudGraphics g, boolean on, int x, int y, int w, Runnable action) {
-        ui.button(g, x, y, w, 14, on ? ui.t("alerts.on") : ui.t("alerts.off"), on ? SocialUi.SELECTED : SocialUi.SURFACE_2,
-                on ? SocialUi.OK : SocialUi.MUTED, action);
     }
 
     /** Half an hour less or more. */
@@ -91,6 +80,7 @@ final class AlertsPane {
             case FRIEND_REQUEST -> ui.t("alerts.kind.friend_request");
             case FRIEND_ACCEPTED -> ui.t("alerts.kind.friend_accepted");
             case FRIEND_REMOVED -> ui.t("alerts.kind.friend_removed");
+            case FOLLOWER -> ui.t("alerts.kind.follower");
             case ONLINE -> ui.t("alerts.kind.online");
             case OFFLINE -> ui.t("alerts.kind.offline");
             case SERVER -> ui.t("alerts.kind.server");

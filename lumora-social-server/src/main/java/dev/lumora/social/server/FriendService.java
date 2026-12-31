@@ -51,9 +51,7 @@ final class FriendService {
     private Js.Obj request(Hub.Request r) {
         String me = r.me();
         String name = Js.str(r.body(), "name", "");
-        // two accounts have the same name until the one that lost it logs in again
-        State.User target = state.users.values().stream().filter(u -> u.name.equalsIgnoreCase(name))
-                .max(Comparator.comparingLong((State.User u) -> lastThere(me, u)).thenComparing(u -> u.uuid)).orElse(null);
+        State.User target = named(me, name);
         // whoever may not be found is unknown, except to those who have something to do with them
         if (target == null || !target.uuid.equals(me) && !knows(me, target.uuid) && !hub.privacy.finds(me, target.uuid)) {
             throw new Hub.Refusal("friend.unknown_player", Rules.clean(name, 32, false));
@@ -99,6 +97,12 @@ final class FriendService {
         return null;
     }
 
+    /** Null if there is none. Two accounts have the same name until the one that lost it logs in again. */
+    State.User named(String viewer, String name) {
+        return state.users.values().stream().filter(u -> u.name.equalsIgnoreCase(name))
+                .max(Comparator.comparingLong((State.User u) -> lastThere(viewer, u)).thenComparing(u -> u.uuid)).orElse(null);
+    }
+
     /** When the player was there last as far as {@code viewer} may know: a login that is hidden from them changes nothing. */
     private long lastThere(String viewer, State.User u) {
         return hub.online(u.uuid) && !hub.privacy.withdrawn(u.uuid) && !hub.privacy.hidden(viewer, u.uuid) ? Long.MAX_VALUE : u.lastVisible;
@@ -107,7 +111,7 @@ final class FriendService {
     /** Whether the player's own data tells of the other one. */
     boolean knows(String me, String other) {
         return hub.privacy.friends(me, other) || state.blocks.getOrDefault(me, Map.of()).containsKey(other) || state.asked(me, other)
-                || state.asked(other, me);
+                || state.asked(other, me) || state.follows(me, other) || state.follows(other, me);
     }
 
     private long incoming(String uuid) {
@@ -161,6 +165,7 @@ final class FriendService {
         hub.notices.answered(a, Kind.FRIEND_REQUEST, b);
         hub.notices.answered(b, Kind.FRIEND_REQUEST, a);
         hub.notices.add(b, Kind.FRIEND_ACCEPTED, a);
+        hub.discover.separate(a, b);
         for (String x : List.of(a, b)) {
             sendFriends(x);
             sendRequests(x);
@@ -243,6 +248,7 @@ final class FriendService {
             hub.parties.separate(me, other);
         });
         hub.audit(me, "block", other, null);
+        hub.discover.separate(me, other);
         hub.notices.forget(me, other);
         if (wereFriends) {
             hub.notices.add(other, Kind.FRIEND_REMOVED, me); // the same as without a block
@@ -304,6 +310,9 @@ final class FriendService {
             if (r.client().caps.contains(ProfileService.CAP)) {
                 card.put("profile", hub.profiles.card(me, other));
             }
+        }
+        if (r.client().caps.contains(DiscoverService.CAP)) {
+            card.put("follow", hub.discover.card(me, other, u != null));
         }
         card.put("groups", hub.groups.shared(me, other));
         card.put("blocked", state.blocks.getOrDefault(me, Map.of()).containsKey(other));

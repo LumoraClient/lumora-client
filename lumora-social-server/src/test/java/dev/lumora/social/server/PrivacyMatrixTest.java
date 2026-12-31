@@ -54,6 +54,9 @@ class PrivacyMatrixTest {
             Map.entry("joined", new Rule(ALL_FROM_FRIENDS, false, false)),
             Map.entry("playtime", new Rule(List.of("nobody", "everyone", "friends_of_friends", "friends"), false, false)),
             Map.entry("stats", new Rule(List.of("nobody", "everyone", "friends_of_friends", "friends"), false, false)),
+            Map.entry("discover", new Rule(List.of("nobody", "everyone", "friends_of_friends"), false, false)),
+            Map.entry("follow", new Rule(List.of("nobody", "everyone", "friends_of_friends", "friends"), false, false)),
+            Map.entry("feed", new Rule(ALL_FROM_FRIENDS, false, false)),
             Map.entry("friend_list", new Rule(List.of("nobody", "everyone", "friends_of_friends", "friends"), false, false)));
 
     private enum Relation {

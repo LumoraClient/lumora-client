@@ -118,10 +118,10 @@ class ProfilesTest extends ServerFixture {
         assertEquals(List.of("mc.example.net", "play.example.org:25570"), p.servers());
         assertEquals("[discord max.99, github max]", p.links().stream().map(l -> l.service().id + " " + l.name()).toList().toString());
         ProfileCard seen = profile(toby, MAX);
-        assertEquals(new ProfileInfo(p.about(), p.color(), p.banner(), p.links(), p.servers(), true), seen.info());
+        assertEquals(new ProfileInfo(p.about(), p.color(), p.banner(), p.links(), p.servers(), List.of(), true), seen.info());
         assertTrue(seen.joined() > 0);
         ProfileCard stranger = profile(sarah, MAX);
-        assertEquals(new ProfileInfo("", p.color(), p.banner(), List.of(), List.of(), true), stranger.info(), "only colors");
+        assertEquals(new ProfileInfo("", p.color(), p.banner(), List.of(), List.of(), List.of(), true), stranger.info(), "only colors");
         assertEquals(0, stranger.joined());
         // less, and in another order
         max.ok("{'op':'profile.set','about':'','color':0,'banner':'plain','links':[{'service':'github','name':'other'}],"

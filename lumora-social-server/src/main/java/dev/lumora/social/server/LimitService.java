@@ -50,6 +50,8 @@ final class LimitService {
          */
         PACKAGES_DAY("keys.packages.day.max", 25, 1, 50),
         CONNECTIONS("connections.max", 6, 2, 16),
+        FOLLOWING("follows.max", 200, 0, 1000),
+        FOLLOWERS("follows.followers.max", 500, 0, 2000),
         /** Shared status lines of one connection: one for each addon that has one. */
         STATUS_KEYS("status.keys.max", 32, 1, 200),
 
@@ -74,6 +76,12 @@ final class LimitService {
         RATE_SETTINGS("rate.settings", 30, 1, 600, MINUTE, "rate.changes"),
         RATE_PRIVACY("rate.privacy", 120, 1, 1200, MINUTE, "rate.changes"),
         RATE_PROFILE("rate.profile", 20, 1, 600, MINUTE, "rate.changes"),
+        RATE_FIND("rate.players.find", 20, 1, 600, MINUTE, "rate.queries"),
+        RATE_DISCOVER("rate.discover", 10, 1, 600, MINUTE, "rate.queries"),
+        RATE_FEED("rate.activities", 30, 1, 600, MINUTE, "rate.queries"),
+        RATE_FOLLOWS("rate.follows", 20, 1, 600, MINUTE, "rate.changes"),
+        /** The same player, who is told each time. */
+        RATE_FOLLOWS_PLAYER("rate.follows.player", 2, 1, 1000, DAY, "rate.changes"),
         RATE_NOTICES("rate.notifications", 120, 10, 1200, MINUTE, "rate.changes"),
         RATE_STATUS_TEXT("rate.status.text", 20, 1, 600, MINUTE, "rate.changes"),
         RATE_STATUS("rate.status.changes", 30, 1, 600, MINUTE, "rate.changes"),

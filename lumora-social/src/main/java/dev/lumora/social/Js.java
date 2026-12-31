@@ -79,6 +79,18 @@ public final class Js {
         return out;
     }
 
+    /** The texts of an array field; anything else in it is skipped. */
+    public static List<String> strings(JsonObject o, String key) {
+        List<String> out = new ArrayList<>();
+        JsonElement e = o == null ? null : o.get(key);
+        for (JsonElement x : e != null && e.isJsonArray() ? e.getAsJsonArray() : new JsonArray()) {
+            if (x.isJsonPrimitive() && x.getAsJsonPrimitive().isString()) {
+                out.add(x.getAsString());
+            }
+        }
+        return out;
+    }
+
     public static <T> JsonArray array(List<T> items, Function<T, JsonElement> write) {
         JsonArray a = new JsonArray();
         for (T t : items) {

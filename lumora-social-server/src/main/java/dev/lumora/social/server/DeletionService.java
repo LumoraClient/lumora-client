@@ -94,6 +94,7 @@ final class DeletionService {
             hub.groups.removeMember(g, uuid);
         }
         hub.circles.forgetAccount(uuid);
+        hub.discover.forgetAccount(uuid);
         hub.friends.forgetAccount(uuid);
         hub.conversations.forgetAccount(uuid);
         hub.accounts.forgetAccount(uuid);

@@ -3,9 +3,11 @@ package dev.lumora.social;
 import com.google.gson.JsonObject;
 import dev.lumora.social.e2ee.Chats;
 import dev.lumora.social.e2ee.DeviceKeys;
+import dev.lumora.social.model.Activity;
 import dev.lumora.social.model.ChatMessage;
 import dev.lumora.social.model.Circle;
 import dev.lumora.social.model.ConversationInfo;
+import dev.lumora.social.model.Discover;
 import dev.lumora.social.model.Folder;
 import dev.lumora.social.model.Friend;
 import dev.lumora.social.model.FriendMeta;
@@ -24,6 +26,7 @@ import dev.lumora.social.model.Profile;
 import dev.lumora.social.model.ProfileInfo;
 import dev.lumora.social.model.Role;
 import dev.lumora.social.model.StatusText;
+import dev.lumora.social.model.Suggestion;
 
 import java.io.IOException;
 import java.net.URI;
@@ -105,9 +108,9 @@ public final class SocialClient implements AutoCloseable {
     private static final long HISTORY_RETRY_MS = 10_000;
 
     /** What this client understands beyond the first version of the protocol ({@code hello.caps}). */
-    private static final List<String> CAPS = List.of("account", "privacy", "friend.meta", "status", "report", "profile", "notify");
+    private static final List<String> CAPS = List.of("account", "privacy", "friend.meta", "status", "report", "profile", "notify", "discover");
     /** Additionally with keys for this account. */
-    private static final List<String> CAPS_KEYS = List.of("account", "privacy", "friend.meta", "status", "report", "profile", "notify",
+    private static final List<String> CAPS_KEYS = List.of("account", "privacy", "friend.meta", "status", "report", "profile", "notify", "discover",
             DeviceKeys.CAP, Chats.CAP, Chats.CAP_GROUPS);
     /** The server passes on that somebody is typing at most this often. */
     private static final long TYPING_EVERY_MS = 3_000;
@@ -166,6 +169,8 @@ public final class SocialClient implements AutoCloseable {
     private ProfileInfo profile;
     /** What happened, as the server keeps it, newest first; never changed, only replaced. */
     private List<Notice> notices = List.of();
+    /** Null until the server told it. */
+    private Discover discover;
     /** Whether nobody touches the game; told again after every login. */
     private boolean afk;
     /** {@link #friends()} and {@link #groups()} as they are, null once something changed: views ask for them all the time. */
@@ -746,6 +751,13 @@ public final class SocialClient implements AutoCloseable {
                 }
                 fire(SocialEvent.of(SocialEvent.Kind.PROFILE));
             }
+            case "discover" -> {
+                Discover d = Discover.read(o);
+                synchronized (this) {
+                    discover = d;
+                }
+                fire(SocialEvent.of(SocialEvent.Kind.DISCOVER));
+            }
             case "notices" -> {
                 List<Notice> list = Notice.list(o);
                 synchronized (this) {
@@ -996,6 +1008,7 @@ public final class SocialClient implements AutoCloseable {
             metas = FriendMetas.EMPTY;
             profile = null;
             notices = List.of();
+            discover = null;
             groups.clear();
             for (Group g : gl) {
                 groups.put(g.id, g);
@@ -1249,6 +1262,63 @@ public final class SocialClient implements AutoCloseable {
 
     private CompletableFuture<Void> notices(String op, List<Long> ids) {
         return action(ids == null ? Js.op(op).put("all", true) : Js.op(op).put("ids", Js.array(ids, com.google.gson.JsonPrimitive::new)));
+    }
+
+    /** By the full name, the uuid or a link to the profile; completes with null if there is nobody who may be found. */
+    public CompletableFuture<Profile> findPlayer(String asked) {
+        return call(Js.op("player.find").put("q", asked.strip())).thenApply(r -> Profile.read(Js.obj(r, "player")));
+    }
+
+    /** Players who want to be discovered, those you have most in common with first. */
+    public CompletableFuture<List<Suggestion>> suggestions() {
+        return call(Js.op("discover.list")).thenApply(r -> List.copyOf(Js.list(r, "players", Suggestion::read)));
+    }
+
+    /** Does not suggest the player any more. */
+    public CompletableFuture<Void> hideSuggestion(String uuid) {
+        return action(Js.op("discover.hide").put("uuid", uuid));
+    }
+
+    public CompletableFuture<Void> showSuggestionsAgain() {
+        return action(Js.op("discover.unhide"));
+    }
+
+    /** Activities others are told about; those of a kind that is switched off are deleted. */
+    public CompletableFuture<Void> shareActivities(Set<Activity.Kind> kinds) {
+        return action(Js.op("discover.set").put("feed", Js.array(Discover.ids(kinds), Js::prim)));
+    }
+
+    public CompletableFuture<Void> showLevels(boolean on) {
+        return action(Js.op("discover.set").put("levels", on));
+    }
+
+    /** Whether servers visited together with friends are kept; switching it off deletes them. */
+    public CompletableFuture<Void> keepSharedServers(boolean on) {
+        return action(Js.op("discover.set").put("history", on));
+    }
+
+    public CompletableFuture<Void> follow(String uuid, boolean on) {
+        return action(Js.op(on ? "follow.add" : "follow.remove").put("uuid", uuid));
+    }
+
+    /** The player does not follow you any more. */
+    public CompletableFuture<Void> dropFollower(String uuid) {
+        return action(Js.op("follow.drop").put("uuid", uuid));
+    }
+
+    /** @param more whether there are older ones */
+    public record Feed(List<Activity> list, boolean more) {
+    }
+
+    /** Activities of friends, followed players and your own, newest first; {@code before} 0 for the newest. */
+    public CompletableFuture<Feed> activities(long before) {
+        return call(Js.op("feed.list").put("before", before))
+                .thenApply(r -> new Feed(List.copyOf(Js.list(r, "list", Activity::read)), Js.bool(r, "more", false)));
+    }
+
+    /** An activity of your own. */
+    public CompletableFuture<Void> deleteActivity(long at) {
+        return action(Js.op("feed.delete").put("at", at));
     }
 
     /** All levels as at the beginning, no rules for single players. */
@@ -1998,6 +2068,11 @@ public final class SocialClient implements AutoCloseable {
     /** What happened, newest first; the same unchangeable list until something changes. */
     public synchronized List<Notice> notices() {
         return notices;
+    }
+
+    /** What you share and who follows whom, or null as long as the server has not told it (an older one never does). */
+    public synchronized Discover discover() {
+        return discover;
     }
 
     /** How you sorted your friends. */

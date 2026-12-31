@@ -1,6 +1,7 @@
 package dev.lumora.social.server;
 
 import dev.lumora.social.Conv;
+import dev.lumora.social.model.Activity;
 import dev.lumora.social.model.Privacy;
 import dev.lumora.social.model.Privacy.Key;
 
@@ -155,6 +156,33 @@ final class PrivacyService {
     boolean seesTime(String viewer, String player, Key part) {
         return viewer.equals(player) || !banned.test(player) && may(viewer, player, part) && permitted(viewer, player, Key.ONLINE)
                 && permitted(viewer, player, Key.ACTIVITY);
+    }
+
+    /** Whether {@code who} may follow the player: only somebody whose profile they may see, and who lets them. */
+    boolean mayFollow(String who, String player) {
+        return !who.equals(player) && !blocked(who, player) && permitted(who, player, Key.FOLLOW) && seesProfile(who, player);
+    }
+
+    /**
+     * An activity of a friend or of somebody the viewer follows. It never tells more than the other settings do, whenever it
+     * happened: what comes from being there needs all that says so directly. That the player is invisible right now makes no
+     * difference, or it would show.
+     */
+    boolean seesActivity(String viewer, String player, Activity.Kind kind) {
+        if (viewer.equals(player)) {
+            return true;
+        }
+        if (banned.test(player) || !may(viewer, player, Key.FEED) || !friends(viewer, player) && !mayFollow(viewer, player)) {
+            return false;
+        }
+        boolean there = permitted(viewer, player, Key.ONLINE) && permitted(viewer, player, Key.ACTIVITY)
+                && permitted(viewer, player, Key.LAST_SEEN);
+        return switch (kind) {
+            case RANK -> seesRank(viewer, player);
+            case COSMETIC -> there;
+            case SERVER -> there && permitted(viewer, player, Key.SERVER);
+            case MILESTONE -> there && permitted(viewer, player, Key.PLAYTIME);
+        };
     }
 
     /** By the full name, for a friend request. The same goes for a block. */

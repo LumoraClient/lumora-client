@@ -118,6 +118,10 @@ final class ProfileService {
         if (servers.size() > Rules.PROFILE_SERVERS_MAX) {
             throw new Hub.Refusal("profile.too_many_servers", String.valueOf(Rules.PROFILE_SERVERS_MAX));
         }
+        List<String> interests = Js.strings(o, "interests");
+        if (Rules.interests(interests).size() != interests.size()) {
+            throw new Hub.Refusal("profile.interests_invalid", String.valueOf(Rules.INTERESTS_MAX));
+        }
         return ProfileInfo.read(o);
     }
 
@@ -168,10 +172,10 @@ final class ProfileService {
         }
     }
 
-    /** A moderator takes away what a player wrote; colors and the time stay. False if there is nothing. */
+    /** A moderator takes away what a player wrote; what is only chosen and the time stay. False if there is nothing. */
     boolean clear(String uuid) {
         ProfileInfo p = state.profileOf(uuid);
-        ProfileInfo empty = new ProfileInfo("", p.color(), p.banner(), List.of(), List.of(), p.count());
+        ProfileInfo empty = new ProfileInfo("", p.color(), p.banner(), List.of(), List.of(), p.interests(), p.count());
         if (p.equals(empty) && !state.oldProfiles.containsKey(uuid)) {
             return false;
         }
@@ -191,6 +195,9 @@ final class ProfileService {
         Js.Obj o = Js.obj().put("color", p.color()).put("banner", p.banner());
         if (!p.about().isEmpty() && may.seesPart(viewer, player, Key.ABOUT)) {
             o.put("about", p.about());
+        }
+        if (!p.interests().isEmpty() && may.seesPart(viewer, player, Key.ABOUT)) {
+            o.put("interests", p.json().get("interests"));
         }
         if (!p.links().isEmpty() && may.seesPart(viewer, player, Key.LINKS)) {
             o.put("links", p.json().get("links"));
@@ -217,6 +224,7 @@ final class ProfileService {
         if (both > 0) {
             o.put("together", both);
         }
+        hub.discover.card(viewer, player, o);
         long since = playing(viewer, player);
         return (since > 0 ? o.put("playing", since) : o).json();
     }
@@ -237,6 +245,10 @@ final class ProfileService {
             visibleSince.putIfAbsent(uuid, System.currentTimeMillis());
         } else {
             visibleSince.remove(uuid);
+            Run r = runs.get(uuid);
+            if (r != null) {
+                store(uuid, r); // later it would be seen to grow
+            }
         }
     }
 
@@ -267,7 +279,11 @@ final class ProfileService {
                 }
             }
         }
-        servers.values().stream().filter(l -> l.size() > 1).forEach(this::together);
+        servers.forEach((address, l) -> {
+            if (l.size() > 1) {
+                together(address, l);
+            }
+        });
         for (String uuid : List.copyOf(runs.keySet())) {
             if (!runs.get(uuid).alive) {
                 end(uuid);
@@ -278,12 +294,13 @@ final class ProfileService {
         }
     }
 
-    private void together(List<String> players) {
+    private void together(String server, List<String> players) {
         Set<String> here = Set.copyOf(players);
         for (String a : players) {
             for (String b : hub.friends.of(a)) {
                 if (a.compareTo(b) < 0 && here.contains(b) && sees(a, b) && sees(b, a)) {
                     together.merge(a + "|" + b, 1L, Long::sum);
+                    hub.discover.together(a, b, server);
                 }
             }
         }
@@ -313,6 +330,7 @@ final class ProfileService {
             }
         });
         together.clear();
+        hub.discover.store();
     }
 
     private void store(String uuid, Run r) {
@@ -320,6 +338,7 @@ final class ProfileService {
             State.Played t = state.played.getOrDefault(uuid, State.Played.NONE);
             PlayTime shown = r.shown.minutes > 0 ? r.shown.take(t.shown()) : t.shown();
             state.played(uuid, new State.Played(r.own.take(t.own()), shown));
+            hub.discover.played(uuid, t.shown().total(), shown.total());
         }
     }
 
@@ -330,6 +349,7 @@ final class ProfileService {
         for (String f : List.copyOf(hub.friends.of(uuid))) {
             state.together(uuid, f, 0);
         }
+        hub.discover.forgetServers(uuid);
     }
 
     void forgetAccount(String uuid) {

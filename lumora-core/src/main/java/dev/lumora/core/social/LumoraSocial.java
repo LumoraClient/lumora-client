@@ -257,6 +257,13 @@ public final class LumoraSocial {
         return Ranks.name(platform.translations(), rank);
     }
 
+    /** The name of a cosmetic, null if this version does not know it. */
+    String cosmeticName(String id) {
+        dev.lumora.core.cosmetics.Cosmetics c = dev.lumora.core.cosmetics.Cosmetics.get();
+        dev.lumora.core.cosmetics.CosmeticDefinition d = c == null ? null : c.registry().cosmetic(id);
+        return d == null ? null : d.translated() ? platform.translations().translate(d.name()) : d.name();
+    }
+
     /** Why there is no client (for the screen), else null. */
     public String disabledReason() {
         return disabledReason(newTexts());
@@ -528,9 +535,13 @@ public final class LumoraSocial {
             }
             case NOTICES -> {
                 for (Notice n : alerts.fresh()) {
-                    boolean accepted = n.kind() == Notice.Kind.FRIEND_ACCEPTED;
-                    alerts.tell(AlertKind.of(n.kind()), n.player(), null, null, () -> show(n.player().name,
-                            accepted ? texts.text("notify.accepted") : texts.text("notify.removed"), NotificationType.INFO));
+                    String what = switch (n.kind()) {
+                        case FRIEND_ACCEPTED -> texts.text("notify.accepted");
+                        case FOLLOWER -> texts.text("notify.follower");
+                        default -> texts.text("notify.removed");
+                    };
+                    alerts.tell(AlertKind.of(n.kind()), n.player(), null, null, () -> show(n.player().name, what,
+                            NotificationType.INFO));
                 }
             }
             case SETTINGS -> alerts.forgetBlocked();

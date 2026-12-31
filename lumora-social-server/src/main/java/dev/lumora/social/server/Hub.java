@@ -88,7 +88,7 @@ final class Hub implements WsServer.Handler {
 
     /** What this server offers beyond the first version of the protocol ({@code welcome.caps}). */
     private static final List<String> CAPS = List.of("account", "privacy", "friend.meta", "status", "report", DeviceService.CAP, ChatService.CAP,
-            CircleService.CAP, ProfileService.CAP, NotificationService.CAP);
+            CircleService.CAP, ProfileService.CAP, NotificationService.CAP, DiscoverService.CAP);
 
     /**
      * Clients send these by themselves and without a request id. They would show the player an error nobody understands, so
@@ -125,6 +125,7 @@ final class Hub implements WsServer.Handler {
     final CircleService circles;
     final ProfileService profiles;
     final NotificationService notices;
+    final DiscoverService discover;
     /** For the REST service: overview, export and deletion of an account, punishments, limits. */
     final SocialAdmin admin;
 
@@ -181,6 +182,7 @@ final class Hub implements WsServer.Handler {
         circles = new CircleService(this);
         profiles = new ProfileService(this);
         notices = new NotificationService(this);
+        discover = new DiscoverService(this);
         admin = new SocialAdmin(this);
         try {
             accounts.load();
@@ -210,6 +212,7 @@ final class Hub implements WsServer.Handler {
         every(600, reports::prune);
         every(60, profiles::minute);
         every(3600, notices::prune);
+        every(3600, discover::prune);
     }
 
     private static ScheduledExecutorService timer(String name) {
@@ -678,6 +681,7 @@ final class Hub implements WsServer.Handler {
             sorting.welcome(c);
             profiles.welcome(c);
             notices.welcome(c);
+            discover.welcome(c);
         });
         if (renamed) {
             accounts.renamed(p.uuid);

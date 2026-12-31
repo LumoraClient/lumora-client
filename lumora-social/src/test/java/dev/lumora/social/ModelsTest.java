@@ -1,11 +1,14 @@
 package dev.lumora.social;
 
 import com.google.gson.JsonObject;
+import dev.lumora.social.model.Activity;
+import dev.lumora.social.model.Discover;
 import dev.lumora.social.model.Folder;
 import dev.lumora.social.model.Friend;
 import dev.lumora.social.model.FriendMeta;
 import dev.lumora.social.model.FriendMetas;
 import dev.lumora.social.model.FriendRequest;
+import dev.lumora.social.model.Friendship;
 import dev.lumora.social.model.PlayTime;
 import dev.lumora.social.model.PlayerCard;
 import dev.lumora.social.model.Presence;
@@ -14,6 +17,7 @@ import dev.lumora.social.model.Profile;
 import dev.lumora.social.model.ProfileCard;
 import dev.lumora.social.model.ProfileInfo;
 import dev.lumora.social.model.StatusText;
+import dev.lumora.social.model.Suggestion;
 import org.junit.jupiter.api.Test;
 
 import java.util.HashMap;
@@ -97,7 +101,7 @@ class ModelsTest {
         assertEquals(9, FriendRequest.read(again(new FriendRequest(ALEX, true, 1, 9).json())).expires);
         assertEquals(0, FriendRequest.read(Js.object("{\"profile\":" + ALEX.json() + "}")).expires);
         PlayerCard c = PlayerCard.read(again(new PlayerCard(ALEX.uuid, "Alex", true, false, 0, PlayerCard.Request.NONE, null, List.of(),
-                false, null, false, dev.lumora.social.model.Rank.USER, new StatusText("Hi", "", 0), 5, List.of(ALEX), null).json()));
+                false, null, false, dev.lumora.social.model.Rank.USER, new StatusText("Hi", "", 0), 5, List.of(ALEX), null, PlayerCard.Follow.NONE).json()));
         assertEquals("Hi", c.statusText.text);
         assertEquals(5, c.lastSeen);
         assertEquals(List.of(ALEX), c.mutual);
@@ -135,6 +139,30 @@ class ModelsTest {
         assertEquals(-1, c.total(), "hidden is not none");
         assertEquals(7, c.stats().multiplayer());
         assertNull(ProfileCard.read(new JsonObject()).stats());
+    }
+
+    @Test
+    void whatPlayersDiscoverLeavesOutWhatIsUnknown() {
+        Discover d = Discover.read(Js.object("{\"feed\":[\"server\",\"later\",7],\"levels\":true,\"following\":[" + ALEX.json() + ",{}]}"));
+        assertEquals(java.util.Set.of(Activity.Kind.SERVER), d.feed());
+        assertTrue(d.levels() && !d.history() && d.follows(ALEX.uuid));
+        assertEquals(d, Discover.read(again(d.json())));
+        Suggestion s = Suggestion.read(Js.object("{\"player\":" + ALEX.json() + ",\"mutual\":-3,\"interests\":[\"pvp\",\"x\",\"pvp\"],"
+                + "\"servers\":[\"mc.example.net\",\"no server\"]}"));
+        assertEquals(new Suggestion(ALEX, 0, "plain", 0, List.of("pvp"), List.of("mc.example.net")), s);
+        assertEquals(s, Suggestion.read(again(s.json())));
+        assertNull(Activity.read(Js.object("{\"kind\":\"later\",\"player\":" + ALEX.json() + "}")));
+        Activity a = new Activity(5, Activity.Kind.MILESTONE, ALEX, "10");
+        assertEquals(a, Activity.read(again(a.json())));
+    }
+
+    @Test
+    void aFriendshipGrowsWithDaysAndHours() {
+        long day = 86_400_000;
+        assertEquals(new Friendship(1, 0, List.of()), Friendship.of(1000, 0, 1000));
+        assertEquals(new Friendship(1, 50, List.of()), Friendship.of(0, 0, 5 * day));
+        assertEquals(new Friendship(3, 44, List.of("days_30", "hours_10")), Friendship.of(0, 600, 30 * day), "30 points and 20 points");
+        assertEquals(new Friendship(Friendship.MAX, 100, List.of("days_30", "days_180", "days_365", "days_730")), Friendship.of(0, 0, 4000 * day));
     }
 
     @Test

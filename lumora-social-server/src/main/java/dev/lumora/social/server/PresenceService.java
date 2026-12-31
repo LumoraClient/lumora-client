@@ -39,6 +39,9 @@ final class PresenceService {
         Presence now = p.state == Presence.State.OFFLINE ? r.client().idle() : new Presence(p.state, p.detail, p.version);
         if (!now.equals(r.client().presence)) {
             change(r.me(), () -> r.client().presence = now);
+            if (now.state == Presence.State.MULTIPLAYER) {
+                hub.discover.joined(r.me(), now.detail);
+            }
         }
         return Hub.ANSWERED;
     }

@@ -3,7 +3,9 @@ package dev.lumora.social.server;
 import dev.lumora.social.Conv;
 import dev.lumora.social.Js;
 import dev.lumora.social.Rules;
+import dev.lumora.social.model.Activity;
 import dev.lumora.social.model.ChatMessage;
+import dev.lumora.social.model.Discover;
 import dev.lumora.social.model.Folder;
 import dev.lumora.social.model.FriendMeta;
 import dev.lumora.social.model.Notice;
@@ -11,6 +13,7 @@ import dev.lumora.social.model.PlayTime;
 import dev.lumora.social.model.Privacy;
 import dev.lumora.social.model.ProfileInfo;
 import dev.lumora.social.model.Role;
+import dev.lumora.social.model.SharedServer;
 import dev.lumora.social.model.StatusText;
 
 import java.io.IOException;
@@ -65,7 +68,7 @@ final class PgStore implements Persistence {
     /** Migrations in order; each runs once, inside a transaction. */
     private static final String[] MIGRATIONS = {"V1__init.sql", "V2__releases.sql", "V3__launcher.sql", "V4__addons.sql",
             "V5__message_ids.sql", "V6__foundation.sql", "V7__friends_status_privacy.sql", "V8__keys.sql", "V9__chat.sql",
-            "V10__groups.sql", "V11__profiles_notifications.sql"};
+            "V10__groups.sql", "V11__profiles_notifications.sql", "V12__discover.sql"};
     /** Parts of a full comparison; the hub asks for one every ten seconds. */
     private static final int CHECKS = 60;
     /** Exports read a lot, each on a connection of its own. */
@@ -407,6 +410,7 @@ final class PgStore implements Persistence {
                 loadPrivacy(st, s);
                 loadReports(st, s);
                 loadProfiles(st, s);
+                loadDiscover(st, s);
                 pairs(st, "SELECT blocker, blocked, created FROM blocked_users", s.blocks);
                 try (ResultSet rs = st.executeQuery("SELECT id, name, description, icon, color, owner, created FROM user_groups")) {
                     while (rs.next()) {
@@ -591,11 +595,12 @@ final class PgStore implements Persistence {
                 servers.computeIfAbsent(rs.getString(1), k -> new ArrayList<>()).add(rs.getString(2));
             }
         }
-        try (ResultSet rs = st.executeQuery("SELECT CONCAT(uuid, old), about, color, banner, count_time, uuid, old FROM user_profiles")) {
+        try (ResultSet rs = st.executeQuery("SELECT CONCAT(uuid, old), about, color, banner, count_time, uuid, old, interests FROM user_profiles")) {
             while (rs.next()) {
                 String uuid = rs.getString(1);
                 (rs.getBoolean(7) ? s.oldProfiles : s.profiles).put(rs.getString(6).strip(), new ProfileInfo(rs.getString(2), rs.getInt(3), Rules.banner(rs.getString(4)),
-                        links.getOrDefault(uuid, List.of()), servers.getOrDefault(uuid, List.of()), rs.getBoolean(5)));
+                        links.getOrDefault(uuid, List.of()), servers.getOrDefault(uuid, List.of()),
+                        Rules.interests(List.of(rs.getString(8).split(","))), rs.getBoolean(5)));
             }
         }
         try (ResultSet rs = st.executeQuery("SELECT uuid, total, multiplayer, sessions, longest, shown_total, shown_multiplayer, "
@@ -621,6 +626,47 @@ final class PgStore implements Persistence {
             }
         }
         notes.forEach((uuid, l) -> s.notes.put(uuid, List.copyOf(l)));
+    }
+
+    private static void loadDiscover(Statement st, State s) throws SQLException {
+        try (ResultSet rs = st.executeQuery("SELECT uuid, feed, levels, history FROM user_discover")) {
+            while (rs.next()) {
+                s.sharing.put(rs.getString(1).strip(), new State.Sharing(Discover.kinds(List.of(rs.getString(2).split(","))), rs.getBoolean(3),
+                        rs.getBoolean(4)));
+            }
+        }
+        pairs(st, "SELECT uuid, player, since FROM follows", s.follows);
+        pairs(st, "SELECT player, uuid, since FROM follows", s.followers);
+        pairs(st, "SELECT uuid, player, created FROM discover_hidden", s.hidden);
+        Map<String, List<State.Deed>> deeds = new HashMap<>();
+        try (ResultSet rs = st.executeQuery("SELECT uuid, id, kind, detail, friends_only FROM activities ORDER BY uuid, id")) {
+            while (rs.next()) {
+                Activity.Kind kind = Activity.Kind.of(rs.getString(3));
+                if (kind != null) {
+                    deeds.computeIfAbsent(rs.getString(1).strip(), k -> new ArrayList<>())
+                            .add(new State.Deed(rs.getLong(2), kind, rs.getString(4), rs.getBoolean(5)));
+                }
+            }
+        }
+        deeds.forEach((uuid, l) -> s.deeds.put(uuid, List.copyOf(l)));
+        Map<String, Set<String>> worn = new HashMap<>();
+        try (ResultSet rs = st.executeQuery("SELECT uuid, cosmetic FROM worn_cosmetics")) {
+            while (rs.next()) {
+                worn.computeIfAbsent(rs.getString(1).strip(), k -> new HashSet<>()).add(rs.getString(2));
+            }
+        }
+        worn.forEach((uuid, l) -> s.worn.put(uuid, Set.copyOf(l)));
+        // left by a server that ended a friendship without knowing of it
+        st.executeUpdate("DELETE FROM friend_servers p WHERE NOT EXISTS (SELECT 1 FROM friendships f "
+                + "WHERE f.user_a = p.user_a AND f.user_b = p.user_b)");
+        Map<String, Map<String, List<SharedServer>>> met = new HashMap<>();
+        try (ResultSet rs = st.executeQuery("SELECT user_a, user_b, address, minutes, first_met FROM friend_servers ORDER BY minutes DESC, address")) {
+            while (rs.next()) {
+                met.computeIfAbsent(rs.getString(1).strip(), k -> new HashMap<>()).computeIfAbsent(rs.getString(2).strip(), k -> new ArrayList<>())
+                        .add(new SharedServer(rs.getString(3), rs.getLong(4), rs.getLong(5)));
+            }
+        }
+        s.sharedServers.putAll(met);
     }
 
     private static StatusText text(ResultSet rs, int column) throws SQLException {
@@ -1250,6 +1296,12 @@ final class PgStore implements Persistence {
         delete(c, d, single, "playtime", "DELETE FROM user_playtime WHERE uuid = ?", 1);
         delete(c, d, single, "together", "DELETE FROM friend_playtime WHERE user_a = ? AND user_b = ?", 2);
         delete(c, d, single, "notes", "DELETE FROM notifications WHERE uuid = ? AND id = CAST(? AS BIGINT)", 2);
+        delete(c, d, single, "sharing", "DELETE FROM user_discover WHERE uuid = ?", 1);
+        delete(c, d, single, "follows", "DELETE FROM follows WHERE uuid = ? AND player = ?", 2);
+        delete(c, d, single, "notSuggested", "DELETE FROM discover_hidden WHERE uuid = ? AND player = ?", 2);
+        delete(c, d, single, "activities", "DELETE FROM activities WHERE uuid = ? AND id = CAST(? AS BIGINT)", 2);
+        delete(c, d, single, "worn", "DELETE FROM worn_cosmetics WHERE uuid = ? AND cosmetic = ?", 2);
+        delete(c, d, single, "sharedServers", "DELETE FROM friend_servers WHERE user_a = ? AND user_b = ? AND address = ?", 3);
         upsert(c, d, single, "friendships", "INSERT INTO friendships (user_a, user_b, since) VALUES (?, ?, ?) "
                 + "ON CONFLICT (user_a, user_b) DO UPDATE SET since = EXCLUDED.since", 2);
         upsert(c, d, single, "requests", "INSERT INTO friend_requests (from_uuid, to_uuid, created, expires) VALUES "
@@ -1290,9 +1342,9 @@ final class PgStore implements Persistence {
                 + "(?, ?, ?, ?, ?, ?, ?) ON CONFLICT (uuid) DO UPDATE SET text = EXCLUDED.text, emoji = EXCLUDED.emoji, "
                 + "until = EXCLUDED.until, "
                 + "shown_text = EXCLUDED.shown_text, shown_emoji = EXCLUDED.shown_emoji, shown_until = EXCLUDED.shown_until", 1);
-        upsert(c, d, single, "profiles", "INSERT INTO user_profiles (uuid, old, about, color, banner, count_time) VALUES "
-                + "(?, CAST(? AS BOOLEAN), ?, ?, ?, ?) ON CONFLICT (uuid, old) DO UPDATE SET about = EXCLUDED.about, color = EXCLUDED.color, banner = EXCLUDED.banner, "
-                + "count_time = EXCLUDED.count_time", 2);
+        upsert(c, d, single, "profiles", "INSERT INTO user_profiles (uuid, old, about, color, banner, interests, count_time) VALUES "
+                + "(?, CAST(? AS BOOLEAN), ?, ?, ?, ?, ?) ON CONFLICT (uuid, old) DO UPDATE SET about = EXCLUDED.about, color = EXCLUDED.color, banner = EXCLUDED.banner, "
+                + "interests = EXCLUDED.interests, count_time = EXCLUDED.count_time", 2);
         upsert(c, d, single, "profileLinks", "INSERT INTO profile_links (uuid, old, service, name, position) VALUES "
                 + "(?, CAST(? AS BOOLEAN), ?, ?, ?) "
                 + "ON CONFLICT (uuid, old, service) DO UPDATE SET name = EXCLUDED.name, position = EXCLUDED.position", 3);
@@ -1308,6 +1360,17 @@ final class PgStore implements Persistence {
                 + "ON CONFLICT (user_a, user_b) DO UPDATE SET minutes = EXCLUDED.minutes", 2);
         upsert(c, d, single, "notes", "INSERT INTO notifications (uuid, id, kind, player, seen) VALUES (?, CAST(? AS BIGINT), ?, ?, ?) "
                 + "ON CONFLICT (uuid, id) DO UPDATE SET seen = EXCLUDED.seen", 2);
+        upsert(c, d, single, "sharing", "INSERT INTO user_discover (uuid, feed, levels, history) VALUES (?, ?, ?, ?) "
+                + "ON CONFLICT (uuid) DO UPDATE SET feed = EXCLUDED.feed, levels = EXCLUDED.levels, history = EXCLUDED.history", 1);
+        upsert(c, d, single, "follows", "INSERT INTO follows (uuid, player, since) VALUES (?, ?, ?) "
+                + "ON CONFLICT (uuid, player) DO UPDATE SET since = EXCLUDED.since", 2);
+        upsert(c, d, single, "notSuggested", "INSERT INTO discover_hidden (uuid, player, created) VALUES (?, ?, ?) "
+                + "ON CONFLICT (uuid, player) DO UPDATE SET created = EXCLUDED.created", 2);
+        upsert(c, d, single, "activities", "INSERT INTO activities (uuid, id, kind, detail, friends_only) VALUES (?, CAST(? AS BIGINT), ?, ?, ?) "
+                + "ON CONFLICT (uuid, id) DO NOTHING", 2);
+        upsert(c, d, single, "worn", "INSERT INTO worn_cosmetics (uuid, cosmetic) VALUES (?, ?) ON CONFLICT (uuid, cosmetic) DO NOTHING", 2);
+        upsert(c, d, single, "sharedServers", "INSERT INTO friend_servers (user_a, user_b, address, minutes, first_met) VALUES (?, ?, ?, ?, ?) "
+                + "ON CONFLICT (user_a, user_b, address) DO UPDATE SET minutes = EXCLUDED.minutes, first_met = EXCLUDED.first_met", 3);
         writeReports(c, q.reports, single);
         writeMessages(c, q, refused, single);
         writeChats(c, q, refused, single);
@@ -1638,12 +1701,27 @@ final class PgStore implements Persistence {
                         rows.put(new Row("together", id + "|" + b), List.of(minutes));
                     }
                 });
+                s.sharedServers.getOrDefault(id, Map.of()).forEach((b, l) -> {
+                    if (s.users.containsKey(b)) {
+                        l.forEach(x -> rows.put(new Row("sharedServers", id + "|" + b + "|" + x.address()), List.of(x.minutes(), x.first())));
+                    }
+                });
             }
             case NOTES -> s.notesOf(id).forEach(n -> {
                 if (s.users.containsKey(n.player())) {
                     rows.put(new Row("notes", id + "|" + n.id()), List.of(n.kind().id, n.player(), n.read()));
                 }
             });
+            case DISCOVER -> {
+                State.Sharing x = s.sharing.get(id);
+                if (x != null) {
+                    rows.put(new Row("sharing", id), List.of(String.join(",", Discover.ids(x.feed())), x.levels(), x.history()));
+                }
+                pairRows(s, id, s.follows, "follows", rows);
+                pairRows(s, id, s.hidden, "notSuggested", rows);
+                s.deedsOf(id).forEach(n -> rows.put(new Row("activities", id + "|" + n.at()), List.of(n.kind().id, n.detail(), n.friendsOnly())));
+                s.worn.getOrDefault(id, Set.of()).forEach(cosmetic -> rows.put(new Row("worn", id + "|" + cosmetic), List.of()));
+            }
             default -> throw new IllegalArgumentException(k.toString());
         }
         return rows;
@@ -1653,7 +1731,7 @@ final class PgStore implements Persistence {
         if (p == null) {
             return;
         }
-        rows.put(new Row("profiles", key), List.of(p.about(), p.color(), p.banner(), p.count()));
+        rows.put(new Row("profiles", key), List.of(p.about(), p.color(), p.banner(), String.join(",", p.interests()), p.count()));
         int n = 0;
         for (ProfileInfo.Link l : p.links()) {
             rows.put(new Row("profileLinks", key + "|" + l.service().id), List.of(l.name(), n++));

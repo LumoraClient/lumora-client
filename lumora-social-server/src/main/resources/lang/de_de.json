@@ -126,6 +126,11 @@
   "profile.link_invalid": "„{0}“ ist dort kein gültiger Name.",
   "profile.server_invalid": "„{0}“ ist keine gültige Serveradresse.",
   "profile.too_many_servers": "Im Profil sind höchstens {0} Lieblingsserver möglich.",
+  "profile.interests_invalid": "Bitte höchstens {0} Interessen aus der Liste wählen.",
+  "follow.self": "Du kannst dir nicht selbst folgen.",
+  "follow.friend": "Ihr seid schon Freunde.",
+  "follow.too_many": "Du kannst höchstens {0} Spielern folgen.",
+  "follow.not_accepting": "Diesem Spieler kannst du nicht folgen.",
   "profile.cleared": "Die Moderation hat die Texte in deinem Profil entfernt.",
   "notify.invalid": "Diese Hinweise gibt es nicht."
 }

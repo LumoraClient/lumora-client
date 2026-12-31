@@ -19,10 +19,11 @@ import java.util.regex.Pattern;
  * @param color   one of {@link Rules#COLORS}, 0 for none
  * @param banner  one of {@link Rules#BANNERS}
  * @param servers addresses of favorite servers, chosen by hand and never collected
+ * @param interests some of {@link Rules#INTERESTS}
  * @param count   whether the server counts the time in worlds
  */
-public record ProfileInfo(String about, int color, String banner, List<Link> links, List<String> servers, boolean count) {
-    public static final ProfileInfo NONE = new ProfileInfo("", 0, Rules.BANNERS.get(0), List.of(), List.of(), true);
+public record ProfileInfo(String about, int color, String banner, List<Link> links, List<String> servers, List<String> interests, boolean count) {
+    public static final ProfileInfo NONE = new ProfileInfo("", 0, Rules.BANNERS.get(0), List.of(), List.of(), List.of(), true);
 
     /** Where else a player can be found. Never an address: only a name, so that a profile cannot lead to any page. */
     public enum Service {
@@ -84,6 +85,7 @@ public record ProfileInfo(String about, int color, String banner, List<Link> lin
     public ProfileInfo {
         links = List.copyOf(links);
         servers = List.copyOf(servers);
+        interests = List.copyOf(interests);
     }
 
     /** Whether there is nothing to store. */
@@ -92,7 +94,7 @@ public record ProfileInfo(String about, int color, String banner, List<Link> lin
     }
 
     public ProfileInfo counting(boolean on) {
-        return new ProfileInfo(about, color, banner, links, servers, on);
+        return new ProfileInfo(about, color, banner, links, servers, interests, on);
     }
 
     /** What is wrong in the message is left out; one of each service and each server only once. */
@@ -113,11 +115,11 @@ public record ProfileInfo(String about, int color, String banner, List<Link> lin
             }
         }
         return new ProfileInfo(Rules.clean(Js.str(o, "about", ""), Rules.PROFILE_ABOUT_MAX, true), Rules.markColor(Js.num(o, "color", 0)),
-                Rules.banner(Js.str(o, "banner", "")), links, servers, Js.bool(o, "count", true));
+                Rules.banner(Js.str(o, "banner", "")), links, servers, Rules.interests(Js.strings(o, "interests")), Js.bool(o, "count", true));
     }
 
     public JsonObject json() {
         return Js.obj().put("about", about).put("color", color).put("banner", banner).put("links", Js.array(links, Link::json))
-                .put("servers", Js.array(servers, Js::prim)).put("count", count).json();
+                .put("servers", Js.array(servers, Js::prim)).put("interests", Js.array(interests, Js::prim)).put("count", count).json();
     }
 }

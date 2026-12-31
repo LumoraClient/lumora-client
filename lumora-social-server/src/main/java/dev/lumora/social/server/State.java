@@ -5,6 +5,8 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import dev.lumora.social.Js;
 import dev.lumora.social.Rules;
+import dev.lumora.social.model.Activity;
+import dev.lumora.social.model.Discover;
 import dev.lumora.social.model.Folder;
 import dev.lumora.social.model.FriendMeta;
 import dev.lumora.social.model.Notice;
@@ -12,6 +14,7 @@ import dev.lumora.social.model.PlayTime;
 import dev.lumora.social.model.Privacy;
 import dev.lumora.social.model.ProfileInfo;
 import dev.lumora.social.model.Role;
+import dev.lumora.social.model.SharedServer;
 import dev.lumora.social.model.StatusText;
 
 import java.util.ArrayDeque;
@@ -105,8 +108,21 @@ final class State {
         }
     }
 
+    /** What a player switched on, see {@link Discover}. */
+    record Sharing(Set<Activity.Kind> feed, boolean levels, boolean history) {
+        static final Sharing NONE = new Sharing(Set.of(), false, false);
+
+        Sharing {
+            feed = Set.copyOf(feed);
+        }
+    }
+
+    /** An activity of a player, see {@link Activity}. */
+    record Deed(long at, Activity.Kind kind, String detail, boolean friendsOnly) {
+    }
+
     /** What is written together: the parts of an account, a group with its roles and members. */
-    enum Part { USER, RELATIONS, READS, SETTINGS, META, PRIVACY, STATUS, PROFILE, PLAYED, NOTES, GROUP }
+    enum Part { USER, RELATIONS, READS, SETTINGS, META, PRIVACY, STATUS, PROFILE, PLAYED, NOTES, DISCOVER, GROUP }
 
     /** @param id uuid of the account or id of the group */
     record Key(Part part, String id) {
@@ -163,6 +179,20 @@ final class State {
     final Map<String, Map<String, Long>> together = new HashMap<>();
     /** uuid -> entries, oldest first */
     final Map<String, List<Note>> notes = new HashMap<>();
+    /** uuid -> what the player switched on, without those who left it all off */
+    final Map<String, Sharing> sharing = new HashMap<>();
+    /** uuid -> (whom the player follows -> since) */
+    final Map<String, Map<String, Long>> follows = new HashMap<>();
+    /** The same the other way round, only for looking it up. */
+    final Map<String, Map<String, Long>> followers = new HashMap<>();
+    /** uuid -> (who is not suggested any more -> since) */
+    final Map<String, Map<String, Long>> hidden = new HashMap<>();
+    /** uuid -> activities, oldest first */
+    final Map<String, List<Deed>> deeds = new HashMap<>();
+    /** uuid -> cosmetics that are not new any more */
+    final Map<String, Set<String>> worn = new HashMap<>();
+    /** The smaller uuid of two friends -> (the other one -> servers they were on together, most time first) */
+    final Map<String, Map<String, List<SharedServer>>> sharedServers = new HashMap<>();
     final Map<String, GroupRec> groups = new LinkedHashMap<>();
     /** uuid -> (conv -> last read message id) */
     final Map<String, Map<String, Long>> reads = new HashMap<>();
@@ -309,6 +339,24 @@ final class State {
         notes.forEach((uuid, l) -> history.add(uuid, Js.array(l, n -> Js.obj().put("id", n.id).put("kind", n.kind.id).put("player", n.player)
                 .put("read", n.read).json())));
         o.add("notes", history);
+        JsonObject shares = new JsonObject();
+        sharing.forEach((uuid, s) -> shares.add(uuid, Js.obj().put("feed", Js.array(Discover.ids(s.feed), Js::prim)).put("levels", s.levels)
+                .put("history", s.history).json()));
+        o.add("sharing", shares);
+        o.add("follows", pairs(follows));
+        o.add("hidden", pairs(hidden));
+        JsonObject feed = new JsonObject();
+        deeds.forEach((uuid, l) -> feed.add(uuid, Js.array(l, d -> Js.obj().put("at", d.at).put("kind", d.kind.id).put("detail", d.detail)
+                .put("friendsOnly", d.friendsOnly).json())));
+        o.add("deeds", feed);
+        o.add("worn", sets(worn));
+        JsonObject met = new JsonObject();
+        sharedServers.forEach((a, m) -> {
+            Js.Obj with = Js.obj();
+            m.forEach((b, l) -> with.put(b, Js.array(l, SharedServer::json)));
+            met.add(a, with.json());
+        });
+        o.add("sharedServers", met);
         o.add("sorted", sorted);
         o.add("privacy", privacy);
         o.add("statusTexts", texts);
@@ -354,6 +402,7 @@ final class State {
             sort(a, b, FriendMeta.NONE);
             sort(b, a, FriendMeta.NONE);
             together(a, b, 0);
+            sharedServers(a, b, List.of());
         }
         return were;
     }
@@ -603,7 +652,8 @@ final class State {
     /** An account is gone; nothing refers to it any more ({@link DeletionService}). */
     void remove(String uuid) {
         for (Map<String, ?> m : List.of(users, friends, requests, requestEnds, cooldowns, blocks, settings, reads, shownReads, shownToAll,
-                muted, archived, nonces, metas, folders, levels, exceptions, statuses, profiles, oldProfiles, played, together, notes)) {
+                muted, archived, nonces, metas, folders, levels, exceptions, statuses, profiles, oldProfiles, played, together, notes,
+                sharing, follows, followers, hidden, deeds, worn, sharedServers)) {
             m.remove(uuid);
         }
         for (String other : List.copyOf(cooldowns.keySet())) {
@@ -760,6 +810,101 @@ final class State {
     /** With whom {@code a} has such minutes, only those with a larger uuid. */
     Map<String, Long> togetherFrom(String a) {
         return together.getOrDefault(a, Map.of());
+    }
+
+    Sharing sharingOf(String uuid) {
+        return sharing.getOrDefault(uuid, Sharing.NONE);
+    }
+
+    void sharing(String uuid, Sharing s) {
+        if (s.equals(Sharing.NONE)) {
+            sharing.remove(uuid);
+        } else {
+            sharing.put(uuid, s);
+        }
+        touch(Part.DISCOVER, uuid);
+    }
+
+    boolean follows(String uuid, String player) {
+        return follows.getOrDefault(uuid, Map.of()).containsKey(player);
+    }
+
+    void follow(String uuid, String player, long at) {
+        follows.computeIfAbsent(uuid, k -> new HashMap<>()).put(player, at);
+        followers.computeIfAbsent(player, k -> new HashMap<>()).put(uuid, at);
+        touch(Part.DISCOVER, uuid);
+    }
+
+    /** False if the player did not follow. */
+    boolean unfollow(String uuid, String player) {
+        boolean was = remove(follows, uuid, player);
+        if (was) {
+            remove(followers, player, uuid);
+            follows.computeIfPresent(uuid, (k, m) -> m.isEmpty() ? null : m);
+            followers.computeIfPresent(player, (k, m) -> m.isEmpty() ? null : m);
+            touch(Part.DISCOVER, uuid);
+        }
+        return was;
+    }
+
+    /** @param at 0 to suggest the player again */
+    void hide(String uuid, String player, long at) {
+        if (at > 0) {
+            hidden.computeIfAbsent(uuid, k -> new HashMap<>()).put(player, at);
+        } else {
+            remove(hidden, uuid, player);
+            hidden.computeIfPresent(uuid, (k, m) -> m.isEmpty() ? null : m);
+        }
+        touch(Part.DISCOVER, uuid);
+    }
+
+    List<Deed> deedsOf(String uuid) {
+        return deeds.getOrDefault(uuid, List.of());
+    }
+
+    void deeds(String uuid, List<Deed> l) {
+        if (l.equals(deedsOf(uuid))) {
+            return;
+        }
+        if (l.isEmpty()) {
+            deeds.remove(uuid);
+        } else {
+            deeds.put(uuid, List.copyOf(l));
+        }
+        touch(Part.DISCOVER, uuid);
+    }
+
+    void worn(String uuid, Set<String> cosmetics) {
+        if (cosmetics.isEmpty()) {
+            worn.remove(uuid);
+        } else {
+            worn.put(uuid, Set.copyOf(cosmetics));
+        }
+        touch(Part.DISCOVER, uuid);
+    }
+
+    /** Most time first. */
+    List<SharedServer> sharedServers(String a, String b) {
+        return a.compareTo(b) > 0 ? sharedServers(b, a) : sharedServers.getOrDefault(a, Map.of()).getOrDefault(b, List.of());
+    }
+
+    void sharedServers(String a, String b, List<SharedServer> l) {
+        if (a.compareTo(b) > 0) {
+            sharedServers(b, a, l);
+            return;
+        }
+        if (!l.equals(sharedServers(a, b))) {
+            Map<String, List<SharedServer>> own = sharedServers.computeIfAbsent(a, k -> new HashMap<>());
+            if (l.isEmpty()) {
+                own.remove(b);
+            } else {
+                own.put(b, List.copyOf(l));
+            }
+            if (own.isEmpty()) {
+                sharedServers.remove(a);
+            }
+            touch(Part.PLAYED, a);
+        }
     }
 
     List<Note> notesOf(String uuid) {
@@ -920,6 +1065,10 @@ final class State {
         readSets(Js.obj(o, "muted"), s.muted);
         readSets(Js.obj(o, "archived"), s.archived);
         readPairs(Js.obj(o, "together"), s.together);
+        readPairs(Js.obj(o, "follows"), s.follows);
+        s.follows.forEach((uuid, m) -> m.forEach((player, at) -> s.followers.computeIfAbsent(player, k -> new HashMap<>()).put(uuid, at)));
+        readPairs(Js.obj(o, "hidden"), s.hidden);
+        readSets(Js.obj(o, "worn"), s.worn);
         for (String uuid : s.users.keySet()) {
             JsonObject p = Js.obj(Js.obj(o, "profiles"), uuid);
             if (p != null) {
@@ -941,6 +1090,7 @@ final class State {
             if (!l.isEmpty()) {
                 s.notes.put(uuid, List.copyOf(l));
             }
+            s.readDiscover(uuid, o);
         }
         s.nextReportId = Math.max(1, Js.num(o, "nextReportId", 1));
         long end = System.currentTimeMillis() + FriendService.requestMs;
@@ -960,6 +1110,24 @@ final class State {
             }
         }
         return s;
+    }
+
+    private void readDiscover(String uuid, JsonObject o) {
+        JsonObject x = Js.obj(Js.obj(o, "sharing"), uuid);
+        if (x != null) {
+            sharing.put(uuid, new Sharing(Discover.kinds(Js.strings(x, "feed")), Js.bool(x, "levels", false), Js.bool(x, "history", false)));
+        }
+        List<Deed> l = Js.list(Js.obj(o, "deeds"), uuid, d -> {
+            Activity.Kind kind = Activity.Kind.of(Js.str(d, "kind", ""));
+            return kind == null ? null : new Deed(Js.num(d, "at", 0), kind, Js.str(d, "detail", ""), Js.bool(d, "friendsOnly", true));
+        });
+        if (!l.isEmpty()) {
+            deeds.put(uuid, List.copyOf(l));
+        }
+        JsonObject with = Js.obj(Js.obj(o, "sharedServers"), uuid);
+        for (String b : with == null ? Set.<String>of() : with.keySet()) {
+            sharedServers.computeIfAbsent(uuid, k -> new HashMap<>()).put(b, List.copyOf(Js.list(with, b, SharedServer::read)));
+        }
     }
 
     private void readSorted(String uuid, JsonObject o) {

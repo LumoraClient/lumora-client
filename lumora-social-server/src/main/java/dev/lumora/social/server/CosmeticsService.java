@@ -43,6 +43,7 @@ final class CosmeticsService {
         c.cosmeticsScope = scope;
         c.cosmetics = loadout.size() == 0 || scope.equals("none") ? null : loadout;
         tell(r.me(), before);
+        hub.discover.wears(r.me(), c.cosmetics, scope);
         return null;
     }
 
