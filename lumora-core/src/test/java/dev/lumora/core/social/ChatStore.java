@@ -20,9 +20,16 @@ final class ChatStore implements DeviceStore {
     /** The commands of the player, in their order. */
     final List<JsonObject> written = new CopyOnWriteArrayList<>();
     volatile String problem;
+    /** Then the chat is a group of these, the first one is the owner. */
+    private final List<String> members;
 
     ChatStore(String partner) {
-        this.partner = partner;
+        this(partner, List.of());
+    }
+
+    ChatStore(String chat, List<String> members) {
+        this.partner = chat;
+        this.members = members;
     }
 
     static String id(int n) {
@@ -30,10 +37,27 @@ final class ChatStore implements DeviceStore {
     }
 
     synchronized ChatStore line(boolean mine, String text) {
+        return add(mine ? SocialFixture.ME.uuid : partner, "text", text, new JsonObject());
+    }
+
+    synchronized ChatStore add(String sender, String kind, String text, JsonObject more) {
         int n = lines.size() + 1;
-        lines.add(Js.obj().put("n", n).put("id", id(n)).put("uuid", partner).put("mine", mine).put("at", 1_700_000_000_000L + n * 60_000L)
-                .put("kind", "text").put("state", "sent").put("read", true).put("text", text).json());
+        lines.add(Js.obj().put("n", n).put("id", id(n)).put("uuid", partner).put("group", !members.isEmpty()).put("sender", sender)
+                .put("mine", sender.equals(SocialFixture.ME.uuid)).put("at", 1_700_000_000_000L + n * 60_000L)
+                .put("kind", kind).put("state", "sent").put("read", true).put("text", text).putAll(more).json());
         return this;
+    }
+
+    private JsonObject roster() {
+        JsonArray players = new JsonArray();
+        members.forEach(m -> players.add(Js.obj().put("uuid", m).put("role", players.size() == 0 ? 0 : 3).put("joined", true)
+                .put("under", players.size() > 0).json()));
+        JsonArray roles = new JsonArray();
+        for (int i = 0; i < 4; i++) {
+            roles.add(Js.obj().put("id", i).put("rights", i < 2 ? 127 : i == 2 ? 99 : 0).put("name", "").put("icon", "star").put("under", i > 0).json());
+        }
+        return Js.obj().put("uuid", partner).put("name", "Squad").put("description", "Fridays").put("icon", "flag").put("owner", members.get(0))
+                .put("rights", 127).put("roles", roles).put("players", players).json();
     }
 
     /** Waits until everything asked so far is done. */
@@ -60,9 +84,15 @@ final class ChatStore implements DeviceStore {
                 JsonArray a = new JsonArray();
                 if (!lines.isEmpty()) {
                     Js.Obj o = Js.obj().put("uuid", partner).put("last", lines.get(lines.size() - 1)).put("unread", 0).put("held", 0);
+                    if (!members.isEmpty()) {
+                        o.put("group", true).put("name", "Squad").put("icon", "flag").put("members", members.size()).put("rights", 127);
+                    }
                     a.add((problem == null ? o : o.put("problem", problem)).json());
                 }
                 return Js.obj().put("result", a).json();
+            }
+            case "group" -> {
+                return Js.obj().put("result", roster()).json();
             }
             case "history" -> {
                 long before = Js.num(c, "before", 0);

@@ -1,8 +1,8 @@
 package dev.lumora.core.social;
 
+import dev.lumora.social.Conv;
 import dev.lumora.social.SocialClient;
-import dev.lumora.social.model.ChatMessage;
-import dev.lumora.social.model.Group;
+import dev.lumora.social.e2ee.Chats;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -10,12 +10,12 @@ import java.util.List;
 /**
  * Lumora Social part of the in-game smoke test (only when the launcher passed a server, e.g. the --dev-auth test
  * server of .t/smoke-all.sh): send a friend request to {@code -Dlumora.smokeTest.socialFriend} (default CuzImMax; the
- * test bots accept and add new friends to their group), open the group chat, send a message and check that the
+ * test bots accept), and if the account is in an encrypted group, open its chat, send a message and check that the
  * server confirmed it.
  */
 public final class SocialSmoke {
     private static volatile String text;
-    private static volatile String conv;
+    private static volatile String group;
 
     private SocialSmoke() {
     }
@@ -40,14 +40,13 @@ public final class SocialSmoke {
     /** Lets the next view open on the first group and sends the test message. */
     public static void send(LumoraSocial social, String minecraftVersion) {
         SocialClient c = social == null ? null : social.client();
-        if (c == null || c.groups().isEmpty()) {
+        if (c == null || c.circles().isEmpty()) {
             return;
         }
-        Group g = c.groups().get(0);
-        conv = g.conv();
-        social.openNext(conv);
+        group = c.circles().keySet().iterator().next();
+        social.openNext(Conv.group(group));
         text = "Hallo aus Minecraft " + minecraftVersion + " (Lumora-Smoke-Test " + (System.currentTimeMillis() % 100000) + ")";
-        c.send(conv, text);
+        c.chats().say(group, text, null, false);
     }
 
     /** "PASSED: …" or "FAILED: …" ("not run" without a configured server). */
@@ -65,26 +64,27 @@ public final class SocialSmoke {
         if (c.friends().isEmpty()) {
             return "FAILED: online as " + c.self().name + ", but no friend accepted the request";
         }
-        if (c.groups().isEmpty()) {
-            return "FAILED: friends ok, but not in any group";
+        if (c.circles().isEmpty()) {
+            return "PASSED: online as " + c.self().name + ", " + c.friends().size() + " friend(s), in no encrypted group, so no message was tried";
         }
-        if (text == null || conv == null) {
+        if (text == null || group == null) {
             return "FAILED: test message not sent";
         }
         boolean confirmed = false;
         int replies = 0;
-        for (ChatMessage m : c.messages(conv)) {
-            if (m.sender.equals(c.self().uuid) && m.text.equals(text)) {
-                confirmed = true;
+        Chats.History h = c.chats().history(group); // the view shows it
+        for (Chats.Line m : h == null ? List.<Chats.Line>of() : h.lines()) {
+            if (m.mine() && m.text().equals(text)) {
+                confirmed = m.state() == Chats.Delivery.SENT;
             } else if (confirmed) {
                 replies++;
             }
         }
-        if (!confirmed || !c.pending(conv).isEmpty()) {
+        if (!confirmed) {
             return "FAILED: message not confirmed by the server";
         }
         return "PASSED: online as " + c.self().name + ", " + c.friends().size() + " friend(s), group \""
-                + c.group(dev.lumora.social.Conv.groupId(conv)).name + "\", message delivered" + (replies > 0 ? ", " + replies + " reply(s)" : "");
+                + c.chats().groupName(group) + "\", message delivered" + (replies > 0 ? ", " + replies + " reply(s)" : "");
     }
 
     /** Problems for the smoke verdict (empty when no server is configured or everything passed). */

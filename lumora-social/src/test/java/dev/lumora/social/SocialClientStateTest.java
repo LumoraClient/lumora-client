@@ -102,6 +102,45 @@ class SocialClientStateTest {
         assertEquals(List.of("{\"op\":\"login\"}"), sent);
     }
 
+    private static final String GROUP = "a5".repeat(16);
+
+    private static Js.Obj circle() {
+        return Js.obj().put("encrypted", true).put("id", GROUP).put("owner", ALEX.uuid).put("members", Js.array(List.of(ME, ALEX),
+                p -> Js.obj().put("profile", p.json()).put("joined", 1).json()));
+    }
+
+    /** A group from before encryption and an encrypted one are never taken for each other. */
+    @Test
+    void encryptedGroupsAreKeptApart() throws Exception {
+        receive(welcome().put("encryptedGroups", Js.array(List.of(circle().json()), x -> x)).json());
+        assertEquals(List.of(), client.groups());
+        assertEquals(ALEX, client.circle(GROUP).member(ALEX.uuid));
+        receive(Js.op("group").put("group", Js.obj().put("id", "abc").put("name", "Old").put("owner", ME.uuid).json()).json());
+        assertEquals(1, client.circles().size());
+
+        receive(Js.op("typing").put("uuid", ALEX.uuid).put("chat", GROUP).json());
+        assertEquals(List.of(ALEX.uuid), client.typingIn(GROUP));
+        assertFalse(client.isTyping(ALEX.uuid), "not to this player alone");
+        receive(Js.op("typing").put("uuid", "3".repeat(32)).put("chat", GROUP).json());
+        assertEquals(1, client.typingIn(GROUP).size(), "somebody who is no member");
+
+        receive(Js.op("group.removed").put("id", GROUP).put("why", "kicked").json());
+        assertNull(client.circle(GROUP));
+        assertEquals(List.of(), client.typingIn(GROUP));
+    }
+
+    @Test
+    void invitationsToGroupsComeAndGo() throws Exception {
+        receive(welcome().json());
+        JsonObject invite = Js.obj().put("id", GROUP).put("from", ALEX.json()).put("until", 5_000).put("members", 3).json();
+        receive(Js.op("group.invite").put("invite", invite).json());
+        receive(Js.op("group.invite").put("invite", invite).json());
+        assertEquals(1, client.groupInvites().size());
+        assertEquals(3, client.groupInvites().get(0).members());
+        receive(Js.op("group.invite.gone").put("id", GROUP).json());
+        assertEquals(List.of(), client.groupInvites());
+    }
+
     @Test
     void anOldServerKnowsNothingOfPhaseTwo() throws Exception {
         receive(welcome().json());

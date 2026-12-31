@@ -18,6 +18,7 @@ import java.util.function.Predicate;
 import static dev.lumora.core.social.SocialFixture.ALEX;
 import static dev.lumora.core.social.SocialFixture.ME;
 import static dev.lumora.core.social.SocialFixture.MENU;
+import static dev.lumora.core.social.SocialFixture.TOBY;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -152,6 +153,79 @@ class DirectChatTest {
         assertEquals(List.of("Insult one", "Stop it"), said.stream().map(m -> Js.str(m, "text", "")).toList());
         assertFalse(Js.bool(said.get(0), "mine", true));
         assertTrue(Js.bool(said.get(1), "mine", false));
+    }
+
+    private static final String GROUP = "a5".repeat(16);
+
+    private FakeGraphics openGroup(ChatStore squad) throws Exception {
+        f = ChatStore.fixture(dir, squad);
+        sent = f.connect();
+        JsonObject circle = Js.obj().put("encrypted", true).put("id", GROUP).put("owner", ALEX.uuid).put("members", Js.array(List.of(ALEX, ME, TOBY),
+                p -> Js.obj().put("profile", p.json()).put("joined", 1).json())).json();
+        f.receive(SocialFixture.welcome(List.of(new Friend(ALEX, MENU, 1))).put("caps", Js.array(List.of("e2ee.chat", "e2ee.groups"), Js::prim))
+                .put("encryptedGroups", Js.array(List.of(circle), x -> x)));
+        view = f.view();
+        view.select(Conv.group(GROUP));
+        ChatStore.settle(f);
+        return SocialFixture.draw(view);
+    }
+
+    private static ChatStore squad() {
+        return new ChatStore(GROUP, List.of(ALEX.uuid, ME.uuid, TOBY.uuid));
+    }
+
+    @Test
+    void aGroupShowsWhoWroteAndWhatHappened() throws Exception {
+        JsonObject created = Js.obj().put("events", Js.array(List.of(Js.obj().put("what", "created").put("text", "Squad").json()), x -> x)).json();
+        FakeGraphics g = openGroup(squad().add(ALEX.uuid, "event", "", created).add(ALEX.uuid, "text", "Hello all", new JsonObject())
+                .add(ALEX.uuid, "text", "Anyone?", new JsonObject()).add(TOBY.uuid, "text", "Yes", new JsonObject()));
+        assertTrue(g.texts.contains("Alex created the group “Squad”"), g.texts.toString());
+        assertTrue(g.texts.containsAll(List.of("Hello all", "Anyone?", "Yes", "★ Owner")), g.texts.toString());
+        int first = g.texts.indexOf("Hello all");
+        int then = g.texts.indexOf("Anyone?");
+        assertEquals("Alex", g.texts.subList(0, first).stream().filter("Alex"::equals).findFirst().orElse(null));
+        assertFalse(g.texts.subList(first, then).contains("Alex"), "named once");
+    }
+
+    @Test
+    void aNameBehindAnAtIsCompletedAndSentAlong() throws Exception {
+        ChatStore squad = squad().line(true, "Hi");
+        openGroup(squad);
+        type("Hey @to");
+        assertTrue(SocialFixture.draw(view).texts.contains("Toby"));
+        view.keyPressed(Keys.TAB, false, false);
+        assertEquals("Hey @Toby ", view.field().value());
+        view.keyPressed(Keys.ENTER, false, false);
+        ChatStore.settle(f);
+        assertEquals("[\"" + TOBY.uuid + "\"]", squad.written.get(0).get("mentions").toString());
+        type("mail@to");
+        SocialFixture.draw(view);
+        view.keyPressed(Keys.ENTER, false, false);
+        ChatStore.settle(f);
+        assertEquals("[]", squad.written.get(1).get("mentions").toString(), "an address is no mention");
+        assertTrue(sent.stream().noneMatch(s -> s.contains("Hey")), "never in a message to the server: " + sent);
+    }
+
+    @Test
+    void namesAreFoundOnlyAsAWhole() {
+        assertEquals("", DirectChat.partial("@"));
+        assertEquals("Al", DirectChat.partial("Hi @Al"));
+        assertNull(DirectChat.partial("a@Al"));
+        assertNull(DirectChat.partial("Hi @Al "));
+        assertEquals(3, DirectChat.mention("Hi @alex!", "Alex", 0));
+        assertEquals(-1, DirectChat.mention("Hi @alexander", "Alex", 0));
+    }
+
+    /** What was written before encryption can be read, but nothing new goes there. */
+    @Test
+    void anOldGroupIsReadOnly() throws Exception {
+        open();
+        f.receive(Js.op("group").put("group", Js.obj().put("id", "abc").put("name", "Old squad").put("owner", ME.uuid).put("members",
+                Js.array(List.of(ME, ALEX), p -> Js.obj().put("profile", p.json()).put("role", "member").json())).json()));
+        view.select(Conv.group("abc"));
+        FakeGraphics g = SocialFixture.draw(view);
+        assertTrue(g.texts.contains("Not encrypted, read only"), g.texts.toString());
+        assertNull(view.field());
     }
 
     /** Old messages stay readable, but are marked and cannot be answered there. */

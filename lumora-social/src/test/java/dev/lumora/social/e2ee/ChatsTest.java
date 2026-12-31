@@ -29,6 +29,7 @@ class ChatsTest {
     private static final String ME = "9".repeat(32);
     private static final String ALEX = "1".repeat(32);
     private static final String DEVICE = "d".repeat(32);
+    private static final String GROUP = "a5".repeat(16);
 
     private record Call(JsonObject body, CompletableFuture<JsonObject> answer) {
     }
@@ -62,7 +63,11 @@ class ChatsTest {
                         unread = 0;
                     }
                     JsonObject o = out.remove(what);
-                    yield Js.obj().put("out", o == null ? new JsonObject() : o).json();
+                    Js.Obj answer = Js.obj().put("out", o == null ? new JsonObject() : o);
+                    if (what.equals("found") || what.equals("edit")) {
+                        answer.put("result", Js.obj().put("uuid", GROUP).put("wish", 5).json());
+                    }
+                    yield answer.json();
                 }
             };
         }
@@ -128,13 +133,18 @@ class ChatsTest {
             }
 
             @Override
-            public void message(Chats.Line m) {
-                events.add("message " + m.text());
+            public void message(Chats.Line m, boolean mentioned) {
+                events.add((mentioned ? "mentioned " : "message ") + m.text());
             }
 
             @Override
-            public void failed(String uuid, String code) {
-                events.add("failed " + code);
+            public void failed(String uuid, SocialText why) {
+                events.add("failed " + why.code);
+            }
+
+            @Override
+            public List<String> groups() {
+                return List.of(GROUP);
             }
 
             @Override
@@ -283,6 +293,76 @@ class ChatsTest {
         chats.pushed(Js.op("mls.entry").json());
         until(() -> events.size() == 2);
         assertEquals(List.of("message Nachricht 1", "failed chat.muted"), events);
+    }
+
+    /** However much came while the player was away, each chat is told once. */
+    @Test
+    void newMessagesOfOneChatAreToldTogether() throws Exception {
+        connect(true);
+        JsonObject first = Js.obj().putAll(library.line(1)).put("mentioned", true).json();
+        library.out.put("pushed", Js.obj().put("new", Js.array(List.of(first, library.line(2)), x -> x)).json());
+        chats.pushed(Js.op("mls.entry").json());
+        until(() -> events.size() == 1);
+        assertEquals(List.of("mentioned Nachricht 2"), events);
+    }
+
+    private static JsonObject done(String error) {
+        Js.Obj d = Js.obj().put("wish", 5);
+        return Js.obj().put("done", Js.array(List.of((error == null ? d : d.put("error", error)).json()), x -> x)).json();
+    }
+
+    private static String code(CompletableFuture<?> f) {
+        CompletionException e = assertThrows(CompletionException.class, () -> f.orTimeout(10, TimeUnit.SECONDS).join());
+        return SocialClient.SocialException.textOf(e).code;
+    }
+
+    @Test
+    void theLibraryHearsWhichGroupsThereAre() throws Exception {
+        connect(true);
+        until(() -> library.named("groups").size() == 1);
+        assertEquals(GROUP, library.named("groups").get(0).getAsJsonArray("chats").get(0).getAsString());
+        List<String> order = library.commands.stream().map(c -> Js.str(c, "do", "")).toList();
+        assertTrue(order.indexOf("connected") < order.indexOf("groups"));
+    }
+
+    @Test
+    void aChangeOfAGroupEndsWhenItIsMade() throws Exception {
+        connect(true);
+        CompletableFuture<String> made = chats.found(" Squad ", "", "flag", 0x4F7CFF);
+        until(() -> library.named("found").size() == 1);
+        assertEquals("Squad", Js.str(library.named("found").get(0), "name", ""));
+        assertFalse(made.isDone(), "the server has not agreed yet");
+        library.out.put("pushed", done(null));
+        chats.pushed(Js.op("group").json());
+        assertEquals(GROUP, made.get(10, TimeUnit.SECONDS));
+    }
+
+    @Test
+    void aChangeOfAGroupSaysWhyItCannotBe() throws Exception {
+        connect(true);
+        until(() -> calls.size() == 1);
+        // the library knows why
+        library.out.put("edit", done("chat.outside"));
+        assertEquals("client.group_outside", code(chats.invite(GROUP, ALEX)));
+
+        // the server knows why, with everything it said about it
+        library.out.put("edit", request(9, "mls.commit"));
+        CompletableFuture<Void> link = chats.link(GROUP, 1, 1_000);
+        until(() -> calls.size() == 2);
+        library.out.put("answered", done("group.too_many_links"));
+        calls.get(1).answer.completeExceptionally(new SocialClient.SocialException(new SocialText("group.too_many_links", List.of("10"), "")));
+        CompletionException e = assertThrows(CompletionException.class, () -> link.orTimeout(10, TimeUnit.SECONDS).join());
+        assertEquals(List.of("10"), SocialClient.SocialException.textOf(e).args);
+    }
+
+    @Test
+    void withoutAConnectionNoGroupChanges() throws Exception {
+        assertEquals("client.not_connected", code(chats.assign(GROUP, ALEX, Chats.ADMIN)));
+        connect(true);
+        CompletableFuture<Void> waiting = chats.assign(GROUP, ALEX, Chats.ADMIN);
+        until(() -> library.named("edit").size() == 1);
+        keys.disconnected();
+        assertEquals("client.disconnected", code(waiting));
     }
 
     @Test

@@ -68,6 +68,7 @@ public final class LumoraSocial {
     /** The open view, null while closed. */
     private SocialView view;
     private final Set<String> knownInvites = new HashSet<>();
+    private final Set<String> knownGroupInvites = new HashSet<>();
     private final SharedStatuses statuses = new SharedStatuses();
     private final ServerPlayers serverPlayers = new ServerPlayers();
     /** Notes about friends on this computer, null without an account. */
@@ -474,17 +475,31 @@ public final class LumoraSocial {
                 knownInvites.clear();
                 knownInvites.addAll(now);
             }
+            case GROUPS -> {
+                boolean notify = client.status() == SocialClient.Status.ONLINE && !busy();
+                Set<String> now = new HashSet<>();
+                for (dev.lumora.social.model.GroupInvite inv : client.groupInvites()) {
+                    now.add(inv.id());
+                    if (notify && inv.from() != null && !knownGroupInvites.contains(inv.id())) {
+                        show(texts.text("notify.group"), texts.text("notify.group.text", inv.from().name, keyHint()), NotificationType.INFO);
+                    }
+                }
+                knownGroupInvites.clear();
+                knownGroupInvites.addAll(now);
+            }
             case MESSAGE -> {
                 if (e.message == null || e.conv.equals(viewConv) || busy()) {
                     return;
                 }
                 ConversationInfo ci = client.conversation(e.conv);
-                if (ci != null && ci.muted) {
+                if (ci != null && ci.muted && !e.mentioned) {
                     return;
                 }
                 String sender = client.nameOf(e.message.sender);
                 Group g = Conv.isGroup(e.conv) ? client.group(Conv.groupId(e.conv)) : null;
-                String title = g == null ? sender : sender + " · " + g.name;
+                String group = g != null ? g.name : Conv.isEncryptedGroup(e.conv) && client.chats() != null ? client.chats().groupName(Conv.groupId(e.conv))
+                        : null;
+                String title = (e.mentioned ? texts.text("notify.mentioned") + " · " : "") + (group == null ? sender : sender + " · " + group);
                 String text = e.message.text.isEmpty() ? texts.text("chat.new") : e.message.text.length() > 90 ? e.message.text.substring(0, SocialUi.whole(e.message.text, 88)) + "…"
                         : e.message.text;
                 show(title, text.replace('\n', ' '), NotificationType.INFO);

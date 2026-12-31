@@ -18,10 +18,17 @@ public final class SocialEvent {
     public final ChatMessage message;
     /** What to tell the player (NOTICE/ERROR), else null. */
     public final SocialText info;
+    /** With {@link Kind#MESSAGE}: this player is named in it. */
+    public final boolean mentioned;
     /** The plain text of {@link #info} as the server sent it, or null. */
     public final String text;
 
     public SocialEvent(Kind kind, String conv, ChatMessage message, SocialText info) {
+        this(kind, conv, message, info, false);
+    }
+
+    SocialEvent(Kind kind, String conv, ChatMessage message, SocialText info, boolean mentioned) {
+        this.mentioned = mentioned;
         this.kind = kind;
         this.conv = conv;
         this.message = message;

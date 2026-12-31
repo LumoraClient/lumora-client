@@ -182,7 +182,7 @@
   // older messages above keep the place; new ones are followed only by who was at the newest message
   $effect(() => {
     const first = items[0]?.m.n ?? 0;
-    if (mode !== "chat") return;
+    if (mode !== "chat" || !view) return;
     tick().then(() => {
       if (!view || mode !== "chat") return;
       if (atBottom) toBottom();
@@ -203,7 +203,7 @@
   });
 
   function scrolled() {
-    if (mode !== "chat") return;
+    if (mode !== "chat" || !view) return;
     atBottom = view.scrollTop + view.clientHeight >= view.scrollHeight - 30;
     if (view.scrollTop < 60) social.older();
   }

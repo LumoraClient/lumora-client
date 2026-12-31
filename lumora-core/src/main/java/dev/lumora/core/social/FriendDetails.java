@@ -6,12 +6,12 @@ import dev.lumora.social.Conv;
 import dev.lumora.social.LocalNotes;
 import dev.lumora.social.Rules;
 import dev.lumora.social.SocialClient;
+import dev.lumora.social.e2ee.Chats;
 import dev.lumora.social.e2ee.DeviceKeys;
 import dev.lumora.social.model.ConversationInfo;
 import dev.lumora.social.model.Folder;
 import dev.lumora.social.model.Friend;
 import dev.lumora.social.model.FriendMeta;
-import dev.lumora.social.model.Group;
 import dev.lumora.social.model.PlayerCard;
 import dev.lumora.social.model.Presence;
 import dev.lumora.social.model.Profile;
@@ -47,7 +47,7 @@ final class FriendDetails {
         String conv;
         boolean muted;
         String since;
-        List<Group> common;
+        List<Common> common;
         List<Named> folders;
         boolean blocked;
         PlayerCard.Request request;
@@ -62,6 +62,10 @@ final class FriendDetails {
         String comparing;
         String accepting;
         String keeping;
+    }
+
+    /** A group both are in. */
+    private record Common(String conv, String name, String icon, int color) {
     }
 
     private record Named(String name, int color) {
@@ -132,7 +136,7 @@ final class FriendDetails {
         asking = true;
         failed = false;
         String player = uuid;
-        if (c.keys() != null && c.friend(player) != null) {
+        if (c.keys() != null && (c.friend(player) != null || c.circles().values().stream().anyMatch(x -> x.member(player) != null))) {
             c.keys().look(player);
         }
         c.playerCard(player).whenComplete((got, e) -> {
@@ -198,9 +202,6 @@ final class FriendDetails {
         s.request = request(c);
         s.removing = "unfriend:" + player;
         s.blocking = "block:" + player;
-        if (f == null) {
-            return s;
-        }
         s.contact = c.keys() == null ? null : c.keys().contact(player);
         if (s.contact != null) {
             s.number = groups(s.contact.number());
@@ -208,7 +209,10 @@ final class FriendDetails {
             s.comparing = "compare:" + player + s.number;
             s.accepting = "accept:" + player + s.number;
             s.keeping = "keep:" + player + s.number;
-            s.warning = warning(s.contact, f.profile.name);
+            s.warning = warning(s.contact, s.profile.name);
+        }
+        if (f == null) {
+            return s;
         }
         s.meta = c.metas().of(player);
         s.note = ui.notes.friend(player);
@@ -216,7 +220,13 @@ final class FriendDetails {
         ConversationInfo ci = c.conversation(s.conv);
         s.muted = ci != null && ci.muted;
         s.since = ui.date(f.since);
-        s.common = c.groups().stream().filter(gr -> gr.member(player) != null).toList();
+        s.common = new ArrayList<>();
+        c.circles().values().stream().filter(x -> x.member(player) != null).forEach(x -> {
+            Chats.Chat chat = c.chats() == null ? null : c.chats().chat(x.id());
+            s.common.add(new Common(x.conv(), ui.groupName(chat), chat == null ? "flag" : chat.icon(), chat == null ? Rules.COLORS.get(2) : chat.color()));
+        });
+        s.common.sort((a, b) -> a.name.compareToIgnoreCase(b.name));
+        c.groups().stream().filter(gr -> gr.member(player) != null).forEach(gr -> s.common.add(new Common(gr.conv(), gr.name, gr.icon, gr.color)));
         s.folders = new ArrayList<>();
         for (int id : s.meta.folders) {
             Folder folder = c.metas().folder(id);
@@ -347,10 +357,10 @@ final class FriendDetails {
         yy += 11;
         if (!d.common.isEmpty()) {
             yy = SocialUi.section(g, ui.t("info.friend.groups"), x, yy);
-            for (Group gr : d.common) {
-                SocialUi.groupTile(g, gr, x + 6, yy, 14);
+            for (Common gr : d.common) {
+                SocialUi.groupTile(g, gr.icon, gr.color, x + 6, yy, 14);
                 ui.text(g, gr.name, x + 24, yy + 3, w - 30, SocialUi.TEXT);
-                ui.hit(x + 2, yy, x + w - 2, yy + 16, () -> view.select(gr.conv()));
+                ui.hit(x + 2, yy, x + w - 2, yy + 16, () -> view.select(gr.conv));
                 yy += 17;
             }
         }
@@ -490,6 +500,9 @@ final class FriendDetails {
             ui.button(g, x + 6, yy, w - 12, 13, ui.t("friend.unblock"), SocialUi.SURFACE_2, SocialUi.TEXT,
                     () -> ui.run(c.unblock(player), null));
             return yy + 17;
+        }
+        if (d.warning != null) { // a member of a group; nothing is sent there until this is decided
+            yy = keys(g, c, d, x, yy, w);
         }
         PlayerCard.Request request = d.request;
         yy = ui.paragraph(g, k != null && !k.lumora && request == PlayerCard.Request.NONE ? ui.t("menu.reason.no_lumora")

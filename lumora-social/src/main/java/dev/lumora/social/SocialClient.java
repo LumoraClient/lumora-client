@@ -4,6 +4,7 @@ import com.google.gson.JsonObject;
 import dev.lumora.social.e2ee.Chats;
 import dev.lumora.social.e2ee.DeviceKeys;
 import dev.lumora.social.model.ChatMessage;
+import dev.lumora.social.model.Circle;
 import dev.lumora.social.model.ConversationInfo;
 import dev.lumora.social.model.Folder;
 import dev.lumora.social.model.Friend;
@@ -11,6 +12,7 @@ import dev.lumora.social.model.FriendMeta;
 import dev.lumora.social.model.FriendMetas;
 import dev.lumora.social.model.FriendRequest;
 import dev.lumora.social.model.Group;
+import dev.lumora.social.model.GroupInvite;
 import dev.lumora.social.model.Party;
 import dev.lumora.social.model.PartyInvite;
 import dev.lumora.social.model.PlayerCard;
@@ -104,7 +106,7 @@ public final class SocialClient implements AutoCloseable {
     private static final List<String> CAPS = List.of("account", "privacy", "friend.meta", "status", "report");
     /** Additionally with keys for this account. */
     private static final List<String> CAPS_KEYS = List.of("account", "privacy", "friend.meta", "status", "report", DeviceKeys.CAP,
-            Chats.CAP);
+            Chats.CAP, Chats.CAP_GROUPS);
     /** The server passes on that somebody is typing at most this often. */
     private static final long TYPING_EVERY_MS = 3_000;
     /** So long after the last sign somebody counts as typing. */
@@ -120,7 +122,7 @@ public final class SocialClient implements AutoCloseable {
     private final String clientVersion;
     /** Null without keys (the launcher has its own client). */
     private final DeviceKeys keys;
-    /** Direct messages are never sent without encryption, whatever the server says it knows and even if the keys are missing. */
+    /** Messages are never sent without encryption, whatever the server says it knows and even if the keys are missing. */
     private final boolean encryptedOnly;
     /** This connection told the server that it knows keys. */
     private volatile boolean keysOffered;
@@ -165,7 +167,12 @@ public final class SocialClient implements AutoCloseable {
     private List<Group> groupList;
     private volatile long revision;
     private volatile int logins;
+    /** Those from before encryption. */
     private final Map<String, Group> groups = new LinkedHashMap<>();
+    /** The encrypted ones by ID, as far as the server knows them; never changed, only replaced. */
+    private volatile Map<String, Circle> circles = Map.of();
+    /** Open invitations to encrypted groups, the oldest first; never changed, only replaced. */
+    private volatile List<GroupInvite> groupInvites = List.of();
     private final Map<String, ConversationInfo> convs = new HashMap<>();
     private final Map<String, List<ChatMessage>> messages = new HashMap<>();
     private final Set<String> historyComplete = new HashSet<>();
@@ -186,6 +193,8 @@ public final class SocialClient implements AutoCloseable {
     private final Set<String> archived = new HashSet<>();
     /** Who is typing to this player, with the time of the last sign. */
     private final Map<String, Long> typing = new ConcurrentHashMap<>();
+    /** The same for each encrypted group. */
+    private final Map<String, Map<String, Long>> groupTyping = new ConcurrentHashMap<>();
     private String typingTo;
     private long typingAt;
 
@@ -209,7 +218,7 @@ public final class SocialClient implements AutoCloseable {
     }
 
     /**
-     * A client that writes direct messages only encrypted.
+     * A client that writes messages only encrypted.
      *
      * @param keys the keys of this device, or null; started and closed together with this client
      */
@@ -250,15 +259,31 @@ public final class SocialClient implements AutoCloseable {
         }
 
         @Override
-        public void message(Chats.Line m) {
-            typing.remove(m.uuid());
-            later(() -> fire(new SocialEvent(SocialEvent.Kind.MESSAGE, conv(m.uuid()),
-                    new ChatMessage(m.n(), conv(m.uuid()), m.uuid(), m.text(), m.at()), null)));
+        public void message(Chats.Line m, boolean mentioned) {
+            if (m.group()) {
+                Map<String, Long> t = groupTyping.get(m.uuid());
+                if (t != null) {
+                    t.remove(m.sender());
+                }
+            } else {
+                typing.remove(m.uuid());
+            }
+            if (m.kind() == Chats.Kind.INVITE) {
+                return; // the server tells about it, too
+            }
+            String conv = m.group() ? Conv.group(m.uuid()) : conv(m.uuid());
+            later(() -> fire(new SocialEvent(SocialEvent.Kind.MESSAGE, conv, new ChatMessage(m.n(), conv,
+                    m.group() ? m.sender() : m.uuid(), m.kind() == Chats.Kind.TEXT ? m.text() : "", m.at()), null, mentioned)));
         }
 
         @Override
-        public void failed(String uuid, String code) {
-            later(() -> fire(new SocialEvent(SocialEvent.Kind.ERROR, null, null, new SocialText(code, List.of(), code))));
+        public void failed(String uuid, SocialText why) {
+            later(() -> fire(new SocialEvent(SocialEvent.Kind.ERROR, null, null, why)));
+        }
+
+        @Override
+        public List<String> groups() {
+            return can(Chats.CAP_GROUPS) ? List.copyOf(circles.keySet()) : null;
         }
 
         @Override
@@ -267,7 +292,8 @@ public final class SocialClient implements AutoCloseable {
         }
 
         private String conv(String uuid) {
-            return Conv.dm(identity.profile().uuid, uuid);
+            Chats.Chat c = keys.chats().chat(uuid);
+            return c != null && c.group() || circles.containsKey(uuid) ? Conv.group(uuid) : Conv.dm(identity.profile().uuid, uuid);
         }
     }
 
@@ -323,7 +349,7 @@ public final class SocialClient implements AutoCloseable {
         return keys;
     }
 
-    /** The encrypted direct chats of this device, or null without keys. */
+    /** The encrypted chats of this device, or null without keys. */
     public Chats chats() {
         return keys == null ? null : keys.chats();
     }
@@ -622,7 +648,7 @@ public final class SocialClient implements AutoCloseable {
             }
             case "identity.changed" -> {
                 String uuid = Rules.uuid(Js.str(o, "uuid", null));
-                if (keysOffered && uuid != null && friend(uuid) != null) {
+                if (keysOffered && uuid != null && (friend(uuid) != null || circles.values().stream().anyMatch(c -> c.member(uuid) != null))) {
                     keys.changed(uuid, o.get("identity"));
                 }
             }
@@ -636,14 +662,18 @@ public final class SocialClient implements AutoCloseable {
                     keys.low(Js.num(o, "count", 0));
                 }
             }
-            case "mls.entry", "mls.changed" -> {
+            case "mls.entry", "mls.changed", "mls.tidy" -> {
                 if (keysOffered) {
                     keys.chats().pushed(o);
                 }
             }
             case "typing" -> {
                 String uuid = Rules.uuid(Js.str(o, "uuid", null));
-                if (uuid != null && friend(uuid) != null) {
+                String chat = Rules.uuid(Js.str(o, "chat", null));
+                Circle circle = chat == null ? null : circles.get(chat);
+                if (circle != null && uuid != null && circle.member(uuid) != null) {
+                    groupTyping.computeIfAbsent(chat, k -> new ConcurrentHashMap<>()).put(uuid, System.currentTimeMillis());
+                } else if (chat == null && uuid != null && friend(uuid) != null) {
                     typing.put(uuid, System.currentTimeMillis());
                 }
             }
@@ -710,7 +740,17 @@ public final class SocialClient implements AutoCloseable {
                 fire(SocialEvent.of(SocialEvent.Kind.META));
             }
             case "group" -> {
-                Group g = Group.read(Js.obj(o, "group"));
+                JsonObject group = Js.obj(o, "group");
+                if (Js.bool(group, "encrypted", false)) {
+                    Circle c = Circle.read(group);
+                    if (c != null) {
+                        circle(c.id(), c);
+                        fire(SocialEvent.of(SocialEvent.Kind.GROUPS));
+                        toChats(o);
+                    }
+                    return;
+                }
+                Group g = Group.read(group);
                 if (g != null) {
                     synchronized (this) {
                         groups.put(g.id, g);
@@ -721,6 +761,23 @@ public final class SocialClient implements AutoCloseable {
             }
             case "group.removed" -> {
                 String id = Js.str(o, "id", "");
+                Circle circle = circle(id, null);
+                if (circle != null) {
+                    synchronized (this) {
+                        convs.remove(circle.conv());
+                    }
+                    groupTyping.remove(id);
+                    String name = keys == null ? null : keys.chats().groupName(id);
+                    String why = Js.str(o, "why", "");
+                    if (name != null && why.equals("kicked")) {
+                        fire(new SocialEvent(SocialEvent.Kind.NOTICE, null, null, SocialText.client("group_kicked", name)));
+                    } else if (name != null && why.equals("deleted") && !circle.owner().equals(self().uuid)) {
+                        fire(new SocialEvent(SocialEvent.Kind.NOTICE, null, null, SocialText.client("group_deleted", name)));
+                    }
+                    fire(SocialEvent.of(SocialEvent.Kind.GROUPS));
+                    toChats(o);
+                    return;
+                }
                 synchronized (this) {
                     groups.remove(id);
                     groupList = null;
@@ -734,6 +791,13 @@ public final class SocialClient implements AutoCloseable {
                 }
                 fire(SocialEvent.of(SocialEvent.Kind.GROUPS));
             }
+            case "group.invite" -> {
+                GroupInvite invite = GroupInvite.read(Js.obj(o, "invite"));
+                if (invite != null) {
+                    invites(invite.id(), invite);
+                }
+            }
+            case "group.invite.gone" -> invites(Js.str(o, "id", ""), null);
             case "conv" -> {
                 ConversationInfo c = ConversationInfo.read(Js.obj(o, "info"));
                 if (c != null) {
@@ -815,6 +879,32 @@ public final class SocialClient implements AutoCloseable {
         }
     }
 
+    private void toChats(JsonObject message) {
+        if (keysOffered) {
+            keys.chats().pushed(message);
+        }
+    }
+
+    /** Replaces an encrypted group, or removes it with null; gives back the one before. */
+    private synchronized Circle circle(String id, Circle now) {
+        Map<String, Circle> next = new LinkedHashMap<>(circles);
+        Circle before = now == null ? next.remove(id) : next.put(id, now);
+        circles = java.util.Collections.unmodifiableMap(next);
+        return before;
+    }
+
+    private void invites(String id, GroupInvite now) {
+        synchronized (this) {
+            List<GroupInvite> next = new ArrayList<>(groupInvites);
+            next.removeIf(i -> i.id().equals(id));
+            if (now != null) {
+                next.add(now);
+            }
+            groupInvites = List.copyOf(next);
+        }
+        fire(SocialEvent.of(SocialEvent.Kind.GROUPS));
+    }
+
     private void onChallenge(JsonObject o) {
         String serverId = Js.str(o, "serverId", "");
         if (!Rules.isLoginId(serverId)) { // could sign this account in on somebody else's Minecraft server
@@ -853,6 +943,8 @@ public final class SocialClient implements AutoCloseable {
         List<Friend> fl = Js.list(o, "friends", Friend::read);
         List<FriendRequest> rl = Js.list(o, "requests", FriendRequest::read);
         List<Group> gl = Js.list(o, "groups", Group::read);
+        Map<String, Circle> encrypted = new LinkedHashMap<>();
+        Js.list(o, "encryptedGroups", Circle::read).forEach(c -> encrypted.put(c.id(), c));
         List<ConversationInfo> cl = Js.list(o, "conversations", ConversationInfo::read);
         Party pa = Party.read(Js.obj(o, "party"));
         List<PartyInvite> pi = Js.list(o, "partyInvites", PartyInvite::read);
@@ -886,12 +978,15 @@ public final class SocialClient implements AutoCloseable {
             for (Group g : gl) {
                 groups.put(g.id, g);
             }
+            circles = java.util.Collections.unmodifiableMap(encrypted);
+            groupInvites = List.copyOf(Js.list(o, "groupInvites", GroupInvite::read));
             convs.clear();
             for (ConversationInfo c : cl) {
                 convs.put(c.conv, c);
             }
             lumoraPlayers.clear();
             typing.clear();
+            groupTyping.clear();
             archived.clear();
             com.google.gson.JsonElement put = o.get("archived");
             if (put != null && put.isJsonArray()) {
@@ -1151,12 +1246,12 @@ public final class SocialClient implements AutoCloseable {
     }
 
     /**
-     * Reports a player together with messages of an encrypted chat. This is the only way the server ever learns what they say,
+     * Reports a player together with messages of an encrypted chat, his and own ones. This is the only way the server ever learns what they say,
      * so the player has to have chosen them and seen this text.
      */
     public CompletableFuture<Long> report(String uuid, String reason, String text, List<Chats.Line> messages) {
         com.google.gson.JsonArray said = new com.google.gson.JsonArray();
-        messages.stream().filter(m -> m.uuid().equals(uuid) && m.kind() == Chats.Kind.TEXT).limit(REPORT_MESSAGES_MAX)
+        messages.stream().filter(m -> (m.mine() || (m.group() ? m.sender() : m.uuid()).equals(uuid)) && m.kind() == Chats.Kind.TEXT).limit(REPORT_MESSAGES_MAX)
                 .forEach(m -> said.add(Js.obj().put("mine", m.mine()).put("at", m.at()).put("text", m.text()).json()));
         return call(Js.op("report").put("uuid", uuid).put("reason", reason).put("text", Rules.clean(text, Rules.REPORT_TEXT_MAX, true))
                 .put("messages", said)).thenApply(r -> Js.num(r, "id", 0));
@@ -1171,18 +1266,38 @@ public final class SocialClient implements AutoCloseable {
         return archived.contains(conv);
     }
 
-    /** The player changed the text for {@code uuid}; may be called with every key. */
+    /** The player changed the text for {@code uuid}, a friend or an encrypted group; may be called with every key. */
     public void typing(String uuid) {
         long now = System.currentTimeMillis();
+        boolean group = circles.containsKey(uuid);
         synchronized (this) {
-            if (status != Status.ONLINE || !serverCaps.contains(Chats.CAP) || !showsOnline(uuid)
+            // to a group the server passes it on only if the player is not invisible
+            if (status != Status.ONLINE || !serverCaps.contains(Chats.CAP) || !group && !showsOnline(uuid)
                     || uuid.equals(typingTo) && now - typingAt < TYPING_EVERY_MS) {
                 return;
             }
             typingTo = uuid;
             typingAt = now;
         }
-        sendRaw(Js.op("typing").put("uuid", uuid).toString());
+        sendRaw(Js.op("typing").put(group ? "chat" : "uuid", uuid).toString());
+    }
+
+    /** Who is writing in an encrypted group right now; cheap enough for every frame. */
+    public List<String> typingIn(String group) {
+        Map<String, Long> t = groupTyping.get(group);
+        if (t == null || t.isEmpty()) {
+            return List.of();
+        }
+        long now = System.currentTimeMillis();
+        List<String> l = new ArrayList<>(2);
+        t.forEach((uuid, at) -> {
+            if (now - at < TYPING_SHOWN_MS) {
+                l.add(uuid);
+            } else {
+                t.remove(uuid, at);
+            }
+        });
+        return l;
     }
 
     /** Whether {@code uuid} is writing to this player right now; cheap enough for every frame. */
@@ -1485,6 +1600,56 @@ public final class SocialClient implements AutoCloseable {
         return call(Js.op("player.card").put("uuid", uuid)).thenApply(r -> PlayerCard.read(Js.obj(r, "card")));
     }
 
+    // ------------------------------------------------------------------ encrypted groups; the rest of it is in the chats
+
+    /** The encrypted groups by ID, without a certain order; unchangeable. */
+    public Map<String, Circle> circles() {
+        return circles;
+    }
+
+    /** The encrypted group with this ID, or null. */
+    public Circle circle(String id) {
+        return id == null ? null : circles.get(id);
+    }
+
+    /** Open invitations to encrypted groups, the oldest first. */
+    public List<GroupInvite> groupInvites() {
+        return groupInvites;
+    }
+
+    public CompletableFuture<Void> acceptGroup(String id) {
+        return action(Js.op("group.accept").put("id", id));
+    }
+
+    public CompletableFuture<Void> declineGroup(String id) {
+        return action(Js.op("group.decline").put("id", id));
+    }
+
+    /** Takes back an invitation. */
+    public CompletableFuture<Void> uninvite(String id, String uuid) {
+        return action(Js.op("group.uninvite").put("id", id).put("uuid", uuid));
+    }
+
+    /** Looks up a group code. The code itself stays here: the server gets something made of it that opens nothing. */
+    public CompletableFuture<Chats.Preview> lookUp(String code) {
+        Chats chats = chats();
+        if (chats == null) {
+            return CompletableFuture.failedFuture(new SocialException(SocialText.client("chat_failed")));
+        }
+        return chats.open(code).thenCompose(asked -> call(Js.op("group.link.open").put("lookup", asked.lookup())).thenCompose(found -> {
+            String id = Js.str(found, "id", "");
+            return chats.open(code, id, Js.str(found, "data", "")).thenApply(o -> new Chats.Preview(id, o.name(), o.icon(), o.color(),
+                    (int) Js.num(found, "members", 0), Js.bool(found, "member", false), asked.lookup(), o.sig()));
+        }));
+    }
+
+    /** Goes into the group that was looked up. */
+    public CompletableFuture<Void> join(Chats.Preview group) {
+        return action(Js.op("group.link.join").put("lookup", group.lookup()).put("sig", group.sig()));
+    }
+
+    // ------------------------------------------------------------------ groups from before encryption
+
     /** Creates a group; completes with its id. */
     public CompletableFuture<String> createGroup(String name, String description, String icon, int color) {
         return call(Js.op("group.create").put("name", Rules.clean(name, Rules.GROUP_NAME_MAX, false))
@@ -1540,11 +1705,11 @@ public final class SocialClient implements AutoCloseable {
 
     /**
      * Sends a message that the server can read; it shows as pending until the server confirms it (also across a reconnect).
-     * Direct messages go through {@link #chats()}.
+     * Only for a client without keys; others write through {@link #chats()}.
      */
     public void send(String conv, String text) {
-        if (encryptedOnly && Conv.isDm(conv)) {
-            throw new IllegalArgumentException("a direct message without encryption");
+        if (encryptedOnly) {
+            throw new IllegalArgumentException("a message without encryption");
         }
         String t = Rules.clean(text, limits().message, true);
         if (t.isEmpty()) {
@@ -1661,18 +1826,24 @@ public final class SocialClient implements AutoCloseable {
 
     /** The conversation on screen; its new messages are marked read right away. Null when none is shown. */
     public void setFocused(String conv) {
-        boolean own = conv != null && !(encryptedOnly && Conv.isDm(conv)); // else what the server has are only the old messages
+        // of these the server has only old messages, if any
+        boolean own = conv != null && !(encryptedOnly && (Conv.isDm(conv) || Conv.isEncryptedGroup(conv)));
         synchronized (this) {
             focused = own ? conv : null;
         }
         Chats chats = chats();
         if (chats != null) {
-            chats.focus(conv != null && Conv.isDm(conv) ? Conv.other(conv, identity.profile().uuid) : null);
+            chats.focus(chatOf(conv));
         }
         if (own) {
             ensureHistory(conv);
             markRead(conv);
         }
+    }
+
+    /** The friend or the encrypted group of a conversation, as {@link Chats} names them; null for an old group. */
+    private String chatOf(String conv) {
+        return Conv.isEncryptedGroup(conv) ? Conv.groupId(conv) : Conv.other(conv, identity.profile().uuid);
     }
 
     /** The old messages of a direct chat, which are not encrypted, are on the screen; until {@link #setFocused} is called again. */
@@ -1867,7 +2038,7 @@ public final class SocialClient implements AutoCloseable {
         }
         if (keys != null) {
             for (Chats.Chat c : keys.chats().all()) {
-                ConversationInfo info = c.unread() == 0 ? null : convs.get(Conv.dm(identity.profile().uuid, c.uuid()));
+                ConversationInfo info = c.unread() == 0 ? null : convs.get(c.group() ? Conv.group(c.uuid()) : Conv.dm(identity.profile().uuid, c.uuid()));
                 if (info == null || !info.muted) {
                     n += c.unread();
                 }
@@ -1878,7 +2049,8 @@ public final class SocialClient implements AutoCloseable {
 
     public synchronized int unread(String conv) {
         ConversationInfo c = convs.get(conv);
-        int encrypted = keys != null && Conv.isDm(conv) ? keys.chats().unread(Conv.other(conv, identity.profile().uuid)) : 0;
+        String chat = keys == null ? null : chatOf(conv);
+        int encrypted = chat == null ? 0 : keys.chats().unread(chat);
         return encrypted + (c == null ? 0 : c.unread);
     }
 
@@ -1911,6 +2083,22 @@ public final class SocialClient implements AutoCloseable {
             Member m = g.member(uuid);
             if (m != null) {
                 return m.profile.name;
+            }
+        }
+        for (Circle c : circles.values()) {
+            Profile p = c.member(uuid);
+            if (p != null) {
+                return p.name;
+            }
+            for (Circle.Invited i : c.invites()) {
+                if (i.profile().uuid.equals(uuid)) {
+                    return i.profile().name;
+                }
+            }
+        }
+        for (GroupInvite i : groupInvites) {
+            if (i.from() != null && i.from().uuid.equals(uuid)) {
+                return i.from().name;
             }
         }
         return uuid == null ? "?" : uuid.substring(0, Math.min(8, uuid.length()));

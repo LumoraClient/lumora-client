@@ -4,7 +4,6 @@ import dev.lumora.api.render.HudGraphics;
 import dev.lumora.core.theme.LumoraTheme;
 import dev.lumora.social.SocialClient;
 import dev.lumora.social.model.ConversationInfo;
-import dev.lumora.social.model.Friend;
 import dev.lumora.social.model.Group;
 import dev.lumora.social.model.Member;
 import dev.lumora.social.model.Presence;
@@ -13,19 +12,17 @@ import dev.lumora.social.model.Role;
 import java.util.ArrayList;
 import java.util.List;
 
-/** The column beside a group chat: overview, members and settings. */
+/** The column beside a group from before encryption, which can only be read: overview, members and settings. */
 final class GroupInfo {
     private final SocialUi ui;
     private String shown;
     private int tab;
-    private boolean picking;
     private double scroll;
     private int x1, y1, x2, y2;
     // what the open tab shows, made again only after a change
     private int made;
     private Group madeOf;
     private List<MemberRow> members = List.of();
-    private List<Friend> others = List.of();
     private List<RoleRow> roles = List.of();
 
     /** @param kick what the second click on ✖ is asked about, null without that button */
@@ -39,11 +36,9 @@ final class GroupInfo {
         this.ui = ui;
     }
 
-    /** Escape: true if a list was open. */
+    /** Escape: nothing to end here. */
     boolean back() {
-        boolean was = picking;
-        picking = false;
-        return was;
+        return false;
     }
 
     boolean scrolled(double x, double y, double delta) {
@@ -78,7 +73,6 @@ final class GroupInfo {
                     0xFF000000 | r.color, self ? new Presence(Presence.State.MENU, "", "") : c.friend(uuid) != null ? c.presenceOf(uuid)
                     : null, canKick ? "kick:" + gr.id + uuid : null));
         }
-        others = picking ? c.friends().stream().filter(f -> gr.member(f.profile.uuid) == null).toList() : List.of();
     }
 
     void render(HudGraphics g, SocialClient c, Group gr, int x, int y, int w, int h) {
@@ -86,7 +80,6 @@ final class GroupInfo {
             shown = gr.id;
             scroll = 0;
             tab = 0;
-            picking = false;
         }
         if (made != ui.state() || madeOf != gr) {
             made = ui.state();
@@ -97,7 +90,6 @@ final class GroupInfo {
         y1 = y;
         x2 = x + w;
         y2 = y + h;
-        boolean manage = gr.canManage(c.self().uuid);
         ui.clip(g, x, y, x + w, y + h);
         int yy = y - (int) scroll;
         int start = yy;
@@ -129,7 +121,6 @@ final class GroupInfo {
             ui.hit(tx, yy, tx + tw, yy + 13, () -> {
                 tab = idx;
                 scroll = 0;
-                picking = false;
             });
         }
         yy += 13;
@@ -137,67 +128,32 @@ final class GroupInfo {
         yy += 3;
         switch (tab) {
             case 1 -> {
-                if (picking) {
-                    yy = SocialUi.section(g, ui.t("info.member.pick"), x, yy);
-                    for (Friend f : others) {
-                        int ry = yy;
-                        yy += 19;
-                        if (ry + 18 < y || ry > y + h) {
-                            continue; // hundreds of friends: only the visible ones
-                        }
-                        if (ui.over(x + 2, ry, w - 4, 18)) {
-                            g.roundedRect(x + 2, ry, w - 4, 18, 3, SocialUi.SELECTED);
-                        }
-                        Faces.draw(g, f.profile.uuid, f.profile.name, x + 5, ry + 2, 14);
-                        ui.text(g, f.profile.name, x + 23, ry + 5, w - 30, SocialUi.TEXT);
-                        String uuid = f.profile.uuid;
-                        ui.hit(x + 2, ry, x + w - 2, ry + 18, () -> {
-                            picking = false;
-                            ui.run(c.addMember(gr.id, uuid), null);
+                for (MemberRow row : members) {
+                    if (yy + 20 < y || yy > y + h) {
+                        yy += 20;
+                        continue;
+                    }
+                    String uuid = row.member.profile.uuid;
+                    String name = row.member.profile.name;
+                    Faces.draw(g, uuid, name, x + 5, yy + 2, 14);
+                    if (row.presence != null) {
+                        SocialUi.dot(g, row.presence, x + 16, yy + 13, SocialUi.SURFACE);
+                    }
+                    int textW = w - 28 - (row.kick != null ? 14 : 0);
+                    ui.name(g, row.name, row.member.profile.rank, x + 23, yy + 2, textW, SocialUi.TEXT);
+                    ui.small(g, row.role, x + 23, yy + 11, textW, row.color);
+                    if (row.kick != null) {
+                        String key = row.kick;
+                        ui.button(g, x + w - 16, yy + 3, 12, 12, "✖", ui.confirming(key) ? 0xAAF2555A : 0x33F2555A, SocialUi.FAIL,
+                                () -> {
+                            if (ui.confirmed(key)) {
+                                ui.run(c.kickMember(gr.id, uuid), ui.t("removed", name));
+                            } else {
+                                ui.toast(ui.t("info.member.remove.confirm", name));
+                            }
                         });
                     }
-                    if (others.isEmpty()) {
-                        yy = ui.paragraph(g, ui.t("info.member.none"), x + 6, yy, w - 12, SocialUi.MUTED);
-                    }
-                    yy += 4;
-                    ui.button(g, x + 6, yy, w - 12, 13, ui.t("cancel"), SocialUi.SURFACE_2, SocialUi.TEXT, () -> picking = false);
-                    yy += 16;
-                } else {
-                    if (manage) {
-                        ui.button(g, x + 6, yy, w - 12, 13, ui.t("info.member.add"), SocialUi.SURFACE_2, SocialUi.TEXT,
-                                () -> {
-                                    picking = true;
-                                    made = 0;
-                                });
-                        yy += 17;
-                    }
-                    for (MemberRow row : members) {
-                        if (yy + 20 < y || yy > y + h) {
-                            yy += 20;
-                            continue;
-                        }
-                        String uuid = row.member.profile.uuid;
-                        String name = row.member.profile.name;
-                        Faces.draw(g, uuid, name, x + 5, yy + 2, 14);
-                        if (row.presence != null) {
-                            SocialUi.dot(g, row.presence, x + 16, yy + 13, SocialUi.SURFACE);
-                        }
-                        int textW = w - 28 - (row.kick != null ? 14 : 0);
-                        ui.name(g, row.name, row.member.profile.rank, x + 23, yy + 2, textW, SocialUi.TEXT);
-                        ui.small(g, row.role, x + 23, yy + 11, textW, row.color);
-                        if (row.kick != null) {
-                            String key = row.kick;
-                            ui.button(g, x + w - 16, yy + 3, 12, 12, "✖", ui.confirming(key) ? 0xAAF2555A : 0x33F2555A, SocialUi.FAIL,
-                                    () -> {
-                                if (ui.confirmed(key)) {
-                                    ui.run(c.kickMember(gr.id, uuid), ui.t("removed", name));
-                                } else {
-                                    ui.toast(ui.t("info.member.remove.confirm", name));
-                                }
-                            });
-                        }
-                        yy += 20;
-                    }
+                    yy += 20;
                 }
             }
             case 2 -> {
@@ -209,8 +165,6 @@ final class GroupInfo {
                                 () -> ui.run(c.setMuted(gr.conv(), !muted), null));
                 yy += 18;
                 yy = SocialUi.section(g, ui.t("info.group"), x, yy);
-                yy = ui.paragraph(g, ui.t("info.group.launcher"), x + 6, yy, w - 12, SocialUi.MUTED);
-                yy += 6;
                 String key = "leave:" + gr.id;
                 ui.button(g, x + 6, yy, w - 12, 13, ui.confirming(key) ? ui.t("info.group.leave.confirm") : ui.t("info.group.leave"),
                         ui.confirming(key) ? 0xAAF2555A : 0x33F2555A, SocialUi.FAIL, () -> {
@@ -221,6 +175,7 @@ final class GroupInfo {
                 yy += 18;
             }
             default -> {
+                yy = ui.paragraph(g, ui.t("chat.group.old.hint"), x + 6, yy + 3, w - 12, SocialUi.WARN) + 4;
                 yy = SocialUi.section(g, ui.t("info.description"), x, yy);
                 String d = gr.description.isEmpty() ? ui.t("info.description.none") : gr.description;
                 yy = ui.paragraph(g, d, x + 6, yy, w - 12, gr.description.isEmpty() ? SocialUi.MUTED : SocialUi.TEXT);

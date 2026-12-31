@@ -78,6 +78,10 @@ public final class SocialView implements AddonView {
         screens.close(shownAs);
     }
 
+    void copy(String text) {
+        screens.setClipboard(text);
+    }
+
     // ------------------------------------------------------------------ what the parts ask for
 
     /** Opens the messages on a conversation; null leaves the choice to the list. */

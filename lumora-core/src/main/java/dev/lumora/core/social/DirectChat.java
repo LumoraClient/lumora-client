@@ -8,7 +8,10 @@ import dev.lumora.social.Rules;
 import dev.lumora.social.SocialClient;
 import dev.lumora.social.e2ee.Chats;
 import dev.lumora.social.e2ee.DeviceKeys;
+import dev.lumora.social.model.Circle;
 import dev.lumora.social.model.Friend;
+import dev.lumora.social.model.GroupInvite;
+import dev.lumora.social.model.Profile;
 
 import java.time.Instant;
 import java.time.LocalDate;
@@ -20,7 +23,7 @@ import java.util.Map;
 import java.util.concurrent.atomic.AtomicReference;
 
 /**
- * An encrypted direct chat: the messages, what can be done with one, the search, the pinned ones and choosing some for a
+ * An encrypted chat with a friend or in a group: the messages, what can be done with one, the search, the pinned ones and choosing some for a
  * report. Everything comes ready from {@link Chats}; nothing here waits for the disk or the server.
  */
 final class DirectChat {
@@ -33,8 +36,30 @@ final class DirectChat {
 
     enum Mode { CHAT, SEARCH, PINS, REPORT }
 
+    /** After so long a pause a member is named again. */
+    private static final long RUN_MS = 300_000;
+    /** Where messages of others start in a group, beside the face. */
+    private static final int FACE = 27;
+    private static final int SUGGESTIONS = 5;
+
+    /** Who wrote what follows, in a group; {@code role} is null for a simple member. */
+    private record Head(String name, int color, String role, int roleX, int roleColor) {
+    }
+
+    /** A name in the text that stands out. */
+    private record Mark(int line, int x, String text) {
+    }
+
+    /** A reaction and, from two on, how many have it. */
+    private record Chip(int code, String count, int x, boolean own) {
+    }
+
     /** A message or (without one) a day, laid out for one width. {@code top} counts from the first one. */
-    private record Item(Chats.Line line, String day, List<String> lines, String meta, int metaW, String quote, int width, int top, int h) {
+    private record Item(Chats.Line line, String day, Head head, List<String> lines, List<Mark> marks, List<Chip> chips, int chipsW, String meta,
+            int metaW, String quote, int width, int top, int h) {
+        Item(String text, int width, int top) {
+            this(null, text, null, List.of(), List.of(), List.of(), 0, "", width, null, 0, top, 14);
+        }
     }
 
     private final SocialUi ui;
@@ -42,7 +67,9 @@ final class DirectChat {
     private final FriendActions actions;
     private final TextInput field = new TextInput(Rules.MESSAGE_MAX, true);
     private final TextInput searchField = new TextInput(64);
+    /** The friend, or the group. */
     private String uuid;
+    private boolean group;
     private String name = "";
     private Mode mode = Mode.CHAT;
     /** The message being answered or changed, null for none. */
@@ -74,6 +101,17 @@ final class DirectChat {
     private int noticeColor;
     private int noticeMade;
     private boolean writable;
+    /** The player is no longer in the group. */
+    private boolean gone;
+    /** The chat as the last look found it, null if there never was a message. */
+    private Chats.Chat about;
+
+    /** Members for the name behind an @ that is being typed. */
+    private List<Profile> suggested = List.of();
+    private String suggestedFor = "";
+    private int suggestedMade;
+    /** What was typed when the player did not want them. */
+    private String unwanted;
 
     private volatile List<Chats.Line> found = List.of();
     private volatile boolean foundAll = true;
@@ -96,12 +134,17 @@ final class DirectChat {
         return field;
     }
 
-    void show(String player, String playerName) {
-        name = playerName;
-        if (player.equals(uuid)) {
+    /** @param chat a friend or, with {@code inGroup}, an encrypted group */
+    void show(String chat, String title, boolean inGroup) {
+        name = title;
+        if (chat.equals(uuid)) {
             return;
         }
-        uuid = player;
+        uuid = chat;
+        group = inGroup;
+        suggested = List.of();
+        suggestedFor = "";
+        unwanted = null;
         field.clear();
         typed = "";
         returned.set(null);
@@ -141,6 +184,9 @@ final class DirectChat {
     int composer(HudGraphics g, SocialClient c, boolean friend, int x, int y, int w, int h) {
         int iy = y + h - 21;
         ui.standard = null;
+        if (mode != Mode.CHAT || !group) {
+            suggested = List.of();
+        }
         switch (mode) {
             case SEARCH -> {
                 ui.standard = searchField;
@@ -154,7 +200,7 @@ final class DirectChat {
             }
             case REPORT -> {
                 SocialUi.small(g, ui.t("chat.report.chosen", picked.size() + "/" + SocialClient.REPORT_MESSAGES_MAX), x + 8, iy + 5, SocialUi.MUTED);
-                boolean some = !picked.isEmpty();
+                boolean some = accused() != null;
                 ui.button(g, x + w - 114, iy, 54, 16, ui.t("chat.report.next"), some ? LumoraTheme.accent() : SocialUi.SURFACE_2,
                         some ? 0xFF070B14 : SocialUi.DIM, this::report);
                 back(g, x + w - 56, iy);
@@ -184,11 +230,14 @@ final class DirectChat {
                     c.typing(uuid);
                 }
             }
-            Chats.Line about = editing != null ? editing : quote;
-            if (about != null) {
+            if (group) {
+                suggest(c);
+            }
+            Chats.Line on = editing != null ? editing : quote;
+            if (on != null) {
                 top -= 13;
                 g.fill(x + 6, top, x + 8, top + 11, LumoraTheme.accent());
-                ui.small(g, (editing != null ? ui.t("chat.editing") : ui.t("chat.replying", who(about.mine()))) + "  " + flat(about.text()),
+                ui.small(g, (editing != null ? ui.t("chat.editing") : ui.t("chat.replying", who(on))) + "  " + flat(on.text()),
                         x + 12, top + 3, w - 40, SocialUi.MUTED);
                 ui.button(g, x + w - 6 - 17, top, 17, 11, "✕", SocialUi.SURFACE_2, SocialUi.MUTED, this::cancel);
             }
@@ -224,21 +273,36 @@ final class DirectChat {
         notice = null;
         noticeColor = SocialUi.WARN;
         DeviceKeys.State s = c.keys() == null ? DeviceKeys.State.OFF : c.keys().status().state();
-        writable = s != DeviceKeys.State.OFF && s != DeviceKeys.State.LOADING && s != DeviceKeys.State.NO_IDENTITY;
         Chats chats = c.chats();
         Chats.Chat chat = chats == null ? null : chats.chat(uuid);
-        if (c.keys() == null) {
+        about = chat;
+        gone = group && c.status() == SocialClient.Status.ONLINE && c.can(Chats.CAP_GROUPS) ? c.circle(uuid) == null
+                : chat != null && chat.gone();
+        writable = !gone && s != DeviceKeys.State.OFF && s != DeviceKeys.State.LOADING && s != DeviceKeys.State.NO_IDENTITY;
+        if (gone) {
+            notice = ui.t("chat.group.gone");
+            noticeColor = SocialUi.MUTED;
+        } else if (c.keys() == null) {
             notice = ui.t("keys.off.launcher");
         } else if (s != DeviceKeys.State.READY && s != DeviceKeys.State.OFFLINE && s != DeviceKeys.State.SIGNING_IN) {
             notice = SettingsPane.text(ui, c.keys().status());
-        } else if (c.status() == SocialClient.Status.ONLINE && !c.can(Chats.CAP)) {
+        } else if (c.status() == SocialClient.Status.ONLINE && !c.can(group ? Chats.CAP_GROUPS : Chats.CAP)) {
             notice = ui.t("chat.old_server");
+        } else if (group && chat != null && chat.problem() != null) {
+            notice = switch (chat.problem()) {
+                case NO_DEVICE -> ui.t("client.group_no_device");
+                case NO_IDENTITY -> ui.t("chat.group.no_identity", ui.names(chat.who()));
+                case CHANGED -> ui.t("chat.group.changed", ui.names(chat.who()));
+                case OWN -> ui.t("chat.problem.own");
+                case OUTSIDE -> ui.t("chat.group.outside");
+            };
         } else if (chat != null && chat.problem() != null) {
             notice = switch (chat.problem()) {
                 case NO_DEVICE -> ui.t("chat.problem.no_device", name);
                 case NO_IDENTITY -> ui.t("chat.problem.no_identity", name);
                 case CHANGED -> ui.t("chat.problem.changed", name);
                 case OWN -> ui.t("chat.problem.own");
+                case OUTSIDE -> ui.t("chat.waits"); // only in groups
             };
         } else if (chat != null && chat.held() > 0) {
             notice = ui.t("chat.held", Integer.toString(chat.held()));
@@ -258,12 +322,12 @@ final class DirectChat {
             ui.toast(ui.mutedText(c));
             return;
         }
-        if (c.friend(uuid) == null) {
+        if (!group && c.friend(uuid) == null) {
             ui.toast(ui.t("chat.friends_only"));
             return;
         }
         Chats.Line change = editing;
-        (change != null ? chats().edit(uuid, change.id(), text) : chats().say(uuid, text, quote == null ? null : quote.id(), false))
+        (change != null ? chats().edit(uuid, change.id(), text) : chats().say(uuid, text, quote == null ? null : quote.id(), false, named(text, c)))
                 .whenComplete((r, e) -> {
                     if (e != null) {
                         ui.toastFailure(e);
@@ -279,10 +343,107 @@ final class DirectChat {
         scroll = change == null ? 0 : scroll;
     }
 
+    // ------------------------------------------------------------------ mentions
+
+    private static boolean nameChar(char c) {
+        return c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '_';
+    }
+
+    /** The beginning of a name behind an @ at the end of {@code before}, or null. */
+    static String partial(String before) {
+        int at = before.length();
+        while (at > 0 && nameChar(before.charAt(at - 1))) {
+            at--;
+        }
+        return at == 0 || before.charAt(at - 1) != '@' || before.length() - at > 16 || at > 1 && nameChar(before.charAt(at - 2)) ? null
+                : before.substring(at);
+    }
+
+    /** Where {@code @name} stands in the text from {@code from} on, or -1. */
+    static int mention(String text, String name, int from) {
+        for (int i = text.indexOf('@', from); i >= 0; i = text.indexOf('@', i + 1)) {
+            int end = i + 1 + name.length();
+            if (text.regionMatches(true, i + 1, name, 0, name.length()) && (end == text.length() || !nameChar(text.charAt(end)))) {
+                return i;
+            }
+        }
+        return -1;
+    }
+
+    private List<Profile> others(SocialClient c) {
+        Circle circle = group ? c.circle(uuid) : null;
+        String me = c.self().uuid;
+        return circle == null ? List.of() : circle.members().stream().map(Circle.Seat::profile).filter(p -> !p.uuid.equals(me)).toList();
+    }
+
+    /** The members named in the text. */
+    private List<String> named(String text, SocialClient c) {
+        return text.indexOf('@') < 0 ? List.of() : others(c).stream().filter(p -> mention(text, p.name, 0) >= 0)
+                .limit(Chats.MENTIONS_MAX).map(p -> p.uuid).toList();
+    }
+
+    private void suggest(SocialClient c) {
+        String before = field.before();
+        if (before.equals(suggestedFor) && suggestedMade == ui.state()) {
+            return;
+        }
+        suggestedFor = before;
+        suggestedMade = ui.state();
+        String start = editing != null || before.equals(unwanted) ? null : partial(before);
+        suggested = start == null ? List.of() : others(c).stream().filter(p -> p.name.regionMatches(true, 0, start, 0, start.length()))
+                .sorted((a, b) -> a.name.compareToIgnoreCase(b.name)).limit(SUGGESTIONS).toList();
+    }
+
+    private void complete(Profile p) {
+        String start = partial(field.before());
+        if (start != null) {
+            for (int i = 0; i < start.length(); i++) {
+                field.backspace(false);
+            }
+            field.insert(p.name + " ");
+        }
+        suggested = List.of();
+    }
+
+    /** The tab key takes the first name; false if there is none. */
+    boolean tab() {
+        if (suggested.isEmpty()) {
+            return false;
+        }
+        complete(suggested.get(0));
+        return true;
+    }
+
+    private void suggestions(HudGraphics g) {
+        if (suggested.isEmpty()) {
+            return;
+        }
+        int w = Math.min(130, x2 - x1 - 10);
+        int h = suggested.size() * 14 + 4;
+        int x = x1 + 5;
+        int y = y2 - h;
+        g.card(x, y, w, h, 4, SocialUi.SURFACE, LumoraTheme.accent());
+        ui.hit(x, y, x + w, y + h, () -> { });
+        int yy = y + 2;
+        for (int i = 0; i < suggested.size(); i++, yy += 14) {
+            Profile p = suggested.get(i);
+            if (i == 0 || ui.over(x, yy, w, 14)) {
+                g.roundedRect(x + 2, yy, w - 4, 14, 3, SocialUi.SELECTED);
+            }
+            Faces.draw(g, p.uuid, p.name, x + 5, yy + 1, 12);
+            ui.name(g, p, x + 21, yy + 3, w - 26, SocialUi.TEXT);
+            ui.hit(x, yy, x + w, yy + 14, () -> complete(p));
+        }
+    }
+
     // ------------------------------------------------------------------ the messages
 
-    private String who(boolean mine) {
-        return mine ? ui.t("chat.you") : name;
+    private String who(boolean mine, String sender) {
+        return mine ? ui.t("chat.you") : !group ? name : sender == null || sender.isEmpty() ? "?" : ui.social.client().nameOf(sender);
+    }
+
+    private String who(Chats.Line m) {
+        return who(m.mine(), m.sender());
     }
 
     private static String flat(String text) {
@@ -295,7 +456,74 @@ final class DirectChat {
             case NEWER -> ui.t("chat.newer");
             case UNREADABLE -> ui.t("chat.unreadable");
             case DELETED -> ui.t("chat.deleted");
+            case INVITE -> m.mine() ? ui.t("chat.invite.sent", m.text()) : ui.texts.text("chat.invite", who(m), m.text());
+            case EVENT -> {
+                List<String> l = new ArrayList<>();
+                m.events().forEach(e -> l.add(event(m, e)));
+                yield String.join("\n", l);
+            }
         };
+    }
+
+    private String event(Chats.Line m, Chats.Event e) {
+        return switch (e.what()) {
+            case CREATED -> m.mine() ? ui.t("chat.event.created.me", e.text()) : ui.texts.text("chat.event.created", who(m), e.text());
+            case RENAMED -> m.mine() ? ui.t("chat.event.renamed.me", e.text()) : ui.texts.text("chat.event.renamed", who(m), e.text());
+            case JOINED -> ui.t("chat.event.joined", ui.names(e.who()));
+            case GONE -> ui.t("chat.event.gone", ui.names(e.who()));
+            case OWNER -> ui.t("chat.event.owner", ui.names(e.who()));
+        };
+    }
+
+    private Head head(HudGraphics g, SocialClient c, Chats.Roster roster, String sender) {
+        String who = c.nameOf(sender);
+        Chats.Player p = roster == null ? null : roster.player(sender);
+        Chats.Role r = p == null || p.role() == Chats.MEMBER ? null : roster.role(p.role());
+        return new Head(who, 0xFF000000 | Rules.nameColor(sender), r == null ? null : SocialUi.glyph(r.icon()) + " " + ui.role(r),
+                g.textWidth(who) + 6, r == null ? 0 : 0xFF000000 | r.color());
+    }
+
+    /** The names in the text that stand out. */
+    private List<Mark> marks(HudGraphics g, SocialClient c, Chats.Line m, List<String> lines) {
+        if (m.mentions().isEmpty()) {
+            return List.of();
+        }
+        List<Mark> out = new ArrayList<>();
+        for (String player : m.mentions()) {
+            String who = c.nameOf(player);
+            for (int i = 0; i < lines.size(); i++) {
+                String l = lines.get(i);
+                for (int at = mention(l, who, 0); at >= 0; at = mention(l, who, at + 1)) {
+                    out.add(new Mark(i, g.textWidth(l.substring(0, at)), l.substring(at, at + 1 + who.length())));
+                }
+            }
+        }
+        return out;
+    }
+
+    private static List<Chip> chips(HudGraphics g, Chats.Line m, String me) {
+        if (m.reactions().isEmpty()) {
+            return List.of();
+        }
+        List<Chip> out = new ArrayList<>();
+        int x = 3;
+        for (Chats.Reaction r : m.reactions()) {
+            if (r.code() < 1 || r.by().isEmpty()) {
+                continue;
+            }
+            String count = r.by().size() > 1 ? Integer.toString(r.by().size()) : "";
+            out.add(new Chip(r.code(), count, x, r.by().contains(me)));
+            x += 11 + (count.isEmpty() ? 0 : SocialUi.smallWidth(g, count) + 2);
+        }
+        return out;
+    }
+
+    private static int chipsWidth(HudGraphics g, List<Chip> chips) {
+        if (chips.isEmpty()) {
+            return 0;
+        }
+        Chip last = chips.get(chips.size() - 1);
+        return last.x + 11 + (last.count.isEmpty() ? 0 : SocialUi.smallWidth(g, last.count) + 2) + 1;
     }
 
     private void layout(HudGraphics g, Chats.History h, int w) {
@@ -305,28 +533,44 @@ final class DirectChat {
         made = h;
         madeWidth = w;
         madeState = ui.state();
-        int max = Math.max(60, (int) ((w - 12) * 0.78));
+        SocialClient c = ui.social.client();
+        String me = c.self().uuid;
+        Chats.Roster roster = group ? c.chats().roster(uuid) : null;
+        int max = Math.max(60, (int) ((w - 12 - (group ? FACE - 6 : 0)) * 0.78));
         List<Item> l = new ArrayList<>(h.lines().size() + 8);
         LocalDate lastDay = null;
+        Chats.Line last = null;
         int top = 4;
         for (Chats.Line m : h.lines()) {
             var when = Instant.ofEpochMilli(m.at()).atZone(ZoneId.systemDefault());
             LocalDate d = when.toLocalDate();
             if (!d.equals(lastDay)) {
                 String day = ChatPane.dayLabel(ui, d);
-                l.add(new Item(null, day, List.of(), "", SocialUi.smallWidth(g, day), null, 0, top, 14));
+                l.add(new Item(day, SocialUi.smallWidth(g, day), top));
                 top += 14;
                 lastDay = d;
+                last = null;
             }
+            if (m.kind() == Chats.Kind.EVENT) {
+                List<String> lines = ui.wrap(g, text(m), (int) ((w - 40) / 0.75));
+                int height = lines.size() * 9 + 4;
+                l.add(new Item(m, null, null, lines, List.of(), List.of(), 0, "", 0, null, 0, top, height));
+                top += height;
+                last = null;
+                continue;
+            }
+            Head head = !group || m.mine() || last != null && !last.mine() && last.sender().equals(m.sender()) && m.at() - last.at() <= RUN_MS
+                    ? null : head(g, c, roster, m.sender());
+            last = m;
             List<String> lines = ui.wrap(g, text(m), max - 10);
             String marks = !m.mine() || m.kind() == Chats.Kind.DELETED ? "" : switch (m.state()) {
                 case WAITING -> " …";
                 case FAILED -> " !";
-                case SENT -> m.read() ? " ✔✔" : " ✔";
+                case SENT -> m.read() && !group ? " ✔✔" : " ✔";
             };
             String meta = (m.pinned() ? "⚑ " : "") + (m.edited() ? ui.t("chat.edited") + " · " : "") + ChatPane.TIME.format(when) + marks;
             int metaW = SocialUi.smallWidth(g, meta);
-            String q = m.quote() == null ? null : who(m.quote().mine()) + ": "
+            String q = m.quote() == null ? null : who(m.quote().mine(), m.quote().sender()) + ": "
                     + (m.quote().text() == null ? ui.t("chat.quote.gone") : flat(m.quote().text()));
             int width = metaW;
             for (String s : lines) {
@@ -338,9 +582,14 @@ final class DirectChat {
             if (m.forwarded()) {
                 width = Math.max(width, SocialUi.smallWidth(g, ui.t("chat.forwarded")));
             }
-            int height = 2 + (m.forwarded() ? 8 : 0) + (q == null ? 0 : 10) + lines.size() * 10 + 9
-                    + (m.reaction() + m.theirs() > 0 ? 9 : 0) + (m.state() == Chats.Delivery.FAILED ? 9 : 0);
-            l.add(new Item(m, null, lines, meta, metaW, q, Math.min(max, width + 10), top, height));
+            if (asks(m)) {
+                width = Math.max(width, 116);
+            }
+            List<Chip> chips = chips(g, m, me);
+            int height = 2 + (head == null ? 0 : 13) + (m.forwarded() ? 8 : 0) + (q == null ? 0 : 10) + lines.size() * 10 + 9
+                    + (asks(m) ? 16 : 0) + (chips.isEmpty() ? 0 : 9) + (m.state() == Chats.Delivery.FAILED ? 9 : 0);
+            l.add(new Item(m, null, head, lines, marks(g, c, m, lines), chips, chipsWidth(g, chips), meta, metaW, q, Math.min(max, width + 10), top,
+                    height));
             top += height;
         }
         String first = h.lines().isEmpty() ? null : h.lines().get(0).id();
@@ -350,6 +599,11 @@ final class DirectChat {
         firstId = first;
         total = top + 4;
         items = l;
+    }
+
+    /** An invitation this player may answer. */
+    private static boolean asks(Chats.Line m) {
+        return m.kind() == Chats.Kind.INVITE && !m.mine() && m.invite() != null;
     }
 
     void messages(HudGraphics g, int ax1, int ay1, int ax2, int ay2) {
@@ -364,11 +618,12 @@ final class DirectChat {
         Chats chats = chats();
         Chats.History h = chats == null ? null : chats.history(uuid);
         if (h == null || h.lines().isEmpty() && h.complete()) {
-            String s = h == null && writable ? ui.t("chat.loading") : ui.t("chat.empty.encrypted");
-            List<String> lines = h == null && !writable ? List.of() : ui.wrap(g, s, Math.max(60, x2 - x1 - 24));
+            String s = h == null && writable ? ui.t("chat.loading") : group ? ui.t("chat.group.empty") : ui.t("chat.empty.encrypted");
+            List<String> lines = h == null && !writable || gone ? List.of() : ui.wrap(g, s, Math.max(60, x2 - x1 - 24));
             for (int i = 0; i < lines.size(); i++) {
                 ui.centered(g, lines.get(i), x1, y1 + 20 + i * 11, x2 - x1, SocialUi.MUTED);
             }
+            suggestions(g);
             return;
         }
         if (mode == Mode.PINS) {
@@ -392,6 +647,11 @@ final class DirectChat {
             }
             if (it.line == null) {
                 day(g, it);
+            } else if (it.line.kind() == Chats.Kind.EVENT) {
+                for (int k = 0; k < it.lines.size(); k++) {
+                    String l = it.lines.get(k);
+                    SocialUi.small(g, l, (x1 + x2 - SocialUi.smallWidth(g, l)) / 2, origin + it.top + 4 + k * 9, SocialUi.MUTED);
+                }
             } else {
                 bubble(g, it);
                 if (it.line.id().equals(chosen)) {
@@ -406,6 +666,7 @@ final class DirectChat {
         if (scroll > 30) {
             ui.button(g, x2 - 22, y2 - 16, 16, 13, "▾", SocialUi.SURFACE_2, SocialUi.TEXT, () -> scroll = 0);
         }
+        suggestions(g);
     }
 
     /** The first one that ends below {@code y}; a long history costs no more than a short one. */
@@ -459,7 +720,7 @@ final class DirectChat {
     }
 
     private int left(Item it) {
-        return it.line.mine() ? x2 - 6 - it.width : x1 + 6;
+        return it.line.mine() ? x2 - 6 - it.width : x1 + (group ? FACE : 6);
     }
 
     private void bubble(HudGraphics g, Item it) {
@@ -467,14 +728,27 @@ final class DirectChat {
         int x = left(it);
         int y = origin + it.top + 2;
         boolean failed = m.state() == Chats.Delivery.FAILED;
-        boolean reacted = m.reaction() + m.theirs() > 0;
+        boolean reacted = !it.chips.isEmpty();
         int h = it.h - 2 - (reacted ? 9 : 0) - (failed ? 9 : 0);
+        if (it.head != null) {
+            Head who = it.head;
+            Faces.draw(g, m.sender(), who.name, x1 + 6, y + 2, 16);
+            g.text(who.name, x, y + 2, who.color, false);
+            if (who.role != null) {
+                g.text(who.role, x + who.roleX, y + 2, who.roleColor, false);
+            }
+            y += 13;
+            h -= 13;
+        }
         boolean marked = mode == Mode.REPORT ? picked.containsKey(m.id()) : m.id().equals(chosen)
                 || m.id().equals(shown) && System.currentTimeMillis() < shownUntil;
         if (marked) {
             g.roundedRect(x - 1, y - 1, it.width + 2, h + 2, 5, LumoraTheme.accent());
         }
         g.roundedRect(x, y, it.width, h, 4, failed ? 0xFF5A1F24 : m.mine() ? SocialUi.OWN : SocialUi.SURFACE_2);
+        if (m.mentioned() && !m.mine()) {
+            g.fill(x - 3, y + 2, x - 1, y + h - 2, LumoraTheme.accent());
+        }
         ui.hit(x, y, x + it.width, y + h, () -> clicked(m));
         int yy = y + 3;
         if (m.forwarded()) {
@@ -490,25 +764,29 @@ final class DirectChat {
             }
             yy += 10;
         }
-        int color = m.kind() == Chats.Kind.TEXT ? SocialUi.TEXT : SocialUi.MUTED;
+        int color = m.kind() == Chats.Kind.TEXT || m.kind() == Chats.Kind.INVITE ? SocialUi.TEXT : SocialUi.MUTED;
+        int text = yy;
         for (String l : it.lines) {
             g.text(l, x + 5, yy, color, false);
             yy += 10;
         }
+        for (Mark k : it.marks) {
+            g.text(k.text, x + 5 + k.x, text + k.line * 10, LumoraTheme.accentHover(), false);
+        }
+        if (asks(m)) {
+            invitation(g, m, x + 5, yy + 1, it.width - 10);
+        }
         SocialUi.small(g, it.meta, x + it.width - 4 - it.metaW, y + h - 7, failed ? SocialUi.FAIL : m.mine() ? 0xFFC4D3EA : SocialUi.MUTED);
         yy = y + h;
         if (reacted) {
-            int n = m.reaction() > 0 && m.theirs() > 0 ? 2 : 1;
-            int w = n * 11 + 4;
+            int w = it.chipsW;
             int rx = m.mine() ? x + it.width - w - 3 : x + 3;
             g.roundedRect(rx, yy - 2, w, 11, 4, SocialUi.SELECTED);
-            int ex = rx + 3;
-            if (m.theirs() > 0) {
-                reaction(g, m.theirs(), ex, yy - 1, 9);
-                ex += 11;
-            }
-            if (m.reaction() > 0) {
-                reaction(g, m.reaction(), ex, yy - 1, 9);
+            for (Chip k : it.chips) {
+                reaction(g, k.code, rx + k.x, yy - 1, 9);
+                if (!k.count.isEmpty()) {
+                    SocialUi.small(g, k.count, rx + k.x + 11, yy + 1, k.own ? LumoraTheme.accentHover() : SocialUi.MUTED);
+                }
             }
             yy += 9;
         }
@@ -520,6 +798,26 @@ final class DirectChat {
         }
     }
 
+    /** The buttons below an invitation to a group. */
+    private void invitation(HudGraphics g, Chats.Line m, int x, int y, int w) {
+        SocialClient c = ui.social.client();
+        String id = m.invite();
+        if (c.circle(id) != null) {
+            ui.button(g, x, y, w, 13, ui.t("chat.invite.open"), SocialUi.SELECTED, SocialUi.TEXT, () -> view.select(Conv.group(id)));
+            return;
+        }
+        for (GroupInvite i : c.groupInvites()) {
+            if (i.id().equals(id)) {
+                int half = (w - 4) / 2;
+                ui.button(g, x, y, half, 13, ui.t("invite.accept"), LumoraTheme.accent(), 0xFF070B14, () -> ui.run(c.acceptGroup(id), null));
+                ui.button(g, x + half + 4, y, half, 13, ui.t("invite.decline"), SocialUi.SURFACE, SocialUi.TEXT,
+                        () -> ui.run(c.declineGroup(id), null));
+                return;
+            }
+        }
+        ui.small(g, ui.t("chat.invite.over"), x, y + 3, w, SocialUi.MUTED);
+    }
+
     private void reaction(HudGraphics g, int code, int x, int y, int size) {
         if (code <= REACTIONS.size() && !ui.emoji(g, REACTIONS.get(code - 1), x, y, size)) {
             SocialUi.small(g, Integer.toString(code), x + 2, y + 2, SocialUi.TEXT); // the pictures are still being loaded
@@ -528,8 +826,11 @@ final class DirectChat {
 
     private void clicked(Chats.Line m) {
         if (mode == Mode.REPORT) {
+            String accused = accused();
             if (picked.remove(m.id()) == null && m.kind() == Chats.Kind.TEXT) {
-                if (picked.size() >= SocialClient.REPORT_MESSAGES_MAX) {
+                if (group && !m.mine() && accused != null && !accused.equals(m.sender())) {
+                    ui.toast(ui.t("chat.report.one"));
+                } else if (picked.size() >= SocialClient.REPORT_MESSAGES_MAX) {
                     ui.toast(ui.t("chat.report.full", Integer.toString(SocialClient.REPORT_MESSAGES_MAX)));
                 } else {
                     picked.put(m.id(), m);
@@ -540,6 +841,23 @@ final class DirectChat {
         chosen = m.id().equals(chosen) ? null : m.id();
     }
 
+    /** Who a report is about, null as long as nothing of him is chosen. */
+    private String accused() {
+        for (Chats.Line m : picked.values()) {
+            if (!group) {
+                return uuid;
+            }
+            if (!m.mine()) {
+                return m.sender();
+            }
+        }
+        return null;
+    }
+
+    private boolean may(int right) {
+        return about == null || about.may(right);
+    }
+
     private static boolean sent(Chats.Line m) {
         return m.kind() == Chats.Kind.TEXT && m.state() == Chats.Delivery.SENT;
     }
@@ -547,10 +865,11 @@ final class DirectChat {
     /** The reactions and the menu of the chosen message, above it or, at the upper end, below. */
     private void bar(HudGraphics g, Item it) {
         Chats.Line m = it.line;
-        boolean reactions = sent(m);
+        boolean reactions = sent(m) && !gone;
+        int mine = m.reaction(ui.social.client().self().uuid);
         int w = (reactions ? REACTIONS.size() * 14 : 0) + 18;
-        int x = Math.max(x1 + 2, Math.min(x2 - 2 - w, m.mine() ? x2 - 6 - w : x1 + 6));
-        int top = origin + it.top + 2;
+        int x = Math.max(x1 + 2, Math.min(x2 - 2 - w, m.mine() ? x2 - 6 - w : left(it)));
+        int top = origin + it.top + 2 + (it.head == null ? 0 : 13);
         int y = top - 15 >= y1 ? top - 15 : Math.min(y2 - 16, top + it.h - 2);
         g.card(x, y, w, 15, 4, SocialUi.SURFACE, LumoraTheme.accent());
         ui.hit(x, y, x + w, y + 15, () -> { });
@@ -558,13 +877,13 @@ final class DirectChat {
         if (reactions) {
             for (int i = 1; i <= REACTIONS.size(); i++) {
                 int code = i;
-                if (m.reaction() == i || ui.over(ex, y + 1, 13, 13)) {
+                if (mine == i || ui.over(ex, y + 1, 13, 13)) {
                     g.roundedRect(ex, y + 1, 13, 13, 3, SocialUi.SELECTED);
                 }
                 reaction(g, i, ex + 1, y + 2, 11);
                 ui.hit(ex, y, ex + 14, y + 15, () -> {
                     chosen = null;
-                    ui.run(chats().react(uuid, m.id(), m.reaction() == code ? 0 : code), null);
+                    ui.run(chats().react(uuid, m.id(), mine == code ? 0 : code), null);
                 });
                 ex += 14;
             }
@@ -578,7 +897,7 @@ final class DirectChat {
         chosen = null;
         PopupMenu menu = actions.open();
         String id = m.id();
-        if (sent(m)) {
+        if (sent(m) && !gone) {
             menu.add(PopupMenu.Item.of(ui.t("chat.reply"), () -> {
                 cancel();
                 quote = m;
@@ -590,10 +909,13 @@ final class DirectChat {
                     field.set(m.text());
                 }));
             }
-            menu.add(PopupMenu.Item.of(m.pinned() ? ui.t("chat.unpin") : ui.t("chat.pin"),
-                    () -> ui.run(chats().pin(uuid, id, !m.pinned()), null)));
+            if (may(Chats.PIN)) {
+                menu.add(PopupMenu.Item.of(m.pinned() ? ui.t("chat.unpin") : ui.t("chat.pin"),
+                        () -> ui.run(chats().pin(uuid, id, !m.pinned()), null)));
+            }
         }
         if (m.kind() == Chats.Kind.TEXT) {
+            menu.add(PopupMenu.Item.of(ui.t("chat.copy"), () -> view.copy(m.text())));
             menu.add(PopupMenu.Item.of(ui.t("chat.forward"), () -> forward(m)));
             if (!m.mine() && ui.social.client().can("report")) {
                 menu.add(PopupMenu.Item.of(ui.t("chat.report"), () -> {
@@ -602,11 +924,14 @@ final class DirectChat {
                 }));
             }
         }
-        if (m.state() == Chats.Delivery.FAILED) {
+        if (m.state() == Chats.Delivery.FAILED && !gone) {
             menu.add(PopupMenu.Item.of(ui.t("chat.retry"), () -> ui.run(chats().retry(uuid, id), null)));
         }
         menu.add(PopupMenu.Item.separator());
-        if (m.mine() && sent(m)) {
+        if (group && sent(m) && !gone && (m.mine() || may(Chats.DELETE))) {
+            menu.add(PopupMenu.Item.of(ui.t("chat.delete.all"), () -> actions.ask(ui.t("chat.delete.all.confirm"),
+                    () -> ui.run(chats().delete(uuid, id), null))));
+        } else if (!group && m.mine() && sent(m)) {
             menu.add(PopupMenu.Item.of(ui.t("chat.delete"), () -> actions.ask(ui.t("chat.delete.confirm", name),
                     () -> ui.run(chats().delete(uuid, id), null))));
         }
@@ -622,26 +947,38 @@ final class DirectChat {
             menu.add(PopupMenu.Item.of(f.profile.name, () -> ui.run(chats().say(to, m.text(), null, true),
                     to.equals(uuid) ? null : ui.t("chat.forward.done", f.profile.name))));
         }
+        SocialClient c = ui.social.client();
+        List<Chats.Chat> groups = chats().all().stream().filter(x -> x.group() && !x.gone() && c.circle(x.uuid()) != null)
+                .sorted((a, b) -> ui.groupName(a).compareToIgnoreCase(ui.groupName(b))).toList();
+        if (!groups.isEmpty()) {
+            menu.add(PopupMenu.Item.header(ui.t("groups")));
+        }
+        for (Chats.Chat x : groups) {
+            String title = ui.groupName(x);
+            menu.add(PopupMenu.Item.of(title, () -> ui.run(chats().say(x.uuid(), m.text(), null, true),
+                    x.uuid().equals(uuid) ? null : ui.t("chat.forward.done", title))));
+        }
     }
 
     /** What can be done with the whole chat, for the menu at its head. */
     void chatMenu(SocialClient c, Runnable old) {
         PopupMenu menu = actions.open();
-        String conv = Conv.dm(c.self().uuid, uuid);
+        String conv = group ? Conv.group(uuid) : Conv.dm(c.self().uuid, uuid);
         String player = uuid;
+        boolean readable = writable || gone;
         menu.add(PopupMenu.Item.header(name));
-        if (writable) {
+        if (readable) {
             menu.add(PopupMenu.Item.of(ui.t("chat.search"), () -> mode(Mode.SEARCH)));
             menu.add(PopupMenu.Item.of(ui.t("chat.pins"), () -> mode(Mode.PINS)));
         }
-        if (c.conversation(conv) != null && c.conversation(conv).last != null) {
+        if (!group && c.conversation(conv) != null && c.conversation(conv).last != null) {
             menu.add(PopupMenu.Item.of(ui.t("chat.plain"), old));
         }
         if (c.can(Chats.CAP)) {
             boolean away = c.archived(conv);
             menu.add(PopupMenu.Item.of(away ? ui.t("chat.unarchive") : ui.t("chat.archive"), () -> ui.run(c.archive(conv, !away), null)));
         }
-        if (writable) {
+        if (readable) {
             if (c.can("report")) {
                 menu.add(PopupMenu.Item.of(ui.t("chat.report"), () -> mode(Mode.REPORT)));
             }
@@ -652,10 +989,11 @@ final class DirectChat {
     }
 
     private void report() {
-        if (!picked.isEmpty()) {
+        String who = accused();
+        if (who != null) {
             List<Chats.Line> said = picked.values().stream().sorted((a, b) -> Long.compare(a.n(), b.n())).toList();
             mode(Mode.CHAT);
-            view.report(uuid, name, said);
+            view.report(who, group ? ui.social.client().nameOf(who) : name, said);
         }
     }
 
@@ -731,7 +1069,7 @@ final class DirectChat {
                 g.roundedRect(x1 + 3, y + 1, x2 - x1 - 6, ROW - 2, 3, 0x6616213A);
             }
             var when = Instant.ofEpochMilli(m.at()).atZone(ZoneId.systemDefault());
-            ui.small(g, who(m.mine()) + " · " + ui.date(m.at()) + ", " + ChatPane.TIME.format(when), x1 + 7, y + 3, x2 - x1 - 14, SocialUi.MUTED);
+            ui.small(g, who(m) + " · " + ui.date(m.at()) + ", " + ChatPane.TIME.format(when), x1 + 7, y + 3, x2 - x1 - 14, SocialUi.MUTED);
             ui.text(g, flat(text(m)), x1 + 7, y + 11, x2 - x1 - 14, SocialUi.TEXT);
             ui.hit(x1, y, x2, y + ROW, () -> jump(m.id()));
         }
@@ -770,7 +1108,10 @@ final class DirectChat {
 
     /** Escape: true if there was something to end here. */
     boolean back() {
-        if (chosen != null) {
+        if (!suggested.isEmpty()) {
+            unwanted = suggestedFor;
+            suggested = List.of();
+        } else if (chosen != null) {
             chosen = null;
         } else if (mode != Mode.CHAT) {
             mode(Mode.CHAT);

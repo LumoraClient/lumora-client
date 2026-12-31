@@ -9,6 +9,7 @@ import dev.lumora.core.ui.PopupMenu;
 import dev.lumora.social.LocalNotes;
 import dev.lumora.social.SocialClient;
 import dev.lumora.social.SocialText;
+import dev.lumora.social.e2ee.Chats;
 import dev.lumora.social.model.Friend;
 import dev.lumora.social.model.Group;
 import dev.lumora.social.model.Presence;
@@ -565,9 +566,33 @@ final class SocialUi {
     }
 
     static void groupTile(HudGraphics g, Group gr, int x, int y, int size) {
-        g.roundedRect(x, y, size, size, 3, (0x55 << 24) | gr.color);
-        String s = glyph(gr.icon);
-        g.text(s, x + (size - g.textWidth(s)) / 2 + 1, y + (size - 8) / 2, 0xFF000000 | gr.color, false);
+        groupTile(g, gr.icon, gr.color, x, y, size);
+    }
+
+    static void groupTile(HudGraphics g, String icon, int color, int x, int y, int size) {
+        g.roundedRect(x, y, size, size, 3, (0x55 << 24) | color);
+        String s = glyph(icon);
+        g.text(s, x + (size - g.textWidth(s)) / 2 + 1, y + (size - 8) / 2, 0xFF000000 | color, false);
+    }
+
+    /** What an encrypted group is called; this device may not know it yet. */
+    String groupName(Chats.Chat chat) {
+        return chat == null || chat.name().isEmpty() ? t("chat.group.unnamed") : chat.name();
+    }
+
+    /** What a role of an encrypted group is called. */
+    String role(Chats.Role r) {
+        return !r.name().isEmpty() ? r.name() : switch (r.id()) {
+            case Chats.OWNER -> t("role.owner");
+            case Chats.ADMIN -> t("role.admin");
+            case Chats.MODERATOR -> t("role.moderator");
+            default -> t("role.member");
+        };
+    }
+
+    /** The names of players, one after the other. */
+    String names(List<String> players) {
+        return players.stream().map(social.client()::nameOf).collect(java.util.stream.Collectors.joining(", "));
     }
 
     void badge(HudGraphics g, int n, int right, int y) {

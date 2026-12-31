@@ -55,6 +55,8 @@
 }
 .chat-view .name {
   height: 22px;
+  overflow: hidden;
+  white-space: nowrap;
   display: flex;
   align-items: baseline;
   gap: 10px;
