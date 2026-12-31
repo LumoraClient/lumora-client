@@ -6,6 +6,8 @@ import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 
+import java.net.InetAddress;
+import java.net.InetSocketAddress;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.ConcurrentLinkedQueue;
@@ -20,6 +22,14 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class ManyFriendsTest extends ServerFixture {
     private static final Profile POPULAR = new Profile("f".repeat(32), "Popular");
     private static final long SLOWEST_MS = 2000;
+
+    /** Every client has an address of its own, as behind the proxy. */
+    @Override
+    void start() throws Exception {
+        store = new Breakable(open());
+        server = Main.start(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0), store, null, true, true);
+        api = server.hub();
+    }
 
     @Test
     @Timeout(240)

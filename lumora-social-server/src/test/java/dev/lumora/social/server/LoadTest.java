@@ -140,6 +140,13 @@ class LoadTest {
             return n % 4 != 0 && other(1).n % 4 != 0;
         }
 
+        /** A device asks what waits for it before it takes part in anything. */
+        void sync() throws IOException {
+            if (n % 4 != 0) {
+                ask("mls.sync", Js.op("mls.sync"));
+            }
+        }
+
         void startChat() throws IOException {
             if (encrypts()) {
                 ask("mls.create", chat("mls.create").put("replaces", JsonNull.INSTANCE).put("welcome", E2ee.b64(E2ee.random(1000)))
@@ -390,6 +397,7 @@ class LoadTest {
                 }
             });
             each(Player::keys);
+            each(Player::sync);
             each(Player::startChat);
             times.keySet().removeIf(k -> !k.equals("login")); // all at once and once in a lifetime: not what is measured
 

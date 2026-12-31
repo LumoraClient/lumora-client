@@ -422,7 +422,11 @@ Aussehen im laufenden Spiel.
 **Phase 9:** Dateien, Bilder, GIFs, eigene Emotes, Link-Vorschau und der Nachweis von Meldungen in Server, Launcher und Spiel ([social-e2ee/CHAT.md](social-e2ee/CHAT.md), „Dateien“ und „Melden“). Bei jedem Push
 wird geprüft, dass die Kontingente halten, ein Ticket nur für eine Übertragung gilt und eine gefälschte Meldung abgelehnt wird, auch mit der echten Bibliothek. Anders als geplant: Dateien werden als Ganzes verschlüsselt statt in
 Blöcken, eine abgebrochene Übertragung beginnt von vorne, und Dateien liegen nicht im Backup. Im Spiel lassen sich nur Screenshots anhängen, GIFs stehen dort still, und WebP gibt es nur als Datei: Java kann das Format nicht lesen. Der
-Text bleibt bei 500 Zeichen. Noch nicht geprüft: Launcher, Spiel und Server zusammen von Hand und das Aussehen im laufenden Spiel. Phase 10 beginnt erst nach Freigabe.
+Text bleibt bei 500 Zeichen. Noch nicht geprüft: Launcher, Spiel und Server zusammen von Hand und das Aussehen im laufenden Spiel.
+
+**Phase 10** (begonnen am 31.12.2026): eigene Durchsicht des Servers aus Sicht eines Angreifers, alle Befunde behoben, Lasttests mit 1000 Spielern und 500 Freunden, Tests mit der Datenbank des
+offiziellen Servers, ein geübtes Update mit automatischem Rückweg und die Bewertung des Schlüsselverzeichnisses ([social-e2ee/PRUEFUNG.md](social-e2ee/PRUEFUNG.md)). **Offen bleibt die externe
+Prüfung samt Penetrationstest (E5):** Die kann nur eine unabhängige Stelle leisten, der Auftrag dafür steht im selben Dokument.
 
 Jede Phase wird einzeln auf GitHub getestet und dokumentiert, bevor die nächste beginnt. Der Server bekommt **ein** Update nach Phase 10, mit Backup
 (Entscheidung des Betreibers vom 26.12.2026). Bis dahin bleibt alles auf dem Branch `social-system`; Snapshot und Production folgen danach, jeweils nach Freigabe. **Öffentlich mit

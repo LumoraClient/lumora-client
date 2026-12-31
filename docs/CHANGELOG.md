@@ -27,6 +27,7 @@ Alles gilt für 1.8.9 bis 26.3.
 - **Dateien im Chat:** Sende bis zu 10 Dateien auf einmal, je bis 25 MB, mit der Büroklammer, durch Hineinziehen oder Einfügen. Bilder und GIFs siehst du direkt im Chat. Alles geht verschlüsselt raus, und aus Bildern entfernt Lumora vorher den Standort. Im Spiel hängst du deine Screenshots mit „+“ an.
 - **Eigene Emotes und Link-Vorschau:** 12 Lumora-Emotes wie `:lumi_gg:` für den Chat. Zu Links kannst du auf Wunsch eine Vorschau mitschicken, dein Gegenüber ruft dafür nichts auf. Geht auch im Spiel.
 - **Sichere Meldungen:** Gemeldete Nachrichten prüft der Server jetzt auf Echtheit. Niemand kann dir etwas unterschieben, das du nicht geschrieben hast.
+- **Entfernt heißt entfernt:** Wirfst du jemanden aus einer Gruppe, gelten ihre alten Einladungslinks nicht mehr.
 - **Leere Seiten behoben:** Mit „Bewegung reduzieren“ blieben Seiten, Artikel und die Versionsauswahl leer.
 
 ## 0.4.6 (2026-12-26)

@@ -220,7 +220,7 @@ Ab Werk ist alles aus: Niemand wird vorgeschlagen, niemandem kann man folgen, un
   Name. Eine Löschung wird nach 7 Tagen ausgeführt. Anmelden bricht sie nicht ab, nur „Behalten“. Danach sind Freunde, Anfragen,
   Blockierungen und Ausnahmen in beide Richtungen, Einstellungen, Privatsphäre, Statustext, Sortierung, Meldungen über das Konto,
   Lesestände, Namen und alle eigenen Nachrichten weg, Direktunterhaltungen
-  ganz. Eigene Gruppen gehen an das nächste Mitglied wie beim Verlassen. Es bleiben Protokolleinträge ohne Bezug zum Konto, eigene
+  ganz. Eigene Gruppen gehen an das nächste Mitglied wie beim Verlassen. Anmeldungen stehen 30 Tage im Protokoll, alles andere 365 Tage. Es bleiben Protokolleinträge ohne Bezug zum Konto, eigene
   offene Meldungen ohne den Absender und
   Strafen, bis sie enden: Eine Sperre lässt sich durch Löschen nicht umgehen. Sicherungen der Datenbank enthalten das Konto noch bis zu
   14 Tage.
@@ -233,8 +233,9 @@ Ab Werk ist alles aus: Niemand wird vorgeschlagen, niemandem kann man folgen, un
 - **Grenzen gegen Missbrauch** (Standardwerte, siehe Abschnitt 5): 12 Nachrichten in 10 Sekunden, 10 Freundschaftsanfragen pro Minute, 5 neue Gruppen in
   10 Minuten, 500 Freunde, 20 offene Anfragen von und 50 an einen Spieler,
   50 Ordner, 200 Ausnahmen, 5 Meldungen am Tag, 30 Gruppen pro Spieler, 100 Mitglieder und 12 Rollen pro Gruppe, 6 gleichzeitige
-  Verbindungen pro Konto, 60 Änderungen an Gruppen pro Minute, 16 Verbindungen pro IP-Adresse (hinter dem Proxy aus `X-Real-IP`, nur von Loopback übernommen), 20
+  Verbindungen pro Konto, 60 Änderungen an Gruppen pro Minute, 16 Verbindungen pro IP-Adresse (bei IPv6 pro `/64`; hinter dem Proxy aus `X-Real-IP`, nur von Loopback übernommen), 20
   Nachrichten pro Sekunde je Verbindung, 20 Badge-Abfragen und 60 Party-Aktionen pro Minute, 32 Statuszeilen je Verbindung. Frames über 64 KiB werden abgelehnt.
+  Warten mehr als 4 MB auf einen Client, der nicht liest, endet die Verbindung. Dateien: 8 Übertragungen zugleich pro Konto, je 30 Sekunden und dazu eine Sekunde pro 32 KB.
   Der Handshake hat insgesamt 10 Sekunden, nach 90 Sekunden ohne vollständigen Frame endet die Verbindung, und 5 Sekunden nach dem Schließen ist der
   Socket zu, auch wenn der Client nicht liest. Bis dahin zählt die Verbindung für ihre IP-Adresse.
 - **Rechte in verschlüsselten Gruppen** prüfen der Server und jedes Gerät, siehe [social-e2ee/GROUPS.md](social-e2ee/GROUPS.md).
@@ -245,13 +246,17 @@ Ab Werk ist alles aus: Niemand wird vorgeschlagen, niemandem kann man folgen, un
 
 ## 4. Betrieb des offiziellen Servers
 
-Der Server läuft auf Ubuntu 24.04 hinter nginx. Die Vorlagen liegen in [`packaging/server/`](../packaging/server):
+Der Server läuft auf Ubuntu (22.04 oder 24.04) hinter nginx. Die Vorlagen liegen in [`packaging/server/`](../packaging/server):
 
 | Datei | Zweck |
 |---|---|
 | `lumora-backend.service` | systemd-Dienst als Benutzer `lumora` (ohne Root), lauscht nur auf `127.0.0.1:25600`, `--behind-proxy`, Härtung (`ProtectSystem=strict` u. a.) |
-| `nginx-lumora.conf` | TLS-Endpunkt `lumora.jardateien.de`, WebSocket-Weiterleitung, `/health`, Dateien von Nachrichten (`/api/v1/social/files/`, 30 MB) |
-| `lumora-backup.sh`, `.service`, `.timer` | tägliches `pg_dump` um 04:00, 14 Tage aufbewahrt in `/opt/lumora/backups` |
+| `install.sh` | erste Einrichtung |
+| `update.sh` | jedes spätere Update, siehe unten |
+| `nginx-lumora.conf` | die Seite `lumora.jardateien.de`, wird nur einmal angelegt. certbot ergänzt darin TLS |
+| `nginx-lumora-locations.conf`, `-http.conf`, `-main.conf` | was die Seite tut: WebSocket, `/health`, Anmeldung (mit Grenze), Dateien von Nachrichten (`/api/v1/social/files/`, 30 MB), Log ohne Adressen und Pfade |
+| `lumora-logrotate` | 14 Tage Log |
+| `lumora-backup.sh`, `.service`, `.timer` | tägliches `pg_dump` um 04:00, 14 Tage aufbewahrt in `/opt/lumora/backups`. Ein Dump zählt erst, wenn er sich ganz lesen ließ |
 | `lumora-backup-releases.sh`, `.service` | danach eine Kopie der Build-Dateien in `/opt/lumora/backup-releases`; Gelöschtes bleibt dort 14 Tage in `removed/`. Liegt auf derselben Platte: schützt vor versehentlichem Löschen, nicht vor einem Plattenausfall |
 
 Datenbankzugang nur über Umgebungsvariablen aus `/opt/lumora/config/backend.env` (Rechte 600, Besitzer root):
@@ -280,6 +285,11 @@ java -jar lumora-social-server.jar [--port 25600] [--bind 0.0.0.0] [--data ./lum
 
 Das Datenbankschema entsteht beim Start aus `db/V*.sql` (Tabelle `schema_version`), spätere Änderungen kommen als neue
 Migrationsdateien dazu. `GET /health` antwortet mit `ok`.
+
+**Update:** alle Dateien aus `packaging/server` und die neue `lumora-social-server.jar` in einen Ordner auf dem Server legen, dort als root `sh update.sh <SHA-256 der jar>`. Das Skript prüft die
+Datei, hält den Dienst an, sichert Datenbank und alle betroffenen Dateien nach `/opt/lumora/before/<Zeit>`, tauscht, startet und fragt den Server ab, auch über nginx. Geht etwas schief, stellt es
+Dateien und Datenbank wieder her; die Datenbank des Versuchs bleibt als `lumora_failed_<Zeit>` liegen. Bei jeder Änderung am Server übt `server.yml` das auf GitHub, vom Stand des 26.12.2026 aus: ein
+gelungenes Update, eine kaputte Datei, ein Fehler nach der Umstellung der Datenbank und das Einspielen einer Sicherung. Dort laufen auch die Tests mit PostgreSQL 12 und mit 1000 Spielern.
 
 An einer Datenbank arbeitet immer nur ein Server: Er hält auf einer eigenen Verbindung eine Sperre (Advisory Lock). Ein zweiter
 wartet 30 s auf das Ende des ersten und startet sonst nicht. Zusätzlich prüft jeder Schreibvorgang, dass seit dem eigenen Start

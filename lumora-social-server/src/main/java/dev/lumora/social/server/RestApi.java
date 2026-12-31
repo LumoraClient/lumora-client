@@ -22,7 +22,9 @@ import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
+import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.ThreadPoolExecutor;
+import java.util.concurrent.TimeUnit;
 
 /**
  * What all parts of the HTTP API ({@code /api/v1}) share: the connection, the sign-in and who is asking. The parts add
@@ -38,6 +40,8 @@ final class RestApi implements AutoCloseable {
     private static final int MAX_JSON = 4 << 20;
     /** For everybody else: a name or an ID. Many large ones at once would fill the memory. */
     private static final int MAX_SIGN_IN = 4 << 10;
+    /** Requests at once, three times as many as there may be transfers of files. They go when nobody needs them. */
+    private static final int THREADS = 400;
     private static final int CHALLENGES_PER_MINUTE = 20;
     private static final int MAX_CHALLENGES = 20_000;
     private static final SecureRandom RANDOM = new SecureRandom();
@@ -82,7 +86,7 @@ final class RestApi implements AutoCloseable {
     private final ReleaseStore store;
     private final Hub.Verifier verifier;
     private final boolean dev;
-    private final ExecutorService pool = Executors.newVirtualThreadPerTaskExecutor();
+    private final ExecutorService pool = pool();
     private final Map<String, Area> areas = new ConcurrentHashMap<>();
     private final Map<String, Challenge> challenges = new ConcurrentHashMap<>();
     private final Map<String, Session> sessions = new ConcurrentHashMap<>();
@@ -99,6 +103,17 @@ final class RestApi implements AutoCloseable {
         this.verifier = verifier;
         this.dev = dev;
         add("session", this::signIn);
+    }
+
+    /**
+     * Not virtual threads: the HTTP server of Java waits for clients inside of "synchronized", and up to Java 23 that keeps
+     * the processor from every other virtual thread. A few slow transfers would stop the chat for everybody.
+     */
+    private static ExecutorService pool() {
+        ThreadPoolExecutor p = new ThreadPoolExecutor(THREADS, THREADS, 30, TimeUnit.SECONDS, new LinkedBlockingQueue<>(),
+                Thread.ofPlatform().daemon().name("http-", 0).factory());
+        p.allowCoreThreadTimeOut(true);
+        return p;
     }
 
     /** @param path the first part of the path, or the first two ({@code admin/social}), which then go before the first alone */

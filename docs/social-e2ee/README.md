@@ -241,7 +241,7 @@ Eine Panic in der Bibliothek wird abgefangen (`unavailable`), die Sitzung ist da
   er sich nicht sicher löschen.
 - Ein Freund kann erkennen, dass ein Gerät nach „nur noch das Notfall-Paket“ wieder normale Pakete hat, also gerade da war, auch bei „Unsichtbar“.
 - „Gelöscht“ gilt in der Datenbank. SSDs und Sicherungen des Systems können alte, verschlüsselte Blöcke behalten.
-- Der Server kann eine neue Liste zurückhalten. Der Kontakt merkt das nicht.
+- Der Server kann eine neue Liste zurückhalten. Der Kontakt merkt das nicht sofort ([PRUEFUNG.md](PRUEFUNG.md), „Schlüsselverzeichnis“).
 - Unter Linux gibt es keinen sicheren Ort für die Schlüssel. Die Bibliothek wird dort nur getestet, nicht ausgeliefert.
 
 ## In Phase 4 gelöst

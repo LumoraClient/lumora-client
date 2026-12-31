@@ -89,8 +89,9 @@ jobs:
           cp ../old/packaging/server/*.* ../old/lumora-social-server/build/libs/lumora-social-server.jar "$RUNNER_TEMP/old"
       - name: Set up the old version, as in 2026
         run: |
-          sudo systemctl start postgresql
-          sudo sh "$RUNNER_TEMP/old/install.sh"
+          # both are there, but switched off on this machine
+          sudo systemctl start postgresql nginx
+          (cd / && sudo sh "$RUNNER_TEMP/old/install.sh")
           # a certificate of our own instead of the one of Let's Encrypt, and the site as certbot has left it
           live=/etc/letsencrypt/live/$NAME
           sudo mkdir -p "$live"

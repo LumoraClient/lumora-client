@@ -78,7 +78,7 @@ Ein Körper ist JSON mit höchstens 16 KB. Fehlende und unbekannte Felder werden
 | 401 | `invalid_token` | nicht angemeldet oder Sitzung abgelaufen: neu anmelden |
 | 403 | `not_allowed` | das Recht fehlt |
 | 404 | `not_found` | Route, Konto, PC, Verbindung, Strafe oder offene Meldung gibt es nicht (oder die Strafe gilt nicht mehr) |
-| 413 | `too_large` | Körper über 16 KB |
+| 413 | `too_large` | Körper über 16 KB, bei der Anmeldung über 4 KB |
 | 429 | `rate_limited` | zu viele Anfragen; `args[0]` und `Retry-After` sagen, in wie vielen Sekunden es wieder geht |
 | 500 | `internal` | Fehler im Server |
 | 503 | `store_unavailable` | Datenbank nicht erreichbar, später noch einmal |

@@ -152,5 +152,5 @@ Damit bleiben 800 Geräte in einer Gruppe möglich, die Gerätezahl je Konto mus
 - Ein Mitglied mit verändertem Client kann eine Gruppe stören: Seine ungültigen Commits lehnt jedes Gerät ab, danach braucht es eine neue Gruppe. Wer es war, lässt sich entfernen.
 - Ein neues Gerät kennt die alte Liste nicht und kann eine erfundene Gruppe nicht erkennen. Es zeigt die Mitglieder an.
 - Annahme, Ablauf und Höchstzahl eines Links prüft nur der Server.
-- Wer entfernt wurde und einen gültigen Link hat, kann damit wiederkommen. Wer das nicht will, schließt den Link.
+- Wird jemand entfernt, schließt der Server alle Links der Gruppe. Einen neuen Link kann der Entfernte wieder benutzen, wenn ihn jemand weitergibt.
 - Jedes Gerät merkt sich selbst, was gelesen ist.
