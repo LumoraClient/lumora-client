@@ -108,9 +108,13 @@ jobs:
           sudo cp "$live/fullchain.pem" "$RUNNER_TEMP/ca.pem" && sudo chmod 644 "$RUNNER_TEMP/ca.pem"
           cat > "$RUNNER_TEMP/look.sh" <<'EOF'
           # the state of the server in a few lines
-          db() { sudo -u postgres psql -X -tA -d lumora -c "$1"; }
-          echo "schema $(db 'SELECT max(version) FROM schema_version')"
-          echo "users $(db 'SELECT count(*), max(name) FROM users') messages $(db 'SELECT count(*), md5(string_agg(text, chr(44) ORDER BY id)) FROM messages')"
+          set -euo pipefail
+          db() { (cd / && sudo -u postgres psql -X -tA -v ON_ERROR_STOP=1 -d lumora -c "$1"); }
+          version=$(db 'SELECT max(version) FROM schema_version')
+          people=$(db 'SELECT count(*), max(name), (SELECT count(*) FROM friendships) FROM users')
+          messages=$(db 'SELECT count(*), md5(string_agg(concat_ws(chr(44), id, conv, sender, body, sent_at, deleted), chr(10) ORDER BY id)) FROM messages')
+          echo "schema $version"
+          echo "users $people messages $messages"
           sudo sha256sum /opt/lumora/backend/* /etc/nginx/nginx.conf /etc/nginx/sites-available/lumora /etc/systemd/system/lumora-*
           ls /etc/nginx/conf.d /etc/nginx/snippets /etc/logrotate.d | grep -i lumora || true
           curl -s --cacert "$RUNNER_TEMP/ca.pem" --resolve "$NAME:443:127.0.0.1" "https://$NAME/health"; echo
@@ -121,11 +125,17 @@ jobs:
           cd /
           sudo -u postgres psql -X -v ON_ERROR_STOP=1 -d lumora <<'EOF'
           INSERT INTO users (uuid, name, first_seen, last_seen) SELECT lpad(to_hex(i), 32, '0'), 'Player' || i, 1, 1 FROM generate_series(1, 200) i;
+          INSERT INTO friendships (user_a, user_b, since) SELECT lpad(to_hex(i), 32, '0'), lpad(to_hex(i + 1), 32, '0'), 1 FROM generate_series(1, 199) i;
+          INSERT INTO conversations (id, kind, created) SELECT 'dm:' || user_a || ':' || user_b, 'dm', 1 FROM friendships;
+          INSERT INTO messages (id, conv, sender, body, sent_at) SELECT i, c.id, substr(c.id, 4, 32), 'Nachricht ' || i || ' äöü 😀', i
+            FROM generate_series(1, 1000) i JOIN (SELECT id, row_number() OVER (ORDER BY id) AS n FROM conversations) c ON c.n = 1 + i % 199;
+          UPDATE counters SET value = 1001 WHERE name = 'next_message_id';
           EOF
           sudo systemctl start lumora-backend
           wait_ok
           bash "$RUNNER_TEMP/look.sh" | tee "$RUNNER_TEMP/before.txt"
           grep -qx 'schema 5' "$RUNNER_TEMP/before.txt"
+          grep -qE '^users 200\|Player99\|199 messages 1000\|[0-9a-f]{32}$' "$RUNNER_TEMP/before.txt"
       - name: A wrong file is not even tried
         run: |
           cd "$RUNNER_TEMP/new"
@@ -179,7 +189,7 @@ jobs:
           dump=$(sudo sh -c 'ls -t /opt/lumora/backups/*.dump | head -1')
           sudo -u postgres createdb restored
           sudo cat "$dump" | sudo -u postgres pg_restore --exit-on-error -d restored
-          count="SELECT (SELECT count(*) FROM users), (SELECT max(version) FROM schema_version), (SELECT count(*) FROM information_schema.tables WHERE table_schema = 'public')"
+          count="SELECT (SELECT count(*) FROM users), (SELECT md5(string_agg(id || body, chr(10) ORDER BY id)) FROM messages), (SELECT max(version) FROM schema_version), (SELECT count(*) FROM information_schema.tables WHERE table_schema = 'public')"
           diff <(sudo -u postgres psql -X -tA -d restored -c "$count") <(sudo -u postgres psql -X -tA -d lumora -c "$count")
       - name: The log is rotated and goes on
         run: |
