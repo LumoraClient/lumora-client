@@ -4,21 +4,20 @@ import dev.lumora.api.input.Keys;
 import dev.lumora.api.render.HudGraphics;
 import dev.lumora.api.screen.AddonView;
 import dev.lumora.core.cosmetics.BeatClock;
-import dev.lumora.core.cosmetics.BodyType;
 import dev.lumora.core.cosmetics.Cosmetics;
 import dev.lumora.core.cosmetics.CosmeticsState;
-import dev.lumora.core.cosmetics.EmoteCategory;
 import dev.lumora.core.cosmetics.EmoteDefinition;
-import dev.lumora.core.cosmetics.SyncType;
+import dev.lumora.core.cosmetics.EmoteDuration;
+import dev.lumora.core.cosmetics.EmoteType;
 
 import java.util.ArrayList;
-import java.util.EnumSet;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
-import java.util.Set;
 
 /**
- * The emote menu: favourites and categories, search, all emotes as cards, a looping preview of the selected emote on
+ * The emote menu: favourites and the three types on the left with the key to join others, search and duration above, all
+ * emotes as cards sorted by type and duration, a looping preview of the selected emote on
  * the own player (local only), play and stop, and the slots of the emote wheel (choose an emote, then click a slot:
  * the two emotes swap places).
  */
@@ -26,6 +25,8 @@ public final class EmotesView implements AddonView {
     private static final String K = "lumora.cosmetics.";
     private static final int CARD_H = 36;
     private static final int GAP = 6;
+    /** Title of a type and duration above its cards. */
+    private static final int HEADER_H = 12;
     /** Pause before the preview emote starts again (seconds). */
     private static final long REPEAT_PAUSE_MS = 700;
 
@@ -34,9 +35,15 @@ public final class EmotesView implements AddonView {
     private final Ui.Regions regions = new Ui.Regions();
     private final PreviewPanel preview = new PreviewPanel();
     private final Ui.TextBox search = new Ui.TextBox(32);
-    private EmoteCategory category;
+    private EmoteType type;
+    private EmoteDuration duration;
     private boolean favoritesOnly;
-    private final Set<Kind> kinds = EnumSet.noneOf(Kind.class);
+    /** The next key pressed becomes the key to join others. */
+    private boolean choosingKey;
+    /** That key also arrives as a letter, which does not belong into the search. */
+    private boolean typed;
+    private String keyNote = "";
+    private long noteUntil;
     private EmoteDefinition selected;
     private long previewEnded = -1;
     private int stripPage;
@@ -46,26 +53,6 @@ public final class EmotesView implements AddonView {
     private int gridY;
     private int gridW;
     private int gridH;
-
-    /** Filters above the cards; an emote has to fit all that are chosen. */
-    private enum Kind {
-        TRAVERSAL("traversal"), INFINITY("infinity"), SYNCED("synced"), BEAT("beat");
-
-        final String key;
-
-        Kind(String key) {
-            this.key = "emote_type." + key;
-        }
-
-        boolean fits(EmoteDefinition e) {
-            return switch (this) {
-                case TRAVERSAL -> !e.stopOnMove();
-                case INFINITY -> e.animation().endless();
-                case SYNCED -> e.sync() != SyncType.NONE;
-                case BEAT -> e.beats() > 0;
-            };
-        }
-    }
 
     public EmotesView(Cosmetics cosmetics, UiHost host) {
         this.cosmetics = cosmetics;
@@ -87,35 +74,25 @@ public final class EmotesView implements AddonView {
         return e.translated() ? host.tr(e.description()) : e.description();
     }
 
-    /** What kind of emote it is: "Traversal · Infinity · Synced · Beat". */
+    /** What kind of emote it is and how long it lasts: "Synced · One-Take". */
     static String type(UiHost host, EmoteDefinition e) {
-        List<String> all = new ArrayList<>();
-        all.add(e.stopOnMove() ? "stationary" : "traversal");
-        all.add(e.animation().endless() ? "infinity" : "one_take");
-        if (e.sync() != SyncType.NONE) {
-            all.add(e.sync() == SyncType.PARTNER ? "partner" : "synced");
-        }
-        if (e.beats() > 0) {
-            all.add("beat");
-        }
-        if (e.body() == BodyType.UPPER_BODY) {
-            all.add("upper_body");
-        }
-        all.replaceAll(t -> host.tr(K + "emote_type." + t));
-        return String.join(" · ", all);
+        return host.tr(K + "emote_type." + e.type().id()) + " · " + host.tr(K + "emote_duration." + e.duration().id());
+    }
+
+    /** By type, then duration, then name. */
+    static Comparator<EmoteDefinition> order(UiHost host) {
+        return Comparator.comparing(EmoteDefinition::type).thenComparing(EmoteDefinition::duration)
+                .thenComparing(e -> name(host, e).toLowerCase(Locale.ROOT));
     }
 
     List<EmoteDefinition> visible() {
         String q = search.get().trim().toLowerCase(Locale.ROOT);
         List<EmoteDefinition> out = new ArrayList<>();
         for (EmoteDefinition e : cosmetics.registry().emotes()) {
-            if (category != null && e.category() != category) {
+            if (type != null && e.type() != type || duration != null && e.duration() != duration) {
                 continue;
             }
             if (favoritesOnly && !cosmetics.state().isEmoteFavorite(e.id())) {
-                continue;
-            }
-            if (!kinds.stream().allMatch(k -> k.fits(e))) {
                 continue;
             }
             if (!q.isEmpty() && !name(host, e).toLowerCase(Locale.ROOT).contains(q) && !e.id().contains(q)) {
@@ -123,12 +100,14 @@ public final class EmotesView implements AddonView {
             }
             out.add(e);
         }
+        out.sort(order(host));
         return out;
     }
 
     @Override
     public void render(HudGraphics g, int width, int height, int mx, int my) {
         regions.clear();
+        typed = false;
         loopPreview();
         g.fill(0, 0, width, height, Ui.BACKDROP);
         int m = width < 520 ? 6 : 12;
@@ -152,21 +131,12 @@ public final class EmotesView implements AddonView {
         int cx = x0 + 6 + sb + 6;
         int cw = pw - sb - pv - 24;
         search.draw(g, cx, top, cw, 16, tr("search_emotes"), true);
-        // as wide as their texts, so they also fit into a small window
-        int free = cw - (Kind.values().length - 1);
-        for (Kind k : Kind.values()) {
-            free -= g.textWidth(tr(k.key));
-        }
-        int kx = cx;
-        for (Kind k : Kind.values()) {
-            int kw = Math.max(16, g.textWidth(tr(k.key)) + free / Kind.values().length);
-            Ui.chip(g, regions, kx, top + 19, kw, 14, tr(k.key), kinds.contains(k), mx, my, () -> {
-                if (!kinds.remove(k)) {
-                    kinds.add(k);
-                }
+        int kw = (cw - 4) / 2;
+        for (EmoteDuration d : EmoteDuration.values()) {
+            Ui.chip(g, regions, cx + d.ordinal() * (kw + 4), top + 19, kw, 14, tr("emote_duration." + d.id()), duration == d, mx, my, () -> {
+                duration = duration == d ? null : d;
                 scroll = 0;
             });
-            kx += kw + 1;
         }
         grid(g, cx, top + 37, cw, bodyH - 37, mx, my);
 
@@ -202,29 +172,41 @@ public final class EmotesView implements AddonView {
 
     private void sidebar(HudGraphics g, int x, int y, int w, int h, int mx, int my) {
         int row = 15;
-        Ui.chip(g, regions, x, y, w, row, "★ " + tr("filter.favorites"), favoritesOnly, mx, my, () -> {
-            favoritesOnly = !favoritesOnly;
-            category = null;
-            scroll = 0;
-        });
+        Ui.chip(g, regions, x, y, w, row, "★ " + tr("filter.favorites"), favoritesOnly, mx, my, () -> show(null, true));
         int yy = y + row + 2;
-        Ui.chip(g, regions, x, yy, w, row, tr("category.all"), category == null && !favoritesOnly, mx, my, () -> {
-            category = null;
-            favoritesOnly = false;
-            scroll = 0;
-        });
-        yy += row + 2;
-        for (EmoteCategory c : EmoteCategory.values()) {
-            EmoteCategory cat = c;
-            if (yy + row > y + h) {
-                break;
-            }
-            Ui.chip(g, regions, x, yy, w, row, tr("emote_category." + c.id()), category == c, mx, my, () -> {
-                category = category == cat ? null : cat;
-                favoritesOnly = false;
-                scroll = 0;
-            });
+        Ui.chip(g, regions, x, yy, w, row, tr("category.all"), type == null && !favoritesOnly, mx, my, () -> show(null, false));
+        yy += row + 6;
+        for (EmoteType t : EmoteType.values()) {
+            Ui.chip(g, regions, x, yy, w, row, tr("emote_type." + t.id()), type == t, mx, my, () -> show(t, false));
             yy += row + 2;
+        }
+        // the key that joins the emote of another player
+        int by = y + h - 17;
+        g.text(Ui.fit(g, tr("join.key"), w - 4), x + 2, by - g.lineHeight() - 3, Ui.MUTED, false);
+        String label = choosingKey ? tr("join.press") : System.currentTimeMillis() < noteUntil ? keyNote : host.joinKey();
+        Ui.button(g, regions, x, by, w, 16, label, choosingKey, true, mx, my, () -> {
+            choosingKey = !choosingKey;
+            noteUntil = 0;
+        });
+    }
+
+    private void show(EmoteType t, boolean favorites) {
+        type = t;
+        favoritesOnly = favorites;
+        scroll = 0;
+    }
+
+    /** The key pressed after the button: Esc leaves it as it was, Backspace and Delete take it away. */
+    private void chooseKey(int key) {
+        choosingKey = false;
+        typed = true;
+        if (key == Keys.ESCAPE) {
+            return;
+        }
+        String taken = host.bindJoinKey(key == Keys.BACKSPACE || key == Keys.DELETE ? Keys.UNBOUND : key);
+        if (taken != null) {
+            keyNote = tr("join.taken", taken);
+            noteUntil = System.currentTimeMillis() + 2500;
         }
     }
 
@@ -236,39 +218,51 @@ public final class EmotesView implements AddonView {
         List<EmoteDefinition> list = visible();
         int cols = Math.max(1, (w + GAP) / (90 + GAP));
         int cardW = (w - (cols - 1) * GAP) / cols;
-        int rows = (list.size() + cols - 1) / cols;
-        maxScroll = Math.max(0, rows * (CARD_H + GAP) - GAP - h);
         scroll = Math.max(0, Math.min(scroll, maxScroll));
         if (list.isEmpty()) {
+            maxScroll = 0;
             g.centeredText(tr(favoritesOnly ? "empty_favorites" : "empty"), x + w / 2, y + 30, Ui.MUTED, false);
             return;
         }
         EmoteDefinition playing = cosmetics.currentEmote();
         g.enableScissor(x, y, x + w, y + h);
-        for (int i = 0; i < list.size(); i++) {
-            int cx = x + (i % cols) * (cardW + GAP);
-            int cy = y + (i / cols) * (CARD_H + GAP) - scroll;
-            if (cy + CARD_H < y || cy > y + h) {
-                continue;
+        int cy = y - scroll;
+        int col = 0;
+        String section = null;
+        for (EmoteDefinition e : list) {
+            String title = type(host, e);
+            if (!title.equals(section)) {
+                cy += section == null ? 0 : CARD_H + GAP + 2;
+                section = title;
+                col = 0;
+                g.text(Ui.fit(g, title, w), x + 1, cy + 1, Ui.MUTED, false);
+                int line = x + g.textWidth(title) + 7;
+                g.fill(line, cy + 5, Math.max(line, x + w), cy + 6, Ui.BORDER);
+                cy += HEADER_H;
+            } else if (++col == cols) {
+                col = 0;
+                cy += CARD_H + GAP;
             }
-            EmoteDefinition e = list.get(i);
-            boolean inside = my >= y && my < y + h;
-            boolean hot = inside && Ui.hover(mx, my, cx, cy, cardW, CARD_H);
-            g.card(cx, cy, cardW, CARD_H, 5, hot ? Ui.ROW_HOVER : Ui.CARD, selected == e ? Ui.ACCENT : playing == e ? Ui.GOOD : Ui.BORDER);
-            g.fill(cx + 1, cy + 4, cx + 3, cy + CARD_H - 4, e.rarity().color);
-            g.text(Ui.fit(g, name(host, e), cardW - 22), cx + 8, cy + 6, Ui.TEXT, false);
-            String sub = tr("emote_category." + e.category().id());
-            if (playing == e) {
-                sub = tr("playing");
-            }
-            g.text(Ui.fit(g, sub, cardW - 12), cx + 8, cy + 19, playing == e ? Ui.GOOD : Ui.MUTED, false);
-            Ui.star(g, cx + cardW - 12, cy + 6, cosmetics.state().isEmoteFavorite(e.id()));
-            if (inside) {
-                regions.add(cx, cy, cardW, CARD_H, () -> select(e), () -> cosmetics.state().toggleEmoteFavorite(e.id()));
-                regions.add(cx + cardW - 16, cy + 2, 14, 12, () -> cosmetics.state().toggleEmoteFavorite(e.id()));
+            if (cy + CARD_H >= y && cy <= y + h) {
+                card(g, e, x + col * (cardW + GAP), cy, cardW, playing == e, my >= y && my < y + h, mx, my);
             }
         }
         g.disableScissor();
+        maxScroll = Math.max(0, cy + CARD_H + scroll - y - h);
+    }
+
+    private void card(HudGraphics g, EmoteDefinition e, int cx, int cy, int cardW, boolean playing, boolean inside, int mx, int my) {
+        boolean hot = inside && Ui.hover(mx, my, cx, cy, cardW, CARD_H);
+        g.card(cx, cy, cardW, CARD_H, 5, hot ? Ui.ROW_HOVER : Ui.CARD, selected == e ? Ui.ACCENT : playing ? Ui.GOOD : Ui.BORDER);
+        g.fill(cx + 1, cy + 4, cx + 3, cy + CARD_H - 4, e.rarity().color);
+        g.text(Ui.fit(g, name(host, e), cardW - 22), cx + 8, cy + 6, Ui.TEXT, false);
+        g.text(Ui.fit(g, playing ? tr("playing") : tr("emote_type." + e.type().id()), cardW - 12), cx + 8, cy + 19,
+                playing ? Ui.GOOD : Ui.MUTED, false);
+        Ui.star(g, cx + cardW - 12, cy + 6, cosmetics.state().isEmoteFavorite(e.id()));
+        if (inside) {
+            regions.add(cx, cy, cardW, CARD_H, () -> select(e), () -> cosmetics.state().toggleEmoteFavorite(e.id()));
+            regions.add(cx + cardW - 16, cy + 2, 14, 12, () -> cosmetics.state().toggleEmoteFavorite(e.id()));
+        }
     }
 
     private void select(EmoteDefinition e) {
@@ -285,7 +279,10 @@ public final class EmotesView implements AddonView {
         int textBottom = y + h - (dances ? 3 : 2) * (16 + 4) - 6;
         int room = Math.max(1, (textBottom - ty) / (g.lineHeight() + 1));
         if (selected == null) {
-            for (String line : Ui.wrap(g, tr("select_emote_hint"), w - 12, Math.min(3, room))) {
+            // what the chosen type and duration mean, else how to choose an emote
+            String about = type == null && duration == null ? tr("select_emote_hint")
+                    : type != null ? tr("emote_type." + type.id() + ".description") : tr("emote_duration." + duration.id() + ".description");
+            for (String line : Ui.wrap(g, about, w - 12, room)) {
                 g.text(line, x + 6, ty, Ui.MUTED, false);
                 ty += g.lineHeight() + 1;
             }
@@ -374,6 +371,10 @@ public final class EmotesView implements AddonView {
 
     @Override
     public boolean mouseClicked(double x, double y, int button) {
+        if (choosingKey) {
+            choosingKey = false; // a click anywhere leaves the key as it was
+            return true;
+        }
         if (preview.press(x, y, button)) {
             return true;
         }
@@ -404,6 +405,10 @@ public final class EmotesView implements AddonView {
 
     @Override
     public boolean keyPressed(int key, boolean ctrl, boolean shift) {
+        if (choosingKey) {
+            chooseKey(key);
+            return true;
+        }
         if (key == Keys.ESCAPE) {
             return false;
         }
@@ -421,6 +426,9 @@ public final class EmotesView implements AddonView {
 
     @Override
     public boolean charTyped(char ch) {
+        if (choosingKey || typed) {
+            return true;
+        }
         search.append(String.valueOf(ch));
         scroll = 0;
         return true;

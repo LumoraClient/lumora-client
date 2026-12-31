@@ -35,6 +35,16 @@ public interface UiHost {
         return false;
     }
 
+    /** Name of the key that joins the emote of another player. */
+    default String joinKey() {
+        return "";
+    }
+
+    /** Changes that key ({@code Keys.UNBOUND}: none); {@code null} if it worked, else what the key is used for already. */
+    default String bindJoinKey(int key) {
+        return null;
+    }
+
     /** Opens the module's settings in the hub. */
     void openSettings();
 }

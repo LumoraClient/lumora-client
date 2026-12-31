@@ -225,12 +225,13 @@ public final class CosmeticsModule implements LumoraAddon {
     /** While somebody close by has an emote to join: which key does it. */
     private void joinHint(HudGraphics g, RenderContext ctx) {
         Cosmetics.Invitation i = cosmetics.invitation();
-        if (i == null || !joinHint.get() || joinKey == null || joinKey.key() == Keys.UNBOUND) {
+        if (i == null || !joinHint.get() || joinKey == null) {
             return;
         }
         EmoteDefinition e = i.emote();
-        JoinHint.draw(g, context.keybinds().keyName(joinKey.key()),
-                translations.translate(K + "join.hint", e.translated() ? translations.translate(e.name()) : e.name()), i.name(),
+        boolean unbound = joinKey.key() == Keys.UNBOUND; // Minecraft or another module may use the usual key
+        JoinHint.draw(g, unbound ? "?" : context.keybinds().keyName(joinKey.key()),
+                translations.translate(K + (unbound ? "join.unbound" : "join.hint"), e.translated() ? translations.translate(e.name()) : e.name()), i.name(),
                 ctx.screenWidth(), ctx.screenHeight());
     }
 
@@ -328,6 +329,16 @@ public final class CosmeticsModule implements LumoraAddon {
             @Override
             public boolean wheelKeyDown() {
                 return platform != null && wheelKey != null && wheelKey.key() != Keys.UNBOUND && platform.keys().isDown(wheelKey.key());
+            }
+
+            @Override
+            public String joinKey() {
+                return joinKey == null ? "" : context.keybinds().keyName(joinKey.key());
+            }
+
+            @Override
+            public String bindJoinKey(int key) {
+                return joinKey == null || joinKey.setKey(key) ? null : joinKey.conflictWith(key).orElse("?");
             }
 
             @Override

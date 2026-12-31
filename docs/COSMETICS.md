@@ -17,7 +17,8 @@ Minecraft. Die Vorschau im Menü ist immer nur lokal.
 | Cosmetics-Menü | Taste **J** oder Reiter „Cosmetics“ im Lumora Hub |
 | Emote-Rad | Taste **R** (nur in einer Welt) **halten**, auf ein Emote zeigen und loslassen. Kurz tippen lässt das Rad offen: dann Segment anklicken oder Ziffern 1–6. Mausrad, Pfeiltasten oder die Knöpfe blättern die Seiten. Die Mitte beendet ein laufendes Emote, Rechtsklick oder Esc schließt |
 | Emote-Menü | Reiter „Emotes“ im Lumora Hub |
-| Emote beenden | Mitte des Rads, „Emote beenden“ im Emote-Menü, Laufen bei Ganzkörper-Emotes |
+| Synced-Emote mitmachen | Taste **B** (frei wählbar links unten im Emote-Menü), wenn jemand in der Nähe wartet |
+| Emote beenden | Mitte des Rads, „Emote beenden“ im Emote-Menü, Laufen bei Stationary- und Synced-Emotes |
 
 Cosmetics und Emotes sind zwei getrennte Menüs.
 
@@ -255,7 +256,7 @@ Ordner `config/lumora/cosmetics/<name>/` (Minecraft-Ordner der Instanz):
 
 ## Eigene Emotes
 
-Jede Animation in `config/lumora/emotes/*.animation.json` wird ein Emote (Kategorie „Spezial“). Bones:
+Jede Animation in `config/lumora/emotes/*.animation.json` wird ein Emote. Bones:
 
 | Bone | bewegt |
 |---|---|
@@ -267,47 +268,69 @@ Jede Animation in `config/lumora/emotes/*.animation.json` wird ein Emote (Katego
 Drehungen in Grad wie in Blockbench, Positionen in Pixeln. `loop`: `true`, `false` (spielt einmal) oder
 `"hold_on_last_frame"` (bleibt stehen, z. B. Sitzen).
 
-**Eigenschaften:** Jede steht für sich, alle lassen sich frei kombinieren. Für eigene Emotes stehen sie in
+**Typ und Dauer:** Jedes Emote hat genau einen Typ und eine Dauer. Danach ist das Emote-Menü aufgeteilt und sortiert.
+
+| Typ (`type`) | Bedeutung |
+|---|---|
+| `stationary` | Der Spieler bleibt stehen, Laufen oder Springen beendet das Emote |
+| `travel` | Der Spieler kann sich weiter bewegen |
+| `synced` | Zwei Spieler führen zusammen eine Animation aus: Umarmung, Faustcheck, High Five, Schere-Stein-Papier |
+
+| Dauer (`duration`) | Bedeutung |
+|---|---|
+| `infinity` | wiederholt sich oder bleibt in der letzten Pose, bis es beendet wird |
+| `one_take` | wird genau einmal abgespielt |
+
+**Eigenschaften:** Für eigene Emotes stehen sie in
 `config/lumora/emotes/<name>.emotes.json` neben `<name>.animation.json`, unter dem Namen der Animation. Eingebaute
 haben dieselben Felder in der `index.json`. Alle Felder sind optional:
 
 ```json
 {
   "animation.tanz.kreis": {
-    "name": "Kreistanz", "description": "Alle zusammen", "category": "dance", "rarity": "rare",
-    "movement": "traversal", "body": "full_body", "playback": "looped",
-    "sync": "group", "beats": 4, "sound": true, "particles": false
+    "name": "Kreistanz", "description": "Alle zusammen", "rarity": "rare",
+    "type": "travel", "duration": "infinity", "body": "full_body",
+    "together": true, "beats": 4, "sound": true, "particles": false
   },
   "animation.abklatschen": {
-    "movement": "stationary", "playback": "one_take",
-    "sync": "partner", "partner": "animation.abklatschen_zwei", "waiting": "animation.abklatschen_warten"
+    "type": "synced", "duration": "one_take", "distance": 1.1,
+    "partner": "animation.abklatschen_zwei", "waiting": "animation.abklatschen_warten"
   }
 }
 ```
 
 | Feld | Werte | Ohne Angabe |
 |---|---|---|
-| `movement` | `stationary` (endet beim Laufen und Springen), `traversal` (läuft dabei weiter) | `stationary`, wenn Beine oder `root` bewegt werden |
+| `type` | `stationary`, `travel`, `synced` | `stationary`, wenn Beine oder `root` bewegt werden, sonst `travel` |
+| `duration` | `infinity`, `one_take` | `loop` der Animation |
 | `body` | `full_body`, `upper_body` (Beine und `root` der Animation zählen nicht, die Beine laufen normal) | `full_body` |
-| `playback` | `looped` (Infinity: bis zum Beenden), `one_take` (genau einmal), `hold` (einmal, dann bleibt die letzte Pose) | `loop` der Animation |
-| `sync` | `none`, `group` (wer dasselbe Emote im Umkreis von 10 Blöcken startet, bewegt sich im Gleichtakt), `partner` (zwei Spieler, höchstens 3 Blöcke entfernt) | `none` |
-| `partner`, `waiting` | nur bei `sync: partner`: Animation dessen, der mitmacht, und Animation beim Warten | ohne `waiting` steht der Erste in der ersten Pose |
+| `together` | `true`: Wer dasselbe Emote im Umkreis von 10 Blöcken startet, bewegt sich im Gleichtakt (Tänze). Nicht bei `synced` | `false` |
+| `distance` | nur bei `type: synced`: Abstand in Blöcken, in dem die beiden gezeichnet werden, einander zugewandt. `0` = jeder bleibt, wie er steht | `0` |
+| `partner`, `waiting` | nur bei `type: synced`: Animation dessen, der mitmacht, und Animation beim Warten | ohne `waiting` steht der Erste in der ersten Pose |
 | `beats` | so viele Schläge dauert ein Durchlauf, `0` = folgt keinem Beat | `0` |
 | `sound`, `particles` | `true`, `false`: Keyframes der Animation abspielen | `true` |
 
-Im Code ist das `EmoteDefinition.builder()` mit `MovementType`, `BodyType`, `AnimationType` und `SyncType`:
+Im Code ist das `EmoteDefinition.builder()` mit `EmoteType`, `EmoteDuration` und `BodyType`:
 
 ```java
 EmoteDefinition.builder().id("lumora:dance_01").keyframes(animation)
-        .movement(MovementType.TRAVERSAL).body(BodyType.FULL_BODY).animation(AnimationType.LOOPED)
-        .sync(SyncType.GROUP).beats(4).sound(true).particles(false).build();
+        .type(EmoteType.TRAVEL).duration(EmoteDuration.INFINITY).body(BodyType.FULL_BODY)
+        .together(true).beats(4).sound(true).particles(false).build();
 ```
 
 **Synced:** Übertragen wird weiter nur, wer welches Emote spielt. Wer zu wem gehört, rechnet jeder Client selbst aus
 Emote, Startzeit und Abstand aus (`EmoteGroups`), der Server braucht dafür nichts Neues. Mitmachen geht mit
-der Taste „Emote mitmachen“ (ab Werk B, änderbar): Spielt jemand in Reichweite ein Synced-Emote, steht unter dem Fadenkreuz ein Hinweis
-wie „[B] High Five mitmachen · Anna“ (abschaltbar, ohne belegte Taste ausgeblendet). Bei mehreren zählt der nächste Spieler
+der Synced-Taste (ab Werk B, frei wählbar links unten im Emote-Menü oder in den Einstellungen): Spielt jemand in Reichweite (3 Blöcke) ein Synced-Emote, steht unter dem Fadenkreuz ein Hinweis
+wie „[B] High Five mitmachen · Anna“ (abschaltbar; ist keine Taste belegt, sagt er, wo man sie festlegt). Bei mehreren zählt der nächste Spieler
 (`Cosmetics.invitation`). Daneben gehen das Spieler-Menü („Emote mitmachen“) und das Starten desselben Emotes in der Nähe. Andere Spieler sehen nur eingebaute Emotes.
+
+Sobald zwei zusammengefunden haben, drehen sich beide zueinander und werden im Abstand `distance` gezeichnet. Das ist nur das Bild:
+Position, Hitbox, Name und Schatten bleiben, wo der Spieler steht.
+
+**Spiele (nur eingebaute Emotes):** Mit `choices` wird ein Synced-Emote zum Spiel wie Schere-Stein-Papier. Beim Start wählt der eigene Client per Zufall
+und schickt die Wahl in der ID mit (`rock_paper_scissors/paper`). So kennen alle Clients beide Hände und zeigen denselben Sieger.
+Jede Wahl schlägt die davor, die erste die letzte. `win` und `lose` sind die Animationen danach, bei Gleichstand läuft `animation`.
+Der Bone `choice` (`position` x von 0 bis 1) lässt das Modell `<id>_<wahl>` in der rechten Hand erscheinen.
 
 **Beat:** Lumora spielt selbst keine Musik ab und kennt daher das Tempo nicht. Man tippt es mit: Taste „Beat mittippen“
 (ab Werk nicht belegt) oder der Knopf im Emote-Menü, viermal im Takt, ab dann läuft die Uhr weiter (40 bis 240 BPM). Ein Rechtsklick auf

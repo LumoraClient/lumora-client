@@ -8,7 +8,6 @@ import dev.lumora.core.cosmetics.CosmeticsState;
 import dev.lumora.core.cosmetics.EmoteDefinition;
 
 import java.util.ArrayList;
-import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
 
@@ -58,7 +57,7 @@ public final class EmotePickerView implements AddonView {
                 out.add(e);
             }
         }
-        out.sort(Comparator.comparing(e -> EmotesView.name(host, e).toLowerCase(Locale.ROOT)));
+        out.sort(EmotesView.order(host));
         return out;
     }
 
@@ -111,9 +110,9 @@ public final class EmotePickerView implements AddonView {
             boolean inside = my >= listY && my < listY + listH;
             boolean hot = inside && Ui.hover(mx, my, listX, y, listW, ROW - 2);
             g.card(listX, y, listW, ROW - 2, 3, hot ? Ui.ROW_HOVER : Ui.ROW, e == current ? Ui.ACCENT : Ui.BORDER);
-            g.text(Ui.fit(g, EmotesView.name(host, e), listW - 90), listX + 6, y + 4, Ui.TEXT, false);
-            String cat = tr("emote_category." + e.category().id());
-            g.rightText(Ui.fit(g, cat, 80), listX + listW - 6, y + 4, Ui.DIM, false);
+            String kind = Ui.fit(g, EmotesView.type(host, e), listW / 2);
+            g.text(Ui.fit(g, EmotesView.name(host, e), listW - g.textWidth(kind) - 20), listX + 6, y + 4, Ui.TEXT, false);
+            g.rightText(kind, listX + listW - 6, y + 4, Ui.DIM, false);
             if (inside) {
                 regions.add(listX, y, listW, ROW - 2, () -> {
                     cosmetics.state().swapSlot(index(), e.id());

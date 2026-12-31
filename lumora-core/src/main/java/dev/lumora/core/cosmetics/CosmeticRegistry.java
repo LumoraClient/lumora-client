@@ -30,8 +30,8 @@ import java.util.function.Consumer;
  * <ul>
  * <li>{@code config/lumora/cosmetics/<folder>/} with a {@code .geo.json} model, a {@code .png} texture, optionally an
  * {@code .animation.json} file and a {@code cosmetic.json} with name, category, slot, attach point, animations;</li>
- * <li>{@code config/lumora/emotes/*.animation.json}: every animation in it becomes an emote (category "special"); an
- * {@code .emotes.json} file with the same name says how they behave ({@code {"<animation>": {"movement": ...}}}).</li>
+ * <li>{@code config/lumora/emotes/*.animation.json}: every animation in it becomes an emote; an
+ * {@code .emotes.json} file with the same name says how they behave ({@code {"<animation>": {"type": ...}}}).</li>
  * </ul>
  * A {@code cosmetic.json} with {@code "symbol"} or {@code "title"} needs no model: it decorates the player's name.
  * {@code "options"} changes what the player can set for it, see {@link CosmeticOption}. A built-in one with
@@ -49,6 +49,9 @@ public final class CosmeticRegistry {
 
     private final Map<String, CosmeticDefinition> cosmetics = new LinkedHashMap<>();
     private final Map<String, EmoteDefinition> emotes = new LinkedHashMap<>();
+    /** What can be chosen in emotes that are games, by the emote and by the id that is sent. */
+    private final Map<String, List<EmoteDefinition>> choices = new HashMap<>();
+    private final Map<String, EmoteDefinition> chosen = new HashMap<>();
     private final Consumer<String> warn;
 
     public CosmeticRegistry(Consumer<String> warn) {
@@ -68,7 +71,7 @@ public final class CosmeticRegistry {
     }
 
     public EmoteDefinition emote(String id) {
-        return id == null ? null : emotes.get(id);
+        return id == null ? null : emotes.getOrDefault(id, chosen.get(id));
     }
 
     public void register(CosmeticDefinition d) {
@@ -163,9 +166,11 @@ public final class CosmeticRegistry {
                         warn.accept("emote without animation: " + id);
                         continue;
                     }
-                    register(emote(id, o, a, anim.apply(str(o, "file", "emotes")))
+                    EmoteDefinition e = emote(id, o, a, anim.apply(str(o, "file", "emotes")))
                             .translated("lumora.cosmetics.emote." + id, "lumora.cosmetics.emote." + id + ".description")
-                            .category(EmoteCategory.of(str(o, "category", null))).icon(str(o, "icon", "")).build());
+                            .icon(str(o, "icon", "")).build();
+                    register(e);
+                    choices(e, o, anim.apply(str(o, "file", "emotes")), files);
                 } catch (RuntimeException e) {
                     warn.accept("emote skipped: " + e.getMessage());
                 }
@@ -177,10 +182,11 @@ public final class CosmeticRegistry {
     private EmoteDefinition.Builder emote(String id, JsonObject o, Animation a, Map<String, Animation> available) {
         EmoteDefinition.Builder b = EmoteDefinition.builder().id(id).keyframes(canonical(a)).rarity(Rarity.of(str(o, "rarity", null)))
                 .unlocked(flag(o, "unlocked")).sound(flag(o, "sound")).particles(flag(o, "particles"))
-                .movement(choice(o, "movement", MovementType.class, null, id))
+                .type(choice(o, "type", EmoteType.class, null, id))
+                .duration(choice(o, "duration", EmoteDuration.class, null, id))
+                .together(o.has("together") && o.get("together").getAsBoolean())
+                .distance(o.has("distance") ? o.get("distance").getAsDouble() : 0)
                 .body(choice(o, "body", BodyType.class, BodyType.FULL_BODY, id))
-                .animation(choice(o, "playback", AnimationType.class, null, id))
-                .sync(choice(o, "sync", SyncType.class, SyncType.NONE, id))
                 .beats(o.has("beats") ? o.get("beats").getAsInt() : 0);
         Animation joins = available.get(str(o, "partner", ""));
         if (joins != null) {
@@ -188,6 +194,29 @@ public final class CosmeticRegistry {
             b.partner(canonical(joins), waits == null ? null : canonical(waits));
         }
         return b;
+    }
+
+    /** {@code "choices": ["rock", ...]}: the emote is a game, models and texture {@code <id>_<choice>} and {@code <id>}. */
+    private void choices(EmoteDefinition e, JsonObject o, Map<String, Animation> available, java.util.function.Function<String, String> files) {
+        if (!o.has("choices")) {
+            return;
+        }
+        JsonArray names = o.getAsJsonArray("choices");
+        Animation win = canonical(available.get(str(o, "win", null))).with(e.keyframes().loop());
+        Animation lose = canonical(available.get(str(o, "lose", null))).with(e.keyframes().loop());
+        List<EmoteDefinition> all = new ArrayList<>();
+        for (int i = 0; i < names.size(); i++) {
+            String name = names.get(i).getAsString();
+            GeoModel model = GeoModel.parse(files.apply(BASE + "models/" + e.id() + "_" + name + ".geo.json"), AttachPoint.RIGHT_ARM);
+            all.add(e.with(name, new EmoteChoice(e, i, names.size(), model, "lumora:textures/cosmetics/" + e.id() + ".png", win, lose)));
+        }
+        choices.put(e.id(), List.copyOf(all));
+        all.forEach(c -> chosen.put(c.id(), c));
+    }
+
+    /** What can be chosen in an emote that is a game, otherwise empty. */
+    public List<EmoteDefinition> choices(EmoteDefinition e) {
+        return choices.getOrDefault(e.id(), List.of());
     }
 
     /** {@code true} unless switched off. */
@@ -373,7 +402,7 @@ public final class CosmeticRegistry {
             JsonObject o = settings.has(anim) && settings.get(anim).isJsonObject() ? settings.getAsJsonObject(anim) : new JsonObject();
             try {
                 register(emote(id, o, e.getValue(), all).text(str(o, "name", pretty(shortName)), str(o, "description", fileName))
-                        .category(EmoteCategory.of(str(o, "category", null))).custom(true).build());
+                        .custom(true).build());
             } catch (RuntimeException ex) {
                 warn.accept("own emote " + id + " skipped: " + ex.getMessage());
             }

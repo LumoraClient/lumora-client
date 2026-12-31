@@ -209,7 +209,7 @@ class CosmeticsTest {
         r.loadBuiltIn();
         EmoteDefinition e = r.emote("creeper");
         assertTrue(e.stopOnMove());
-        assertEquals(AnimationType.ONE_TAKE, e.animation());
+        assertEquals(EmoteDuration.ONE_TAKE, e.duration());
         PoseBuffer buf = new PoseBuffer("head", "body", "right_arm", "left_arm", "right_leg", "left_leg", "root", EmotePose.FLASH);
         AnimationController c = new AnimationController(new Molang.Scope());
         c.play(e.keyframes(), 0, 0, false);
@@ -270,10 +270,8 @@ class CosmeticsTest {
         for (CosmeticCategory c : CosmeticCategory.values()) {
             assertTrue(r.cosmetics().stream().anyMatch(d -> d.category() == c), "something in " + c);
         }
-        for (EmoteCategory c : EmoteCategory.values()) {
-            if (c != EmoteCategory.SPECIAL) {
-                assertTrue(r.emotes().stream().anyMatch(d -> d.category() == c), "an emote in " + c);
-            }
+        for (EmoteType t : EmoteType.values()) {
+            assertTrue(r.emotes().stream().anyMatch(d -> d.type() == t), "an emote of type " + t);
         }
         // every cosmetic builds a mesh in every player state
         PlayerInput in = new PlayerInput();

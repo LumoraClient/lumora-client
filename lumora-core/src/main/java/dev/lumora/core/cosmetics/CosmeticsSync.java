@@ -93,7 +93,7 @@ public final class CosmeticsSync implements Cosmetics.RemoteSource, SocialClient
     @Override
     public boolean syncedEmotes() {
         for (RemoteEmote e : emotes.values()) {
-            if (e.emote.sync() != SyncType.NONE) {
+            if (e.emote.joinable()) {
                 return true;
             }
         }

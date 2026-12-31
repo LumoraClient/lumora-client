@@ -40,7 +40,9 @@ public final class Cosmetics {
     /** States of players not drawn for this long are dropped (ms). */
     static final long FORGET_MS = 10_000;
     private static final AttachPoint[] POINTS = AttachPoint.values();
-    private static final String[] EMOTE_BONES = {"head", "body", "right_arm", "left_arm", "right_leg", "left_leg", "root", EmotePose.FLASH};
+    private static final String[] EMOTE_BONES = {"head", "body", "right_arm", "left_arm", "right_leg", "left_leg", "root", EmotePose.FLASH, EmotePose.CHOICE};
+    /** How long two players take to turn to each other and step closer (seconds). */
+    private static final double APPROACH = 0.35;
 
     /** One worn cosmetic: id and its options (variant, offset). */
     public record Worn(String id, CosmeticsState.Options options) {
@@ -63,7 +65,7 @@ public final class Cosmetics {
             return null;
         }
 
-        /** Whether anybody has an emote that others can join ({@link SyncType}). */
+        /** Whether anybody has an emote that others can join ({@link EmoteDefinition#joinable}). */
         default boolean syncedEmotes() {
             return false;
         }
@@ -346,12 +348,12 @@ public final class Cosmetics {
             preview.stopEmote(now());
         } else {
             // the preview has nobody to wait for
-            preview.playEmote(e, new EmoteGroups.Part(e.keyframes(), now(), false));
+            preview.playEmote(chosen(e), new EmoteGroups.Part(e.keyframes(), now(), false));
         }
     }
 
     public EmoteDefinition previewEmote() {
-        return preview.emoteDef;
+        return preview.emoteDef == null ? null : preview.emoteDef.game();
     }
 
     /**
@@ -373,9 +375,16 @@ public final class Cosmetics {
         if (e == null || !e.unlocked()) {
             return false;
         }
-        self.playEmote(e, EmoteGroups.alone(e, now()));
-        emoteListener.accept(e);
+        EmoteDefinition plays = chosen(e);
+        self.playEmote(plays, EmoteGroups.alone(plays, now()));
+        emoteListener.accept(plays);
         return true;
+    }
+
+    /** In a game one of the choices, by chance; any other emote is played as it is. */
+    private EmoteDefinition chosen(EmoteDefinition e) {
+        List<EmoteDefinition> all = registry.choices(e);
+        return all.isEmpty() ? e : all.get(java.util.concurrent.ThreadLocalRandom.current().nextInt(all.size()));
     }
 
     /** Somebody close by with an emote the own player can join. */
@@ -397,12 +406,12 @@ public final class Cosmetics {
         return e != null && playEmote(e);
     }
 
-    /** Once per client tick: finds out who performs a synced emote with whom. */
+    /** Once per client tick: finds out who performs an emote with whom. */
     void tick(WorldAccess world) {
         invitation = null;
         me = world == null ? null : world.viewPoint().orElse(null);
-        EmoteDefinition own = currentEmote();
-        boolean synced = own != null && own.sync() != SyncType.NONE;
+        EmoteDefinition own = self.emote.current() == null ? null : self.emoteDef;
+        boolean synced = own != null && own.joinable();
         if (me == null || !synced && !(showOthers && remote.syncedEmotes())) {
             groups.clear();
             return;
@@ -414,7 +423,7 @@ public final class Cosmetics {
         }
         for (WorldAccess.PlayerInfo p : near) {
             EmoteDefinition e = remote.emote(p.id());
-            if (e != null && e.sync() != SyncType.NONE) {
+            if (e != null && e.joinable()) {
                 list.add(new EmoteGroups.Performer(p.id(), e, remote.emoteStart(p.id()), p.x(), p.y(), p.z()));
             }
         }
@@ -451,7 +460,7 @@ public final class Cosmetics {
 
     /** The emote the own player plays, {@code null} if none (also while it fades out). */
     public EmoteDefinition currentEmote() {
-        return self.emote.current() == null ? null : self.emoteDef;
+        return self.emote.current() == null ? null : self.emoteDef.game();
     }
 
     /** {@code true} while an own emote plays or fades out. */
@@ -638,9 +647,15 @@ public final class Cosmetics {
         PlayerFrame frame = menu ? st.menuFrame : st.frame;
         if (!in.petsOnly) {
             emote(st, frame, in, now);
+            if (!in.preview && !menu) {
+                approach(st, frame.pose, in, now);
+            }
         }
         // cosmetics
         frame.clearItems();
+        if (!in.petsOnly) {
+            st.showChoice(frame);
+        }
         String playerState = in.state();
         boolean emoting = st.emote.current() != null;
         for (int i = 0; i < defsBuf.size(); i++) {
@@ -739,12 +754,12 @@ public final class Cosmetics {
 
     /** The emote layer of a frame. */
     private void emote(PlayerAnimState st, PlayerFrame frame, PlayerInput in, double now) {
-        if (!in.preview && st.emoteDef != null && st.emote.current() != null && st.emoteDef.sync() != SyncType.NONE) {
+        if (!in.preview && st.emoteDef != null && st.emote.current() != null && st.emoteDef.joinable()) {
             st.take(groups.part(in.id, st.started), now);
         }
         boolean playing = st.emote.current() != null;
         advance(st, in.preview ? null : in, now);
-        if (in.self && !in.preview && playing && st.emote.current() == null && st.emoteDef.sync() == SyncType.PARTNER) {
+        if (in.self && !in.preview && playing && st.emote.current() == null && st.emoteDef.synced()) {
             // others may not have seen the partner and would let this player wait on
             emoteListener.accept(null);
         }
@@ -763,6 +778,37 @@ public final class Cosmetics {
                 st.emoteDef = null;
             }
         }
+    }
+
+    /** Two players who perform a synced emote turn to each other and are drawn as close as it needs. */
+    private void approach(PlayerAnimState st, EmotePose pose, PlayerInput in, double now) {
+        EmoteDefinition e = st.emote.current() == null ? null : st.emoteDef;
+        EmoteGroups.Performer with = e == null || e.distance() <= 0 || st.part.waiting() ? null : groups.partner(in.id);
+        double step = Math.max(0, now - st.approachTime) / APPROACH;
+        st.approachTime = now;
+        st.near = Math.max(0, Math.min(1, with == null ? st.near - step : st.near + step));
+        if (with != null) {
+            double dx = with.x() - in.x;
+            double dz = with.z() - in.z;
+            double far = Math.sqrt(dx * dx + dz * dz);
+            if (far > 0.05) { // inside each other there is no direction
+                // into the space the body turn leaves: the player looks along -z
+                double b = Math.toRadians(180 - in.bodyYaw);
+                double x = (dx * Math.cos(b) - dz * Math.sin(b)) / far;
+                double z = (dx * Math.sin(b) + dz * Math.cos(b)) / far;
+                double go = (far - e.distance()) / 2 / in.scale;
+                double turn = Math.atan2(-x, -z);
+                st.toX = x * go;
+                st.toZ = z * go;
+                st.toTurn = turn + 2 * Math.PI * Math.round((st.toTurn - turn) / (2 * Math.PI)); // never the long way round
+            }
+        }
+        if (st.near <= 0) {
+            st.toTurn = 0;
+            return;
+        }
+        double w = st.near * st.near * (3 - 2 * st.near);
+        pose.approach((float) (st.toX * w), (float) (st.toZ * w), (float) (st.toTurn * w));
     }
 
     /** Moves an emote on, with the beat if there is one; {@code in}: whose effects are played, {@code null} for nobody's. */
@@ -904,6 +950,28 @@ public final class Cosmetics {
         /** Start of the remote emote being shown (to notice a replay of the same emote). */
         double remoteStart;
         private double lastAge = Double.NaN;
+        /** How far the player has come towards the partner of a synced emote (0 to 1), and where to (blocks, radians). */
+        double near;
+        double approachTime;
+        double toX;
+        double toZ;
+        double toTurn;
+        private MeshBuilder choice;
+
+        /** What the hand holds up in a game. */
+        void showChoice(PlayerFrame frame) {
+            EmoteChoice c = emoteDef == null ? null : emoteDef.choice();
+            float size = frame.pose.choice();
+            if (c == null || size <= 0.01f) {
+                return;
+            }
+            if (choice == null || choice.model() != c.model()) {
+                choice = new MeshBuilder(c.model());
+            }
+            CosmeticMesh mesh = choice.build(null);
+            mesh.shape(AttachPoint.RIGHT_ARM, -1 / 16f, 10 / 16f, 0, size, 0, 0, 0); // grows out of the hand
+            frame.add(emoteDef.id(), mesh, c.texture(), RenderMode.CUTOUT, -1, false);
+        }
 
         void playEmote(EmoteDefinition e, EmoteGroups.Part p) {
             emoteDef = e;

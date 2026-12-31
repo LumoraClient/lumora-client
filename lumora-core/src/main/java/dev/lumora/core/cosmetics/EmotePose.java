@@ -20,6 +20,8 @@ import dev.lumora.core.cosmetics.anim.PoseBuffer;
 public final class EmotePose {
     /** Bone without a body part: its position x says how white the player is, 0 to 1. */
     static final String FLASH = "flash";
+    /** Bone without a body part: its position x says how large the hand shows its choice, 0 (not at all) to 1. */
+    static final String CHOICE = "choice";
     /** Smallest size: nobody sees it, but matrices can still be inverted (the pets stay as large as they are). */
     private static final float GONE = 0.004f;
     private static final int PARTS = 6;
@@ -38,6 +40,7 @@ public final class EmotePose {
     private float scaleY = 1;
     private float scaleZ = 1;
     private float flash;
+    private float choice;
 
     public boolean active() {
         return active;
@@ -112,6 +115,11 @@ public final class EmotePose {
         return active ? flash : 0;
     }
 
+    /** How large the chosen thing in the hand is, 0 to 1. */
+    float choice() {
+        return active ? choice : 0;
+    }
+
     void clear() {
         active = false;
         root = false;
@@ -121,6 +129,7 @@ public final class EmotePose {
         rootX = rootY = rootZ = rootRotX = rootRotY = rootRotZ = 0;
         scaleX = scaleY = scaleZ = 1;
         flash = 0;
+        choice = 0;
     }
 
     /** Fills this pose from an emote layer sampled into {@code buffer} (bones in {@link AttachPoint} order). */
@@ -167,6 +176,23 @@ public final class EmotePose {
             active = true;
             flash = Math.max(0, Math.min(1, buffer.blended(f, PoseBuffer.POS, 0)));
         }
+        int c = buffer.indexOf(CHOICE);
+        choice = c < 0 ? 0 : Math.max(0, buffer.blended(c, PoseBuffer.POS, 0));
+    }
+
+    /**
+     * Moves and turns the whole player before what the emote does with it (blocks and radians, at the feet). An emote
+     * that also tilts the player to the side does so in the direction the player looked before.
+     */
+    void approach(float x, float z, float turn) {
+        active = true;
+        root = true;
+        float c = (float) Math.cos(turn);
+        float s = (float) Math.sin(turn);
+        float ox = rootX;
+        rootX = x + ox * c + rootZ * s;
+        rootZ = z - ox * s + rootZ * c;
+        rootRotY += turn;
     }
 
     /** Hip (waist) in Minecraft model pixels: the body bends here, like the "waist" bone of the Bedrock rig. */
