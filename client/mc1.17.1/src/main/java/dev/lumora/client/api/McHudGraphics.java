@@ -103,7 +103,11 @@ public final class McHudGraphics implements HudGraphics, dev.lumora.core.perf.Fi
             id = new ResourceLocation(texture.namespace(), texture.path());
             textures.put(texture, id);
         }
+        // text and rectangles leave it off: what is half see-through would be solid
+        com.mojang.blaze3d.systems.RenderSystem.enableBlend();
+        com.mojang.blaze3d.systems.RenderSystem.defaultBlendFunc();
         g.blit(id, x, y, width, height, u, v, regionWidth, regionHeight, textureWidth, textureHeight);
+        com.mojang.blaze3d.systems.RenderSystem.disableBlend();
     }
 
     @Override

@@ -14,15 +14,20 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * The settings of one cosmetic: its variant and whatever its definition lists ({@link CosmeticOption}), one row each,
- * scrollable. Sliders are dragged or moved with the mouse wheel, a right click takes a setting back. Changes count at
+ * The settings of one cosmetic: its variant and whatever its definition lists ({@link CosmeticOption}), side by side in as
+ * many columns as fit, scrollable. Sliders are dragged or moved with the mouse wheel, a right click takes a setting back. Changes count at
  * once, also for what is worn; the file is written when it stays quiet.
  */
 final class OptionsPanel {
     private static final String K = "lumora.cosmetics.";
     private static final int SLIDER_H = 25;
     private static final int LINE_H = 19;
-    private static final int VARIANT_H = 30;
+    /** A field with its label above. */
+    private static final int FIELD_H = 30;
+    /** Height of the title line. */
+    private static final int HEAD_H = 21;
+    private static final int COLUMN_W = 128;
+    private static final int COLUMN_GAP = 12;
     private static final int TEXT_H = 41;
     /** What was typed counts after this pause, or at once with Enter or a click elsewhere. */
     private static final long TYPED_MS = 1200;
@@ -37,6 +42,8 @@ final class OptionsPanel {
     /** The scrolled area: x, y, w, h; {@code null} while the panel is not drawn. */
     private int[] area;
     private int[] box;
+    /** Where the colour picker opens in the middle of: x, y, w, h. */
+    private int[] around;
     private final List<Slider> sliders = new ArrayList<>();
     private CosmeticOption.Spec drag;
     private long scrolledAt;
@@ -125,54 +132,95 @@ final class OptionsPanel {
 
     // --- drawing
 
-    /** The whole panel; {@code done} closes it ({@code null}: it stays open and has no button for that). */
-    void draw(HudGraphics g, Ui.Regions regions, int x, int y, int w, int h, Runnable done, int mx, int my) {
+    /** What is picked stands before what is dragged. */
+    private static List<CosmeticOption.Spec> order(CosmeticDefinition d) {
+        List<CosmeticOption.Spec> out = new ArrayList<>(d.options());
+        out.sort(java.util.Comparator.comparingInt(s -> switch (s.option().kind) {
+            case COLOR -> 0;
+            case TEXT -> 1;
+            case SLIDER -> 2;
+            case SWITCH -> 3;
+        }));
+        return out;
+    }
+
+    private static int columns(int w) {
+        return Math.max(1, (w - 14 + COLUMN_GAP) / (COLUMN_W + COLUMN_GAP));
+    }
+
+    /** Height of the panel that shows everything without scrolling. */
+    static int height(CosmeticDefinition d, int w) {
+        int total = 0;
+        for (int h : lines(d, columns(w))) {
+            total += h;
+        }
+        return HEAD_H + total + 5;
+    }
+
+    /** How high each line of settings is; the variant is the first setting. */
+    private static int[] lines(CosmeticDefinition d, int columns) {
+        List<Integer> heights = new ArrayList<>();
+        if (d.variants().size() > 1) {
+            heights.add(FIELD_H);
+        }
+        order(d).forEach(s -> heights.add(rowHeight(s.option().kind)));
+        int[] out = new int[(heights.size() + columns - 1) / columns];
+        for (int i = 0; i < heights.size(); i++) {
+            out[i / columns] = Math.max(out[i / columns], heights.get(i));
+        }
+        return out;
+    }
+
+    /** The whole panel; {@code window}: where the colour picker opens in the middle of. */
+    void draw(HudGraphics g, Ui.Regions regions, int x, int y, int w, int h, int[] window, int mx, int my) {
         CosmeticDefinition d = shown;
         Options o = options();
         box = new int[] {x, y, w, h};
+        around = window;
         g.card(x, y, w, h, 6, Ui.CARD, Ui.BORDER);
-        int doneW = done == null ? 0 : Math.min(w / 2, g.textWidth(tr("option.done")) + 14);
-        g.text(Ui.fit(g, CosmeticsView.name(host, d), w - 18 - doneW), x + 7, y + 7, d.rarity().color, false);
-        if (done != null) {
-            Ui.button(g, regions, x + w - doneW - 5, y + 4, doneW, 15, tr("option.done"), true, true, mx, my, done);
-        }
-        Ui.button(g, regions, x + 6, y + h - 21, w - 12, 16, tr("option.reset_all"), false, !o.equals(Options.DEFAULT), mx, my, () -> {
+        int bw = Math.min(w / 2, g.textWidth(tr("reset")) + 14);
+        g.text(Ui.fit(g, tr("option.customize"), w - 20 - bw), x + 7, y + 7, Ui.TEXT, false);
+        Ui.button(g, regions, x + w - bw - 5, y + 4, bw, 14, tr("reset"), false, !o.equals(Options.DEFAULT), mx, my, () -> {
             typedAt = 0;
             typing = false;
             change(Options.DEFAULT);
             save();
         });
-        int top = y + 22;
-        int bottom = y + h - 24;
+        int top = y + HEAD_H;
+        int bottom = y + h - 4;
         area = new int[] {x + 1, top, w - 2, bottom - top};
-        int total = d.variants().size() > 1 ? VARIANT_H : 0;
-        for (CosmeticOption.Spec s : d.options()) {
-            total += rowHeight(s.option().kind);
+        int columns = columns(w);
+        int[] lines = lines(d, columns);
+        int total = 0;
+        for (int line : lines) {
+            total += line;
         }
         maxScroll = Math.max(0, total - area[3]);
         scroll = Math.max(0, Math.min(scroll, maxScroll));
-        int rx = x + 7;
-        int rw = w - 14 - (maxScroll > 0 ? 4 : 0);
+        int cw = (w - 14 - (maxScroll > 0 ? 4 : 0) - (columns - 1) * COLUMN_GAP) / columns;
         int ry = top - scroll;
+        List<CosmeticOption.Spec> list = order(d);
+        int first = d.variants().size() > 1 ? 1 : 0;
         g.enableScissor(x + 1, top, x + w - 1, bottom);
-        if (d.variants().size() > 1) {
-            if (visible(ry, VARIANT_H)) {
-                g.text(tr("option.variant"), rx, ry + 2, Ui.MUTED, false);
-                variantField(g, regions, rx, ry + 12, rw, mx, my);
-            }
-            ry += VARIANT_H;
-        }
-        for (CosmeticOption.Spec s : d.options()) {
-            int rowH = rowHeight(s.option().kind);
-            if (visible(ry, rowH)) {
-                switch (s.option().kind) {
-                    case SLIDER -> slider(g, regions, s, o, rx, ry, rw, mx, my);
-                    case SWITCH -> toggle(g, regions, s.option(), o, rx, ry, rw, mx, my);
-                    case COLOR -> color(g, regions, o, rx, ry, rw, mx, my);
-                    case TEXT -> skin(g, regions, o, rx, ry, rw, mx, my);
+        for (int i = 0; i < list.size() + first; i++) {
+            int rx = x + 7 + i % columns * (cw + COLUMN_GAP);
+            if (visible(ry, lines[i / columns])) {
+                if (i < first) {
+                    g.text(tr("option.variant"), rx, ry + 2, Ui.MUTED, false);
+                    variantField(g, regions, rx, ry + 12, cw, mx, my);
+                } else {
+                    CosmeticOption.Spec s = list.get(i - first);
+                    switch (s.option().kind) {
+                        case SLIDER -> slider(g, regions, s, o, rx, ry, cw, mx, my);
+                        case SWITCH -> toggle(g, regions, s.option(), o, rx, ry, cw, mx, my);
+                        case COLOR -> color(g, regions, o, rx, ry, cw, mx, my);
+                        case TEXT -> skin(g, regions, o, rx, ry, cw, mx, my);
+                    }
                 }
             }
-            ry += rowH;
+            if ((i + 1) % columns == 0) {
+                ry += lines[i / columns];
+            }
         }
         g.disableScissor();
         if (maxScroll > 0) {
@@ -242,7 +290,12 @@ final class OptionsPanel {
     }
 
     private static int rowHeight(CosmeticOption.Kind kind) {
-        return kind == CosmeticOption.Kind.SLIDER ? SLIDER_H : kind == CosmeticOption.Kind.TEXT ? TEXT_H : LINE_H;
+        return switch (kind) {
+            case SLIDER -> SLIDER_H;
+            case TEXT -> TEXT_H;
+            case COLOR -> FIELD_H;
+            case SWITCH -> LINE_H;
+        };
     }
 
     private void reset(CosmeticOption option) {
@@ -291,33 +344,29 @@ final class OptionsPanel {
             change(option.with(shown, options(), on ? 0 : 1));
             save();
         }, () -> reset(option));
-        label(g, regions, option, o, null, x, y + 5, w, mx, my);
-        int sx = x + w - 13 - 20;
-        g.roundedRect(sx, y + 4, 20, 10, 4, on ? Ui.ACCENT : Ui.BORDER);
-        g.roundedRect(on ? sx + 11 : sx + 1, y + 5, 8, 8, 3, Ui.TEXT);
+        label(g, regions, option, o, null, x, y + 4, w, mx, my);
+        Ui.toggle(g, x + w - 13 - Ui.SWITCH_W, y + 3, on, true, !popup() && inside(mx, my) && Ui.hover(mx, my, x, y, w, LINE_H - 1));
     }
 
     private void color(HudGraphics g, Ui.Regions regions, Options o, int x, int y, int w, int mx, int my) {
-        int bw = Math.min(92, w / 2);
-        int bx = x + w - 13 - bw;
-        region(regions, x, y, w, LINE_H - 1, () -> picker.show(options().color(),
+        region(regions, x, y + 12, w, 14, () -> picker.show(options().color(),
                 rgb -> change(options().withColor(0xFF000000 | rgb)), () -> {
                     change(options().withColor(0));
                     save();
                 }), () -> reset(CosmeticOption.COLOR));
-        label(g, regions, CosmeticOption.COLOR, o, null, x, y + 5, w, mx, my);
-        boolean hot = picker.open() || !popup() && inside(mx, my) && Ui.hover(mx, my, x, y, w, LINE_H - 1);
-        g.card(bx, y + 2, bw, 14, 3, Ui.FIELD, hot ? Ui.ACCENT : Ui.BORDER);
+        label(g, regions, CosmeticOption.COLOR, o, null, x, y + 2, w, mx, my);
+        boolean hot = picker.open() || !popup() && inside(mx, my) && Ui.hover(mx, my, x, y + 12, w, 14);
+        g.card(x, y + 12, w, 14, 3, Ui.FIELD, hot ? Ui.ACCENT : Ui.BORDER);
         boolean chosen = o.color() != 0;
         if (chosen) {
-            g.fill(bx + 3, y + 5, bx + 13, y + 13, o.color());
+            g.fill(x + 3, y + 15, x + 13, y + 23, o.color());
         } else {
             // no colour of its own: all of them
             for (int i = 0; i < 10; i++) {
-                g.fill(bx + 3 + i, y + 5, bx + 4 + i, y + 13, java.awt.Color.HSBtoRGB(i / 10f, 0.7f, 1));
+                g.fill(x + 3 + i, y + 15, x + 4 + i, y + 23, java.awt.Color.HSBtoRGB(i / 10f, 0.7f, 1));
             }
         }
-        g.text(Ui.fit(g, chosen ? ColorPicker.hex(o.color()) : tr("option.original"), bw - 19), bx + 17, y + 5, chosen ? Ui.TEXT : Ui.MUTED, false);
+        g.text(Ui.fit(g, chosen ? ColorPicker.hex(o.color()) : tr("option.original"), w - 19), x + 17, y + 15, chosen ? Ui.TEXT : Ui.MUTED, false);
     }
 
     /** Field for the name of the player whose skin it wears, below it what became of it. */
@@ -366,7 +415,7 @@ final class OptionsPanel {
                 picker.close();
                 return;
             }
-            picker.draw(g, box[0], box[1], box[2], box[3], options().color(), mx, my);
+            picker.draw(g, around[0], around[1], around[2], around[3], options().color(), mx, my);
         }
         int[] f = variantField;
         if (!variantOpen || f == null) {

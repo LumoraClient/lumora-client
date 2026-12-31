@@ -114,6 +114,8 @@ public final class Cosmetics {
     private final List<CosmeticDefinition> defsBuf = new ArrayList<>();
     private final List<CosmeticsState.Options> optsBuf = new ArrayList<>();
     private boolean animate = true;
+    /** Shown is always this moment ({@link CosmeticPicture}), NaN: time goes on. */
+    private double moment = Double.NaN;
     private boolean stopOnMove = true;
     private Effects effects = (e, x, y, z) -> { };
     private final BeatClock beat = new BeatClock();
@@ -597,7 +599,7 @@ public final class Cosmetics {
             return null;
         }
         long ms = System.currentTimeMillis();
-        double now = now();
+        double now = Double.isNaN(moment) ? now() : moment;
         PlayerAnimState st;
         defsBuf.clear();
         optsBuf.clear();
@@ -990,6 +992,15 @@ public final class Cosmetics {
             }
         }
         return t;
+    }
+
+    void moment(double t) {
+        moment = t;
+    }
+
+    /** The textures of a picked colour are still being made. */
+    boolean preparing() {
+        return tinted.values().stream().anyMatch(t -> t.loading != null);
     }
 
     private void cleanup(long ms) {

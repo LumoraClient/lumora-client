@@ -28,6 +28,8 @@ tasks.processResources {
 }
 
 tasks.test {
+    // tests that start the whole client keep its cosmetics in memory; the usual 512 MB are not enough for all of them
+    maxHeapSize = "1g"
     // no test may ever ask the real addon store: a closed port on this computer instead
     systemProperty("lumora.addons.store", "http://127.0.0.1:9/api/v1")
 }

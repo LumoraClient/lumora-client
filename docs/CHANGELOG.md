@@ -6,6 +6,8 @@
 Alles gilt für 1.8.9 bis 26.3.
 
 **Cosmetics & Emotes**
+- **Neue Karten im Cosmetics-Menü:** Jedes Cosmetic hat jetzt ein großes 3D-Bild, in deiner Variante und Farbe. Mit dem Schalter unten rechts legst du es direkt an oder ab.
+- **Eigenes Fenster je Cosmetic:** Ein Klick auf die Karte öffnet die große Vorschau mit allen Einstellungen darunter. Mit „Meine Cosmetics“ siehst du es allein oder zusammen mit dem, was du trägst.
 - **Cosmetics neu sortiert:** Es gibt jetzt Headwear, Bodywear, Wings, Auras, Pets und Other. Darunter stehen die Seasons: Silvester, Valentinstag, Ostern, Sommer, Halloween und Weihnachten. Dort findest du alles, was zur Jahreszeit passt, im Emote-Menü auch die Emotes.
 - **Silvester: das Feuerwerk-Set:** Flügel aus drei Lagen Feuerwerk, ein Heiligenschein, der die 2027 über deinem Kopf aufleuchten lässt, eine Aura mit Raketen rundherum, ein Underglow, der sich als Lichtkreis öffnet und sprüht, wenn du stehen bleibst, und eine Spur aus Funken und kleinen Raketen. Jedes in 14 Stilen und RGB.
 - **Raketen-Mini-Me:** Fliegt auf seiner eigenen Rakete neben dir und setzt unter Wasser einen Schnorchel auf. In 8 Stilen und RGB, mit deinem Skin oder dem eines anderen Spielers.
@@ -17,7 +19,7 @@ Alles gilt für 1.8.9 bis 26.3.
 - **Neues Haustier „Baby-Elefant“:** Er stapft dir hinterher, wedelt mit den großen Ohren, trompetet mit erhobenem Rüssel und setzt sich hin, wenn du stehen bleibst. Ab und zu spritzt er Wasser. In Silber, Blau, Rosa und Weiß.
 - **Neues Haustier „Husky“:** Er trabt dir hechelnd hinterher, legt den Kopf schief, fordert dich zum Spielen auf und heult manchmal. Mit weißer Gesichtsmaske, blauen Augen, Halskrause und buschigem Ringelschwanz. In Silber, Schwarz, Braun und Weiß, der schwarze mit zwei verschiedenen Augenfarben.
 - **Vier neue Mini-Mes:** Engel (fliegt mit Federflügeln und Heiligenschein), Teufel (fliegt mit Hörnern, Schwanz und Dreizack), König (läuft mit Krone und Umhang) und Schulter-Mini-Me (sitzt auf deiner Schulter und winkt).
-- **Mini-Mes mit fremdem Skin:** Trag unter „Anpassen“ einen Spielernamen ein, und dein Mini-Me trägt dessen Skin. Das geht bei jedem Mini-Me, und andere Lumora-Spieler sehen es auch.
+- **Mini-Mes mit fremdem Skin:** Klick deinen Mini-Me an und trag einen Spielernamen ein, und dein Mini-Me trägt dessen Skin. Das geht bei jedem Mini-Me, und andere Lumora-Spieler sehen es auch.
 - **Mini-Mes laufen natürlicher:** Mini-Me und König haben jetzt Knie und Ellbogen, schwingen mit den Armen und machen beim Rennen größere Schritte. Die Schritte passen zum Tempo.
 - **Schulterfuchs überarbeitet:** Jetzt ein richtiger Fuchs mit spitzer Schnauze, dunklen Pfoten und buschigem Schwanz. Er schaut sich um und hält manchmal ein Nickerchen.
 - **Mini-Drache:** Die Flügel sitzen jetzt richtig an den Schultern und schlagen auf und ab.

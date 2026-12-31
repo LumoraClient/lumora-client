@@ -22,10 +22,12 @@ Minecraft. Die Vorschau im Menü ist immer nur lokal.
 
 Cosmetics und Emotes sind zwei getrennte Menüs.
 
-Im Cosmetics-Menü: Kategorien, Seasons, Suche, Filter nach Seltenheit, Favoriten (Stern oder Rechtsklick), „Angelegt“. Ein Klick auf
-eine Karte probiert das Cosmetic in der Vorschau an, ohne es anzulegen. Mehrere Klicks ergeben eine Kombination,
-die „Übernehmen“ anlegt und „Zurücksetzen“ verwirft. Die Vorschau dreht sich beim Ziehen um 360° und zoomt mit dem
-Mausrad. Sie zeigt den eigenen Spieler und gibt es daher nur in einer Welt. Das Emote-Menü spielt das gewählte Emote
+Im Cosmetics-Menü: Kategorien, Seasons, Suche, Filter nach Seltenheit, Favoriten (Stern oder Rechtsklick), „Angelegt“. Jede
+Karte zeigt ein 3D-Bild des Cosmetics mit deiner Variante und Farbe, links unten den Namen und rechts unten einen Schalter: Er
+legt das Cosmetic sofort an oder ab. Ein Klick auf die Karte öffnet das Cosmetic in einem eigenen Fenster: oben die große
+Vorschau, darunter die Einstellungen (in niedrigen Fenstern daneben). „Meine Cosmetics“ zeigt es zusammen mit allem, was du
+trägst, oder allein. Zurück geht es mit dem Pfeil, Escape oder einem Klick daneben. Die Vorschau dreht sich beim Ziehen um 360°
+und zoomt mit dem Mausrad. Sie zeigt den eigenen Spieler und gibt es daher nur in einer Welt. Das Emote-Menü spielt das gewählte Emote
 in der Vorschau in einer Schleife. Darunter liegen die Plätze des Emote-Rads: immer 6 pro Seite und so viele Seiten, wie deine Emotes brauchen. Jedes
 eigene Emote steht genau einmal im Rad, neue kommen von selbst dazu. Zum Umsortieren erst ein Emote wählen, dann einen
 Platz anklicken: die beiden Emotes tauschen. „Bearbeiten“ öffnet das Rad mit allen Seiten: ein Platz
@@ -46,8 +48,8 @@ Platz anklicken: die beiden Emotes tauschen. „Bearbeiten“ öffnet das Rad mi
 Emotes gibt. Was zu einer Season gehört, steht dort und zusätzlich in seiner normalen Kategorie. Im Code: `Season`, in der
 `index.json` das Feld `"season"`.
 
-**Einstellungen je Cosmetic:** Jedes Cosmetic hat eigene Einstellungen, in breiten Fenstern neben den Karten, sonst über
-„Anpassen“. Das Menü zeigt nur, was beim gewählten Cosmetic etwas bewirkt:
+**Einstellungen je Cosmetic:** Jedes Cosmetic hat eigene Einstellungen, ein Klick auf seine Karte öffnet sie.
+Das Menü zeigt nur, was beim gewählten Cosmetic etwas bewirkt:
 
 | Einstellung | Bereich |
 |---|---|
@@ -205,6 +207,8 @@ Welt (`Follower` im Kern):
   - `model/`: `GeoModel`, `MeshBuilder`, `CosmeticMesh`, `SparkMesh` (Funken statt Modell);
   - `CosmeticRegistry` (eingebaute und eigene Inhalte), `CosmeticsState` (Speicherstand), `Cosmetics` (Laufzeit pro
     gezeichnetem Spieler), `NameFx` (animierte Namen), `Follower` (Haustiere), `Fireworks` (Feuerwerk), `EmotePose`, `PlayerFrame`, `CosmeticsModule`;
+  - `CosmeticPicture`: rechnet die Bilder der Karten ohne Minecraft aus Modell und Textur, auf dem passenden Teil einer Figur.
+    `ui/CardPictures` lädt sie als Textur hoch (`Platform.uploadTexture`) und erneuert sie, wenn sich etwas am Aussehen ändert;
   - `ui/`: Menü, Emote-Menü, Rad, Vorschau.
 - **Pro Version** nur ein kleiner Adapter (`render/CosmeticsRender`, `render/CosmeticsLayer`, Mixins `Cosmetics*`,
   `McExtras.drawPlayerPreview`/`playSoundEvent`):

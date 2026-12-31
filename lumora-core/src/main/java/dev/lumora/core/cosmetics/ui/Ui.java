@@ -207,6 +207,15 @@ final class Ui {
         g.fill(x + 5, y + 6, x + 6, y + 7, c);
     }
 
+    static final int SWITCH_W = 18;
+    static final int SWITCH_H = 10;
+
+    /** An on/off switch. */
+    static void toggle(HudGraphics g, int x, int y, boolean on, boolean enabled, boolean hot) {
+        g.card(x, y, SWITCH_W, SWITCH_H, 4, on ? ACCENT : FIELD, on ? 0xFF7FA6FF : hot ? MUTED : BORDER);
+        g.roundedRect(x + (on ? SWITCH_W - SWITCH_H + 2 : 2), y + 2, SWITCH_H - 4, SWITCH_H - 4, 2, enabled ? TEXT : DIM);
+    }
+
     /** A check mark drawn with rectangles. */
     static void check(HudGraphics g, int x, int y, int color) {
         g.fill(x, y + 3, x + 2, y + 5, color);
