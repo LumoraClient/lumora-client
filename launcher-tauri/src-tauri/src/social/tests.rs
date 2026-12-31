@@ -144,6 +144,8 @@ async fn signs_in_again_and_reads_old_messages() {
         j.lock().unwrap().push(id);
         Box::pin(async { Ok(()) })
     }));
+    // before the first connection it is offline, too
+    until("signed in", || !state(&c)["friends"].as_array().unwrap().is_empty()).await;
     until("lost", || state(&c)["status"] == "offline").await;
     let s = state(&c);
     assert_eq!(s["friends"].as_array().unwrap().len(), 1);
