@@ -202,6 +202,41 @@ class CosmeticsTest {
         assertEquals(-Math.PI / 2, pose.rootRotY(), EPS);
     }
 
+    /** Swells and flashes faster than it can be missed, is gone for a while and comes back as it was. */
+    @Test
+    void theCreeperFlashesAndVanishes() {
+        CosmeticRegistry r = new CosmeticRegistry(null);
+        r.loadBuiltIn();
+        EmoteDefinition e = r.emote("creeper");
+        assertTrue(e.stopOnMove());
+        assertEquals(AnimationType.ONE_TAKE, e.animation());
+        PoseBuffer buf = new PoseBuffer("head", "body", "right_arm", "left_arm", "right_leg", "left_leg", "root", EmotePose.FLASH);
+        AnimationController c = new AnimationController(new Molang.Scope());
+        c.play(e.keyframes(), 0, 0, false);
+        EmotePose pose = new EmotePose();
+        int flashes = 0;
+        boolean white = false;
+        for (double t = 0; t <= 4.19; t += 0.01) {
+            buf.clear();
+            c.sample(t, buf, 1);
+            pose.from(buf);
+            flashes += pose.flash() > 0 && !white ? 1 : 0;
+            white = pose.flash() > 0;
+            if (t > 2.16 && t < 3.39) {
+                assertTrue(pose.hasScale() && pose.scaleX() < 0.01f && pose.scaleY() < 0.01f && pose.scaleX() > 0, "still there at " + t);
+                assertFalse(white);
+            } else if (t < 2.1) {
+                assertTrue(pose.scaleX() > 0.98f && pose.scaleX() < 1.4f && pose.scaleY() < 1.2f, t + ": " + pose.scaleX());
+            }
+        }
+        assertEquals(6, flashes, "not more than three in a second");
+        assertEquals(1, pose.scaleX(), 0.01);
+        assertEquals(1, pose.scaleY(), 0.01);
+        pose.clear();
+        assertFalse(pose.hasScale());
+        assertEquals(0, pose.flash());
+    }
+
     @Test
     void bodyCarriesHeadAndArms() {
         Animation a = AnimationParser.parse("""

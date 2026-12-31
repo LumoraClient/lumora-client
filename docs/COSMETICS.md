@@ -261,7 +261,8 @@ Jede Animation in `config/lumora/emotes/*.animation.json` wird ein Emote (Katego
 |---|---|
 | `head`, `right_arm`, `left_arm`, `right_leg`, `left_leg` | den Körperteil (auch `rightArm`, `bipedHead` …) |
 | `body` (auch `torso`, `waist`) | den Oberkörper: knickt in der Hüfte ab und nimmt Kopf und Arme mit, wie die Taille im Bedrock-Rig |
-| `root` | den ganzen Spieler, Drehpunkt an den Füßen |
+| `root` | den ganzen Spieler, Drehpunkt an den Füßen. Auch `scale`: größer, kleiner, bei `0` ist er verschwunden (Haustiere, Name und Schatten bleiben) |
+| `flash` | keinen Körperteil: `position` x von 0 bis 1 färbt den Spieler weiß wie einen Creeper vor dem Knall (Rüstung nicht, auf 1.8.9 und 1.12.2 auch Cosmetics nicht) |
 
 Drehungen in Grad wie in Blockbench, Positionen in Pixeln. `loop`: `true`, `false` (spielt einmal) oder
 `"hold_on_last_frame"` (bleibt stehen, z. B. Sitzen).
@@ -325,7 +326,7 @@ Unbekannte Abfragen und Funktionen sind 0 (wie bei GeckoLib).
 Sound-Keyframes (`sound_effects`) spielen beim eigenen Emote einen Minecraft-Sound (`minecraft:…` oder `clap`,
 `pop`, `whoosh`), nur für dich und nicht auf 1.8.9 und 1.12.2. Partikel-Keyframes (`particle_effects`) erscheinen bei Emotes am
 Spieler, auch bei anderen. Es gehen Minecraft-Partikel ohne weitere Angaben (`minecraft:heart`, `minecraft:note` …), auf 1.8.9 und
-1.12.2 nur `heart`, `note`, `crit`, `flame`, `firework`, `happy_villager`, `angry_villager`, `cloud` und `portal`.
+1.12.2 nur `heart`, `note`, `crit`, `flame`, `firework`, `happy_villager`, `angry_villager`, `cloud`, `portal`, `explosion`, `poof` und `smoke`.
 
 ## Synchronisierung
 

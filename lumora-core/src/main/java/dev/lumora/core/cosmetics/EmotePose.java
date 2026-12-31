@@ -10,13 +10,18 @@ import dev.lumora.core.cosmetics.anim.PoseBuffer;
  * {@link #rotation(int, int, float)} and {@link #position(int, int, float)} with Minecraft's own value after
  * {@code setupAnim};</li>
  * <li>a whole-body transform ({@link #hasRoot()}) applied in the entity renderer after the body turn, in blocks and
- * radians: translate, then rotate Z, Y, X.</li>
+ * radians: translate, then rotate Z, Y, X, then scale ({@link #hasScale()});</li>
+ * <li>a white flash of the whole player like that of a creeper ({@link #flash()}).</li>
  * </ul>
  * Rotations: Bedrock degrees map 1:1 to {@code ModelPart} radians (both spaces differ by a half turn around Z, which
  * leaves the Z-Y-X angles as they are); positions {@code (x, -y, z)}. The Bedrock rig carries head and arms on the
  * body, Minecraft does not: a body rotation is passed on to their pivots and angles here.
  */
 public final class EmotePose {
+    /** Bone without a body part: its position x says how white the player is, 0 to 1. */
+    static final String FLASH = "flash";
+    /** Smallest size: nobody sees it, but matrices can still be inverted (the pets stay as large as they are). */
+    private static final float GONE = 0.004f;
     private static final int PARTS = 6;
     private final float[] rot = new float[PARTS * 3];
     private final float[] rotWeight = new float[PARTS];
@@ -29,6 +34,10 @@ public final class EmotePose {
     private float rootRotX;
     private float rootRotY;
     private float rootRotZ;
+    private float scaleX = 1;
+    private float scaleY = 1;
+    private float scaleZ = 1;
+    private float flash;
 
     public boolean active() {
         return active;
@@ -81,6 +90,28 @@ public final class EmotePose {
         return rootRotZ;
     }
 
+    /** The player is larger or smaller than usual; almost 0 while it has vanished. */
+    public boolean hasScale() {
+        return hasRoot() && (scaleX != 1 || scaleY != 1 || scaleZ != 1);
+    }
+
+    public float scaleX() {
+        return scaleX;
+    }
+
+    public float scaleY() {
+        return scaleY;
+    }
+
+    public float scaleZ() {
+        return scaleZ;
+    }
+
+    /** How white the player is, 0 (not at all) to 1 (as white as a creeper gets). */
+    public float flash() {
+        return active ? flash : 0;
+    }
+
     void clear() {
         active = false;
         root = false;
@@ -88,6 +119,8 @@ public final class EmotePose {
         java.util.Arrays.fill(rotWeight, 0);
         java.util.Arrays.fill(pos, 0);
         rootX = rootY = rootZ = rootRotX = rootRotY = rootRotZ = 0;
+        scaleX = scaleY = scaleZ = 1;
+        flash = 0;
     }
 
     /** Fills this pose from an emote layer sampled into {@code buffer} (bones in {@link AttachPoint} order). */
@@ -114,7 +147,8 @@ public final class EmotePose {
         int r = AttachPoint.ROOT.ordinal();
         float rw = buffer.weight(r, PoseBuffer.ROT);
         float pw = buffer.weight(r, PoseBuffer.POS);
-        if (rw > 0 || pw > 0) {
+        float sw = buffer.weight(r, PoseBuffer.SCALE);
+        if (rw > 0 || pw > 0 || sw > 0) {
             root = true;
             active = true;
             // GeckoLib space at the feet: translate (-x, y, z) / 16, rotations (-x, -y, z)
@@ -124,6 +158,14 @@ public final class EmotePose {
             rootRotX = (float) Math.toRadians(-buffer.value(r, PoseBuffer.ROT, 0) * rw);
             rootRotY = (float) Math.toRadians(-buffer.value(r, PoseBuffer.ROT, 1) * rw);
             rootRotZ = (float) Math.toRadians(buffer.value(r, PoseBuffer.ROT, 2) * rw);
+            scaleX = Math.max(GONE, buffer.blended(r, PoseBuffer.SCALE, 0));
+            scaleY = Math.max(GONE, buffer.blended(r, PoseBuffer.SCALE, 1));
+            scaleZ = Math.max(GONE, buffer.blended(r, PoseBuffer.SCALE, 2));
+        }
+        int f = buffer.indexOf(FLASH);
+        if (f >= 0 && buffer.weight(f, PoseBuffer.POS) > 0) {
+            active = true;
+            flash = Math.max(0, Math.min(1, buffer.blended(f, PoseBuffer.POS, 0)));
         }
     }
 

@@ -177,6 +177,7 @@
     {"id": "chicken", "category": "dance", "rarity": "uncommon", "file": "emotes", "animation": "animation.lumora.chicken", "icon": "chicken", "movement": "stationary", "sync": "group", "beats": 2},
     {"id": "moonwalk", "category": "dance", "rarity": "epic", "file": "emotes", "animation": "animation.lumora.moonwalk", "icon": "moonwalk", "movement": "traversal", "sync": "group", "beats": 4},
     {"id": "fist_pump", "category": "dance", "rarity": "uncommon", "file": "emotes", "animation": "animation.lumora.fist_pump", "icon": "fist", "movement": "traversal", "body": "upper_body", "sync": "group", "beats": 2},
-    {"id": "high_five", "category": "social", "rarity": "rare", "file": "emotes", "animation": "animation.lumora.high_five", "waiting": "animation.lumora.high_five_wait", "partner": "animation.lumora.high_five_join", "icon": "highfive", "movement": "stationary", "sync": "partner"}
+    {"id": "high_five", "category": "social", "rarity": "rare", "file": "emotes", "animation": "animation.lumora.high_five", "waiting": "animation.lumora.high_five_wait", "partner": "animation.lumora.high_five_join", "icon": "highfive", "movement": "stationary", "sync": "partner"},
+    {"id": "creeper", "category": "funny", "rarity": "epic", "file": "emotes", "animation": "animation.lumora.creeper", "icon": "creeper", "movement": "stationary"}
   ]
 }

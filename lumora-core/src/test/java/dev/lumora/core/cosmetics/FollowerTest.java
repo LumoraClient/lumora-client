@@ -384,7 +384,7 @@ class FollowerTest {
 
     /**
      * Minecraft's own steps for a player (turn by 180 - body yaw, mirror, scale, lift by 1.501) must bring the moved mesh
-     * to the pet's place and direction, whatever the player looks at and while an emote turns the whole player.
+     * to the pet's place and direction, whatever the player looks at and while an emote turns the whole player or makes it vanish.
      */
     @Test
     void theMeshEndsUpAtThePetsPlaceInTheWorld() {
@@ -394,7 +394,7 @@ class FollowerTest {
                 CosmeticMesh mesh = builder.build(null);
                 float unit = 0.9375f;
                 mesh.place(3 / unit, 1 / unit, -2 / unit, (float) Math.toRadians(yaw), (float) Math.toRadians(body), 1);
-                mesh.undoRoot(0.4f, -0.3f, 0.2f, 0.7f, -1.1f, 0.5f);
+                mesh.undoRoot(0.4f, -0.3f, 0.2f, 0.7f, -1.1f, 0.5f, 1.3f, 0.5f, 0.004f);
                 double sx = 0;
                 double sy = 0;
                 double sz = 0;
@@ -468,10 +468,10 @@ class FollowerTest {
 
     private static double[] world(double x, double y, double z, float body) {
         double s = 0.9375;
-        double px = -x * s;
-        double py = -(y - 1.501) * s;
-        double pz = z * s;
-        // the emote's move of the whole player: translation, then Z, Y, X
+        // the emote's move of the whole player: translation, then Z, Y, X, then size (almost gone in one direction)
+        double px = -x * s * 1.3;
+        double py = -(y - 1.501) * s * 0.5;
+        double pz = z * s * 0.004;
         double rx = 0.7;
         double ry = -1.1;
         double rz = 0.5;

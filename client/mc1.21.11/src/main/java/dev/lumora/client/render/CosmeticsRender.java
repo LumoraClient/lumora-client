@@ -139,7 +139,7 @@ public final class CosmeticsRender {
         m.z = p.position(i, 2, m.z);
     }
 
-    /** After the body turn (setupRotations): sitting, lying and spinning move the whole player. */
+    /** After the body turn (setupRotations): sitting, lying, spinning, growing and vanishing move the whole player. */
     public static void root(PoseStack pose, PlayerFrame frame) {
         if (frame == null || !frame.pose().hasRoot()) {
             return;
@@ -155,6 +155,14 @@ public final class CosmeticsRender {
         if (p.rootRotX() != 0) {
             pose.mulPose(Axis.XP.rotation(p.rootRotX()));
         }
+        if (p.hasScale()) {
+            pose.scale(p.scaleX(), p.scaleY(), p.scaleZ());
+        }
+    }
+
+    /** How white the player drawn now is, 0 to 1: an emote can make it flash like a creeper. */
+    public static float flash(PlayerFrame frame) {
+        return frame == null ? 0 : frame.pose().flash();
     }
 
     private static final net.minecraft.core.BlockPos.MutableBlockPos POS = new net.minecraft.core.BlockPos.MutableBlockPos();
@@ -201,6 +209,8 @@ public final class CosmeticsRender {
             RenderType type = type(item.texture(), item.render());
             int l = item.render() == RenderMode.EMISSIVE ? FULL_BRIGHT : light;
             int color = item.color();
+            // it flashes with the player, a pet does not
+            int white = OverlayTexture.pack(OverlayTexture.u(item.follows() ? 0 : frame.pose().flash()), OverlayTexture.v(false));
             for (AttachPoint point : AttachPoint.values()) {
                 int n = mesh.vertices(point);
                 if (n == 0) {
@@ -213,7 +223,7 @@ public final class CosmeticsRender {
                 if (part != null) {
                     part.translateAndRotate(pose);
                 }
-                collector.submitCustomGeometry(pose, type, (p, vc) -> emit(p, vc, data, n, l, color));
+                collector.submitCustomGeometry(pose, type, (p, vc) -> emit(p, vc, data, n, l, color, white));
                 pose.popPose();
             }
         }
@@ -264,7 +274,7 @@ public final class CosmeticsRender {
             int color = pet.color();
             pose.pushPose();
             pose.translate(pet.x() - camera.x, pet.y() - camera.y, pet.z() - camera.z);
-            collector.submitCustomGeometry(pose, type(pet.texture(), pet.render()), (at, vc) -> emit(at, vc, data, n, l, color));
+            collector.submitCustomGeometry(pose, type(pet.texture(), pet.render()), (at, vc) -> emit(at, vc, data, n, l, color, OverlayTexture.NO_OVERLAY));
             pose.popPose();
         }
     }
@@ -276,12 +286,12 @@ public final class CosmeticsRender {
         return light != 0 ? light : mc.getEntityRenderDispatcher().getPackedLightCoords(p, partial);
     }
 
-    private static void emit(PoseStack.Pose p, VertexConsumer vc, float[] d, int n, int light, int color) {
+    private static void emit(PoseStack.Pose p, VertexConsumer vc, float[] d, int n, int light, int color, int overlay) {
         vertices += n;
         for (int v = 0; v < n; v++) {
             int o = v * CosmeticMesh.STRIDE;
             vc.addVertex(p, d[o], d[o + 1], d[o + 2]).setColor(color).setUv(d[o + 3], d[o + 4])
-                    .setOverlay(OverlayTexture.NO_OVERLAY).setLight(light).setNormal(p, d[o + 5], d[o + 6], d[o + 7]);
+                    .setOverlay(overlay).setLight(light).setNormal(p, d[o + 5], d[o + 6], d[o + 7]);
         }
     }
 }

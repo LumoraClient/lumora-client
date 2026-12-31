@@ -415,8 +415,9 @@ public final class Follower {
         mesh.place((float) ((x - in.x) / unit), (float) (((y - in.y) / in.scale + in.drop) / MODEL_SCALE), (float) ((z - in.z) / unit),
                 (float) Math.toRadians(yaw), (float) Math.toRadians(in.bodyYaw), (float) (s / in.scale));
         if (pose.active() && pose.hasRoot()) {
-            // sitting, lying or spinning moves the whole player, but not the pet
-            mesh.undoRoot(pose.rootX() / MODEL_SCALE, pose.rootY() / MODEL_SCALE, pose.rootZ() / MODEL_SCALE, pose.rootRotX(), pose.rootRotY(), pose.rootRotZ());
+            // sitting, lying, spinning or vanishing moves the whole player, but not the pet
+            mesh.undoRoot(pose.rootX() / MODEL_SCALE, pose.rootY() / MODEL_SCALE, pose.rootZ() / MODEL_SCALE, pose.rootRotX(), pose.rootRotY(), pose.rootRotZ(),
+                    pose.scaleX(), pose.scaleY(), pose.scaleZ());
         }
     }
 

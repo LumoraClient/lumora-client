@@ -40,7 +40,7 @@ public final class Cosmetics {
     /** States of players not drawn for this long are dropped (ms). */
     static final long FORGET_MS = 10_000;
     private static final AttachPoint[] POINTS = AttachPoint.values();
-    private static final String[] EMOTE_BONES = {"head", "body", "right_arm", "left_arm", "right_leg", "left_leg", "root"};
+    private static final String[] EMOTE_BONES = {"head", "body", "right_arm", "left_arm", "right_leg", "left_leg", "root", EmotePose.FLASH};
 
     /** One worn cosmetic: id and its options (variant, offset). */
     public record Worn(String id, CosmeticsState.Options options) {
