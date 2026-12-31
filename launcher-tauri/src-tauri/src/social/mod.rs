@@ -5,6 +5,7 @@
 //! `social` events; parties stay a matter of the game, as before.
 
 pub mod account;
+mod alerts;
 mod chats;
 mod client;
 pub mod device_commands;
@@ -25,9 +26,10 @@ use serde_json::{json, Value};
 use tauri::{AppHandle, Emitter, Manager, State};
 
 use crate::{toast, AppState, UiError};
+use alerts::{Settings, Store};
 use chats::{History, Look, Preview, Write};
 use client::{Chat, Client, End, Event, Snapshot, Status};
-use model::{Failure, Profile};
+use model::{Card, Failure, Profile};
 use notes::{Change, Notes, Said, View};
 use sort::{MetaPatch, Place};
 
@@ -41,6 +43,7 @@ type CmdResult<T> = Result<T, UiError>;
 pub struct Social {
     client: Mutex<Option<Arc<Client>>>,
     notes: OnceLock<Arc<Notes>>,
+    alerts: OnceLock<Arc<Store>>,
 }
 
 /// Where launcher and game keep notes for friends; the game is told with `-Dlumora.socialDir`.
@@ -50,6 +53,11 @@ pub fn notes_dir(data: &std::path::Path) -> std::path::PathBuf {
 
 fn notes(state: &AppState) -> Arc<Notes> {
     state.social.notes.get_or_init(|| Arc::new(Notes::new(notes_dir(state.game.config().1.root())))).clone()
+}
+
+/// What the player wants to be told about; the file is beside the notes, for all accounts.
+fn alert_store(state: &AppState) -> Arc<Store> {
+    state.social.alerts.get_or_init(|| Arc::new(Store::new(&notes_dir(state.game.config().1.root())))).clone()
 }
 
 impl Social {
@@ -172,7 +180,7 @@ fn on_event(app: &AppHandle, client: &Client, event: &Event) {
         follow_deletion(app, client.uuid(), *said);
         return;
     }
-    if !matches!(event, Event::Message(_) | Event::Letter { .. }) {
+    if !matches!(event, Event::Message(_) | Event::Letter { .. } | Event::Alert(_)) {
         let _ = app.emit("social", event);
     }
     notify(app, client, event);
@@ -195,33 +203,53 @@ fn follow_deletion(app: &AppHandle, uuid: &str, said: Said) {
     });
 }
 
-/// Windows notification for new messages and requests while the window is not in front and the player is not busy.
+/// A notification of the system while the window is not in front and the player is not busy. What it shows and sounds like is
+/// decided by the settings for notifications; the ones about the own account are always shown.
 fn notify(app: &AppHandle, client: &Client, event: &Event) {
-    if !matches!(event, Event::Message(_) | Event::Letter { .. } | Event::Notice { .. }) || client.busy() || crate::shell::in_front(app) {
+    if client.busy() || crate::shell::in_front(app) {
         return;
     }
-    let (config, _) = app.state::<AppState>().game.config();
-    let level = config.string("notificationLevel").unwrap_or_default();
-    if !config.bool_or("socialNotifications", true) || level == "none" {
-        return;
-    }
-    match event {
+    let brand = || crate::i18n::t("social.brand", &[]);
+    let said = |n: &UiError| crate::i18n::t(&n.key, &n.args.iter().map(String::as_str).collect::<Vec<_>>());
+    let (kind, title, text) = match event {
         Event::Message(m) if !m.text.is_empty() => {
             let Some((who, group)) = client.sender(m) else { return };
-            let title = group.map_or(who.clone(), |g| format!("{who} · {g}"));
-            toast::show(app, &title, &shortened(&m.text));
+            (Some("message"), group.map_or(who.clone(), |g| format!("{who} · {g}")), shortened(&m.text))
         }
         // without its text: Windows keeps notifications on the disk, and not encrypted
         Event::Letter { uuid, mentioned } => {
             let Some(who) = client.writer(uuid, *mentioned) else { return };
-            toast::show(app, &who, &crate::i18n::t(if *mentioned { "chat.mentioned" } else { "chat.new" }, &[]));
+            let kind = if *mentioned { "mention" } else { "message" };
+            (Some(kind), who, crate::i18n::t(if *mentioned { "chat.mentioned" } else { "chat.new" }, &[]))
         }
-        Event::Notice { notice } if level != "messages" => {
-            let text = crate::i18n::t(&notice.key, &notice.args.iter().map(String::as_str).collect::<Vec<_>>());
-            toast::show(app, &crate::i18n::t("social.brand", &[]), &text);
+        Event::Notice { notice } => (client::about_group(notice).then_some("group"), brand(), said(notice)),
+        // for the same reason without the address of a server or the words of a status
+        Event::Alert(a) => {
+            let who = a.player.as_ref().map_or("", |p| p.name.as_str());
+            (Some(a.kind), brand(), crate::i18n::t(&format!("social.alert.{}", a.kind), &[who]))
         }
-        _ => {}
+        _ => return,
+    };
+    let state = app.state::<AppState>();
+    let (config, _) = state.game.config();
+    let level = config.string("notificationLevel").unwrap_or_default();
+    let message = matches!(kind, Some("message" | "mention"));
+    if !config.bool_or("socialNotifications", true) || level == "none" || level == "messages" && !message {
+        return;
     }
+    let (app, store) = (app.clone(), alert_store(&state));
+    tauri::async_runtime::spawn_blocking(move || {
+        let settings = store.get();
+        let (_, _, _, hour, minute, _) = crate::crash::local_now();
+        let silent = settings.silent(hour * 60 + minute);
+        let sound = match kind.map(|k| settings.of(k)) {
+            Some(Some(c)) if c.desktop && !silent => c.sound,
+            Some(_) => return,
+            None if silent => "none",
+            None => "soft",
+        };
+        toast::show_with(&app, &title, &text, sound);
+    });
 }
 
 /// One line of at most 120 characters.
@@ -251,8 +279,12 @@ pub fn social_chat(state: State<'_, AppState>, conv: String) -> Option<Chat> {
 #[tauri::command]
 pub fn social_focus(state: State<'_, AppState>, conv: Option<String>, direct: Option<String>) {
     if let Some(c) = state.social.get() {
+        let direct = direct.as_deref().and_then(rules::uuid);
+        let group = |uuid: &String| c.chats.group_name(uuid).is_some();
+        let secret = direct.as_ref().map(|uuid| if group(uuid) { format!("g:{uuid}") } else { rules::dm(c.uuid(), uuid) });
+        c.look_at(secret.or_else(|| conv.clone()));
         c.focus(conv);
-        c.chats.focus(direct.as_deref().and_then(rules::uuid));
+        c.chats.focus(direct);
     }
 }
 
@@ -338,6 +370,13 @@ pub struct Quoted {
     text: String,
 }
 
+/// The name of the player at another service.
+#[derive(Deserialize)]
+pub struct Named {
+    service: String,
+    name: String,
+}
+
 /// What the player can do on the page; the server checks every action again.
 #[derive(Deserialize)]
 #[serde(tag = "do", rename_all = "camelCase")]
@@ -366,6 +405,10 @@ pub enum Action {
     PrivacyReset,
     /// Empty text and emoji: none. `until` in ms, 0 = stays.
     StatusText { text: String, emoji: String, until: i64 },
+    /// The whole profile at once.
+    Profile { about: String, color: i64, banner: String, links: Vec<Named>, servers: Vec<String> },
+    /// Whether the server counts the time in worlds; off deletes what there is.
+    CountTime { on: bool },
     /// `messages`: of an encrypted chat, chosen by the player. The only way the server learns what they say.
     Report {
         uuid: String,
@@ -413,6 +456,8 @@ impl Action {
                 let text = rules::clean(&text, rules::STATUS_TEXT_MAX, false);
                 json!({"op": "status.text.set", "text": text, "emoji": rules::emoji(&emoji), "until": until.max(0)})
             }
+            Action::Profile { about, color, banner, links, servers } => profile(&about, color, &banner, &links, &servers)?,
+            Action::CountTime { on } => json!({"op": "profile.count", "on": on}),
             Action::Archive { conv, on } => json!({"op": "conv.archive", "conv": conv, "on": on}),
             Action::Report { uuid, reason, text, messages } => {
                 if !rules::REPORT_REASONS.contains(&reason.as_str()) {
@@ -429,6 +474,25 @@ impl Action {
             }
         })
     }
+}
+
+/// Nothing is left out in silence: the player would think it is there. Empty fields are none.
+fn profile(about: &str, color: i64, banner: &str, links: &[Named], servers: &[String]) -> CmdResult<Value> {
+    let wrong = |key: &str, what: &str| UiError { key: key.into(), args: vec![rules::clean(what, 40, false)] };
+    let mut names = Vec::new();
+    for l in links.iter().filter(|l| !l.name.trim().is_empty()) {
+        let (service, name, _) = rules::link(&l.service, &l.name).ok_or_else(|| wrong("social.server.profile.link_invalid", &l.name))?;
+        names.push(json!({"service": service, "name": name}));
+    }
+    let mut addresses = Vec::new();
+    for s in servers.iter().filter(|s| !s.trim().is_empty()) {
+        let address = rules::server(s).ok_or_else(|| wrong("social.server.profile.server_invalid", s))?;
+        if !addresses.contains(&address) {
+            addresses.push(address);
+        }
+    }
+    let about = rules::clean(about, rules::PROFILE_ABOUT_MAX, true);
+    Ok(json!({"op": "profile.set", "about": about, "color": rules::mark_color(color), "banner": rules::banner(banner), "links": names, "servers": addresses}))
 }
 
 /// Runs an action and waits for the server's answer.
@@ -509,10 +573,48 @@ pub async fn social_folder_move(state: State<'_, AppState>, me: String, id: u32,
     state.social.of(&me)?.move_folder(id, up).await
 }
 
-/// Friends the player and `uuid` share, as far as both let others see that.
+/// What the server tells about a player, friend or not, or about the own account.
 #[tauri::command]
-pub async fn social_mutual(state: State<'_, AppState>, uuid: String) -> Result<Vec<Profile>, Failure> {
-    state.social.online()?.mutual(&uuid).await
+pub async fn social_card(state: State<'_, AppState>, uuid: String) -> Result<Card, Failure> {
+    state.social.online()?.card(&player(&uuid)?).await
+}
+
+/// Opens the page of a name in a profile; the address is put together here, never taken from somebody else.
+#[tauri::command]
+pub fn social_open_link(service: String, name: String) -> CmdResult<()> {
+    let failed = || UiError { key: "common.failed".into(), args: Vec::new() };
+    let page = rules::link(&service, &name).and_then(|(_, _, page)| page).ok_or_else(failed)?;
+    crate::open_external(&page).map_err(|_| failed())
+}
+
+// ---- notifications
+
+/// Marks entries of the history as read or deletes them; `ids` None: all.
+#[tauri::command]
+pub async fn social_alerts_mark(state: State<'_, AppState>, me: String, ids: Option<Vec<i64>>, delete: bool) -> Result<(), Failure> {
+    state.social.of(&me)?.mark(ids, delete).await
+}
+
+#[tauri::command]
+pub async fn social_alert_settings(state: State<'_, AppState>) -> CmdResult<Settings> {
+    let store = alert_store(&state);
+    let done = tauri::async_runtime::spawn_blocking(move || store.get()).await;
+    done.map_err(|_| UiError { key: "common.failed".into(), args: Vec::new() })
+}
+
+#[tauri::command]
+pub async fn social_alert_change(state: State<'_, AppState>, change: alerts::Change) -> CmdResult<Settings> {
+    let store = alert_store(&state);
+    let done = tauri::async_runtime::spawn_blocking(move || store.change(change)).await;
+    done.unwrap_or_else(|_| Err(UiError { key: "common.failed".into(), args: Vec::new() }))
+}
+
+/// Shows a notification with this sound, so that the player can hear it.
+#[tauri::command]
+pub fn social_alert_try(app: AppHandle, sound: String) {
+    if let Some(sound) = alerts::SOUNDS.iter().find(|s| **s == sound) {
+        toast::show_with(&app, &crate::i18n::t("social.brand", &[]), &crate::i18n::t("social.alerts.try.text", &[]), sound);
+    }
 }
 
 // ---- notes, tags and names of folders: only on this computer, also without a connection

@@ -21,6 +21,8 @@ Alles gilt für 1.8.9 bis 26.3.
 - **Neue Startseite:** Im Banner steht jetzt dein eigener Skin in 3D vor einem Nachthimmel, drehbar mit der Maus. Darunter kommen alle Lumora-News, einfach nach unten scrollen. Minecraft-News und Changelog öffnest du am Ende der Liste. „Zuletzt gespielt“ und „Downloads“ gibt es dort nicht mehr. Die gewählte Version steht unten in der Startleiste.
 - **Einstellungen neu gestaltet:** Jede Einstellung ist jetzt eine eigene Karte mit Beschreibung, und Schalter, Regler und Felder stehen rechts daneben. Alles ist neu sortiert, Zusammengehöriges steht jetzt beieinander. Das gilt für alle Reiter, auch Performance, Speicher und Builds.
 - **Freunde-Seite neu gestaltet:** Freunde und Gruppen stehen jetzt in einer Liste, der neueste Chat oben, mit Datum und einem Gamepad bei allen, die gerade spielen. Den Status wechselst du oben links am farbigen Punkt. Anfragen und Einladungen findest du im neuen Fenster „Freunde“, und eine neue Gruppe erstellst du samt eingeladenen Freunden in einem Schritt. „Beschäftigt“ heißt im Launcher jetzt „Nicht stören“.
+- **Profile:** Erzähl etwas über dich, wähle Farbe und Muster, trage deine Namen bei Discord, YouTube und anderen ein und zeig deine Lieblingsserver. Wer was sieht, legst du einzeln fest. Spielzeit und Statistik sieht ab Werk nur du. Geht auch im Spiel.
+- **Hinweise mit Verlauf, Tönen und Ruhezeiten:** An der Glocke siehst du, was du verpasst hast. Für jede Art von Hinweis wählst du Desktop, Spiel und Ton, und nachts bleibt auf Wunsch alles still. Launcher und Spiel teilen sich die Einstellungen.
 - **Leere Seiten behoben:** Mit „Bewegung reduzieren“ blieben Seiten, Artikel und die Versionsauswahl leer.
 
 ## 0.4.6 (2026-12-26)

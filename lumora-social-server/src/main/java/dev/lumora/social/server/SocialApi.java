@@ -72,6 +72,15 @@ interface SocialApi {
     /** Notes that somebody looked at a report; gives it as in {@link #reports}, null if there is no open one the moderator sees. */
     JsonObject closeReport(String by, long id, String note) throws IOException;
 
+    /**
+     * What a player wrote for the profile, for looking into a report: {@code {profile: {about, color, banner, links, servers}}}.
+     * Null if there is no such account; refused like {@link #sanction}.
+     */
+    JsonObject profile(String by, String uuid);
+
+    /** Takes away the text, the links and the servers of a profile and tells the player; false if there is nothing. */
+    boolean clearProfile(String by, String uuid) throws IOException;
+
     /** {@code {settings: [{key, value, default, min, max}]}}, sorted by key. */
     JsonObject settings();
 

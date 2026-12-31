@@ -29,6 +29,8 @@ Kontos wirken sofort. Tokens der Build-Pipeline haben hier keinen Zugang.
 | `DELETE /me/sessions/{id}` | eigenes Konto | siehe `DELETE /me/devices` | `{"ended":true}`; das Gerät bleibt freigegeben |
 | `GET /admin/social/users/{uuid}/sanctions` | `lumora.social.moderate` | 60 je Minute, alle `admin/social` zusammen | `{"sanctions":[…]}`, neueste zuerst |
 | `POST /admin/social/users/{uuid}/sanctions` | `lumora.social.moderate` | ebenso | die neue Strafe |
+| `GET /admin/social/users/{uuid}/profile` | `lumora.social.moderate` | ebenso | `{"profile":{…}}`: was der Spieler geschrieben hat |
+| `DELETE /admin/social/users/{uuid}/profile` | `lumora.social.moderate` | ebenso | `{"cleared":true}`: Text, Links und Lieblingsserver sind weg, der Spieler bekommt einen Hinweis |
 | `DELETE /admin/social/sanctions/{id}` | `lumora.social.moderate` | ebenso | `{"lifted":true}` |
 | `GET /admin/social/reports?status=open` | `lumora.social.moderate` | ebenso | `{"reports":[…],"more"}`, neueste zuerst, höchstens 50 |
 | `PATCH /admin/social/reports/{id}` | `lumora.social.moderate` | ebenso | die geschlossene Meldung |
@@ -51,12 +53,14 @@ Alle Zeiten sind Millisekunden seit 1970. UUIDs gehen mit und ohne Bindestriche.
 - **Strafe:** `id`, `kind`, `reason`, `by`, `issued`, `expires`, `lifted`, `liftedBy`
 - **Neue Strafe:** genau `kind` (`warning`, `mute`, `ban`), `reason` (1 bis 500 Zeichen) und `expires` (Ende in der Zukunft, `0` = dauerhaft)
 - **Meldung:** `id`, `reporter` (`{"uuid","name"}` oder `null`, wenn das Konto gelöscht ist), `target` (`{"uuid","name"}`), `reason`
-  (`spam`, `insult`, `cheating`, `name`, `skin`, `other`), `text` (kann leer sein), `messages` (vom
+  (`spam`, `insult`, `cheating`, `name`, `skin`, `profile`, `other`), `text` (kann leer sein), `messages` (vom
   Meldenden ausgewählt, höchstens 20: `mine` = von ihm selbst geschrieben, `at`, `text`; nicht nachweisbar), `created`, `status` (`open`, `closed`), `closed`
   (`0`, solange sie offen ist), `closedBy` (`{"uuid","name"}` oder `null`), `note`
 - **Meldungen abfragen:** `status` (`open` oder `closed`) ist Pflicht, danach auf Wunsch `&before=<id>` für die Seite mit älteren. `more`
   sagt, ob es noch welche gibt.
 - **Meldung schließen:** genau `status` (`closed`) und `note` (höchstens 500 Zeichen, kann leer sein). Eine geschlossene bleibt geschlossen.
+- **Profil:** `about`, `color`, `banner`, `links` (`service`, `name`), `servers`. Farbe, Muster und Spielzeit bleiben beim Leeren. Es gelten
+  dieselben Ränge wie bei Strafen; `not_found`, wenn es nichts zu entfernen gibt.
 - **Limit:** `key`, `value`, `default`, `min`, `max`
 - **Limit ändern:** genau `key` und `value` (ganze Zahl)
 

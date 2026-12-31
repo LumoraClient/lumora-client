@@ -36,7 +36,7 @@ final class FriendsPane {
     private final SocialView view;
     private final FriendActions actions;
     private final FriendDetails details;
-    private final TextInput search = new TextInput(32);
+    private final TextInput search = new TextInput(100);
     private final TextInput addField = new TextInput(16);
     private final TextInput folderField = new TextInput(Rules.FOLDER_NAME_MAX);
     private final Set<Integer> closed = new HashSet<>();
@@ -122,6 +122,11 @@ final class FriendsPane {
     private void rebuild(SocialClient c) {
         if (rowsMade == ui.state() && rowsSearch.equals(search.value())) {
             return;
+        }
+        String linked = Rules.linkedPlayer(search.value());
+        if (linked != null) { // a link to a profile was pasted
+            search.clear();
+            select(linked, "");
         }
         rowsMade = ui.state();
         rowsSearch = search.value();

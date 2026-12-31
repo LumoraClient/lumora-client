@@ -20,11 +20,11 @@ import java.util.function.Consumer;
 
 /**
  * Lumora Social in the game, the same for every Minecraft version: friends ({@link FriendsPane}), messages
- * ({@link ChatPane}), party ({@link PartyPane}) and settings ({@link SettingsPane}) behind a bar on the left. This class
+ * ({@link ChatPane}), party ({@link PartyPane}), what happened ({@link HistoryPane}) and settings ({@link SettingsPane}) behind a bar on the left. This class
  * has the frame around them, hands the input to the open part and draws what lies over it (menus, the report).
  */
 public final class SocialView implements AddonView {
-    enum Section { FRIENDS, MESSAGES, PARTY, SETTINGS }
+    enum Section { FRIENDS, MESSAGES, PARTY, HISTORY, SETTINGS }
 
     /** Below this width the bar has symbols only. */
     private static final int WIDE = 420;
@@ -35,6 +35,7 @@ public final class SocialView implements AddonView {
     private final FriendsPane friends;
     private final ChatPane chat;
     private final PartyPane party;
+    private final HistoryPane history;
     private final SettingsPane settings;
     /** What the screen knows this view as (guarded). */
     private AddonView shownAs = this;
@@ -63,7 +64,8 @@ public final class SocialView implements AddonView {
         this.friends = new FriendsPane(ui, this, actions, new FriendDetails(ui, this, actions));
         this.chat = new ChatPane(ui, this, actions);
         this.party = new PartyPane(ui, actions);
-        this.settings = new SettingsPane(ui);
+        this.history = new HistoryPane(ui, this);
+        this.settings = new SettingsPane(ui, this);
         String open = social.takeOpenConversation();
         if (open != null) {
             select(open); // opened from the player menu (Lumora message)
@@ -196,6 +198,7 @@ public final class SocialView implements AddonView {
             case FRIENDS -> friends.render(g, c, x, top, w, h);
             case MESSAGES -> chat.render(g, c, x, top, w, h);
             case PARTY -> party.render(g, c, x, top, w, h);
+            case HISTORY -> history.render(g, c, x, top, w, h);
             case SETTINGS -> settings.render(g, c, x, top, w, h);
         }
         if (report != null) {
@@ -263,7 +266,8 @@ public final class SocialView implements AddonView {
         item(g, Section.FRIENDS, "☻", ui.t("nav.friends"), requests, x, y + 3, w);
         item(g, Section.MESSAGES, "✉", ui.t("nav.messages"), unread, x, y + 23, w);
         item(g, Section.PARTY, "⚑", ui.t("nav.party"), invites, x, y + 43, w);
-        item(g, Section.SETTINGS, "⚙", ui.t("nav.settings"), 0, x, y + 63, w);
+        item(g, Section.HISTORY, "♪", ui.t("nav.history"), social.alerts().waiting(), x, y + 63, w);
+        item(g, Section.SETTINGS, "⚙", ui.t("nav.settings"), 0, x, y + 83, w);
     }
 
     private void item(HudGraphics g, Section s, String symbol, String label, int count, int x, int y, int w) {
@@ -351,6 +355,7 @@ public final class SocialView implements AddonView {
             case FRIENDS -> friends.scrolled(x, y, delta);
             case MESSAGES -> chat.scrolled(x, y, delta);
             case PARTY -> party.scrolled(x, y, delta);
+            case HISTORY -> history.scrolled(x, y, delta);
             case SETTINGS -> settings.scrolled(x, y, delta);
         }
         return true;

@@ -32,6 +32,9 @@ async fn asks_as_the_server_expects_it() {
     on("DELETE", "sanctions/8").respond_with(ok(6)).mount(&s).await;
     on("GET", "settings").respond_with(ok(7)).mount(&s).await;
     on("PATCH", "settings").and(body_json(json!({"key": "friends.max", "value": 9}))).respond_with(ok(8)).mount(&s).await;
+    let profile = format!("users/{STEVE}/profile");
+    on("GET", &profile).respond_with(ok(9)).mount(&s).await;
+    on("DELETE", &profile).respond_with(ok(10)).mount(&s).await;
     let all = [
         Admin::Reports { before: None },
         Admin::Reports { before: Some(7) },
@@ -41,6 +44,8 @@ async fn asks_as_the_server_expects_it() {
         Admin::Lift { id: 8 },
         Admin::Settings,
         Admin::Set { key: "friends.max".into(), value: 9 },
+        Admin::Profile { uuid: STEVE.into() },
+        Admin::ClearProfile { uuid: STEVE.into() },
     ];
     for (n, what) in all.iter().enumerate() {
         let data = api.admin(TEAM, what).await.unwrap().unwrap();

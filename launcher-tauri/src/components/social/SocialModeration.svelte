@@ -5,7 +5,7 @@
   import { account } from "../../lib/account";
   import { dateTime, t, te } from "../../lib/i18n";
   import { moderation, type Entry, type Limit, type Report, type Who } from "../../lib/moderation";
-  import { social } from "../../lib/social.svelte";
+  import { SERVICES, social, type ProfileInfo } from "../../lib/social.svelte";
   import Icon from "../Icon.svelte";
   import TabBar from "../TabBar.svelte";
   import type { SocialForm } from "./SocialDialog.svelte";
@@ -43,6 +43,8 @@
   let name = $state("");
   let player = $state.raw<Who | null>(null);
   let entries = $state.raw<Entry[] | null>(null);
+  let profile = $state.raw<ProfileInfo | null>(null);
+  const written = $derived(!!profile && (!!profile.about || profile.links.length > 0 || profile.servers.length > 0));
   let kind = $state<(typeof KINDS)[number]>("warning");
   let reason = $state("");
   let minutes = $state("");
@@ -108,9 +110,24 @@
   function show(w: Who) {
     player = w;
     entries = null;
+    profile = null;
     return run(async () => {
-      const list = await admin.sanctions(w.uuid);
-      if (player?.uuid === w.uuid) entries = list;
+      const [list, wrote] = await Promise.all([admin.sanctions(w.uuid), social.can("profile") ? admin.profile(w.uuid) : null]);
+      if (player?.uuid !== w.uuid) return;
+      entries = list;
+      profile = wrote;
+    });
+  }
+
+  function clearProfile(who: Who) {
+    onform({
+      kind: "confirm",
+      title: t("social.moderation.profile.clear"),
+      text: t("social.moderation.profile.clear.confirm", who.name),
+      action: t("social.moderation.profile.clear"),
+      run: async () => {
+        if ((await run(() => admin.clearProfile(who.uuid))) && player?.uuid === who.uuid) show(who);
+      },
     });
   }
 
@@ -236,7 +253,17 @@
       <button type="submit" class="primary" disabled={busy > 0 || !name.trim()}>{t("social.moderation.find")}</button>
     </form>
     {#if player}
+      {@const who = player}
       <h3>{player.name}</h3>
+      {#if profile && written}
+        <div class="entry">
+          <b>{t("social.profile.title.other")}</b>
+          {#if profile.about}<div class="text">{profile.about}</div>{/if}
+          {#each profile.links as l (l.service)}<div>{SERVICES[l.service].name}: {l.name}</div>{/each}
+          {#each profile.servers as address (address)}<div>{address}</div>{/each}
+          <div class="act"><button disabled={busy > 0} onclick={() => clearProfile(who)}>{t("social.moderation.profile.clear")}</button></div>
+        </div>
+      {/if}
       {#if entries}
         {#each entries as x (x.id)}
           <div class="entry" class:over={over(x)}>

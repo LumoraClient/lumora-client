@@ -334,6 +334,152 @@ impl Folder {
     }
 }
 
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct Link {
+    pub service: &'static str,
+    pub name: String,
+}
+
+impl Link {
+    fn read(o: &Value) -> Option<Self> {
+        rules::link(text(o, "service"), text(o, "name")).map(|(service, name, _)| Self { service, name })
+    }
+}
+
+/// What a player writes and chooses for the profile (`ProfileInfo`); `count`: the server counts the time in worlds.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct ProfileInfo {
+    pub about: String,
+    pub color: u32,
+    pub banner: &'static str,
+    pub links: Vec<Link>,
+    pub servers: Vec<String>,
+    pub count: bool,
+}
+
+impl ProfileInfo {
+    /// What is wrong is left out; one of each service and each server only once.
+    pub fn read(o: &Value) -> Self {
+        let mut links: Vec<Link> = Vec::new();
+        for l in list(o, "links", Link::read) {
+            if links.iter().all(|x| x.service != l.service) {
+                links.push(l);
+            }
+        }
+        let mut servers: Vec<String> = Vec::new();
+        for s in list(o, "servers", |s| rules::server(s.as_str()?)) {
+            if !servers.contains(&s) && servers.len() < rules::PROFILE_SERVERS_MAX {
+                servers.push(s);
+            }
+        }
+        Self {
+            about: rules::clean(text(o, "about"), rules::PROFILE_ABOUT_MAX, true),
+            color: rules::mark_color(num(o, "color")),
+            banner: rules::banner(text(o, "banner")),
+            links,
+            servers,
+            count: o.get("count").and_then(Value::as_bool).unwrap_or(true),
+        }
+    }
+}
+
+/// Minutes and the number of times in worlds.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct Stats {
+    pub multiplayer: i64,
+    pub sessions: i64,
+    pub longest: i64,
+}
+
+/// The profile of a player as this one may see it (`ProfileCard`). A part that is not to be seen looks like an empty one.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct ProfileCard {
+    #[serde(flatten)]
+    pub info: ProfileInfo,
+    /// 0 if that is not to be seen, as `together` and `playing`.
+    pub joined: i64,
+    /// Minutes in worlds, None if they are not to be seen.
+    pub total: Option<i64>,
+    pub stats: Option<Stats>,
+    /// Minutes on the same server as this player.
+    pub together: i64,
+    /// Since when the player is in the game.
+    pub playing: i64,
+}
+
+impl ProfileCard {
+    pub fn read(o: &Value) -> Self {
+        let stats = |s: &Value| Stats { multiplayer: num(s, "multiplayer").max(0), sessions: num(s, "sessions").max(0), longest: num(s, "longest").max(0) };
+        Self {
+            info: ProfileInfo::read(o),
+            joined: num(o, "joined").max(0),
+            total: o.get("total").and_then(Value::as_i64).filter(|t| *t >= 0),
+            stats: o.get("stats").filter(|s| s.is_object()).map(stats),
+            together: num(o, "together").max(0),
+            playing: num(o, "playing").max(0),
+        }
+    }
+}
+
+/// What the server tells about any player (`player.card`), each part only as far as this player may see it.
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Card {
+    uuid: String,
+    /// Empty if there is no such account, or it is not to be seen.
+    name: String,
+    rank: &'static str,
+    friend: bool,
+    /// "in", "out" or "".
+    request: &'static str,
+    blocked: bool,
+    /// None: offline or not to be seen.
+    presence: Option<Presence>,
+    status_text: Option<StatusText>,
+    last_seen: i64,
+    mutual: Vec<Profile>,
+    profile: Option<ProfileCard>,
+}
+
+impl Card {
+    pub fn read(uuid: String, o: &Value) -> Self {
+        let name = text(o, "name");
+        let mut mutual = list(o, "mutual", Profile::read);
+        mutual.truncate(rules::MUTUAL_MAX);
+        Self {
+            uuid,
+            name: if rules::valid_name(name) { name.to_string() } else { String::new() },
+            rank: rules::rank(text(o, "rank")),
+            friend: flag(o, "friend"),
+            request: ["in", "out"].into_iter().find(|r| *r == text(o, "request")).unwrap_or(""),
+            blocked: flag(o, "blocked"),
+            presence: o.get("presence").filter(|p| p.is_object()).map(|p| Presence::read(Some(p))),
+            status_text: StatusText::read(o.get("statusText")),
+            last_seen: num(o, "lastSeen").max(0),
+            mutual,
+            profile: o.get("profile").filter(|p| p.is_object()).map(ProfileCard::read),
+        }
+    }
+}
+
+/// An entry of the history the server keeps; `id` is when it happened (ms).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Notice {
+    pub id: i64,
+    pub kind: &'static str,
+    pub player: Profile,
+    pub read: bool,
+}
+
+impl Notice {
+    /// None for a kind this version does not know.
+    pub fn read(o: &Value) -> Option<Self> {
+        let kinds = ["friend_request", "friend_accepted", "friend_removed", "party_invite", "group_invite"];
+        let kind = kinds.into_iter().find(|k| *k == text(o, "kind"))?;
+        Some(Self { id: num(o, "id"), kind, player: Profile::read(o.get("player")?)?, read: flag(o, "read") })
+    }
+}
+
 /// A key of the privacy settings: the chosen level, those that can be chosen, and the standard.
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct PrivacySetting {
@@ -360,7 +506,9 @@ pub struct Privacy {
 impl Privacy {
     pub fn read(o: &Value) -> Self {
         let chosen = |key: &str| o.get("levels").and_then(|l| l.get(key)).and_then(Value::as_str);
-        let settings = rules::PRIVACY_KEYS.iter().map(|&(key, levels, standard)| {
+        // a server without profiles says nothing about their parts
+        let known = |key: &str| chosen(key).is_some() || !rules::PRIVACY_OF_PROFILE.contains(&key);
+        let settings = rules::PRIVACY_KEYS.iter().filter(|k| known(k.0)).map(|&(key, levels, standard)| {
             // a newer server may know a level this version does not: the narrowest one instead of a wrong promise
             let level = chosen(key).map_or(standard, |c| levels.iter().find(|l| **l == c).copied().unwrap_or(rules::NOBODY));
             PrivacySetting { key, level, levels, standard }

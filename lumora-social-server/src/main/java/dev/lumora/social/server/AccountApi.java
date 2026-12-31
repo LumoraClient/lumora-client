@@ -150,6 +150,7 @@ final class AccountApi implements RestApi.Area {
         };
         String permission = switch (route) {
             case "GET users/{uuid}/sanctions", "POST users/{uuid}/sanctions", "DELETE sanctions/{id}", "GET reports",
+                 "GET users/{uuid}/profile", "DELETE users/{uuid}/profile",
                  "PATCH reports/{id}" -> MODERATE;
             case "GET settings", "PATCH settings" -> SETTINGS;
             default -> throw new Refused(404, "not_found");
@@ -162,6 +163,17 @@ final class AccountApi implements RestApi.Area {
         return switch (route) {
             case "GET users/{uuid}/sanctions" -> sanctions(uuid(p[3]));
             case "POST users/{uuid}/sanctions" -> sanction(x, by, uuid(p[3]));
+            case "GET users/{uuid}/profile" -> {
+                String uuid = uuid(p[3]);
+                yield found(ask(() -> api.profile(by, uuid)));
+            }
+            case "DELETE users/{uuid}/profile" -> {
+                String uuid = uuid(p[3]);
+                if (!ask(() -> api.clearProfile(by, uuid))) {
+                    throw new Refused(404, "not_found");
+                }
+                yield value("cleared", new JsonPrimitive(true));
+            }
             case "DELETE sanctions/{id}" -> {
                 long id = id(p[3]);
                 if (!ask(() -> api.lift(by, id))) {

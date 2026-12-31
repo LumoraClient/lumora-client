@@ -23,15 +23,19 @@ pub enum Admin {
     /// `expires`: end in ms, 0 = for good.
     Punish { uuid: String, kind: &'static str, reason: String, expires: i64 },
     Lift { id: i64 },
+    /// What a player wrote for the profile.
+    Profile { uuid: String },
+    /// Takes away the text, the links and the servers of a profile.
+    ClearProfile { uuid: String },
     Settings,
     Set { key: String, value: i64 },
 }
 
 impl Admin {
     fn route(&self) -> Result<(Method, String, Option<Value>)> {
-        let player = |uuid: &str| -> Result<String> {
+        let player = |uuid: &str, what: &str| -> Result<String> {
             let hex = uuid.len() == 32 && uuid.bytes().all(|b| b.is_ascii_hexdigit());
-            hex.then(|| format!("admin/social/users/{uuid}/sanctions")).ok_or(Error::NotFound)
+            hex.then(|| format!("admin/social/users/{uuid}/{what}")).ok_or(Error::NotFound)
         };
         Ok(match self {
             Admin::Reports { before } => {
@@ -41,9 +45,11 @@ impl Admin {
             Admin::CloseReport { id, note } => {
                 (Method::PATCH, format!("admin/social/reports/{id}"), Some(json!({"status": "closed", "note": note})))
             }
-            Admin::Sanctions { uuid } => (Method::GET, player(uuid)?, None),
+            Admin::Sanctions { uuid } => (Method::GET, player(uuid, "sanctions")?, None),
+            Admin::Profile { uuid } => (Method::GET, player(uuid, "profile")?, None),
+            Admin::ClearProfile { uuid } => (Method::DELETE, player(uuid, "profile")?, None),
             Admin::Punish { uuid, kind, reason, expires } => {
-                (Method::POST, player(uuid)?, Some(json!({"kind": kind, "reason": reason, "expires": expires})))
+                (Method::POST, player(uuid, "sanctions")?, Some(json!({"kind": kind, "reason": reason, "expires": expires})))
             }
             Admin::Lift { id } => (Method::DELETE, format!("admin/social/sanctions/{id}"), None),
             Admin::Settings => (Method::GET, "admin/social/settings".into(), None),

@@ -7,7 +7,10 @@ import dev.lumora.social.Js;
 import dev.lumora.social.Rules;
 import dev.lumora.social.model.Folder;
 import dev.lumora.social.model.FriendMeta;
+import dev.lumora.social.model.Notice;
+import dev.lumora.social.model.PlayTime;
 import dev.lumora.social.model.Privacy;
+import dev.lumora.social.model.ProfileInfo;
 import dev.lumora.social.model.Role;
 import dev.lumora.social.model.StatusText;
 
@@ -90,8 +93,20 @@ final class State {
     record Status(StatusText own, StatusText shown) {
     }
 
+    /** The time in worlds: all of it for the player, and without the time spent invisible for others. */
+    record Played(PlayTime own, PlayTime shown) {
+        static final Played NONE = new Played(PlayTime.NONE, PlayTime.NONE);
+    }
+
+    /** An entry of the history of notifications, see {@link Notice}. */
+    record Note(long id, Notice.Kind kind, String player, boolean read) {
+        Note asRead() {
+            return read ? this : new Note(id, kind, player, true);
+        }
+    }
+
     /** What is written together: the parts of an account, a group with its roles and members. */
-    enum Part { USER, RELATIONS, READS, SETTINGS, META, PRIVACY, STATUS, GROUP }
+    enum Part { USER, RELATIONS, READS, SETTINGS, META, PRIVACY, STATUS, PROFILE, PLAYED, NOTES, GROUP }
 
     /** @param id uuid of the account or id of the group */
     record Key(Part part, String id) {
@@ -139,6 +154,15 @@ final class State {
     /** uuid -> (other player -> what is allowed or forbidden whatever the level says) */
     final Map<String, Map<String, Map<Privacy.Key, Boolean>>> exceptions = new HashMap<>();
     final Map<String, Status> statuses = new HashMap<>();
+    /** uuid -> what the player wrote and chose, without those who left it empty */
+    final Map<String, ProfileInfo> profiles = new HashMap<>();
+    /** uuid -> what others go on seeing of a player who changed the profile while invisible; only while it differs */
+    final Map<String, ProfileInfo> oldProfiles = new HashMap<>();
+    final Map<String, Played> played = new HashMap<>();
+    /** The smaller uuid of two friends -> (the other one -> minutes on the same server) */
+    final Map<String, Map<String, Long>> together = new HashMap<>();
+    /** uuid -> entries, oldest first */
+    final Map<String, List<Note>> notes = new HashMap<>();
     final Map<String, GroupRec> groups = new LinkedHashMap<>();
     /** uuid -> (conv -> last read message id) */
     final Map<String, Map<String, Long>> reads = new HashMap<>();
@@ -271,6 +295,20 @@ final class State {
                         .json());
             }
         }
+        JsonObject written = new JsonObject();
+        profiles.forEach((uuid, p) -> written.add(uuid, p.json()));
+        o.add("profiles", written);
+        JsonObject old = new JsonObject();
+        oldProfiles.forEach((uuid, p) -> old.add(uuid, p.json()));
+        o.add("oldProfiles", old);
+        JsonObject times = new JsonObject();
+        played.forEach((uuid, p) -> times.add(uuid, Js.obj().put("own", p.own.json()).put("shown", p.shown.json()).json()));
+        o.add("played", times);
+        o.add("together", pairs(together));
+        JsonObject history = new JsonObject();
+        notes.forEach((uuid, l) -> history.add(uuid, Js.array(l, n -> Js.obj().put("id", n.id).put("kind", n.kind.id).put("player", n.player)
+                .put("read", n.read).json())));
+        o.add("notes", history);
         o.add("sorted", sorted);
         o.add("privacy", privacy);
         o.add("statusTexts", texts);
@@ -315,6 +353,7 @@ final class State {
             touch(Part.RELATIONS, b);
             sort(a, b, FriendMeta.NONE);
             sort(b, a, FriendMeta.NONE);
+            together(a, b, 0);
         }
         return were;
     }
@@ -564,7 +603,7 @@ final class State {
     /** An account is gone; nothing refers to it any more ({@link DeletionService}). */
     void remove(String uuid) {
         for (Map<String, ?> m : List.of(users, friends, requests, requestEnds, cooldowns, blocks, settings, reads, shownReads, shownToAll,
-                muted, archived, nonces, metas, folders, levels, exceptions, statuses)) {
+                muted, archived, nonces, metas, folders, levels, exceptions, statuses, profiles, oldProfiles, played, together, notes)) {
             m.remove(uuid);
         }
         for (String other : List.copyOf(cooldowns.keySet())) {
@@ -661,6 +700,81 @@ final class State {
         touch(Part.STATUS, uuid);
     }
 
+    ProfileInfo profileOf(String uuid) {
+        return profiles.getOrDefault(uuid, ProfileInfo.NONE);
+    }
+
+    /** What others see, as far as they may. */
+    ProfileInfo shownProfile(String uuid) {
+        ProfileInfo old = oldProfiles.get(uuid);
+        return old != null ? old : profileOf(uuid);
+    }
+
+    /** @param hold whether others go on seeing what they see now */
+    void profile(String uuid, ProfileInfo p, boolean hold) {
+        if (hold) {
+            oldProfiles.putIfAbsent(uuid, profileOf(uuid));
+        } else {
+            oldProfiles.remove(uuid);
+        }
+        profile(uuid, p);
+        if (p.equals(oldProfiles.get(uuid))) {
+            oldProfiles.remove(uuid);
+        }
+    }
+
+    private void profile(String uuid, ProfileInfo p) {
+        if (p.isEmpty()) {
+            profiles.remove(uuid);
+        } else {
+            profiles.put(uuid, p);
+        }
+        touch(Part.PROFILE, uuid);
+    }
+
+    void played(String uuid, Played p) {
+        if (p.equals(Played.NONE)) {
+            played.remove(uuid);
+        } else {
+            played.put(uuid, p);
+        }
+        touch(Part.PLAYED, uuid);
+    }
+
+    /** Minutes two friends were on the same server. */
+    long together(String a, String b) {
+        return a.compareTo(b) > 0 ? together(b, a) : together.getOrDefault(a, Map.of()).getOrDefault(b, 0L);
+    }
+
+    void together(String a, String b, long minutes) {
+        if (a.compareTo(b) > 0) {
+            together(b, a, minutes);
+        } else if (minutes > 0) {
+            together.computeIfAbsent(a, k -> new HashMap<>()).put(b, minutes);
+            touch(Part.PLAYED, a);
+        } else if (remove(together, a, b)) {
+            touch(Part.PLAYED, a);
+        }
+    }
+
+    /** With whom {@code a} has such minutes, only those with a larger uuid. */
+    Map<String, Long> togetherFrom(String a) {
+        return together.getOrDefault(a, Map.of());
+    }
+
+    List<Note> notesOf(String uuid) {
+        return notes.getOrDefault(uuid, List.of());
+    }
+
+    void notes(String uuid, List<Note> l) {
+        if (l.isEmpty()) {
+            notes.remove(uuid);
+        } else {
+            notes.put(uuid, List.copyOf(l));
+        }
+        touch(Part.NOTES, uuid);
+    }
+
     /** A stored level this version does not know counts as the strictest one, never as the most open. */
     static Privacy.Level stored(Privacy.Key key, String level) {
         Privacy.Level l = key.level(level);
@@ -676,6 +790,11 @@ final class State {
             StatusText own = e.getValue().own;
             if (!settingsOf(e.getKey()).presenceMode.equals("invisible") && !java.util.Objects.equals(own, e.getValue().shown)) {
                 status(e.getKey(), own, own);
+            }
+        }
+        for (String uuid : List.copyOf(oldProfiles.keySet())) {
+            if (!settingsOf(uuid).presenceMode.equals("invisible")) {
+                profile(uuid, profileOf(uuid), false);
             }
         }
     }
@@ -800,6 +919,29 @@ final class State {
         }
         readSets(Js.obj(o, "muted"), s.muted);
         readSets(Js.obj(o, "archived"), s.archived);
+        readPairs(Js.obj(o, "together"), s.together);
+        for (String uuid : s.users.keySet()) {
+            JsonObject p = Js.obj(Js.obj(o, "profiles"), uuid);
+            if (p != null) {
+                s.profiles.put(uuid, ProfileInfo.read(p));
+            }
+            JsonObject old = Js.obj(Js.obj(o, "oldProfiles"), uuid);
+            if (old != null) {
+                s.oldProfiles.put(uuid, ProfileInfo.read(old));
+            }
+            JsonObject t = Js.obj(Js.obj(o, "played"), uuid);
+            if (t != null) {
+                s.played.put(uuid, new Played(PlayTime.read(Js.obj(t, "own")), PlayTime.read(Js.obj(t, "shown"))));
+            }
+            List<Note> l = Js.list(Js.obj(o, "notes"), uuid, n -> {
+                Notice.Kind kind = Notice.Kind.of(Js.str(n, "kind", ""));
+                String player = Rules.uuid(Js.str(n, "player", null));
+                return kind == null || !s.users.containsKey(player) ? null : new Note(Js.num(n, "id", 0), kind, player, Js.bool(n, "read", false));
+            });
+            if (!l.isEmpty()) {
+                s.notes.put(uuid, List.copyOf(l));
+            }
+        }
         s.nextReportId = Math.max(1, Js.num(o, "nextReportId", 1));
         long end = System.currentTimeMillis() + FriendService.requestMs;
         s.requests.forEach((from, to) -> to.keySet()

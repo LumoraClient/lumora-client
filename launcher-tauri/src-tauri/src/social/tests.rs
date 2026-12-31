@@ -1198,6 +1198,66 @@ fn actions_are_cleaned_before_sending() {
     assert_eq!(away, json!({"op": "conv.archive", "conv": "g:1", "on": true}));
 }
 
+#[test]
+fn a_profile_holds_only_names_and_addresses() {
+    let sent = |links: Value, servers: Value| {
+        let a = json!({"do": "profile", "about": " a\n\n\n\nb ", "color": 5, "banner": "x", "links": links, "servers": servers});
+        serde_json::from_value::<Action>(a).unwrap().request()
+    };
+    let link = |service: &str, name: &str| json!({"service": service, "name": name});
+    let ok = sent(json!([link("youtube", " @Alex_1"), link("discord", "Alex.1"), link("x", "")]), json!(["MC.Example.net:25565", "", "mc.example.net:25565"])).unwrap();
+    let links = json!([link("youtube", "Alex_1"), link("discord", "alex.1")]);
+    assert_eq!(ok, json!({"op": "profile.set", "about": "a\n\nb", "color": 0, "banner": "plain", "links": links, "servers": ["mc.example.net:25565"]}));
+    for wrong in ["https://evil.example", "a/../b", "a b", "a?x=1", "a\nb"] {
+        assert_eq!(sent(json!([link("github", wrong)]), json!([])).unwrap_err().key, "social.server.profile.link_invalid", "{wrong}");
+    }
+    assert_eq!(sent(json!([]), json!(["no server"])).unwrap_err().key, "social.server.profile.server_invalid");
+    assert_eq!(super::rules::link("github", "@alex").unwrap().2.as_deref(), Some("https://github.com/alex"));
+    assert_eq!(super::rules::link("discord", "alex").unwrap().2, None);
+}
+
+/// The profile and the history as the server tells them; what friends do is only here.
+#[tokio::test]
+async fn profile_and_history_follow_the_server() {
+    let (told, mut seen) = tokio::sync::mpsc::unbounded_channel::<Value>();
+    let url = server(move |mut ws, _| {
+        let told = told.clone();
+        async move {
+            let steve = json!({"uuid": STEVE, "name": "Steve"});
+            let friend = json!({"profile": steve, "presence": {"state": "OFFLINE"}, "since": 1});
+            sign_in(&mut ws, json!({"op": "welcome", "caps": ["profile", "notify"], "friends": [friend]})).await;
+            let notice = |id: i64, kind: &str| json!({"id": id, "kind": kind, "player": steve, "read": false});
+            write(&mut ws, json!({"op": "profile", "profile": {"about": "Hi", "banner": "waves", "links": [{"service": "x", "name": "a/b"}], "count": false}})).await;
+            write(&mut ws, json!({"op": "notices", "list": [notice(5, "friend_accepted")]})).await;
+            write(&mut ws, json!({"op": "presence", "uuid": STEVE, "presence": {"state": "MENU"}})).await;
+            write(&mut ws, json!({"op": "notices", "list": [notice(9, "party_invite"), notice(7, "later"), notice(5, "friend_accepted")]})).await;
+            loop {
+                let asked = read(&mut ws).await;
+                write(&mut ws, json!({"op": "ok", "rid": asked["rid"], "card": {"name": "Steve", "profile": {"total": 90, "about": "x"}}})).await;
+                told.send(asked).unwrap();
+            }
+        }
+    })
+    .await;
+    let (alex, log) = client(&url, "Alex", ALEX, proven());
+    let alerts = || log.lock().unwrap().iter().filter_map(|e| if let Event::Alert(a) = e { Some(a.kind) } else { None }).collect::<Vec<_>>();
+    until("told", || alerts().len() == 2).await;
+    assert_eq!(alerts(), ["online", "party_invite"], "what was there before the login is not new");
+    let s = state(&alex);
+    assert_eq!(s["profile"], json!({"about": "Hi", "color": 0, "banner": "waves", "links": [], "servers": [], "count": false}));
+    let ids = |s: &Value| s["history"].as_array().unwrap().iter().map(|e| e["id"].as_i64().unwrap()).collect::<Vec<_>>();
+    assert_eq!(ids(&s), [-1, 9, 5], "newest first, the own ones with other numbers");
+    alex.mark(Some(vec![-1, 9]), false).await.unwrap();
+    let asked = seen.recv().await.unwrap();
+    assert_eq!((asked["op"].as_str(), &asked["ids"]), (Some("notify.read"), &json!([9])), "the server learns nothing about the other one");
+    alex.mark(Some(vec![-1]), true).await.unwrap();
+    assert_eq!(ids(&state(&alex)), [9, 5]);
+    alex.mark(None, true).await.unwrap();
+    assert_eq!(seen.recv().await.unwrap()["all"], true);
+    let card = serde_json::to_value(alex.card(STEVE).await.unwrap()).unwrap();
+    assert_eq!((card["name"].as_str(), &card["profile"]["total"], &card["profile"]["stats"]), (Some("Steve"), &json!(90), &Value::Null));
+}
+
 #[tokio::test]
 #[ignore = "needs a running lumora-social-server --dev-auth"]
 async fn real_server() {

@@ -42,6 +42,18 @@ public final class OsFiles {
         }
     }
 
+    /** Opens a page in the browser; only https, and only addresses this program put together itself. */
+    public static void openPage(String url) {
+        if (!url.matches("https://[a-z.]+/[@A-Za-z0-9_.-]+")) {
+            return;
+        }
+        if (windows()) {
+            run(List.of("rundll32", "url.dll,FileProtocolHandler", url));
+        } else {
+            run(List.of(mac() ? "open" : "xdg-open", url));
+        }
+    }
+
     /** Shows the file selected in the file manager (Linux: opens its folder). */
     static void reveal(Path file) {
         if (file == null || !Files.exists(file)) {

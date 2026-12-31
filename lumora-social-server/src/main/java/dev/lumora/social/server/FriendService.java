@@ -6,6 +6,7 @@ import dev.lumora.social.Js;
 import dev.lumora.social.Rules;
 import dev.lumora.social.model.Friend;
 import dev.lumora.social.model.FriendRequest;
+import dev.lumora.social.model.Notice.Kind;
 import dev.lumora.social.model.Profile;
 
 import java.util.ArrayList;
@@ -79,7 +80,8 @@ final class FriendService {
         if (of(me).size() >= hub.limits.get(LimitService.Limit.FRIENDS)) {
             throw new Hub.Refusal("friend.list_full", hub.limits.text(LimitService.Limit.FRIENDS));
         }
-        if (!state.asked(me, target.uuid)) {
+        boolean again = state.asked(me, target.uuid);
+        if (!again) {
             if (state.open(me).size() >= hub.limits.get(LimitService.Limit.FRIEND_REQUESTS)) {
                 throw new Hub.Refusal("friend.too_many_requests");
             }
@@ -89,6 +91,9 @@ final class FriendService {
         }
         long now = System.currentTimeMillis();
         state.request(me, target.uuid, now, now + requestMs);
+        if (!again) {
+            hub.notices.add(target.uuid, Kind.FRIEND_REQUEST, me);
+        }
         sendRequests(me);
         sendRequests(target.uuid);
         return null;
@@ -115,6 +120,7 @@ final class FriendService {
             for (String to : List.copyOf(state.requests.get(from).keySet())) {
                 if (!state.asked(from, to)) {
                     state.dropRequest(from, to);
+                    hub.notices.takeBack(to, Kind.FRIEND_REQUEST, from);
                     sendRequests(from);
                     sendRequests(to);
                 }
@@ -152,6 +158,9 @@ final class FriendService {
         state.cooldown(a, b, 0);
         state.cooldown(b, a, 0);
         both(a, b, () -> state.befriend(a, b, System.currentTimeMillis()));
+        hub.notices.answered(a, Kind.FRIEND_REQUEST, b);
+        hub.notices.answered(b, Kind.FRIEND_REQUEST, a);
+        hub.notices.add(b, Kind.FRIEND_ACCEPTED, a);
         for (String x : List.of(a, b)) {
             sendFriends(x);
             sendRequests(x);
@@ -169,6 +178,10 @@ final class FriendService {
         String other = Hub.uuidArg(r.body());
         if (state.asked(other, r.me())) {
             state.cooldown(other, r.me(), System.currentTimeMillis() + cooldownMs);
+            hub.notices.answered(r.me(), Kind.FRIEND_REQUEST, other);
+        }
+        if (state.asked(r.me(), other)) {
+            hub.notices.takeBack(other, Kind.FRIEND_REQUEST, r.me());
         }
         if (dropRequests(r.me(), other)) {
             sendRequests(r.me());
@@ -188,6 +201,7 @@ final class FriendService {
             throw new Hub.Refusal("friend.not_friend");
         }
         both(r.me(), other, () -> unfriend(r.me(), other));
+        hub.notices.add(other, Kind.FRIEND_REMOVED, r.me());
         sendFriends(r.me());
         sendFriends(other);
         return null;
@@ -219,6 +233,9 @@ final class FriendService {
         }
         boolean wereFriends = hub.privacy.friends(me, other);
         boolean requests = knowsRequest(me, other);
+        if (state.asked(me, other)) {
+            hub.notices.takeBack(other, Kind.FRIEND_REQUEST, me); // as if it had been withdrawn
+        }
         both(me, other, () -> {
             state.block(me, other, System.currentTimeMillis());
             unfriend(me, other);
@@ -226,6 +243,10 @@ final class FriendService {
             hub.parties.separate(me, other);
         });
         hub.audit(me, "block", other, null);
+        hub.notices.forget(me, other);
+        if (wereFriends) {
+            hub.notices.add(other, Kind.FRIEND_REMOVED, me); // the same as without a block
+        }
         if (wereFriends) {
             sendFriends(me);
             sendFriends(other);
@@ -279,6 +300,9 @@ final class FriendService {
             List<Profile> mutual = mutual(me, other);
             if (!mutual.isEmpty()) {
                 card.put("mutual", Js.array(mutual, Profile::json));
+            }
+            if (r.client().caps.contains(ProfileService.CAP)) {
+                card.put("profile", hub.profiles.card(me, other));
             }
         }
         card.put("groups", hub.groups.shared(me, other));

@@ -8,7 +8,7 @@ use tauri::{AppHandle, State};
 
 use super::account::explain;
 use super::client::Client;
-use super::model::{flag, list, num, text, Failure};
+use super::model::{flag, list, num, text, Failure, ProfileInfo};
 use super::rules;
 use crate::{AppState, UiError};
 
@@ -212,6 +212,23 @@ pub async fn social_punish(
         Some(_) => return Err(invalid()),
     };
     ask(&app, &client, Admin::Punish { uuid, kind, reason, expires }).await.map(|_| ())
+}
+
+/// What a player wrote for the profile, for looking into a report.
+#[tauri::command]
+pub async fn social_profile_of(app: AppHandle, state: State<'_, AppState>, me: String, uuid: String) -> Result<ProfileInfo> {
+    let client = state.social.of(&me)?;
+    let uuid = rules::uuid(&uuid).ok_or_else(|| plain("social.server.not_found"))?;
+    let data = ask(&app, &client, Admin::Profile { uuid }).await?;
+    let profile = data.as_ref().and_then(|d| d.get("profile")).filter(|p| p.is_object()).map(ProfileInfo::read);
+    profile.ok_or_else(|| plain("social.account.error.unreadable"))
+}
+
+#[tauri::command]
+pub async fn social_profile_clear(app: AppHandle, state: State<'_, AppState>, me: String, uuid: String) -> Result<()> {
+    let client = state.social.of(&me)?;
+    let uuid = rules::uuid(&uuid).ok_or_else(|| plain("social.server.not_found"))?;
+    ask(&app, &client, Admin::ClearProfile { uuid }).await.map(|_| ())
 }
 
 #[tauri::command]

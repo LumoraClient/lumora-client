@@ -916,6 +916,10 @@ final class DirectChat {
         }
         if (m.kind() == Chats.Kind.TEXT) {
             menu.add(PopupMenu.Item.of(ui.t("chat.copy"), () -> view.copy(m.text())));
+            String linked = dev.lumora.social.Rules.linkedPlayer(m.text());
+            if (linked != null) {
+                menu.add(PopupMenu.Item.of(ui.t("profile.link.open"), () -> view.profile(linked, "")));
+            }
             menu.add(PopupMenu.Item.of(ui.t("chat.forward"), () -> forward(m)));
             if (!m.mine() && ui.social.client().can("report")) {
                 menu.add(PopupMenu.Item.of(ui.t("chat.report"), () -> {

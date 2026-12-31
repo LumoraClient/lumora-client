@@ -99,6 +99,11 @@ class InvisibleTest {
         QUIET.put("friend.folder.delete", List.of("{'op':'friend.folder.delete','id':$folder}"));
         QUIET.put("report", List.of("{'op':'report','uuid':'$friend','reason':'spam','text':'Secret report'}"));
 
+        QUIET.put("profile.set", List.of("{'op':'profile.set','about':'Secret text','color':9133302,'banner':'waves',"
+                + "'links':[{'service':'github','name':'secret'}],'servers':['secret.example.net']}"));
+        QUIET.put("notify.read", List.of("{'op':'notify.read','all':true}"));
+        QUIET.put("notify.delete", List.of("{'op':'notify.delete','all':true}"));
+
         // the signatures are made in Story.signed
         QUIET.put("device.hello", List.of("{'op':'device.hello'}"));
         QUIET.put("device.all", List.of("{'op':'device.all'}"));
@@ -127,7 +132,7 @@ class InvisibleTest {
                 "party.kick", "mls.create", "mls.commit", "mls.send")) {
             OPEN.put(op, others);
         }
-        for (String op : List.of("privacy.set", "privacy.exception", "privacy.reset")) {
+        for (String op : List.of("privacy.set", "privacy.exception", "privacy.reset", "profile.count")) {
             OPEN.put(op, "decides what others get to see from now on; that nobody is told at that moment is part of LeakTest");
         }
         for (String op : List.of("identity.create", "device.list", "device.revoke")) {
@@ -176,7 +181,8 @@ class InvisibleTest {
 
         for (String op : List.of("presence", "presence.afk", "status.set", "status.text.set", "cosmetics.set", "settings.set",
                 "privacy.set",
-                "privacy.reset", "friend.folder.save", "friend.folder.delete")) {
+                "privacy.reset", "friend.folder.save", "friend.folder.delete", "profile.set", "profile.count", "notify.read",
+                "notify.delete")) {
             NOT_ASKED.put(op, "only about the one who sends it");
         }
         for (String op : List.of("device.hello", "device.all", "device.rename", "device.register", "device.reject", "device.list",
@@ -492,6 +498,9 @@ class InvisibleTest {
             pc.packages(t, E2ee.GAME, 50, true);
             t.ok("{'op':'presence','presence':{'state':'MULTIPLAYER','detail':'mc.example.net','version':'26.1.2'}}");
             t.ok("{'op':'status.text.set','text':'Building','emoji':'house','until':0}");
+            t.ok("{'op':'profile.set','about':'I build','color':0,'banner':'stars','links':[{'service':'twitch','name':'target'}],"
+                    + "'servers':['mc.example.net']}");
+            viewer(Viewer.FRIEND).ok("{'op':'presence','presence':{'state':'MULTIPLAYER','detail':'mc.example.net','version':'26.1.2'}}");
             t.ok("{'op':'status.set','key':'spotify','text':'Song','scope':'all'}");
             t.ok("{'op':'cosmetics.set','loadout':[{'id':'halo'}],'scope':'all'}");
             group = id(t.ok("{'op':'group.create','name':'Common'}"));
@@ -519,6 +528,7 @@ class InvisibleTest {
             }
             t.ok("{'op':'friend.request','name':'" + Viewer.STRANGER.profile.name + "'}");
             viewer(Viewer.GROUP_MEMBER).ok("{'op':'friend.request','name':'" + TARGET.name + "'}");
+            minutes(3);
             // a party with the friend, an open invitation from the player and one to the player
             t.ok("{'op':'party.invite','uuid':'" + Viewer.FRIEND.profile.uuid + "'}");
             JsonObject invited = viewer(Viewer.FRIEND).await("party.invites", o -> !o.getAsJsonArray("invites").isEmpty());
@@ -530,11 +540,22 @@ class InvisibleTest {
             viewer(Viewer.BLOCKED_THE_PLAYER).ok("{'op':'block','uuid':'" + TARGET.uuid + "'}");
         }
 
+        private void minutes(int n) {
+            Hub hub = ((SocialAdmin) server.hub()).hub;
+            synchronized (hub) {
+                for (int i = 0; i < n; i++) {
+                    hub.profiles.minute();
+                }
+                hub.profiles.store();
+            }
+        }
+
         /** The player does everything that nobody may notice. */
         private void live() throws IOException {
             if (then == Then.OFFLINE) {
                 return;
             }
+            minutes(7);
             TestPlayer t = target.get(0);
             String everybody = "'" + String.join("','", List.of(Viewer.values()).stream().map(v -> v.profile.uuid).toList()) + "'";
             String folder = "0";

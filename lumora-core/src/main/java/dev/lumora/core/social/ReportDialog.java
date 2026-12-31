@@ -13,7 +13,7 @@ import java.util.List;
  * player sees exactly what the team gets. The reported one never learns of it.
  */
 final class ReportDialog {
-    private static final int H = 176;
+    private static final int H = 192;
 
     private final SocialUi ui;
     private final String uuid;
@@ -108,6 +108,7 @@ final class ReportDialog {
             case "cheating" -> ui.t("report.cheating");
             case "name" -> ui.t("report.name");
             case "skin" -> ui.t("report.skin");
+            case "profile" -> ui.t("report.profile");
             default -> ui.t("report.other");
         };
     }

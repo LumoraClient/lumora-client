@@ -8,11 +8,14 @@ use regex::Regex;
 /// Protocol version; a server rejects clients with another major version.
 pub const PROTOCOL: u32 = 1;
 /// What this client understands beyond the first version of the protocol (`hello.caps`).
-pub const CAPS: &[&str] = &["account", PRIVACY, FRIEND_META, STATUS, REPORT, KEYS, CHAT, GROUPS];
+pub const CAPS: &[&str] = &["account", PRIVACY, FRIEND_META, STATUS, REPORT, PROFILE, NOTIFY, KEYS, CHAT, GROUPS];
 pub const PRIVACY: &str = "privacy";
 pub const FRIEND_META: &str = "friend.meta";
 pub const STATUS: &str = "status";
 pub const REPORT: &str = "report";
+pub const PROFILE: &str = "profile";
+/// The history of requests, invitations and friendships.
+pub const NOTIFY: &str = "notify";
 /// Devices and keys; only said where this computer can store keys safely.
 pub const KEYS: &str = "e2ee.keys";
 /// Encrypted direct chats, only together with [`KEYS`].
@@ -36,7 +39,13 @@ const POSITION_LIMIT: i64 = 1_000_000_000;
 pub const REPORT_TEXT_MAX: usize = 1000;
 /// Messages of an encrypted chat in one report.
 pub const REPORT_MESSAGES_MAX: usize = 20;
-pub const REPORT_REASONS: &[&str] = &["spam", "insult", "cheating", "name", "skin", "other"];
+pub const REPORT_REASONS: &[&str] = &["spam", "insult", "cheating", "name", "skin", "profile", "other"];
+/// The profile, as in `dev.lumora.social.model.ProfileInfo`.
+pub const PROFILE_ABOUT_MAX: usize = 300;
+pub const PROFILE_SERVERS_MAX: usize = 3;
+/// Patterns behind the head of a profile; the first one is the standard.
+const BANNERS: &[&str] = &["plain", "gradient", "waves", "blocks", "stars", "stripes"];
+pub const NOTICES_MAX: usize = 100;
 /// What stays on this computer (see `notes`), in characters.
 pub const NOTE_MAX: usize = 500;
 pub const TAGS_MAX: usize = 10;
@@ -61,7 +70,15 @@ pub const PRIVACY_KEYS: &[(&str, &[&str], &str)] = &[
     ("messages", FRIENDS_ONLY, "friends"),
     ("groups", FRIENDS_ONLY, "friends"),
     ("party", ALL_LEVELS, "friends"),
+    ("about", ALL_LEVELS, "friends"),
+    ("links", ALL_LEVELS, "friends"),
+    ("favorite_servers", ALL_LEVELS, "friends"),
+    ("joined", ALL_LEVELS, "friends"),
+    ("playtime", ALL_LEVELS, NOBODY),
+    ("stats", ALL_LEVELS, NOBODY),
 ];
+/// What a server without profiles does not know.
+pub const PRIVACY_OF_PROFILE: &[&str] = &["about", "links", "favorite_servers", "joined", "playtime", "stats"];
 
 /// Icons a group or role may use; unknown keys fall back to "circle".
 const ICONS: &[&str] = &["circle", "crown", "shield", "sword", "star", "bow", "pickaxe", "heart", "flame", "bolt", "gem", "flag"];
@@ -154,6 +171,42 @@ pub fn color(rgb: i64) -> u32 {
 /// The color of a friend or folder: one of the palette, 0 (none) for anything else.
 pub fn mark_color(rgb: i64) -> u32 {
     u32::try_from(rgb).ok().filter(|c| COLORS.contains(c)).unwrap_or(0)
+}
+
+pub fn banner(id: &str) -> &'static str {
+    BANNERS.iter().find(|b| **b == id).unwrap_or(&BANNERS[0])
+}
+
+/// Where else a player can be found: the service, what a name looks like there, and the page in front of the name. Never
+/// an address from somebody else, so that a profile cannot lead to any page.
+static SERVICES: LazyLock<Vec<(&str, Regex, Option<&str>)>> = LazyLock::new(|| {
+    let service = |id, name: &str, page| (id, Regex::new(&format!("^(?:{name})$")).expect("names of a service"), page);
+    vec![
+        service("discord", "[a-z0-9_][a-z0-9_.]{1,31}", None),
+        service("youtube", "[A-Za-z0-9_][A-Za-z0-9_.-]{2,29}", Some("https://www.youtube.com/@")),
+        service("twitch", "[A-Za-z0-9_]{3,25}", Some("https://www.twitch.tv/")),
+        service("tiktok", "[A-Za-z0-9_][A-Za-z0-9_.]{1,23}", Some("https://www.tiktok.com/@")),
+        service("instagram", "[A-Za-z0-9_][A-Za-z0-9_.]{0,29}", Some("https://www.instagram.com/")),
+        service("x", "[A-Za-z0-9_]{1,15}", Some("https://x.com/")),
+        service("github", "[A-Za-z0-9][A-Za-z0-9-]{0,38}", Some("https://github.com/")),
+    ]
+});
+
+/// The service, the name as it is stored (without the "@" many write in front) and the page; None if that is no name there.
+pub fn link(service: &str, name: &str) -> Option<(&'static str, String, Option<String>)> {
+    let (id, names, page) = SERVICES.iter().find(|s| s.0 == service)?;
+    let name = name.trim();
+    let name = name.strip_prefix('@').unwrap_or(name);
+    let name = if *id == "discord" { name.to_lowercase() } else { name.to_string() };
+    names.is_match(&name).then(|| (*id, page.map(|p| format!("{p}{name}")), name)).map(|(id, page, name)| (id, name, page))
+}
+
+/// The address of a server as it is stored, None if it is none.
+pub fn server(address: &str) -> Option<String> {
+    static SERVER: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(r"^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+(:[0-9]{1,5})?$").expect("addresses"));
+    let a = address.trim().to_lowercase();
+    ((4..=70).contains(&a.len()) && SERVER.is_match(&a)).then_some(a)
 }
 
 /// The gemoji name of an emoji, "" for anything else.

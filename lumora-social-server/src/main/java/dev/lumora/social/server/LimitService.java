@@ -73,6 +73,8 @@ final class LimitService {
         RATE_READ("rate.messages.read", 600, 60, 1200, MINUTE, "rate.changes"),
         RATE_SETTINGS("rate.settings", 30, 1, 600, MINUTE, "rate.changes"),
         RATE_PRIVACY("rate.privacy", 120, 1, 1200, MINUTE, "rate.changes"),
+        RATE_PROFILE("rate.profile", 20, 1, 600, MINUTE, "rate.changes"),
+        RATE_NOTICES("rate.notifications", 120, 10, 1200, MINUTE, "rate.changes"),
         RATE_STATUS_TEXT("rate.status.text", 20, 1, 600, MINUTE, "rate.changes"),
         RATE_STATUS("rate.status.changes", 30, 1, 600, MINUTE, "rate.changes"),
         RATE_STATUS_QUERIES("rate.status.queries", 120, 10, 1200, MINUTE, "rate.queries"),

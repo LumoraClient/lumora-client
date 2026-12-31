@@ -17,6 +17,7 @@
     dayLabel,
     DIRECT_MAX,
     mentionParts,
+    profileParts,
     mentionsIn,
     nameColor,
     REACTIONS,
@@ -475,11 +476,17 @@
   const instead = (m: Line) => t(m.kind === "deleted" ? "chat.deleted" : m.kind === "newer" ? "chat.newer" : "chat.unreadable");
 </script>
 
-{#snippet written(m: Line)}
+{#snippet words(text: string, active: boolean)}
+  {#each profileParts(text) as part, i (i)}{#if part.player && active}<button class="profile" title={part.text} onclick={() => (social.viewed = part.player)}
+        >{t("social.profile.link.open")}</button
+      >{:else}{part.text}{/if}{/each}
+{/snippet}
+
+{#snippet written(m: Line, active: boolean)}
   {#if m.mentions.length && m.text}
     {#each mentionParts(m.text, m.mentions.map((x) => social.nameOf(x))) as part, i (i)}{#if part.name}<b class="mention">{part.text}</b
-        >{:else}{part.text}{/if}{/each}
-  {:else}{m.text}{/if}
+        >{:else}{@render words(part.text, active)}{/if}{/each}
+  {:else if m.text?.includes("lumora:player/") && social.can("profile")}{@render words(m.text, active)}{:else}{m.text}{/if}
 {/snippet}
 
 {#snippet bubble(m: Line, active: boolean)}
@@ -494,7 +501,7 @@
     {/if}
   {/if}
   <span class="text"
-    >{#if m.kind === "text"}{@render written(m)}{:else if m.kind === "invite"}{m.mine
+    >{#if m.kind === "text"}{@render written(m, active)}{:else if m.kind === "invite"}{m.mine
         ? t("chat.invite.sent", m.text ?? "")
         : t("chat.invite", author(m), m.text ?? "")}{:else}{instead(m)}{/if}</span
   ><span class="meta"
@@ -799,6 +806,17 @@
   }
   .mention {
     color: var(--accent-hover);
+  }
+  .profile {
+    display: inline;
+    min-height: 0;
+    padding: 0;
+    font: inherit;
+    color: inherit;
+    text-decoration: underline;
+    background: none;
+    border: none;
+    clip-path: none;
   }
   .own .mention {
     color: #fff;

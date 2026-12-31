@@ -17,9 +17,11 @@ import dev.lumora.social.model.Party;
 import dev.lumora.social.model.PartyInvite;
 import dev.lumora.social.model.PlayerCard;
 import dev.lumora.social.model.Member;
+import dev.lumora.social.model.Notice;
 import dev.lumora.social.model.Presence;
 import dev.lumora.social.model.Privacy;
 import dev.lumora.social.model.Profile;
+import dev.lumora.social.model.ProfileInfo;
 import dev.lumora.social.model.Role;
 import dev.lumora.social.model.StatusText;
 
@@ -103,10 +105,10 @@ public final class SocialClient implements AutoCloseable {
     private static final long HISTORY_RETRY_MS = 10_000;
 
     /** What this client understands beyond the first version of the protocol ({@code hello.caps}). */
-    private static final List<String> CAPS = List.of("account", "privacy", "friend.meta", "status", "report");
+    private static final List<String> CAPS = List.of("account", "privacy", "friend.meta", "status", "report", "profile", "notify");
     /** Additionally with keys for this account. */
-    private static final List<String> CAPS_KEYS = List.of("account", "privacy", "friend.meta", "status", "report", DeviceKeys.CAP,
-            Chats.CAP, Chats.CAP_GROUPS);
+    private static final List<String> CAPS_KEYS = List.of("account", "privacy", "friend.meta", "status", "report", "profile", "notify",
+            DeviceKeys.CAP, Chats.CAP, Chats.CAP_GROUPS);
     /** The server passes on that somebody is typing at most this often. */
     private static final long TYPING_EVERY_MS = 3_000;
     /** So long after the last sign somebody counts as typing. */
@@ -160,6 +162,10 @@ public final class SocialClient implements AutoCloseable {
     private Privacy privacy;
     private FriendMetas metas = FriendMetas.EMPTY;
     private StatusText ownStatusText;
+    /** What the player wrote for the profile; null until the server told it. */
+    private ProfileInfo profile;
+    /** What happened, as the server keeps it, newest first; never changed, only replaced. */
+    private List<Notice> notices = List.of();
     /** Whether nobody touches the game; told again after every login. */
     private boolean afk;
     /** {@link #friends()} and {@link #groups()} as they are, null once something changed: views ask for them all the time. */
@@ -733,6 +739,20 @@ public final class SocialClient implements AutoCloseable {
                 }
                 fire(SocialEvent.of(SocialEvent.Kind.PRIVACY));
             }
+            case "profile" -> {
+                ProfileInfo p = ProfileInfo.read(Js.obj(o, "profile"));
+                synchronized (this) {
+                    profile = p;
+                }
+                fire(SocialEvent.of(SocialEvent.Kind.PROFILE));
+            }
+            case "notices" -> {
+                List<Notice> list = Notice.list(o);
+                synchronized (this) {
+                    notices = list;
+                }
+                fire(SocialEvent.of(SocialEvent.Kind.NOTICES));
+            }
             case "friend.meta" -> {
                 synchronized (this) {
                     metas = metas.with(o);
@@ -974,6 +994,8 @@ public final class SocialClient implements AutoCloseable {
             serverCaps = Rules.caps(o.get("caps"));
             privacy = null;
             metas = FriendMetas.EMPTY;
+            profile = null;
+            notices = List.of();
             groups.clear();
             for (Group g : gl) {
                 groups.put(g.id, g);
@@ -1203,6 +1225,30 @@ public final class SocialClient implements AutoCloseable {
     public CompletableFuture<Void> setPrivacyException(String uuid, Privacy.Key key, Boolean allow) {
         return action(Js.op("privacy.exception").put("uuid", uuid).put("key", key.id)
                 .put("allow", allow == null ? com.google.gson.JsonNull.INSTANCE : new com.google.gson.JsonPrimitive(allow)));
+    }
+
+    /** The whole profile at once; whether time is counted is a decision of its own ({@link #countTime}). */
+    public CompletableFuture<Void> saveProfile(ProfileInfo p) {
+        return action(Js.op("profile.set").putAll(p.json()));
+    }
+
+    /** Whether the server counts the time in worlds; switching it off deletes what there is. */
+    public CompletableFuture<Void> countTime(boolean on) {
+        return action(Js.op("profile.count").put("on", on));
+    }
+
+    /** @param ids null for all */
+    public CompletableFuture<Void> readNotices(List<Long> ids) {
+        return notices("notify.read", ids);
+    }
+
+    /** @param ids null for all */
+    public CompletableFuture<Void> deleteNotices(List<Long> ids) {
+        return notices("notify.delete", ids);
+    }
+
+    private CompletableFuture<Void> notices(String op, List<Long> ids) {
+        return action(ids == null ? Js.op(op).put("all", true) : Js.op(op).put("ids", Js.array(ids, com.google.gson.JsonPrimitive::new)));
     }
 
     /** All levels as at the beginning, no rules for single players. */
@@ -1942,6 +1988,16 @@ public final class SocialClient implements AutoCloseable {
     /** Your levels and rules, or null as long as the server has not told them (an older one never does). */
     public synchronized Privacy privacy() {
         return privacy;
+    }
+
+    /** What you wrote for your profile, or null as long as the server has not told it (an older one never does). */
+    public synchronized ProfileInfo profile() {
+        return profile;
+    }
+
+    /** What happened, newest first; the same unchangeable list until something changes. */
+    public synchronized List<Notice> notices() {
+        return notices;
     }
 
     /** How you sorted your friends. */

@@ -38,15 +38,17 @@ public final class PlayerCard {
     public final long lastSeen;
     /** Friends you share, if both of you let others see that. */
     public final List<Profile> mutual;
+    /** Null if the server knows none, or if the account is not to be seen. */
+    public final ProfileCard profile;
 
     public PlayerCard(String uuid, String name, boolean lumora, boolean friend, long friendSince, Request request, Presence presence,
                       List<String> groups, boolean sameParty, String partyInvite, boolean invited, Rank rank) {
-        this(uuid, name, lumora, friend, friendSince, request, presence, groups, sameParty, partyInvite, invited, rank, null, 0, List.of());
+        this(uuid, name, lumora, friend, friendSince, request, presence, groups, sameParty, partyInvite, invited, rank, null, 0, List.of(), null);
     }
 
     public PlayerCard(String uuid, String name, boolean lumora, boolean friend, long friendSince, Request request, Presence presence,
                       List<String> groups, boolean sameParty, String partyInvite, boolean invited, Rank rank, StatusText statusText,
-                      long lastSeen, List<Profile> mutual) {
+                      long lastSeen, List<Profile> mutual, ProfileCard profile) {
         this.uuid = uuid;
         this.name = name;
         this.lumora = lumora;
@@ -62,6 +64,7 @@ public final class PlayerCard {
         this.statusText = statusText;
         this.lastSeen = Math.max(0, lastSeen);
         this.mutual = List.copyOf(mutual);
+        this.profile = profile;
     }
 
     public static PlayerCard read(JsonObject o) {
@@ -87,7 +90,7 @@ public final class PlayerCard {
                 Js.num(o, "friendSince", 0), r, p == null ? null : Presence.read(p), groups, Js.bool(o, "sameParty", false),
                 Js.str(o, "partyInvite", null), Js.bool(o, "invited", false),
                 Rank.of(Js.str(o, "rank", null)), StatusText.read(Js.obj(o, "statusText")), Js.num(o, "lastSeen", 0),
-                Js.list(o, "mutual", Profile::read));
+                Js.list(o, "mutual", Profile::read), ProfileCard.read(Js.obj(o, "profile")));
     }
 
     public JsonObject json() {

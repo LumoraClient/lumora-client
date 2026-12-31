@@ -6,10 +6,13 @@ import dev.lumora.social.model.Friend;
 import dev.lumora.social.model.FriendMeta;
 import dev.lumora.social.model.FriendMetas;
 import dev.lumora.social.model.FriendRequest;
+import dev.lumora.social.model.PlayTime;
 import dev.lumora.social.model.PlayerCard;
 import dev.lumora.social.model.Presence;
 import dev.lumora.social.model.Privacy;
 import dev.lumora.social.model.Profile;
+import dev.lumora.social.model.ProfileCard;
+import dev.lumora.social.model.ProfileInfo;
 import dev.lumora.social.model.StatusText;
 import org.junit.jupiter.api.Test;
 
@@ -94,11 +97,44 @@ class ModelsTest {
         assertEquals(9, FriendRequest.read(again(new FriendRequest(ALEX, true, 1, 9).json())).expires);
         assertEquals(0, FriendRequest.read(Js.object("{\"profile\":" + ALEX.json() + "}")).expires);
         PlayerCard c = PlayerCard.read(again(new PlayerCard(ALEX.uuid, "Alex", true, false, 0, PlayerCard.Request.NONE, null, List.of(),
-                false, null, false, dev.lumora.social.model.Rank.USER, new StatusText("Hi", "", 0), 5, List.of(ALEX)).json()));
+                false, null, false, dev.lumora.social.model.Rank.USER, new StatusText("Hi", "", 0), 5, List.of(ALEX), null).json()));
         assertEquals("Hi", c.statusText.text);
         assertEquals(5, c.lastSeen);
         assertEquals(List.of(ALEX), c.mutual);
         assertEquals(List.of(), PlayerCard.read(Js.object("{\"uuid\":\"" + ALEX.uuid + "\"}")).mutual);
+    }
+
+    @Test
+    void profilesLeaveOutWhatMakesNoSense() {
+        ProfileInfo p = ProfileInfo.read(Js.object(("{'about':'§cHi\u202e\n\n\n\nthere','color':1,'banner':'none','links':["
+                + "{'service':'youtube','name':'@Alex.Plays'},{'service':'youtube','name':'second'},{'service':'myspace','name':'x'},"
+                + "{'service':'github','name':'../x'},{'service':'discord','name':'Alex'}],"
+                + "'servers':['MC.Example.net:25566','mc.example.net:25566','localhost','a b.c','x.y','1.2.3.4','play.example.org']}")
+                .replace('\'', '"')));
+        assertEquals("Hi\n\nthere", p.about());
+        assertEquals(0, p.color());
+        assertEquals("plain", p.banner());
+        assertEquals(List.of("https://www.youtube.com/@Alex.Plays", "null"), p.links().stream().map(l -> String.valueOf(l.page())).toList());
+        assertEquals("alex", p.links().get(1).name());
+        assertEquals(List.of("mc.example.net:25566", "1.2.3.4", "play.example.org"), p.servers());
+        assertEquals(p, ProfileInfo.read(again(p.json())));
+        assertTrue(ProfileInfo.read(new JsonObject()).isEmpty());
+        for (ProfileInfo.Service s : ProfileInfo.Service.values()) {
+            for (String bad : List.of("", " ", "a/b", "a?b", "a b", "..", "-", "a#b", "ü", "x".repeat(41), "a\nb", "a%2fb")) {
+                assertNull(s.clean(bad), s + " " + bad);
+            }
+        }
+    }
+
+    @Test
+    void theTimeNeverContradictsItself() {
+        PlayTime t = PlayTime.NONE.plus(3, 1, true, 3).plus(2, 2, false, 5).plus(4, 0, true, 4);
+        assertEquals(new PlayTime(9, 3, 2, 5), t);
+        assertEquals(t, PlayTime.read(again(t.json())));
+        ProfileCard c = ProfileCard.read(Js.object("{\"stats\":{\"multiplayer\":7,\"sessions\":2,\"longest\":5}}"));
+        assertEquals(-1, c.total(), "hidden is not none");
+        assertEquals(7, c.stats().multiplayer());
+        assertNull(ProfileCard.read(new JsonObject()).stats());
     }
 
     @Test

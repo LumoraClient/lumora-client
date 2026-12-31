@@ -3,6 +3,7 @@ package dev.lumora.social.server;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import dev.lumora.social.Js;
+import dev.lumora.social.model.Notice.Kind;
 import dev.lumora.social.model.Party;
 import dev.lumora.social.model.PartyInvite;
 import dev.lumora.social.model.Profile;
@@ -87,7 +88,9 @@ final class PartyService {
         if (!p.invited.containsKey(other) && p.members.size() + p.invited.size() >= hub.limits.get(LimitService.Limit.PARTY)) {
             throw new Hub.Refusal("party.full", hub.limits.text(LimitService.Limit.PARTY));
         }
-        p.invited.put(other, System.currentTimeMillis());
+        if (p.invited.put(other, System.currentTimeMillis()) == null) {
+            hub.notices.add(other, Kind.PARTY_INVITE, me);
+        }
         send(p);
         sendInvites(other);
         return null;
@@ -104,6 +107,7 @@ final class PartyService {
         }
         leave(me);
         p.invited.remove(me);
+        hub.notices.answered(me, Kind.PARTY_INVITE, p.leader);
         p.members.add(me);
         partyOf.put(me, p.id);
         send(p);
@@ -114,6 +118,7 @@ final class PartyService {
     private Js.Obj decline(Hub.Request r) {
         PartyRec p = parties.get(Js.str(r.body(), "id", ""));
         if (p != null) {
+            hub.notices.answered(r.me(), Kind.PARTY_INVITE, p.leader);
             withdraw(p, r.me());
         }
         return null;
@@ -145,6 +150,8 @@ final class PartyService {
                 throw new Hub.Refusal("party.not_member");
             }
             leave(other);
+        } else {
+            hub.notices.takeBack(other, Kind.PARTY_INVITE, r.me());
         }
         return null;
     }

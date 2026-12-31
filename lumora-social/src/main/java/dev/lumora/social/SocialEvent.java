@@ -10,7 +10,11 @@ import dev.lumora.social.model.ChatMessage;
  */
 public final class SocialEvent {
     public enum Kind {
-        STATUS, FRIENDS, REQUESTS, GROUPS, PARTY, CONVERSATION, MESSAGE, HISTORY, NOTICE, ERROR, SETTINGS, PRIVACY, META, KEYS
+        STATUS, FRIENDS, REQUESTS, GROUPS, PARTY, CONVERSATION, MESSAGE, HISTORY, NOTICE, ERROR, SETTINGS, PRIVACY, META, KEYS,
+        /** The own profile. */
+        PROFILE,
+        /** The history of what happened. */
+        NOTICES
     }
 
     public final Kind kind;

@@ -41,7 +41,22 @@ public final class Privacy {
         PARTY(Level.FRIENDS, Level.values()),
         PROFILE(Level.EVERYONE, Level.values()),
         FRIEND_LIST(Level.NOBODY, Level.values()),
-        SEARCH(Level.EVERYONE, Level.EVERYONE, Level.FRIENDS_OF_FRIENDS, Level.NOBODY);
+        SEARCH(Level.EVERYONE, Level.EVERYONE, Level.FRIENDS_OF_FRIENDS, Level.NOBODY),
+        // the parts of a profile; what is counted is for nobody else until the player says so
+        ABOUT(Level.FRIENDS, Level.values()),
+        LINKS(Level.FRIENDS, Level.values()),
+        FAVORITE_SERVERS(Level.FRIENDS, Level.values()),
+        JOINED(Level.FRIENDS, Level.values()),
+        PLAYTIME(Level.NOBODY, Level.values()),
+        STATS(Level.NOBODY, Level.values());
+
+        /** What a server without profiles does not know. */
+        public static final List<Key> OF_PROFILE = List.of(ABOUT, LINKS, FAVORITE_SERVERS, JOINED, PLAYTIME, STATS);
+
+        /** @param profiles whether the server has profiles; an older one refuses the levels of their parts */
+        public boolean known(boolean profiles) {
+            return profiles || !OF_PROFILE.contains(this);
+        }
 
         public final String id = name().toLowerCase(java.util.Locale.ROOT);
         public final Level standard;

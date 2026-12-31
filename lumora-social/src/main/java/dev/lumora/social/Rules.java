@@ -1,7 +1,10 @@
 package dev.lumora.social;
 
+import dev.lumora.social.model.Profile;
+
 import java.util.List;
 import java.util.Locale;
+import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
@@ -42,8 +45,15 @@ public final class Rules {
     public static final int TAG_MAX = 24;
     public static final int FOLDER_NAME_MAX = 32;
     public static final int REPORT_TEXT_MAX = 1000;
+    /** What players write about themselves in the profile, in code points, and how many favorite servers they show. */
+    public static final int PROFILE_ABOUT_MAX = 300;
+    public static final int PROFILE_SERVERS_MAX = 3;
+    /** Patterns behind the head of a profile; clients draw them. The first one is the standard. */
+    public static final List<String> BANNERS = List.of("plain", "gradient", "waves", "blocks", "stars", "stripes");
+    /** Entries of the history of notifications the server keeps for an account. */
+    public static final int NOTICES_MAX = 100;
     /** Why a player is reported. */
-    public static final List<String> REPORT_REASONS = List.of("spam", "insult", "cheating", "name", "skin", "other");
+    public static final List<String> REPORT_REASONS = List.of("spam", "insult", "cheating", "name", "skin", "profile", "other");
     /** Members of a party, the leader and open invitations included. */
     public static final int PARTY_MAX = 8;
     public static final int PRESENCE_DETAIL_MAX = 64;
@@ -93,6 +103,8 @@ public final class Rules {
 
     private static final Pattern NAME = Pattern.compile("[A-Za-z0-9_]{1,16}");
     private static final Pattern UUID = Pattern.compile("[0-9a-f]{32}");
+    /** Host with at least one dot, perhaps with a port. */
+    private static final Pattern SERVER = Pattern.compile("(?=.{4,70}$)[a-z0-9]([a-z0-9-]*[a-z0-9])?(\\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+(:[0-9]{1,5})?");
 
     private Rules() {
     }
@@ -323,6 +335,30 @@ public final class Rules {
     /** The color of a friend or folder: one of {@link #COLORS}, 0 (none) for anything else. */
     public static int markColor(long rgb) {
         return rgb > 0 && rgb <= 0xFFFFFF && COLORS.contains((int) rgb) ? (int) rgb : 0;
+    }
+
+    /** The address of a Minecraft server in lower case, or null if it is none. */
+    public static String server(String s) {
+        String v = s == null || s.length() > 100 ? "" : s.strip().toLowerCase(Locale.ROOT);
+        return SERVER.matcher(v).matches() ? v : null;
+    }
+
+    /** A known banner, the standard for anything else. */
+    public static String banner(String id) {
+        return BANNERS.contains(id) ? id : BANNERS.get(0);
+    }
+
+    private static final Pattern PLAYER_LINK = Pattern.compile("lumora:player/([0-9a-f]{32})(?![0-9a-z])");
+
+    /** What a player gives to others so that they find the profile; {@link #linkedPlayer} reads it again. */
+    public static String playerLink(Profile p) {
+        return p.name + " (lumora:player/" + p.uuid + ")";
+    }
+
+    /** The uuid from the link to a profile somewhere in {@code text}, or null. The name in front of it may be a lie. */
+    public static String linkedPlayer(String text) {
+        Matcher m = PLAYER_LINK.matcher(text == null || text.length() > 4000 ? "" : text);
+        return m.find() ? m.group(1) : null;
     }
 
     /** The gemoji name of an emoji, "" for anything else. */

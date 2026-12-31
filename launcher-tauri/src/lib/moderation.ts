@@ -1,5 +1,6 @@
 // Reports, punishments and limits for the Lumora team (Rust: social/moderation.rs).
 import { invoke } from "@tauri-apps/api/core";
+import type { ProfileInfo } from "./social.svelte";
 
 /** The name is empty where the server only knows the id. */
 export interface Who {
@@ -50,6 +51,10 @@ export const moderation = (me: string) => ({
   /** `minutes` null: for good. */
   punish: (p: { uuid: string; kind: Entry["kind"]; reason: string; minutes: number | null }) =>
     invoke<void>("social_punish", { me, ...p }),
+  /** What a player wrote for the profile. */
+  profile: (uuid: string) => invoke<ProfileInfo>("social_profile_of", { me, uuid }),
+  /** Takes away the text, the links and the servers. */
+  clearProfile: (uuid: string) => invoke<void>("social_profile_clear", { me, uuid }),
   lift: (id: number) => invoke<void>("social_lift", { me, id }),
   limits: () => invoke<Limit[]>("social_limits", { me }),
   setLimit: (key: string, value: number) => invoke<Limit[]>("social_limit_set", { me, key, value }),

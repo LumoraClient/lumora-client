@@ -532,6 +532,11 @@ final class SocialUi {
         return minutes < 48 * 60 ? t("ago.hours", Long.toString(minutes / 60)) : t("ago.days", Long.toString(minutes / 1440));
     }
 
+    /** "3 h 20 min" of so many minutes. */
+    String span(long minutes) {
+        return minutes < 60 ? t("span.minutes", Long.toString(minutes)) : texts.text("span.hours", minutes / 60, minutes % 60);
+    }
+
     /** What to say about a friend under his name: his own words, else where he is or was last. */
     String friendLine(Friend f) {
         StatusText s = f.statusText;

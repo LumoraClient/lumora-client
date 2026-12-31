@@ -7,9 +7,10 @@ Ergänzt [SOCIAL.md](SOCIAL.md). Die Adressen und Codes der REST-API stehen in S
 Ein Rahmen: links die Chats, rechts der gewählte Chat, daneben die Infospalte (abschaltbar, erst ab 940 px Breite).
 
 - **Statuspunkt oben links:** Online, Abwesend, Nicht stören, Unsichtbar, darunter „Statustext …“ und „Einstellungen …“ (Konto,
-  Privatsphäre, Geräte, Moderation, Anfragen, Blockierte, neuer Ordner).
+  Profil, Hinweise, Privatsphäre, Geräte, Moderation, Anfragen, Blockierte, neuer Ordner).
 - **Chats:** Freunde und Gruppen in einer Liste, der neueste oben. Ohne Auswahl bleibt die rechte Seite leer, denn ein geöffneter Chat gilt als gelesen.
 - **„Freunde“** (Knopf mit dem Plus): hinzufügen über den Namen, dazu offene Anfragen und Einladungen in Gruppen. Die Zahl am Knopf zählt, was auf eine Antwort wartet.
+- **Glocke:** der Verlauf der Hinweise und ihre Einstellungen. Die Zahl zählt, was noch nicht gelesen ist, ohne Nachrichten und ohne das, was Freunde gerade tun.
 - **Verbindung:** Nur wenn sie fehlt, steht oben eine Anzeige. Ein Klick verbindet neu.
 
 ## Mein Social-Konto
@@ -60,6 +61,17 @@ teilen sich die Datei nach den Regeln in [social-notes/README.md](social-notes/R
 - **Privatsphäre:** je Punkt nur die Stufen, die wirken, dazu Ausnahmen für Freunde und Gruppenmitglieder. Eine Stufe, die der
   Launcher nicht kennt, zeigt er als „Niemand“.
 - **Melden:** im Menü eines Freundes oder Gruppenmitglieds. Der Gemeldete erfährt nichts.
+
+## Profil und Hinweise
+
+Was sie können und wer was sieht, steht in [SOCIAL.md](SOCIAL.md) unter „Profile“ und „Hinweise“.
+
+- **Profil eines Freundes:** in der Infospalte, mit Farbe und Muster im Banner. Einen Link in einem Chat oder in der Suche öffnet ein eigenes Fenster, auch bei Spielern, die keine Freunde sind.
+- **„Mein Profil“:** Was getippt und nicht gespeichert ist, bleibt, solange der Launcher läuft. „Profil ansehen“ zeigt die eigene Karte.
+- **Links:** Rust setzt die Adresse aus Dienst und Namen zusammen (`rules::link`) und öffnet nur sie, nie eine Adresse aus dem Netz.
+- **Hinweise auf dem Desktop** kommen nur, wenn das Fenster nicht vorne ist und der Status nicht „Nicht stören“ ist. Einstellungen › Chat › Benachrichtigungen geht vor. Hinweise zum eigenen Konto,
+  etwa eine Verwarnung, erscheinen immer, in Ruhezeiten ohne Ton.
+- **Töne:** unter Windows Töne des Systems, unter macOS Ping, Glass und Tink.
 
 ## Direktchat
 
@@ -175,6 +187,8 @@ Limits heißen `social.limit.<Schlüssel>` in den Sprachdateien. Ein Limit ohne 
 | Notizdatei | `src/social/notes.rs` |
 | Moderation | `crates/lumora-builds/src/admin.rs`, `src/social/moderation.rs`, `components/social/SocialModeration.svelte` |
 | Privatsphäre | `components/social/SocialPrivacy.svelte` |
+| Hinweise: Einstellungen, was Freunde tun, Verlauf | `src/social/alerts.rs`, `src/toast.rs`, `components/social/SocialAlerts.svelte` |
+| Profile | `components/social/SocialProfile.svelte`, `ProfileView.svelte`, `ProfileBanner.svelte`, `PlayerDialog.svelte` |
 | Schlüsseldateien, Schritte darauf | `src/e2ee/files.rs`, `src/e2ee/pc.rs` |
 | Geräte und Schlüssel über das Protokoll | `src/social/devices.rs`, Befehle in `src/social/device_commands.rs` |
 | Direktchat | `src/social/chats.rs`, `components/social/DirectChat.svelte`, `styles/chat.css` (auch für Gruppen) |
@@ -193,7 +207,7 @@ Limits heißen `social.limit.<Schlüssel>` in den Sprachdateien. Ein Limit ohne 
 
 ## Protokoll
 
-- `hello.caps` ist `["account", "privacy", "friend.meta", "status", "report"]`, dazu `e2ee.keys` und `e2ee.chat`, wo der PC Schlüssel sicher speichern kann. Nennt `welcome.caps` einen dieser Namen nicht, blendet der
+- `hello.caps` ist `["account", "privacy", "friend.meta", "status", "report", "profile", "notify"]`, dazu `e2ee.keys`, `e2ee.chat` und `e2ee.groups`, wo der PC Schlüssel sicher speichern kann. Nennt `welcome.caps` einen dieser Namen nicht, blendet der
   Launcher den Bereich aus. Notizen und Suche gehen auch ohne.
 - Eine neue Reihenfolge ist sofort zu sehen und wird zurückgenommen, wenn der Server ablehnt. Verschieben ändert die Position
   eines Freundes; erst wenn zwischen zwei Nachbarn kein Platz mehr ist, gehen mit `friend.order` alle neu nummeriert hinaus.

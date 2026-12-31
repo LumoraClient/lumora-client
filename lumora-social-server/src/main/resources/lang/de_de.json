@@ -121,5 +121,11 @@
   "settings.invalid": "Ungültige Einstellung",
   "status.invalid": "Ungültiger Status",
   "status.too_many": "Zu viele Statuszeilen auf einmal (höchstens {0}).",
-  "status.text_invalid": "Ungültiger Statustext: höchstens {0} Zeichen, das Ende muss in der Zukunft liegen."
+  "status.text_invalid": "Ungültiger Statustext: höchstens {0} Zeichen, das Ende muss in der Zukunft liegen.",
+  "profile.about_too_long": "Der Text im Profil darf höchstens {0} Zeichen haben.",
+  "profile.link_invalid": "„{0}“ ist dort kein gültiger Name.",
+  "profile.server_invalid": "„{0}“ ist keine gültige Serveradresse.",
+  "profile.too_many_servers": "Im Profil sind höchstens {0} Lieblingsserver möglich.",
+  "profile.cleared": "Die Moderation hat die Texte in deinem Profil entfernt.",
+  "notify.invalid": "Diese Hinweise gibt es nicht."
 }

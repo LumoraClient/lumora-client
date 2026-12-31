@@ -10,6 +10,7 @@
     COLORS,
     FOLDERS_MAX,
     lastSeenText,
+    linkedPlayer,
     MODE_COLORS,
     presenceText,
     RIGHTS,
@@ -31,13 +32,16 @@
   import FriendList from "../components/social/FriendList.svelte";
   import FriendsDialog from "../components/social/FriendsDialog.svelte";
   import GroupDialog from "../components/social/GroupDialog.svelte";
+  import PlayerDialog from "../components/social/PlayerDialog.svelte";
   import PlayerFace from "../components/social/PlayerFace.svelte";
   import SocialAccount from "../components/social/SocialAccount.svelte";
+  import SocialAlerts from "../components/social/SocialAlerts.svelte";
   import SocialDevices from "../components/social/SocialDevices.svelte";
   import SocialDialog, { type SocialForm } from "../components/social/SocialDialog.svelte";
   import SocialInfo from "../components/social/SocialInfo.svelte";
   import SocialModeration from "../components/social/SocialModeration.svelte";
   import SocialPrivacy from "../components/social/SocialPrivacy.svelte";
+  import SocialProfile from "../components/social/SocialProfile.svelte";
   import SocialRow from "../components/social/SocialRow.svelte";
   import Symbol from "../components/social/Symbol.svelte";
 
@@ -68,6 +72,7 @@
     settings.get().then(kept).catch(() => {});
     return () => {
       social.show(false);
+      social.viewed = null;
       social.open(null);
     };
   });
@@ -372,6 +377,8 @@
     if (!s) return [];
     return [
       { icon: "info", text: t("social.account.title"), action: () => social.open("account") },
+      ...(s.profile ? [{ icon: "user" as const, text: t("social.profile.title"), action: () => social.open("profile") }] : []),
+      { icon: "bell", text: t("social.alerts.title"), action: () => social.open("alerts") },
       ...(s.privacy && social.can("privacy")
         ? [{ icon: "lock" as const, text: t("social.privacy.title"), action: () => social.open("privacy") }]
         : []),
@@ -426,6 +433,14 @@
     } catch (e) {
       social.say(te(e));
     }
+  }
+
+  /** A link to a profile in the search opens it. */
+  function searched() {
+    const uuid = social.can("profile") ? linkedPlayer(social.search) : null;
+    if (!uuid) return;
+    social.search = "";
+    social.viewed = uuid;
   }
 
   /** Opens a menu below a button (the menu itself stays inside the window). */
@@ -495,7 +510,8 @@
               <input
                 class:filled={social.search}
                 bind:value={social.search}
-                maxlength="40"
+                maxlength="90"
+                oninput={searched}
                 spellcheck="false"
                 autocomplete="off"
                 aria-label={t("social.search")}
@@ -522,6 +538,14 @@
             <button class="square" title={t("social.group.new")} aria-label={t("social.group.new")} onclick={newGroup}>
               <Icon kind="users_plus" size={19} />
             </button>
+            <span class="waits">
+              <button
+                class="square"
+                title={t("social.alerts.title")}
+                aria-label={social.news ? `${t("social.alerts.title")}, ${t("social.alerts.unread", social.news)}` : t("social.alerts.title")}
+                onclick={() => (social.panel === "alerts" ? closePanel() : social.open("alerts"))}><Icon kind="bell" size={18} /></button>
+              {#if social.news > 0}<span class="count" aria-hidden="true">{social.news > 9 ? "9+" : social.news}</span>{/if}
+            </span>
           </div>
           <div class="lists" bind:this={lists}>
             {#if social.notes && (social.notes.waiting || social.notes.readOnly || social.notes.unreadable)}
@@ -569,6 +593,10 @@
 
         {#if social.panel === "account"}
           <SocialAccount {toast} onform={(f) => (form = f)} onclose={closePanel} />
+        {:else if social.panel === "profile"}
+          <SocialProfile {toast} onform={(f) => (form = f)} onclose={closePanel} />
+        {:else if social.panel === "alerts"}
+          <SocialAlerts {toast} onform={(f) => (form = f)} onclose={closePanel} onselect={select} onrequests={() => (dialog = "friends")} />
         {:else if social.panel === "privacy"}
           <SocialPrivacy {toast} onform={(f) => (form = f)} onclose={closePanel} />
         {:else if social.panel === "devices"}
@@ -692,6 +720,9 @@
     {#key m}<ContextMenu x={m.x} y={m.y} flip={m.flip} entries={m.entries} onclose={() => menu === m && (menu = null)} />{/key}
   </div>
 {/if}
+{#if social.viewed && s}
+  {#key social.viewed}<PlayerDialog uuid={social.viewed} onclose={() => (social.viewed = null)} onselect={select} onreport={report} />{/key}
+{/if}
 {#if dialog === "friends"}
   <FriendsDialog onclose={() => (dialog = null)} />
 {:else if dialog === "group"}
@@ -804,8 +835,8 @@
     height: 75px;
     display: flex;
     align-items: center;
-    gap: 10px;
-    padding: 0 18px;
+    gap: 7px;
+    padding: 0 14px;
     border-bottom: 2px solid var(--opt-line);
   }
   .square {

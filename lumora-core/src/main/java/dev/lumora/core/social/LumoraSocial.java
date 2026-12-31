@@ -16,22 +16,23 @@ import dev.lumora.social.MojangSession;
 import dev.lumora.social.Rules;
 import dev.lumora.social.SocialClient;
 import dev.lumora.social.SocialEvent;
+import dev.lumora.social.alerts.AlertKind;
+import dev.lumora.social.alerts.FriendWatch;
 import dev.lumora.social.e2ee.DeviceKeys;
 import dev.lumora.social.e2ee.Library;
 import dev.lumora.social.model.ConversationInfo;
-import dev.lumora.social.model.Friend;
 import dev.lumora.social.model.FriendRequest;
 import dev.lumora.social.model.Group;
+import dev.lumora.social.model.Notice;
 import dev.lumora.social.model.Presence;
 import dev.lumora.social.model.Profile;
+import dev.lumora.social.model.StatusText;
 
 import java.io.IOException;
 import java.net.URI;
 import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
-import java.util.HashMap;
 import java.util.HashSet;
-import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.ConcurrentLinkedQueue;
@@ -44,8 +45,8 @@ import java.util.function.Consumer;
  * local server with {@code -Dlumora.social.server}), proves the account with the game's own session (official Mojang join), keeps the presence up to date
  * (menu / singleplayer / server, the server address only if {@code -Dlumora.social.shareServer} allows it) and shows
  * Lumora notifications for new messages, friend requests and friends coming online. Events from the network thread
- * are handled on the client thread in {@link #tick()}. With the status "busy" nothing pops up for messages, requests,
- * invitations, friends and groups; the numbers on the buttons still count.
+ * are handled on the client thread in {@link #tick()}. What pops up and sounds is decided by {@link Alerts}: with the status
+ * "busy", in quiet hours and when muted nothing does; the numbers on the buttons still count.
  */
 public final class LumoraSocial {
     private final LumoraCore core;
@@ -57,7 +58,6 @@ public final class LumoraSocial {
     private final boolean shareServer;
     private final SocialTexts texts;
     private final ConcurrentLinkedQueue<SocialEvent> events = new ConcurrentLinkedQueue<>();
-    private final Map<String, Presence.State> knownStates = new HashMap<>();
     private final Set<String> knownRequests = new HashSet<>();
     /** Tries that failed before the player is told. */
     private static final int NOTES_HINT = 5;
@@ -80,6 +80,8 @@ public final class LumoraSocial {
     /** The account was deleted: its notes go, and nothing writes them again. */
     private boolean forgetting;
     private volatile boolean notesDeleted;
+    /** What the player is told, null without an account. */
+    private final Alerts alerts;
     private volatile EmojiRegistry emojis;
     private boolean emojisAsked;
     /** The state of the keys in the log. */
@@ -95,6 +97,7 @@ public final class LumoraSocial {
         this.shareServer = shareServer;
         this.texts = newTexts();
         this.notes = client == null ? null : new LocalNotes(notesDir(platform), client.self().uuid);
+        this.alerts = client == null ? null : new Alerts(core, platform, client);
         if (client != null) {
             client.addListener(events::add);
         }
@@ -131,6 +134,7 @@ public final class LumoraSocial {
                 new DeviceKeys(Library::open));
         LumoraSocial social = new LumoraSocial(core, platform, c, null, null, share);
         social.saveNotes(); // reads them
+        social.alerts.sync();
         c.start();
         core.logger().info("Lumora Social: connecting to " + Endpoint.display(uri) + " as " + me.name);
         return social;
@@ -161,6 +165,14 @@ public final class LumoraSocial {
     /** Notes, tags and folder names of this account on this computer, or null. */
     LocalNotes notes() {
         return notes;
+    }
+
+    Alerts alerts() {
+        return alerts;
+    }
+
+    void onClient(Runnable r) {
+        core.taskService().onClientThread(r);
     }
 
     void nameFolder(int id, String name) {
@@ -275,6 +287,9 @@ public final class LumoraSocial {
         viewConv = conv;
         if (client != null) {
             client.setFocused(conv);
+            if (conv != null) {
+                alerts.seen(conv);
+            }
         }
     }
 
@@ -302,6 +317,9 @@ public final class LumoraSocial {
     void showing(SocialView v) {
         view = v;
         saveNotes(); // what the launcher wrote since the last time
+        if (alerts != null) {
+            alerts.sync();
+        }
     }
 
     void closed(SocialView v) {
@@ -392,6 +410,9 @@ public final class LumoraSocial {
             } else if (notes != null && (notes.unsaved() || view != null && ticks % 40 == 0)) {
                 saveNotes();
             }
+            if (alerts.unsaved() || ticks % 100 == 0) {
+                alerts.sync(); // mostly one look at the time of the file
+            }
         }
         if (client.status() == SocialClient.Status.ONLINE) {
             statuses.tick(client::sharedStatuses, System.currentTimeMillis());
@@ -434,29 +455,27 @@ public final class LumoraSocial {
             case STATUS -> {
                 if (client.status() != SocialClient.Status.ONLINE) {
                     primed = false;
+                    alerts.ended();
                 }
                 if (client.status() == SocialClient.Status.REJECTED && "account.deleted".equals(client.statusText().code)) {
                     forgetNotes();
                 }
             }
             case FRIENDS -> {
-                boolean notify = primed && !busy();
-                for (Friend f : client.friends()) {
-                    Presence.State before = knownStates.put(f.profile.uuid, f.presence.state);
-                    if (notify && before == Presence.State.OFFLINE && f.presence.online()) {
-                        show(f.profile.name, texts.text("notify.online"), NotificationType.INFO);
-                    }
+                for (FriendWatch.Change x : alerts.friends.look(client.friends(), primed, System.currentTimeMillis())) {
+                    alerts.tell(x.kind(), x.friend().profile, null, null, () -> show(x.friend().profile.name, friendText(x), NotificationType.INFO));
                 }
                 primed = client.status() == SocialClient.Status.ONLINE;
             }
             case REQUESTS -> {
-                boolean notify = client.status() == SocialClient.Status.ONLINE && !busy();
+                boolean notify = client.status() == SocialClient.Status.ONLINE;
                 Set<String> now = new HashSet<>();
                 for (FriendRequest r : client.requests()) {
                     if (r.incoming) {
                         now.add(r.profile.uuid);
                         if (notify && !knownRequests.contains(r.profile.uuid)) {
-                            show(texts.text("notify.request"), texts.text("notify.request.text", r.profile.name, keyHint()), NotificationType.INFO);
+                            alerts.tell(AlertKind.FRIEND_REQUEST, r.profile, null, null, () -> show(texts.text("notify.request"),
+                                    texts.text("notify.request.text", r.profile.name, keyHint()), NotificationType.INFO));
                         }
                     }
                 }
@@ -464,31 +483,33 @@ public final class LumoraSocial {
                 knownRequests.addAll(now);
             }
             case PARTY -> {
-                boolean notify = client.status() == SocialClient.Status.ONLINE && !busy();
+                boolean notify = client.status() == SocialClient.Status.ONLINE;
                 Set<String> now = new HashSet<>();
                 for (dev.lumora.social.model.PartyInvite inv : client.partyInvites()) {
                     now.add(inv.id);
                     if (notify && !knownInvites.contains(inv.id)) {
-                        show(texts.text("notify.party"), texts.text("notify.party.text", inv.from.name, keyHint()), NotificationType.INFO);
+                        alerts.tell(AlertKind.PARTY_INVITE, inv.from, null, null, () -> show(texts.text("notify.party"),
+                                texts.text("notify.party.text", inv.from.name, keyHint()), NotificationType.INFO));
                     }
                 }
                 knownInvites.clear();
                 knownInvites.addAll(now);
             }
             case GROUPS -> {
-                boolean notify = client.status() == SocialClient.Status.ONLINE && !busy();
+                boolean notify = client.status() == SocialClient.Status.ONLINE;
                 Set<String> now = new HashSet<>();
                 for (dev.lumora.social.model.GroupInvite inv : client.groupInvites()) {
                     now.add(inv.id());
                     if (notify && inv.from() != null && !knownGroupInvites.contains(inv.id())) {
-                        show(texts.text("notify.group"), texts.text("notify.group.text", inv.from().name, keyHint()), NotificationType.INFO);
+                        alerts.tell(AlertKind.GROUP_INVITE, inv.from(), null, null, () -> show(texts.text("notify.group"),
+                                texts.text("notify.group.text", inv.from().name, keyHint()), NotificationType.INFO));
                     }
                 }
                 knownGroupInvites.clear();
                 knownGroupInvites.addAll(now);
             }
             case MESSAGE -> {
-                if (e.message == null || e.conv.equals(viewConv) || busy()) {
+                if (e.message == null || e.conv.equals(viewConv)) {
                     return;
                 }
                 ConversationInfo ci = client.conversation(e.conv);
@@ -502,11 +523,23 @@ public final class LumoraSocial {
                 String title = (e.mentioned ? texts.text("notify.mentioned") + " · " : "") + (group == null ? sender : sender + " · " + group);
                 String text = e.message.text.isEmpty() ? texts.text("chat.new") : e.message.text.length() > 90 ? e.message.text.substring(0, SocialUi.whole(e.message.text, 88)) + "…"
                         : e.message.text;
-                show(title, text.replace('\n', ' '), NotificationType.INFO);
+                alerts.tell(e.mentioned ? AlertKind.MENTION : AlertKind.MESSAGE, new Profile(e.message.sender, sender), e.conv, group,
+                        () -> show(title, text.replace('\n', ' '), NotificationType.INFO));
             }
+            case NOTICES -> {
+                for (Notice n : alerts.fresh()) {
+                    boolean accepted = n.kind() == Notice.Kind.FRIEND_ACCEPTED;
+                    alerts.tell(AlertKind.of(n.kind()), n.player(), null, null, () -> show(n.player().name,
+                            accepted ? texts.text("notify.accepted") : texts.text("notify.removed"), NotificationType.INFO));
+                }
+            }
+            case SETTINGS -> alerts.forgetBlocked();
             case NOTICE -> {
-                if (!busy()) {
-                    show("Lumora Social", texts.text(e.info), NotificationType.INFO);
+                String said = texts.text(e.info);
+                if (e.info.code.startsWith("group.")) {
+                    alerts.tell(AlertKind.GROUP, null, null, said, () -> show("Lumora Social", said, NotificationType.INFO));
+                } else if (!busy()) {
+                    show("Lumora Social", said, NotificationType.INFO);
                 }
             }
             case KEYS -> {
@@ -520,6 +553,18 @@ public final class LumoraSocial {
             default -> {
             }
         }
+    }
+
+    private String friendText(FriendWatch.Change x) {
+        return switch (x.kind()) {
+            case ONLINE -> texts.text("notify.online");
+            case OFFLINE -> texts.text("notify.offline");
+            case SERVER -> texts.text("notify.server", x.detail());
+            default -> {
+                StatusText s = x.friend().statusText;
+                yield s == null || s.text.isEmpty() ? texts.text("notify.status") : texts.text("notify.status.text", s.text);
+            }
+        };
     }
 
     /** The account is gone for good: so are the notes about its friends on this computer. */
@@ -561,6 +606,9 @@ public final class LumoraSocial {
         if (client != null) {
             if (notes != null && notes.unsaved()) {
                 saveNotes(); // the queue for files is finished before the game ends
+            }
+            if (alerts.unsaved()) {
+                alerts.sync();
             }
             client.close();
         }

@@ -54,7 +54,7 @@ final class PresenceService {
     }
 
     /** Highest presence of all sessions of a player. */
-    private Presence raw(String uuid) {
+    Presence raw(String uuid) {
         Presence best = Presence.OFFLINE;
         for (Hub.Client c : hub.sessions(uuid)) {
             if (c.presence.state.rank() > best.state.rank()) {
@@ -65,7 +65,7 @@ final class PresenceService {
     }
 
     /** Since when nobody has touched any of the player's games, 0 if somebody does or none is running. */
-    private long afk(String uuid) {
+    long afk(String uuid) {
         long since = 0;
         for (Hub.Client c : hub.sessions(uuid)) {
             if (c.game()) {
@@ -152,9 +152,13 @@ final class PresenceService {
 
         what.run();
 
-        if (seen && !(hub.online(uuid) && !hub.privacy.withdrawn(uuid))) {
+        boolean seenNow = hub.online(uuid) && !hub.privacy.withdrawn(uuid);
+        if (seen && !seenNow) {
             hub.state.users.get(uuid).lastVisible = now;
             hub.state.touch(State.Part.USER, uuid);
+        }
+        if (seen != seenNow) {
+            hub.profiles.seen(uuid, seenNow);
         }
         if (!hub.online(uuid) || !invisible && hub.privacy.invisible(uuid)) {
             hub.parties.gone(uuid);
@@ -234,6 +238,7 @@ final class PresenceService {
         if (s != null && !Objects.equals(s.own(), s.shown())) {
             hub.state.status(uuid, s.own(), s.own());
         }
+        hub.profiles.reveal(uuid);
     }
 
     // ------------------------------------------------------------------ status texts

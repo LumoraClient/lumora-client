@@ -17,7 +17,7 @@ import java.time.LocalDate;
 import java.time.ZoneId;
 import java.util.List;
 
-/** The own status and text, and who may see or do what. Only levels the server offers for something are shown. */
+/** The own status and text, the profile, what the player is told about, and who may see or do what. Only levels the server offers for something are shown. */
 final class SettingsPane {
     private static final int ROW = 17;
     /** How long a status text stays; 0 = until it is changed, -1 = until midnight. */
@@ -25,6 +25,8 @@ final class SettingsPane {
     /** Instead of an index into {@link #DURATIONS}: the end the shown text already has. */
     private static final int AS_BEFORE = -1;
     private static final int HALF_HOUR = 1;
+
+    private enum Tab { STATUS, PROFILE, ALERTS, PRIVACY }
 
     /** What counts for one player only, ready to draw. */
     private record Special(Privacy.Rule rule, String text) {
@@ -49,22 +51,28 @@ final class SettingsPane {
     private int keysMade;
     private String keysText = "";
     private String resetText = "";
-    private boolean privacyTab;
+    private Tab tab = Tab.STATUS;
+    private final ProfilePane profile;
+    private final AlertsPane alerts;
     private double scroll;
     private EmojiPanel panel;
     private int panelX, panelY;
     private int x1, y1, x2, y2;
 
-    SettingsPane(SocialUi ui) {
+    SettingsPane(SocialUi ui, SocialView view) {
         this.ui = ui;
+        this.profile = new ProfilePane(ui, view);
+        this.alerts = new AlertsPane(ui);
         text.enter = this::save;
     }
 
     void render(HudGraphics g, SocialClient c, int x, int y, int w, int h) {
         g.card(x, y, w, h, 4, SocialUi.SURFACE, SocialUi.BORDER);
-        int half = (w - 12) / 2;
-        tab(g, ui.t("settings.status"), !privacyTab, x + 4, y + 3, half, () -> privacyTab = false);
-        tab(g, ui.t("settings.privacy"), privacyTab, x + 8 + half, y + 3, half, () -> privacyTab = true);
+        int tw = (w - 8) / 4;
+        tab(g, ui.t("settings.status"), Tab.STATUS, x + 4, y + 3, tw);
+        tab(g, ui.t("settings.profile"), Tab.PROFILE, x + 4 + tw, y + 3, tw);
+        tab(g, ui.t("settings.alerts"), Tab.ALERTS, x + 4 + 2 * tw, y + 3, tw);
+        tab(g, ui.t("settings.privacy"), Tab.PRIVACY, x + 4 + 3 * tw, y + 3, tw);
         g.fill(x + 1, y + 19, x + w - 1, y + 20, SocialUi.BORDER);
         x1 = x + 1;
         y1 = y + 20;
@@ -72,7 +80,12 @@ final class SettingsPane {
         y2 = y + h - 1;
         ui.clip(g, x1, y1, x2, y2);
         int start = y1 + 3 - (int) scroll;
-        int end = privacyTab ? privacy(g, c, x, start, w) : keys(g, c, x, status(g, c, x, start, w), w);
+        int end = switch (tab) {
+            case STATUS -> keys(g, c, x, status(g, c, x, start, w), w);
+            case PROFILE -> profile.render(g, c, x, start, w);
+            case ALERTS -> alerts.render(g, x, start, w);
+            case PRIVACY -> privacy(g, c, x, start, w);
+        };
         ui.unclip(g);
         scroll = Math.max(0, Math.min(Math.max(0, end - start + 6 - (y2 - y1)), scroll));
         if (panel != null) {
@@ -93,13 +106,15 @@ final class SettingsPane {
         }
     }
 
-    private void tab(HudGraphics g, String label, boolean chosen, int x, int y, int w, Runnable action) {
+    private void tab(HudGraphics g, String label, Tab t, int x, int y, int w) {
+        boolean chosen = tab == t;
         ui.centered(g, label, x + 2, y + 4, w - 4, chosen || ui.over(x, y, w, 15) ? SocialUi.TEXT : SocialUi.MUTED);
         if (chosen) {
             g.fill(x + 4, y + 14, x + w - 4, y + 15, LumoraTheme.accent());
         }
         ui.hit(x, y, x + w, y + 15, () -> {
-            action.run();
+            ui.focus(null);
+            tab = t;
             scroll = 0;
         });
     }
@@ -308,6 +323,12 @@ final class SettingsPane {
             case PROFILE -> ui.t("privacy.profile");
             case FRIEND_LIST -> ui.t("privacy.friend_list");
             case SEARCH -> ui.t("privacy.search");
+            case ABOUT -> ui.t("privacy.about");
+            case LINKS -> ui.t("privacy.links");
+            case FAVORITE_SERVERS -> ui.t("privacy.favorite_servers");
+            case JOINED -> ui.t("privacy.joined");
+            case PLAYTIME -> ui.t("privacy.playtime");
+            case STATS -> ui.t("privacy.stats");
         };
     }
 
@@ -330,6 +351,9 @@ final class SettingsPane {
         }
         yy = ui.paragraph(g, ui.t("privacy.hint"), x + 6, yy + 2, w - 12, SocialUi.MUTED) + 3;
         for (Privacy.Key key : Privacy.Key.values()) {
+            if (!key.known(c.can("profile"))) {
+                continue;
+            }
             level(g, key, p.level(key), x, yy, w, l -> ui.run(c.setPrivacy(key, l), null));
             yy += ROW;
         }

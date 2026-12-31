@@ -21,9 +21,10 @@ use tokio_tungstenite::tungstenite::{Error as WsError, Message};
 use tokio_util::sync::CancellationToken;
 
 use super::model::{
-    flag, list, num, text, Account, ChatMessage, Circle, Conversation, Deletion, Failure, Folder, Friend, FriendMeta, FriendRequest, Group, GroupInvite,
-    Limits, Privacy, Profile, StatusText,
+    flag, list, num, text, Account, Card, ChatMessage, Circle, Conversation, Deletion, Failure, Folder, Friend, FriendMeta, FriendRequest, Group, GroupInvite,
+    Limits, Notice, Privacy, Profile, ProfileInfo, StatusText,
 };
+use super::alerts::{Alert, Entry, Log, Watch};
 use super::chats::{self, Chats};
 use super::devices::{self, Devices};
 use super::sort::{self, MetaPatch, Place, Placing};
@@ -69,6 +70,9 @@ pub enum Event {
     /// New encrypted messages of a friend or in a group (for notifications).
     #[serde(skip)]
     Letter { uuid: String, mentioned: bool },
+    /// A friend did something, or there is a new request or invitation (for notifications).
+    #[serde(skip)]
+    Alert(Alert),
     /// What the server said about the deletion of the own account.
     #[serde(skip)]
     Account(Said),
@@ -91,6 +95,14 @@ struct State {
     /// None until the server tells it.
     privacy: Option<Privacy>,
     own_status: Option<StatusText>,
+    /// What the player wrote for the profile; None until the server tells it.
+    profile: Option<ProfileInfo>,
+    /// The history the server keeps, newest first; None until it tells it.
+    notices: Option<Vec<Notice>>,
+    log: Log,
+    watch: Watch,
+    /// The conversation the player looks at, old or encrypted.
+    looking: Option<String>,
     requests: Vec<FriendRequest>,
     request_policy: &'static str,
     presence_mode: &'static str,
@@ -137,6 +149,9 @@ pub struct Snapshot {
     privacy: Option<Privacy>,
     /// What the player wrote about himself; `status_text` belongs to the connection.
     own_status: Option<StatusText>,
+    profile: Option<ProfileInfo>,
+    /// What happened, newest first.
+    history: Vec<Entry>,
     requests: Vec<FriendRequest>,
     /// Those from before encryption, most recent activity first.
     groups: Vec<Group>,
@@ -265,6 +280,11 @@ impl Client {
                 folders: Vec::new(),
                 privacy: None,
                 own_status: None,
+                profile: None,
+                notices: None,
+                log: Log::default(),
+                watch: Watch::default(),
+                looking: None,
                 requests: Vec::new(),
                 request_policy: "everyone",
                 presence_mode: "online",
@@ -301,8 +321,77 @@ impl Client {
     pub(super) fn fire(&self, e: Event) {
         // a replaced client (other account) must not talk to the page any more
         if !self.closed.is_cancelled() {
+            let kept = self.remember(&e);
             (self.listener)(self, &e);
+            if kept {
+                (self.listener)(self, &Event::State);
+            }
         }
+    }
+
+    /// Puts what happened into the history, unless the player is looking at it. True if there is a new entry.
+    fn remember(&self, e: &Event) -> bool {
+        let now = crate::game::stats::now_millis() as i64;
+        let (alert, conv, name, notice) = match e {
+            Event::Alert(a) => (a.clone(), None, None, None),
+            Event::Message(m) => {
+                let Some((who, group)) = self.sender(m) else { return false };
+                let player = group.is_none().then(|| Profile::new(m.sender.clone(), who));
+                (Alert { kind: "message", player }, Some(m.conv.clone()), group, None)
+            }
+            Event::Letter { uuid, mentioned } => {
+                let Some(name) = self.writer(uuid, *mentioned) else { return false };
+                let group = self.chats.group_name(uuid).is_some();
+                let kind = if *mentioned { "mention" } else { "message" };
+                let conv = if group { format!("g:{uuid}") } else { rules::dm(self.uuid(), uuid) };
+                let player = (!group).then(|| Profile::new(uuid.clone(), name.clone()));
+                (Alert { kind, player }, Some(conv), group.then_some(name), None)
+            }
+            Event::Notice { notice } if about_group(notice) => (Alert { kind: "group", player: None }, None, None, Some(notice.clone())),
+            _ => return false,
+        };
+        let mut s = self.state();
+        // the server has these in its part of the history
+        let kept = s.notices.as_ref().is_some_and(|l| l.iter().any(|n| n.kind == alert.kind));
+        if kept || conv.is_some() && conv == s.looking {
+            return false;
+        }
+        s.log.add(&alert, conv, name, notice, now);
+        true
+    }
+
+    /// The conversation on the screen while the window is in front, None for none.
+    pub fn look_at(&self, conv: Option<String>) {
+        let changed = {
+            let mut s = self.state();
+            s.looking = conv;
+            let State { looking, log, .. } = &mut *s;
+            looking.as_deref().is_some_and(|c| log.seen(c))
+        };
+        if changed {
+            self.fire(Event::State);
+        }
+    }
+
+    /// Marks entries of the history as read or deletes them; `ids` None: all.
+    pub async fn mark(&self, ids: Option<Vec<i64>>, delete: bool) -> Result<(), Failure> {
+        let theirs: Vec<i64> = {
+            let mut s = self.state();
+            if delete {
+                s.log.delete(ids.as_deref());
+            } else {
+                s.log.read(ids.as_deref());
+            }
+            let all = s.notices.iter().flatten().filter(|n| delete || !n.read);
+            all.map(|n| n.id).filter(|id| ids.as_ref().is_none_or(|l| l.contains(id))).take(rules::NOTICES_MAX).collect()
+        };
+        self.fire(Event::State);
+        if theirs.is_empty() {
+            return Ok(());
+        }
+        let op = if delete { "notify.delete" } else { "notify.read" };
+        let body = if ids.is_none() { json!({"op": op, "all": true}) } else { json!({"op": op, "ids": theirs}) };
+        self.call(body).await.map(drop)
     }
 
     fn conversation_changed(&self, conv: &str) {
@@ -563,20 +652,45 @@ impl Client {
                 self.state().privacy = Some(Privacy::read(&o));
                 self.fire(Event::State);
             }
-            "friends" => {
-                self.state().friends = by_uuid(list(&o, "friends", Friend::read));
+            "profile" => {
+                self.state().profile = o.get("profile").map(ProfileInfo::read);
                 self.fire(Event::State);
+            }
+            "notices" => {
+                let list = list(&o, "list", Notice::read);
+                let before = self.state().notices.replace(list.clone());
+                self.fire(Event::State);
+                // the first list after the login is only what there is
+                if let Some(newest) = before.map(|l| l.first().map_or(0, |n| n.id)) {
+                    for n in list.into_iter().take_while(|n| n.id > newest).filter(|n| !n.read) {
+                        self.fire(Event::Alert(Alert { kind: n.kind, player: Some(n.player) }));
+                    }
+                }
+            }
+            "friends" => {
+                let alerts = {
+                    let mut s = self.state();
+                    s.friends = by_uuid(list(&o, "friends", Friend::read));
+                    s.watched(true)
+                };
+                self.fire(Event::State);
+                alerts.into_iter().for_each(|a| self.fire(Event::Alert(a)));
             }
             "requests" => {
                 self.state().requests = list(&o, "requests", FriendRequest::read);
                 self.fire(Event::State);
             }
             "presence" => {
-                let known = rules::uuid(text(&o, "uuid")).is_some_and(|u| {
-                    self.state().friends.get_mut(&u).map(|f| f.update(&o)).is_some()
+                let alerts = rules::uuid(text(&o, "uuid")).and_then(|u| {
+                    let mut s = self.state();
+                    let State { friends, watch, .. } = &mut *s;
+                    let f = friends.get_mut(&u)?;
+                    f.update(&o);
+                    Some(watch.one(f, true, crate::game::stats::now_millis() as i64))
                 });
-                if known {
+                if let Some(alerts) = alerts {
                     self.fire(Event::State);
+                    alerts.into_iter().for_each(|a| self.fire(Event::Alert(a)));
                 }
             }
             "group" if o["group"]["encrypted"] == true => {
@@ -735,8 +849,11 @@ impl Client {
                 s.privacy = None;
             }
             s.own_status = None;
+            s.profile = None;
+            s.notices = None;
             s.limits = Limits::read(o.get("limits"));
             s.friends = by_uuid(list(o, "friends", Friend::read));
+            s.watched(false);
             s.requests = list(o, "requests", FriendRequest::read);
             s.apply_settings(o);
             s.groups = list(o, "groups", Group::read).into_iter().map(|g| (g.id.clone(), g)).collect();
@@ -1048,12 +1165,10 @@ impl Client {
         Ok(())
     }
 
-    /// Friends both have, if both let others see that.
-    pub async fn mutual(&self, uuid: &str) -> Result<Vec<Profile>, Failure> {
+    /// What the server tells this player about another one.
+    pub async fn card(&self, uuid: &str) -> Result<Card, Failure> {
         let answer = self.call(json!({"op": "player.card", "uuid": uuid})).await?;
-        let mut mutual = answer.get("card").map(|c| list(c, "mutual", Profile::read)).unwrap_or_default();
-        mutual.truncate(rules::MUTUAL_MAX);
-        Ok(mutual)
+        Ok(Card::read(uuid.to_string(), &answer["card"]))
     }
 
     // ---- state
@@ -1114,6 +1229,8 @@ impl Client {
             folders: s.folders.clone(),
             privacy: s.privacy.clone(),
             own_status: s.own_status.clone(),
+            profile: s.profile.clone(),
+            history: s.log.all(s.notices.as_deref().unwrap_or_default()),
             requests: s.requests.clone(),
             groups,
             circles: s.circles.clone(),
@@ -1228,7 +1345,17 @@ impl State {
             };
         }
         self.blocked = list(o, "blocked", Profile::read);
+        self.log.forget(&self.blocked);
     }
+
+    fn watched(&mut self, tell: bool) -> Vec<Alert> {
+        self.watch.all(&self.friends, tell, crate::game::stats::now_millis() as i64)
+    }
+}
+
+/// The player came into a group, had to leave it or got it: "group" in the settings for notifications.
+pub fn about_group(notice: &UiError) -> bool {
+    notice.key.starts_with("social.server.group.") || notice.key.starts_with("chat.group.")
 }
 
 fn by_uuid(friends: Vec<Friend>) -> HashMap<String, Friend> {

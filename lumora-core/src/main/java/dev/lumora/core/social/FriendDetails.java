@@ -1,6 +1,7 @@
 package dev.lumora.core.social;
 
 import dev.lumora.api.render.HudGraphics;
+import dev.lumora.core.hub.OsFiles;
 import dev.lumora.core.theme.LumoraTheme;
 import dev.lumora.social.Conv;
 import dev.lumora.social.LocalNotes;
@@ -15,6 +16,8 @@ import dev.lumora.social.model.FriendMeta;
 import dev.lumora.social.model.PlayerCard;
 import dev.lumora.social.model.Presence;
 import dev.lumora.social.model.Profile;
+import dev.lumora.social.model.ProfileCard;
+import dev.lumora.social.model.ProfileInfo;
 import dev.lumora.social.model.StatusText;
 
 import java.util.ArrayList;
@@ -62,6 +65,15 @@ final class FriendDetails {
         String comparing;
         String accepting;
         String keeping;
+        boolean self;
+        /** What the player lets me see of the profile, null for nothing. */
+        ProfileCard profileCard;
+        int bannerColor;
+        /** Times and dates of the profile, ready to draw. */
+        List<Fact> facts;
+    }
+
+    private record Fact(String label, String value) {
     }
 
     /** A group both are in. */
@@ -86,6 +98,8 @@ final class FriendDetails {
     private volatile boolean failed;
     private long askedAt;
     private long wait;
+    /** The own profile as it was when the server was asked. */
+    private ProfileInfo askedProfile;
     private double scroll;
     private int x1, y1, x2, y2;
     private Shown shown;
@@ -123,6 +137,10 @@ final class FriendDetails {
     /** Asks the server about the player, once per login and once more after a while if that failed. */
     private void ask(SocialClient c) {
         long now = System.currentTimeMillis();
+        if (uuid.equals(c.self().uuid) && c.profile() != askedProfile) {
+            askedProfile = c.profile();
+            askedLogin = 0;
+        }
         if (asking || askedLogin == c.logins() && !(failed && now - askedAt >= wait) || c.status() != SocialClient.Status.ONLINE) {
             return;
         }
@@ -211,6 +229,7 @@ final class FriendDetails {
             s.keeping = "keep:" + player + s.number;
             s.warning = warning(s.contact, s.profile.name);
         }
+        profile(s, k, now);
         if (f == null) {
             return s;
         }
@@ -235,6 +254,91 @@ final class FriendDetails {
             }
         }
         return s;
+    }
+
+    private void profile(Shown s, PlayerCard k, long now) {
+        s.self = uuid.equals(ui.social.client().self().uuid);
+        ProfileCard p = k == null ? null : k.profile;
+        s.profileCard = p;
+        s.bannerColor = p == null || p.info().color() == 0 ? Rules.nameColor(uuid) & 0xFFFFFF : p.info().color();
+        s.facts = new ArrayList<>();
+        if (p == null) {
+            return;
+        }
+        if (p.playing() > 0) {
+            s.facts.add(new Fact(ui.t("profile.playing"), ui.span(Math.max(0, now - p.playing()) / 60_000)));
+        }
+        if (p.total() >= 0) {
+            s.facts.add(new Fact(ui.t("profile.total"), ui.span(p.total())));
+        }
+        if (p.together() > 0) {
+            s.facts.add(new Fact(ui.t("profile.together"), ui.span(p.together())));
+        }
+        if (p.stats() != null) {
+            s.facts.add(new Fact(ui.t("profile.multiplayer"), ui.span(p.stats().multiplayer())));
+            s.facts.add(new Fact(ui.t("profile.sessions"), Integer.toString(p.stats().sessions())));
+            s.facts.add(new Fact(ui.t("profile.longest"), ui.span(p.stats().longest())));
+        }
+        if (p.joined() > 0) {
+            s.facts.add(new Fact(ui.t("profile.joined"), ui.date(p.joined())));
+        }
+    }
+
+    /** What the player wrote, where else to find him, and the times. */
+    private int profile(HudGraphics g, Shown d, int x, int yy, int w) {
+        ProfileCard p = d.profileCard;
+        if (p == null) {
+            return yy;
+        }
+        ProfileInfo info = p.info();
+        if (!info.about().isEmpty()) {
+            yy = SocialUi.section(g, ui.t("profile.about"), x, yy);
+            yy = ui.paragraph(g, info.about(), x + 6, yy, w - 12, SocialUi.TEXT) + 2;
+        }
+        if (!info.links().isEmpty()) {
+            yy = SocialUi.section(g, ui.t("profile.links"), x, yy);
+            for (ProfileInfo.Link l : info.links()) {
+                boolean over = ui.over(x + 2, yy - 1, w - 4, 10);
+                ui.small(g, ProfilePane.name(l.service()), x + 6, yy + 1, 48, SocialUi.MUTED);
+                ui.small(g, l.name(), x + 56, yy + 1, w - 62, over ? LumoraTheme.accentHover() : SocialUi.TEXT);
+                ui.hit(x + 2, yy - 1, x + w - 2, yy + 9, () -> link(l));
+                yy += 10;
+            }
+            yy = ui.paragraph(g, ui.t("profile.links.unchecked"), x + 6, yy + 1, w - 12, SocialUi.DIM) + 2;
+        }
+        if (!info.servers().isEmpty()) {
+            yy = SocialUi.section(g, ui.t("profile.servers"), x, yy);
+            for (String s : info.servers()) {
+                boolean over = ui.over(x + 2, yy - 1, w - 4, 10);
+                ui.small(g, s, x + 6, yy + 1, w - 12, over ? LumoraTheme.accentHover() : SocialUi.TEXT);
+                ui.hit(x + 2, yy - 1, x + w - 2, yy + 9, () -> {
+                    view.copy(s);
+                    ui.toast(ui.t("profile.server.copied"));
+                });
+                yy += 10;
+            }
+        }
+        if (!d.facts.isEmpty()) {
+            yy = SocialUi.section(g, ui.t("profile.facts"), x, yy);
+            int half = (w - 16) / 2;
+            for (Fact f : d.facts) {
+                ui.small(g, f.label, x + 6, yy + 1, half, SocialUi.MUTED);
+                ui.small(g, f.value, x + 10 + half, yy + 1, half, SocialUi.TEXT);
+                yy += 10;
+            }
+        }
+        return yy + 2;
+    }
+
+    /** Asks before the page is opened; a name without a page is copied. */
+    private void link(ProfileInfo.Link l) {
+        String page = l.page();
+        if (page == null) {
+            view.copy(l.name());
+            ui.toast(ui.t("profile.name.copied"));
+        } else {
+            actions.ask(ui.t("profile.link.ask", page), () -> OsFiles.openPage(page));
+        }
     }
 
     /** Three lines of four groups, as both players read them to each other. */
@@ -275,7 +379,7 @@ final class FriendDetails {
         ui.clip(g, x, y, x + w, y + h);
         int yy = y - (int) scroll;
         int start = yy;
-        g.fill(x, yy, x + w, yy + 18, (0xAA << 24) | Rules.nameColor(uuid));
+        Banners.draw(g, d.profileCard == null ? "" : d.profileCard.info().banner(), d.bannerColor, x, yy, w, 18);
         g.roundedRect(x + 6, yy + 6, 26, 26, 3, SocialUi.SURFACE);
         Faces.draw(g, uuid, p.name, x + 7, yy + 7, 24);
         ui.name(g, p, x + 36, yy + 21, w - 40, SocialUi.TEXT);
@@ -302,8 +406,13 @@ final class FriendDetails {
             yy += 10;
         }
         yy += 2;
-        yy = f != null ? friend(g, c, d, x, yy, w, chatButton) : stranger(g, c, k, d, x, yy, w);
-        if (k != null && !k.mutual.isEmpty()) {
+        if (d.self) {
+            yy = ui.paragraph(g, ui.t("profile.self"), x + 6, yy, w - 12, SocialUi.MUTED) + 2;
+        } else {
+            yy = f != null ? friend(g, c, d, x, yy, w, chatButton) : stranger(g, c, k, d, x, yy, w);
+        }
+        yy = profile(g, d, x, yy, w);
+        if (!d.self && k != null && !k.mutual.isEmpty()) {
             yy = SocialUi.section(g, ui.t("friend.mutual"), x, yy);
             for (Profile m : k.mutual) {
                 if (yy <= y2 && yy + LINE >= y1) {
@@ -537,6 +646,13 @@ final class FriendDetails {
     private int foot(HudGraphics g, SocialClient c, Shown d, int x, int yy, int w) {
         String player = uuid;
         Profile p = d.profile;
+        if (Rules.validName(p.name)) {
+            ui.button(g, x + 6, yy, w - 12, 13, ui.t("profile.link.copy"), SocialUi.SURFACE_2, SocialUi.TEXT, () -> actions.copyLink(p));
+            yy += 16;
+        }
+        if (d.self) {
+            return yy;
+        }
         if (c.privacy() != null) {
             ui.button(g, x + 6, yy, w - 12, 13, ui.t("privacy.for_player"), SocialUi.SURFACE_2, SocialUi.TEXT,
                     () -> actions.privacyMenu(player, p.name));

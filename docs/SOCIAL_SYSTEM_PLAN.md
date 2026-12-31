@@ -329,6 +329,8 @@ Unsichtbar → Ausnahme für diesen Spieler → Stufe → Standard. Unbekannte W
 | Profil | Jeder |
 | Freundesliste | Niemand |
 | Statusnachricht | Freunde |
+| „Über mich“, Links, Lieblingsserver, „Bei Lumora seit“ | Freunde |
+| Spielzeit, Statistik | Niemand |
 | In der Suche gefunden werden | Jeder, nur mit vollständigem Namen oder UUID |
 
 **Unsichtbar** gewinnt gegen alles: Badge, Cosmetics-Abfragen, Statuszeilen, Party, Lesebestätigung, Schreibanzeige, „zuletzt online“ und Hinweise verhalten sich,
@@ -381,13 +383,13 @@ Spiel- oder Zeichen-Thread. Ziele, jeweils gemessen: 500 Freunde und 10.000 Nach
 | **3 Schlüssel und Geräte** | `lumora-e2ee`, Bibliothek fürs Spiel, Geräteverwaltung, Wiederherstellung, Sicherheitsnummer. Noch kein Chat | offizielle Testvektoren, Gegenprobe mit BouncyCastle, Abbruchtests, Laden auf Windows und macOS |
 | **4 Direktchat** | verschlüsselt, offline, Bearbeiten, Löschen, Zitieren, Weiterleiten, Reaktionen, Anheften, Suche auf dem Gerät, Schreibanzeige, Lesebestätigung, Archiv, Nachricht melden | Datenbank, Logs und Backup enthalten nachweislich keinen Klartext |
 | **5 Gruppen** | verschlüsselt, Rollen, Einladungen, Links, Übergabe, Erwähnungen | entferntes Mitglied kann nichts Neues lesen, neues nichts Altes; Lasttest mit 100 Mitgliedern |
-| **6 Party** | Leader-Wechsel, öffentlich/privat, Party-Chat, gemeinsamer Serverwechsel, Verlauf | Party übersteht Trennung und Neustart |
+| **6 Party** (übersprungen) | Leader-Wechsel, öffentlich/privat, Party-Chat, gemeinsamer Serverwechsel, Verlauf | Party übersteht Trennung und Neustart |
 | **7 Profile und Hinweise** | Profil, Verknüpfungen, Statistik, Spielzeit, Verlauf, Töne, Ruhezeiten | Hinweise verraten nichts, was die Privatsphäre verbietet |
 | **8 Entdecken** | Suche, Empfehlungen, Folgen, Aktivitäten, Freundschaftslevel, Vergleich | alles einzeln abschaltbar, standardmäßig sparsam |
 | **9 Anhänge und Nachweis** | Dateien, Bilder, GIFs, Emotes, Link-Vorschau, Message Franking | Kontingente halten, gefälschte Meldung wird erkannt |
 | **10 Härtung** | externe Prüfung, Lasttests, Penetrationstest, Bewertung des Schlüsselverzeichnisses | offene Befunde behoben |
 
-**Stand 31.12.2026:** Phase 0 bis 5 sind fertig. Phase 0 und 1: Tests grün (Linux und Windows, mit Last-, Absturz- und Fuzz-Test), Phase 1 unabhängig geprüft und die Befunde
+**Stand 31.12.2026:** Phase 0 bis 5 und 7 sind umgesetzt, Phase 6 ist übersprungen. Phase 0 und 1: Tests grün (Linux und Windows, mit Last-, Absturz- und Fuzz-Test), Phase 1 unabhängig geprüft und die Befunde
 behoben. Für Phase 2 gilt dasselbe, dazu grün auf macOS (Intel und Apple Silicon). Noch nicht geprüft: die neue Ansicht im laufenden Spiel und die Zeit des Freunde-HUDs je Bild.
 
 **Phase 3:** Tests grün auf Windows, Linux und macOS (Intel und Apple Silicon), der Server auch mit Java 21. Die Bibliothek lädt in Java 21 und 25 auf Windows und beiden Arten von Mac. Offizielle
@@ -402,7 +404,15 @@ zweiten Prüfer. Noch nicht geprüft: Launcher, Spiel und Server zusammen von Ha
 **Phase 5:** Gruppen sind samt Name, Beschreibung und Rollen verschlüsselt, alles aus der Tabelle ist in Launcher und Spiel umgesetzt ([social-e2ee/GROUPS.md](social-e2ee/GROUPS.md)). Bei jedem Push
 geprüft: Entfernte lesen nichts Neues, Neue nichts Altes, 100 Spieler schreiben gleichzeitig, und eine Gruppe aus echten Geräten hinterlässt auf dem Server keinen Klartext. 800 Geräte in einer Gruppe
 sind gemessen, die Gerätezahl je Konto bleibt. Die Sicherheitsprüfung war wieder eine eigene Durchsicht ohne zweiten Prüfer. Noch nicht geprüft: Launcher, Spiel und Server zusammen von Hand und das
-Aussehen im laufenden Spiel. Phase 6 beginnt erst nach Freigabe.
+Aussehen im laufenden Spiel.
+
+**Phase 6** ist übersprungen (Entscheidung des Betreibers vom 31.12.2026). Partys bleiben, wie sie sind: nur im Speicher des Servers, ohne eigenen Chat, und nur im Spiel. Die Tabellen dafür gibt es nicht.
+
+**Phase 7:** Profile mit Text, Aussehen, Namen bei anderen Diensten, Lieblingsservern und Spielzeit, dazu Hinweise mit Verlauf, Tönen und Ruhezeiten, in Launcher und Spiel
+([SOCIAL.md](SOCIAL.md), „Profile“ und „Hinweise“). Geprüft wird bei jedem Push, dass Hinweise und Profile nicht mehr sagen, als die Privatsphäre erlaubt, auch bei Spielern, die unsichtbar sind.
+Anders als geplant: Die Tabellen stehen in `V11`, Profile und Hinweise laufen über die Echtzeit-Verbindung statt über REST, und was Freunde gerade tun, steht nicht auf dem Server, sondern nur im
+Speicher von Launcher und Spiel. Ein Profil hat keine Adresse im Web, der Link dazu wirkt nur in Lumora. Noch nicht geprüft: Launcher, Spiel und Server zusammen von Hand und das Aussehen im
+laufenden Spiel. Phase 8 beginnt erst nach Freigabe.
 
 Jede Phase wird einzeln auf GitHub getestet und dokumentiert, bevor die nächste beginnt. Der Server bekommt **ein** Update nach Phase 10, mit Backup
 (Entscheidung des Betreibers vom 26.12.2026). Bis dahin bleibt alles auf dem Branch `social-system`; Snapshot und Production folgen danach, jeweils nach Freigabe. **Öffentlich mit

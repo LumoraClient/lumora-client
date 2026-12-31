@@ -52,9 +52,10 @@ final class PrivacyService {
             return false;
         }
         Boolean exception = state.exception(player, who, what);
-        if (exception != null) {
-            return exception;
-        }
+        return exception != null ? exception : byLevel(who, player, what);
+    }
+
+    private boolean byLevel(String who, String player, Key what) {
         return switch (state.level(player, what)) {
             case EVERYONE -> true;
             case FRIENDS_OF_FRIENDS -> friends(who, player) || commonFriend(who, player);
@@ -130,6 +131,30 @@ final class PrivacyService {
      */
     boolean seesProfile(String viewer, String player) {
         return viewer.equals(player) || permitted(viewer, player, Key.PROFILE);
+    }
+
+    /**
+     * A part of the profile that the player wrote or that never changes. Whoever is blocked sees what any stranger sees: that
+     * something public is suddenly gone would tell of the block. Only what was allowed to them alone is over.
+     */
+    boolean seesPart(String viewer, String player, Key part) {
+        if (viewer.equals(player)) {
+            return true;
+        }
+        if (banned.test(player) || !state.users.containsKey(player)) {
+            return false;
+        }
+        Boolean exception = state.exception(player, viewer, part);
+        return exception == null || exception && blocked(viewer, player) ? byLevel(viewer, player, part) : exception;
+    }
+
+    /**
+     * The time a player spends in worlds. It grows only while they are there, so it needs what tells that directly: the online
+     * state and the activity.
+     */
+    boolean seesTime(String viewer, String player, Key part) {
+        return viewer.equals(player) || !banned.test(player) && may(viewer, player, part) && permitted(viewer, player, Key.ONLINE)
+                && permitted(viewer, player, Key.ACTIVITY);
     }
 
     /** By the full name, for a friend request. The same goes for a block. */

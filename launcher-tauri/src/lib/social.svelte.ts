@@ -105,7 +105,7 @@ export interface Notes {
 }
 
 /** What a server can do beyond the first version; older servers know none of it. */
-export type Cap = "account" | "privacy" | "friend.meta" | "status" | "report" | "e2ee.keys" | "e2ee.chat" | "e2ee.groups";
+export type Cap = "account" | "privacy" | "friend.meta" | "status" | "report" | "profile" | "notify" | "e2ee.keys" | "e2ee.chat" | "e2ee.groups";
 
 export interface Role {
   id: string;
@@ -300,6 +300,76 @@ export type Write =
 export type RequestPolicy = "everyone" | "friends_of_friends" | "nobody";
 export type PresenceMode = "online" | "busy" | "away" | "invisible";
 
+export type ServiceId = "discord" | "youtube" | "twitch" | "tiktok" | "instagram" | "x" | "github";
+
+/** The name of a player at another service; nobody checks that it is this player. */
+export interface ProfileLink {
+  service: ServiceId;
+  name: string;
+}
+
+/** What a player writes and chooses for the profile; `color` 0: the one of the name. */
+export interface ProfileInfo {
+  about: string;
+  color: number;
+  banner: string;
+  links: ProfileLink[];
+  servers: string[];
+  /** The server counts the time in worlds. */
+  count: boolean;
+}
+
+/** The profile as this player may see it, times in minutes; what is not to be seen is empty, 0 or null. */
+export interface ProfileCard extends ProfileInfo {
+  joined: number;
+  total: number | null;
+  stats: { multiplayer: number; sessions: number; longest: number } | null;
+  /** On the same server as this player. */
+  together: number;
+  /** Since when the player is in the game (ms). */
+  playing: number;
+}
+
+/** What the server tells about any player; `name` "" if there is no such account. */
+export interface Card extends Profile {
+  friend: boolean;
+  request: "in" | "out" | "";
+  blocked: boolean;
+  presence: Presence | null;
+  statusText: StatusText | null;
+  lastSeen: number;
+  mutual: Profile[];
+  profile: ProfileCard | null;
+}
+
+/** Something that happened; negative ids are only known to this launcher and gone when it ends. */
+export interface HistoryEntry {
+  id: number;
+  at: number;
+  kind: string;
+  category: "messages" | "friends" | "groups";
+  player: Profile | null;
+  conv: string | null;
+  /** The group. */
+  name: string | null;
+  notice: UiError | null;
+  read: boolean;
+  /** Nobody has to look at it. */
+  passing: boolean;
+}
+
+/** What the player wants to be told about, from the file shared with the game; quiet hours in minutes of the day. */
+export interface AlertSettings {
+  mute: boolean;
+  quiet: { on: boolean; from: number; to: number };
+  kinds: { kind: string; category: string; desktop: boolean; game: boolean; sound: string }[];
+}
+
+export type AlertChange =
+  | { do: "mute"; on: boolean }
+  | { do: "quiet"; quiet: AlertSettings["quiet"] }
+  | { do: "kind"; kind: string; desktop?: boolean; game?: boolean; sound?: string };
+
 /** A deletion of the own account that was asked for; until `due` the player can keep it. */
 export interface Deletion {
   requested: number;
@@ -345,6 +415,10 @@ export interface SocialState {
   privacy: Privacy | null;
   /** What the player wrote about himself; `statusText` belongs to the connection. */
   ownStatus: StatusText | null;
+  /** null: not told yet. */
+  profile: ProfileInfo | null;
+  /** What happened, newest first. */
+  history: HistoryEntry[];
   requests: FriendRequest[];
   groups: Group[];
   circles: Record<string, Circle>;
@@ -388,10 +462,13 @@ export type Action =
   | ({ do: "statusText" } & StatusText)
   /** `messages`: of an encrypted chat, for the Lumora team as plain text. */
   | { do: "report"; uuid: string; reason: string; text: string; messages: { mine: boolean; at: number; text: string }[] }
+  | ({ do: "profile" } & Omit<ProfileInfo, "count">)
+  /** Off deletes the time that was counted. */
+  | { do: "countTime"; on: boolean }
   | { do: "archive"; conv: string; on: boolean };
 
 /** What takes the place of the chat. */
-export type Panel = "account" | "privacy" | "devices" | "moderation";
+export type Panel = "account" | "profile" | "alerts" | "privacy" | "devices" | "moderation";
 
 type SocialEvent =
   | { kind: "state" }
@@ -410,7 +487,21 @@ export const STATUS_TEXT_MAX = 80;
 export const NOTE_MAX = 500;
 export const TAG_MAX = 24;
 export const TAGS_MAX = 10;
-export const REPORT_REASONS = ["spam", "insult", "cheating", "name", "skin", "other"];
+export const REPORT_REASONS = ["spam", "insult", "cheating", "name", "skin", "profile", "other"];
+export const PROFILE_ABOUT_MAX = 300;
+export const PROFILE_SERVERS_MAX = 3;
+export const BANNERS = ["plain", "gradient", "waves", "blocks", "stars", "stripes"];
+export const SOUNDS = ["none", "soft", "bright", "short"];
+/** `page`: what stands in front of a name there; Rust puts the address together again before it opens it. */
+export const SERVICES: Record<ServiceId, { name: string; page: string | null }> = {
+  discord: { name: "Discord", page: null },
+  youtube: { name: "YouTube", page: "https://www.youtube.com/@" },
+  twitch: { name: "Twitch", page: "https://www.twitch.tv/" },
+  tiktok: { name: "TikTok", page: "https://www.tiktok.com/@" },
+  instagram: { name: "Instagram", page: "https://www.instagram.com/" },
+  x: { name: "X", page: "https://x.com/" },
+  github: { name: "GitHub", page: "https://github.com/" },
+};
 export const REPORT_TEXT_MAX = 1000;
 export const REPORT_MESSAGES_MAX = 20;
 /** The rights in an encrypted group, as bits. */
@@ -479,11 +570,20 @@ class Social {
   drafts = $state<Record<string, string>>({});
   /** Open instead of the chat. */
   panel = $state<Panel | null>(null);
+  /** Whose profile is open in front of the page. */
+  viewed = $state<string | null>(null);
+  /** What was typed for the own profile and not saved, as JSON. */
+  profileDraft: { me: string; draft: string } | null = null;
   /** null: not loaded yet. */
   notes = $state.raw<Notes | null>(null);
   /** What waits for an answer of this player: requests and invitations into groups. */
   get waiting(): number {
     return (this.state?.requests.filter((r) => r.incoming).length ?? 0) + (this.state?.groupInvites.length ?? 0);
+  }
+
+  /** Entries of the history the player should look at. */
+  get news(): number {
+    return this.state?.history.filter((e) => !e.read && !e.passing).length ?? 0;
   }
 
   /** What this account may do for the Lumora team; the server checks every request again. */
@@ -581,6 +681,7 @@ class Social {
           this.details = null;
           this.notes = null;
           this.search = "";
+          this.viewed = null;
           this.closed = new Set();
           this.typing = [];
           this.direct = null;
@@ -595,6 +696,7 @@ class Social {
         }
         if (this.panel === "privacy" && !this.state?.privacy) this.open(null); // another account or server
         if (this.panel === "moderation" && !this.team) this.open(null);
+        if (this.panel === "profile" && !this.state?.profile) this.open(null);
         this.#loadRights();
         await this.#loadChat();
         if (this.selected && !this.#exists(this.selected)) this.select(null);
@@ -814,8 +916,40 @@ class Social {
     this.closed = closed;
   }
 
-  mutual(uuid: string): Promise<Profile[]> {
-    return invoke("social_mutual", { uuid });
+  card(uuid: string): Promise<Card> {
+    return invoke("social_card", { uuid });
+  }
+
+  /** Opens the page of a name in the browser. */
+  openLink(l: ProfileLink): Promise<void> {
+    return invoke("social_open_link", { service: l.service, name: l.name });
+  }
+
+  /** Copies the link to a profile, which works in a chat and in the search; what to say about it. */
+  copyProfile(p: Profile): Promise<string> {
+    return navigator.clipboard.writeText(`${p.name} (lumora:player/${p.uuid})`).then(
+      () => t("social.profile.link.copied"),
+      () => t("common.failed"),
+    );
+  }
+
+  // ---- notifications
+
+  /** `ids` null: all. */
+  markAlerts(ids: number[] | null, remove: boolean): Promise<void> {
+    return invoke("social_alerts_mark", { me: this.me, ids, delete: remove });
+  }
+
+  alertSettings(): Promise<AlertSettings> {
+    return invoke("social_alert_settings");
+  }
+
+  changeAlerts(change: AlertChange): Promise<AlertSettings> {
+    return invoke("social_alert_change", { change });
+  }
+
+  trySound(sound: string) {
+    invoke("social_alert_try", { sound });
   }
 
   // ---- own account
@@ -1076,6 +1210,13 @@ export function mentionParts(text: string, names: string[]): { text: string; nam
   const parts = text.split(new RegExp(`(@(?:${names.join("|")})(?![A-Za-z0-9_]))`, "i"));
   return parts.map((part, i) => ({ text: part, name: i % 2 === 1 })).filter((part) => part.text);
 }
+
+/** The player a link to a profile leads to, null for any other text. */
+export const linkedPlayer = (text: string) => /lumora:player\/([0-9a-f]{32})(?![0-9a-z])/.exec(text)?.[1] ?? null;
+
+/** Text of a message in parts: links to profiles have their `player`. */
+export const profileParts = (text: string): { text: string; player: string | null }[] =>
+  text.split(/(lumora:player\/[0-9a-f]{32}(?![0-9a-z]))/).filter(Boolean).map((part) => ({ text: part, player: linkedPlayer(part) }));
 
 /** The players whose name stands behind an @ in the text. */
 export function mentionsIn(text: string, players: Profile[]): string[] {

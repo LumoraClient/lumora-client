@@ -6,20 +6,31 @@
 
 use tauri::AppHandle;
 
-#[cfg(windows)]
 pub fn show(app: &AppHandle, title: &str, text: &str) {
-    if let Err(e) = windows_toast::show(app, title, text) {
+    show_with(app, title, text, "soft");
+}
+
+/// `sound`: one of [`crate::social::SOUNDS`]; they are sounds of the system, so its volume and settings count.
+#[cfg(windows)]
+pub fn show_with(app: &AppHandle, title: &str, text: &str, sound: &str) {
+    if let Err(e) = windows_toast::show(app, title, text, sound) {
         log::warn!("Notification not shown: {e}");
     }
 }
 
 #[cfg(target_os = "macos")]
-const SCRIPT: &str = "on run argv\ndisplay notification (item -1 of argv) with title (item -2 of argv)\nend run";
+const SCRIPT: &str = "on run argv\nset s to item -1 of argv\nif s is \"\" then\ndisplay notification (item -2 of argv) with title (item -3 of argv)\nelse\ndisplay notification (item -2 of argv) with title (item -3 of argv) sound name s\nend if\nend run";
 
 #[cfg(target_os = "macos")]
-pub fn show(_app: &AppHandle, title: &str, text: &str) {
+pub fn show_with(_app: &AppHandle, title: &str, text: &str, sound: &str) {
     let (title, text) = (title.to_string(), text.to_string());
-    std::thread::spawn(move || match crate::shell::osascript(SCRIPT, &[&title, &text]) {
+    let sound = match sound {
+        "none" => "",
+        "bright" => "Glass",
+        "short" => "Tink",
+        _ => "Ping",
+    };
+    std::thread::spawn(move || match crate::shell::osascript(SCRIPT, &[&title, &text, sound]) {
         Ok(o) if o.status.success() => {}
         Ok(o) => log::warn!("Notification not shown: {}", String::from_utf8_lossy(&o.stderr).trim()),
         Err(e) => log::warn!("Notification not shown: {e}"),
@@ -27,13 +38,19 @@ pub fn show(_app: &AppHandle, title: &str, text: &str) {
 }
 
 #[cfg(not(any(windows, target_os = "macos")))]
-pub fn show(_app: &AppHandle, _title: &str, _text: &str) {}
+pub fn show_with(_app: &AppHandle, _title: &str, _text: &str, _sound: &str) {}
 
 /// The notification's XML; the texts come from other players, so they are escaped.
 #[cfg_attr(not(windows), allow(dead_code))]
-fn xml(title: &str, text: &str) -> String {
+fn xml(title: &str, text: &str, sound: &str) -> String {
     let (title, text) = (crate::i18n::html(title), crate::i18n::html(text));
-    format!("<toast><visual><binding template=\"ToastGeneric\"><text>{title}</text><text>{text}</text></binding></visual></toast>")
+    let audio = match sound {
+        "none" => "silent=\"true\"",
+        "bright" => "src=\"ms-winsoundevent:Notification.Reminder\"",
+        "short" => "src=\"ms-winsoundevent:Notification.IM\"",
+        _ => "src=\"ms-winsoundevent:Notification.Default\"",
+    };
+    format!("<toast><visual><binding template=\"ToastGeneric\"><text>{title}</text><text>{text}</text></binding></visual><audio {audio}/></toast>")
 }
 
 #[cfg(windows)]
@@ -64,12 +81,12 @@ mod windows_toast {
         });
     }
 
-    pub fn show(app: &AppHandle, title: &str, text: &str) -> windows::core::Result<()> {
+    pub fn show(app: &AppHandle, title: &str, text: &str, sound: &str) -> windows::core::Result<()> {
         // the click handler lives as long as its notification: the newest ones are kept
         static SHOWN: Mutex<VecDeque<ToastNotification>> = Mutex::new(VecDeque::new());
         register(app);
         let doc = XmlDocument::new()?;
-        doc.LoadXml(&HSTRING::from(super::xml(title, text)))?;
+        doc.LoadXml(&HSTRING::from(super::xml(title, text, sound)))?;
         let toast = ToastNotification::CreateToastNotification(&doc)?;
         let handle = app.clone();
         toast.Activated(&TypedEventHandler::new(move |_, _| {
@@ -90,8 +107,8 @@ mod windows_toast {
 mod tests {
     #[test]
     fn texts_cannot_change_the_notification() {
-        let x = super::xml("Alex", "</text><image src=\"https://x\"/>");
-        assert!(x.contains("&lt;image") && !x.contains("<image"));
+        let x = super::xml("Alex", "</text><image src=\"https://x\"/>", "none");
+        assert!(x.contains("&lt;image") && !x.contains("<image") && x.contains("<audio silent=\"true\"/>"));
     }
 
     #[cfg(target_os = "macos")]

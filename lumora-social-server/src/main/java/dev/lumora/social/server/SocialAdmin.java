@@ -86,6 +86,8 @@ final class SocialAdmin implements SocialApi {
             o.put("keys", hub.devices.export(uuid, packages));
             o.put("encryptedChats", hub.chat.export(uuid, stored.entries()));
             o.put("encryptedGroups", hub.circles.export(uuid));
+            o.put("profile", hub.profiles.export(uuid));
+            o.put("notifications", hub.notices.list(uuid));
         }
         // off the lock: this can be a lot
         return o.put("messages", Js.array(stored.messages(), m -> Js.obj().put("id", m.id).put("conversation", m.conv)
@@ -105,7 +107,8 @@ final class SocialAdmin implements SocialApi {
     /** Whom a moderator punished or looked into says something about them and not about the moderator. */
     private static JsonObject audit(Persistence.Audit a) {
         Js.Obj o = Js.obj().put("at", a.at()).put("action", a.action());
-        boolean aboutOthers = a.action().startsWith("sanction") || a.action().equals("report_closed");
+        boolean aboutOthers = a.action().startsWith("sanction") || a.action().equals("report_closed")
+                || a.action().equals("profile_cleared");
         return (aboutOthers ? o : o.put("target", a.target()).put("detail", a.detail())).json();
     }
 
@@ -370,6 +373,35 @@ final class SocialAdmin implements SocialApi {
             return Js.obj().put("reports", Js.array(page.subList(0, Math.min(REPORTS_PAGE, page.size())), this::report))
                     .put("more", page.size() > REPORTS_PAGE).json();
         }
+    }
+
+    @Override
+    public JsonObject profile(String by, String uuid) {
+        synchronized (hub) {
+            checkRank(by, uuid);
+            if (!state.users.containsKey(uuid)) {
+                return null;
+            }
+            JsonObject p = state.shownProfile(uuid).json(); // that there is another one tells that the player is invisible
+            p.remove("count");
+            return Js.obj().put("profile", p).json();
+        }
+    }
+
+    @Override
+    public boolean clearProfile(String by, String uuid) throws IOException {
+        synchronized (admin) {
+            hub.accounts.load(); // a rank may just have been taken away
+            synchronized (hub) {
+                checkRank(by, uuid);
+                if (!state.users.containsKey(uuid) || !hub.profiles.clear(uuid)) {
+                    return false;
+                }
+                hub.audit(by, "profile_cleared", uuid, null);
+            }
+        }
+        hub.flush();
+        return true;
     }
 
     private JsonObject report(Persistence.Report r) {

@@ -159,6 +159,18 @@ class RestApiTest {
         }
 
         @Override
+        public JsonObject profile(String by, String uuid) {
+            calls.add("profile " + by + " " + uuid);
+            return known.contains(uuid) ? obj("profile", uuid) : null;
+        }
+
+        @Override
+        public boolean clearProfile(String by, String uuid) throws IOException {
+            asked("clear " + by + " " + uuid);
+            return uuid.equals(uuid(2));
+        }
+
+        @Override
         public void changeSetting(String by, String key, long value) throws IOException {
             asked("setting " + by + " " + key + " " + value);
         }
@@ -450,6 +462,24 @@ class RestApiTest {
         for (String route : List.of("POST " + reports, "PATCH " + reports, "GET " + reports + "/7", "DELETE " + reports + "/7")) {
             refused(send(route, team), 404, "not_found");
         }
+        assertEquals(List.of(), social.calls);
+    }
+
+    @Test
+    void theTeamLooksAtAProfileAndTakesItAway() throws Exception {
+        String team = account(1, "team");
+        String profile = "admin/social/users/" + uuid(2) + "/profile";
+        assertEquals(uuid(2), data(send("GET " + profile, team)).get("profile").getAsString());
+        assertTrue(data(send("DELETE " + profile, team)).get("cleared").getAsBoolean());
+        assertEquals(List.of("profile " + uuid(1) + " " + uuid(2), "clear " + uuid(1) + " " + uuid(2)), social.calls);
+        refused(send("GET admin/social/users/" + uuid(40) + "/profile", team), 404, "not_found");
+        refused(send("DELETE admin/social/users/" + uuid(3) + "/profile", team), 404, "not_found");
+        social.calls.clear();
+        refused(send("GET admin/social/users/x/profile", team), 400, "invalid_request");
+        refused(send("POST " + profile, team), 404, "not_found");
+        String player = account(4, "user");
+        refused(send("GET " + profile, player), 403, "not_allowed");
+        refused(send("DELETE " + profile, player), 403, "not_allowed");
         assertEquals(List.of(), social.calls);
     }
 

@@ -22,6 +22,7 @@
     social,
     sortedMembers,
     symbol,
+    type Card,
     type Friend,
     type Group,
     type Member,
@@ -34,6 +35,8 @@
   import EmojiIcon from "./EmojiIcon.svelte";
   import GroupInfo from "./GroupInfo.svelte";
   import PlayerFace from "./PlayerFace.svelte";
+  import ProfileBanner from "./ProfileBanner.svelte";
+  import ProfileView from "./ProfileView.svelte";
   import type { SocialForm } from "./SocialDialog.svelte";
   import RankBadge from "./RankBadge.svelte";
   import SocialRow from "./SocialRow.svelte";
@@ -85,36 +88,31 @@
   );
   const asked = $derived(social.online && social.can("privacy") && social.friend(partner) ? partner : "");
 
+  /** What the friend lets this player see. */
+  let card = $state.raw<Card | null>(null);
   /** Friends both share, as far as both let others see that. */
-  let mutual = $state.raw<Profile[]>([]);
+  const mutual = $derived(card?.mutual ?? []);
+  const profile = $derived(card?.profile ?? null);
+  /** The colour of the banner. */
+  const color = $derived(look ? rgb(look.color) : profile?.color ? rgb(profile.color) : nameColor(partner));
   let mutualError = $state("");
   let mutualAll = $state(false);
 
   $effect(() => {
     const uuid = asked;
-    mutual = [];
+    card = null;
     mutualError = "";
     mutualAll = false;
     if (!uuid) return;
-    untrack(() => social.mutual(uuid)).then(
-      (list) => {
-        if (uuid === asked) mutual = list;
+    untrack(() => social.card(uuid)).then(
+      (c) => {
+        if (uuid === asked) card = c;
       },
       (e) => {
         if (uuid === asked) mutualError = te(e);
       },
     );
   });
-
-  /** Small stars in the banner, always the same for one colour. */
-  function stars(color: number): { x: number; y: number }[] {
-    const mod = (a: number, b: number) => ((a % b) + b) % b;
-    let seed = color;
-    return Array.from({ length: 26 }, () => {
-      seed = (Math.imul(seed, 1103515245) + 12345) | 0;
-      return { x: mod(seed >> 8, 308), y: mod(seed >> 3, 100) };
-    });
-  }
 
   function leave(g: Group) {
     const text = t("social.group.leave.confirm", g.name) + (g.owner === social.me ? t("social.group.leave.owner") : "");
@@ -205,12 +203,8 @@
 {/snippet}
 
 <div class="info card">
-  <div class="banner" style:--c={look ? rgb(look.color) : nameColor(partner)}>
-    <svg width="100%" height="110" aria-hidden="true">
-      {#each stars(look ? look.color : parseInt(nameColor(partner).slice(1), 16)) as p, i (i)}
-        <circle cx={p.x + 1} cy={p.y + 1} r="1" fill="#fff" fill-opacity="0.24" />
-      {/each}
-    </svg>
+  <div class="banner" style:--c={color}>
+    <ProfileBanner {color} banner={look ? "plain" : profile?.banner} />
     <div class="round">
       {#if look}
         <Icon kind={symbol(look.icon)} size={40} color="#fff" />
@@ -323,6 +317,7 @@
           <div class="description"><EmojiIcon name={status.emoji} size={18} /> {status.text}</div>
           {#if status.until}<div class="note">{t("social.account.sanction.until", dateTime(status.until))}</div>{/if}
         {/if}
+        {#if profile}{#key partner}<ProfileView card={profile} />{/key}{/if}
         <div class="section">{t("social.section.friend_since")}</div>
         <div class="description">{longDay(f.since)}</div>
         {#if server}
@@ -382,8 +377,11 @@
             {/each}
           </div>
         {/if}
+        {#if social.can("profile")}
+          <button class="wide last" onclick={async () => social.say(await social.copyProfile(f))}><Icon kind="copy" size={16} /> {t("social.profile.link.copy")}</button>
+        {/if}
         {#if social.can("report")}
-          <button class="wide last" onclick={() => onreport(f)}><Icon kind="r_flag" size={16} /> {t("social.report_dots")}</button>
+          <button class="wide {social.can('profile') ? 'space' : 'last'}" onclick={() => onreport(f)}><Icon kind="r_flag" size={16} /> {t("social.report_dots")}</button>
         {/if}
         <button class="wide fail {social.can('report') ? 'space' : 'last'}" onclick={() => removeFriend(partner)}>
           <Icon kind="trash" size={16} /> {t("social.remove_friend")}
@@ -404,14 +402,6 @@
   .banner {
     position: relative;
     height: 152px;
-  }
-  .banner svg {
-    display: block;
-    background: linear-gradient(
-      160deg,
-      color-mix(in srgb, var(--c) 78%, transparent),
-      color-mix(in srgb, color-mix(in srgb, var(--c) 49%, #000) 90%, transparent)
-    );
   }
   .round {
     position: absolute;

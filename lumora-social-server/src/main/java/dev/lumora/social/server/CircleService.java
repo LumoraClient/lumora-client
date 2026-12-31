@@ -6,6 +6,7 @@ import com.google.gson.JsonNull;
 import com.google.gson.JsonObject;
 import dev.lumora.social.Conv;
 import dev.lumora.social.Js;
+import dev.lumora.social.model.Notice.Kind;
 import dev.lumora.social.server.LimitService.Limit;
 
 import java.util.ArrayList;
@@ -62,7 +63,10 @@ final class CircleService {
         Limit rate = Limit.RATE_GROUP_CHANGES;
         hub.onFor("group.accept", CAP, rate, this::accept);
         hub.onFor("group.decline", CAP, rate, r -> {
-            uninvite(idArg(r.body()), r.me());
+            String id = idArg(r.body());
+            Circle c = circles.get(id);
+            answered(r.me(), c == null ? null : c.invites().get(r.me()));
+            uninvite(id, r.me());
             return null;
         });
         hub.onFor("group.uninvite", CAP, rate, this::uninvite);
@@ -278,6 +282,9 @@ final class CircleService {
         return () -> {
             Circle now = circles.get(id);
             if (now != null && now.invites().containsKey(target)) {
+                if (before == null) {
+                    hub.notices.add(target, Kind.GROUP_INVITE, me);
+                }
                 hub.sendTo(target, CAP, Js.op("group.invite").put("invite", invite(id, now, target)).toString());
             }
         };
@@ -381,6 +388,7 @@ final class CircleService {
         d.invites.remove(me);
         d.members.put(me, new Circle.Member(i.role(), System.currentTimeMillis(), null, null));
         come(id, d.done(), me);
+        answered(me, i);
         return null;
     }
 
@@ -417,6 +425,7 @@ final class CircleService {
         d.links.values().removeIf(x -> !x.open(System.currentTimeMillis()));
         d.members.put(me, new Circle.Member(i == null ? Circle.MEMBER : i.role(), System.currentTimeMillis(), link, proof));
         come(id, d.done(), me);
+        answered(me, i);
         return r.ok().put("id", id);
     }
 
@@ -453,8 +462,19 @@ final class CircleService {
     private Js.Obj uninvite(Hub.Request r) {
         String id = memberArg(r, "id");
         ensure(circles.get(id).may(r.me(), Circle.INVITE));
-        uninvite(id, Hub.uuidArg(r.body()));
+        String other = Hub.uuidArg(r.body());
+        Circle.Invite i = circles.get(id).invites().get(other);
+        uninvite(id, other);
+        if (i != null && i.by() != null) {
+            hub.notices.takeBack(other, Kind.GROUP_INVITE, i.by());
+        }
         return null;
+    }
+
+    private void answered(String me, Circle.Invite i) {
+        if (i != null && i.by() != null) {
+            hub.notices.answered(me, Kind.GROUP_INVITE, i.by());
+        }
     }
 
     private void uninvite(String id, String uuid) {

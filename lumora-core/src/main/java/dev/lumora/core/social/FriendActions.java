@@ -8,6 +8,7 @@ import dev.lumora.social.model.Folder;
 import dev.lumora.social.model.Friend;
 import dev.lumora.social.model.FriendMeta;
 import dev.lumora.social.model.Privacy;
+import dev.lumora.social.model.Profile;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -147,6 +148,7 @@ final class FriendActions {
             }
         }
         menu.add(PopupMenu.Item.separator());
+        menu.add(PopupMenu.Item.of(ui.t("profile.link.copy"), () -> copyLink(f.profile)));
         if (c.privacy() != null) {
             menu.add(PopupMenu.Item.of(ui.t("privacy.for_player"), () -> privacyMenu(uuid, name)));
         }
@@ -156,6 +158,11 @@ final class FriendActions {
         menu.add(PopupMenu.Item.of(ui.t("friend.remove"), () -> ask(ui.t("friend.remove.confirm", name),
                 () -> ui.run(c.removeFriend(uuid), ui.t("removed", name)))));
         menu.add(PopupMenu.Item.of(ui.t("friend.block"), () -> ask(ui.t("friend.block.confirm", name), () -> block(uuid, name))));
+    }
+
+    void copyLink(Profile p) {
+        view.copy(Rules.playerLink(p));
+        ui.toast(ui.t("profile.link.copied"));
     }
 
     /** A second menu that asks before something that cannot be undone. */
@@ -199,6 +206,9 @@ final class FriendActions {
     void privacyMenu(String uuid, String name) {
         PopupMenu menu = open().add(PopupMenu.Item.header(name));
         for (Privacy.Key key : Privacy.Key.values()) {
+            if (!key.known(client().can("profile"))) {
+                continue;
+            }
             menu.add(PopupMenu.Item.choice(view.privacyName(key), rule(uuid, key) != null, 0, () -> privacyRule(uuid, name, key)));
         }
     }
