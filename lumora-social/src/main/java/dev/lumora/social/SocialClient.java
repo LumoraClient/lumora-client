@@ -2341,7 +2341,8 @@ public final class SocialClient implements AutoCloseable {
 
         /** What a failed call of this client has to say, or null if it failed for another reason (e.g. a timeout). */
         public static SocialText textOf(Throwable e) {
-            Throwable c = e instanceof java.util.concurrent.CompletionException && e.getCause() != null ? e.getCause() : e;
+            Throwable c = (e instanceof java.util.concurrent.CompletionException || e instanceof java.util.concurrent.ExecutionException)
+                    && e.getCause() != null ? e.getCause() : e;
             return c instanceof SocialException s ? s.text : null;
         }
     }

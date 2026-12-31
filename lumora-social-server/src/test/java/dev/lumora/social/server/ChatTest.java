@@ -700,7 +700,7 @@ class ChatTest extends DeviceFixture {
             assertEquals("report.not_proven", toby.on.code(report.formatted(own + "," + forged)), forged::toString);
         }
         // a real one, but from another chat: nobody can use it against somebody else
-        friends(TOBY, SARAH);
+        connect(SARAH).close();
         assertEquals("report.not_proven", toby.on.code(report.formatted(bad).replace(MAX.uuid, SARAH.uuid)));
         assertEquals("report.not_proven", toby.on.code(report.formatted(bad).replace("'messages'", "'chat':'" + "a".repeat(32) + "','messages'")));
         // proven, but no client shows it: then it says nothing about anybody

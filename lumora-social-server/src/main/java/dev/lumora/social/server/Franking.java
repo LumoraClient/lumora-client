@@ -89,7 +89,8 @@ final class Franking {
             if (kind == 1) {
                 b.get(); // forwarded
                 b.position(b.position() + 16); // the quoted message
-                b.position(b.position() + 16 * (b.get() & 0xff)); // who is mentioned
+                int mentioned = b.get() & 0xff;
+                b.position(b.position() + 16 * mentioned);
                 files = files(b);
                 if (b.get() != 0) {
                     link = text(b);

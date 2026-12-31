@@ -30,6 +30,22 @@ class FrankingTest {
         assertNull(Franking.value(new byte[49]));
     }
 
+    /** What the team sees of a text with everything a message can have. */
+    @Test
+    void aMessageIsReadLikeInTheClients() {
+        byte[] start = new KeyFormat.Bytes().u8(1).u8(1).add(new byte[48]).u8(1).add(new byte[16]).get();
+        KeyFormat.Bytes b = new KeyFormat.Bytes().add(start).u8(2).id("a".repeat(32)).id("b".repeat(32)); // two are mentioned
+        b.u8(1).id("c".repeat(32)).add(new byte[64]).u32(500).u8(1).u8(0).u8(40).u8(0).u8(30).u8(0).u8(5).add("a.png".getBytes());
+        b.u8(1).u8(0).u8(9).add("https://a".getBytes()).u8(0).u8(1).add("T".getBytes()).u8(0).u8(0);
+        Persistence.Said said = Franking.read(b.u8(0).u8(2).add("Hi".getBytes()).get(), false, 7);
+        assertEquals("Hi", said.text());
+        assertEquals("https://a", said.link());
+        assertEquals(1, said.files().size());
+        String file = said.files().get(0).toString();
+        assertTrue(file.contains("\"name\":\"a.png\"") && file.contains("\"width\":40") && file.contains("\"size\":500"), file);
+        assertNull(Franking.read(new KeyFormat.Bytes().add(start).u8(200).get(), false, 7), "cut off");
+    }
+
     @Test
     void everythingAboutAMessageIsFixed() {
         Franking server = new Franking(new byte[32]);

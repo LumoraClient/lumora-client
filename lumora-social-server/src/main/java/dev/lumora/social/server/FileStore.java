@@ -134,7 +134,7 @@ final class FileStore implements Persistence {
 
     @Override
     public synchronized byte[] serverKey(String name) throws IOException {
-        Path f = dir.resolve("keys.json");
+        Path f = dir.resolve("server-keys.json");
         JsonObject all = Files.isRegularFile(f) ? Js.object(Files.readString(f, StandardCharsets.UTF_8)) : new JsonObject();
         if (!all.has(name)) {
             all.addProperty(name, KeyFormat.text(Hub.random(32)));

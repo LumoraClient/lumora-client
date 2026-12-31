@@ -4,6 +4,7 @@ import com.google.gson.JsonObject;
 import com.sun.net.httpserver.HttpServer;
 import dev.lumora.social.Js;
 import dev.lumora.social.SocialClient;
+import dev.lumora.social.SocialText;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -55,7 +56,10 @@ class ChatFilesTest {
         }
 
         @Override
-        public byte[] open(byte[] file, byte[] data, boolean picture) {
+        public byte[] open(byte[] file, byte[] data, boolean picture) throws E2eeException {
+            if (data.length != Js.num(Js.object(new String(file, StandardCharsets.UTF_8)), "size", 0)) {
+                throw new E2eeException("invalid");
+            }
             return turn(data);
         }
     }
@@ -72,8 +76,59 @@ class ChatFilesTest {
     private DeviceKeys keys;
     private ChatFiles files;
 
+    /** Nothing but what the keys need to begin. */
+    private final class Alone implements DeviceKeys.Link, Chats.Link {
+        @Override
+        public CompletableFuture<JsonObject> call(Js.Obj body) {
+            return CompletableFuture.completedFuture(new JsonObject());
+        }
+
+        @Override
+        public CompletableFuture<JsonObject> call(JsonObject body) {
+            return CompletableFuture.completedFuture(new JsonObject());
+        }
+
+        @Override
+        public void changed() {
+        }
+
+        @Override
+        public void warn(String uuid, DeviceKeys.Trust what) {
+        }
+
+        @Override
+        public void resetRequested(long due) {
+        }
+
+        @Override
+        public void send(JsonObject body) {
+        }
+
+        @Override
+        public void changed(String uuid) {
+        }
+
+        @Override
+        public void message(Chats.Line m, boolean mentioned) {
+        }
+
+        @Override
+        public void failed(String uuid, SocialText why) {
+        }
+
+        @Override
+        public List<String> groups() {
+            return List.of();
+        }
+
+        @Override
+        public boolean tellsRead(String uuid) {
+            return false;
+        }
+    }
+
     @BeforeEach
-    void open() throws IOException {
+    void open() throws Exception {
         FakeStore store = new FakeStore(ME);
         store.chat = c -> switch (Js.str(c, "do", "")) {
             case "write" -> {
@@ -84,6 +139,11 @@ class ChatFilesTest {
             default -> Js.obj().put("result", new com.google.gson.JsonArray()).put("out", new JsonObject()).json();
         };
         keys = new DeviceKeys(() -> store);
+        Alone link = new Alone();
+        keys.attach(link);
+        keys.chats().attach(link);
+        keys.start();
+        assertTrue(keys.ready(ME, 10_000));
         web = HttpServer.create(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0);
         web.createContext("/api/v1/social/files/", x -> {
             String id = x.getRequestURI().getPath().substring("/api/v1/social/files/".length());
@@ -161,6 +221,21 @@ class ChatFilesTest {
         e = assertThrows(ExecutionException.class, () -> files.send(ALEX, List.of(large), 1, "", null, List.of(), null).get(20, TimeUnit.SECONDS));
         assertEquals("client.file_too_large", reason(e));
         assertEquals(List.of(), asked, "nothing is asked for a file that is too large");
+    }
+
+    @Test
+    void theReasonOfTheServerIsKept() throws Exception {
+        Path a = Files.write(dir.resolve("a.txt"), new byte[]{1});
+        SocialText full = new SocialText("file.day_full", List.of("250"), "");
+        ChatFiles f = new ChatFiles(keys.chats(), o -> CompletableFuture.failedFuture(new SocialClient.SocialException(full)),
+                HttpClient.newHttpClient(), URI.create("http://127.0.0.1:1"), new Turned());
+        try {
+            ExecutionException e = assertThrows(ExecutionException.class,
+                    () -> f.send(ALEX, List.of(a), 25, "", null, List.of(), null).get(20, TimeUnit.SECONDS));
+            assertEquals("file.day_full", reason(e));
+        } finally {
+            f.close();
+        }
     }
 
     @Test
