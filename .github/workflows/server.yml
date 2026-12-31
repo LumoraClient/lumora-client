@@ -204,5 +204,6 @@ jobs:
         if: failure()
         run: |
           sudo tail -50 /opt/lumora/logs/backend.log || true
+          sudo ss -tanp | grep -E ":(80|443) " || true # who else has the ports
           sudo journalctl --no-pager -n 40 -u lumora-backend -u nginx -u lumora-backup || true
           sudo nginx -T 2>&1 | tail -150 || true
