@@ -9,17 +9,20 @@ import java.io.EOFException;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.net.Inet6Address;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.net.ServerSocket;
 import java.net.Socket;
 import java.net.SocketTimeoutException;
+import java.net.UnknownHostException;
 import java.nio.ByteBuffer;
 import java.nio.charset.CharacterCodingException;
 import java.nio.charset.CodingErrorAction;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
+import java.util.Arrays;
 import java.util.Base64;
 import java.util.HashMap;
 import java.util.Locale;
@@ -34,12 +37,14 @@ import java.util.concurrent.Future;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.ScheduledThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicLong;
 
 /**
  * Minimal WebSocket server (RFC 6455, text messages only) on plain or TLS sockets, one virtual thread per connection
  * plus one writer thread each. Limits: 8 KiB request header, 64 KiB per frame, 256 KiB per message
  * (more after {@link Conn#trust}), 1000 queued
- * outgoing frames (a client that does not read is dropped), {@value #MAX_PER_IP} connections per address. Every
+ * outgoing frames or 4 MiB of them (a client that does not read is dropped), {@value #MAX_PER_IP} connections per address,
+ * with IPv6 per network of 64 bits. Every
  * connection is pinged every 30 s and closed after 90 s without any complete frame. The handshake has 10 s, and what is
  * still to be written when a connection is closed has 5 s; then the socket goes, whatever the client does. A connection
  * counts for its address until its socket is closed. {@code GET /health} answers "ok" for reverse-proxy checks.
@@ -49,6 +54,8 @@ final class WsServer implements Closeable {
     private static final int MAX_HEADER = 8192;
     private static final int MAX_FRAME = 64 * 1024;
     private static final int MAX_MESSAGE = 256 * 1024;
+    /** Bytes that wait for one client. Whoever asks for much and reads nothing must not fill the memory of the server. */
+    static final int MAX_WAITING = 4 << 20;
     /** A commit and a welcome of 256 KiB each, in Base64. */
     private static final int MAX_TRUSTED = 768 * 1024;
     // lowered by tests
@@ -110,8 +117,21 @@ final class WsServer implements Closeable {
         return perIp.values().stream().mapToInt(n -> n).sum();
     }
 
+    /** Whom an address counts for: with IPv6 every customer of a provider has 2^64 of them or more. */
+    static InetAddress place(InetAddress ip) {
+        if (!(ip instanceof Inet6Address)) {
+            return ip;
+        }
+        try {
+            return InetAddress.getByAddress(Arrays.copyOf(Arrays.copyOf(ip.getAddress(), 8), 16));
+        } catch (UnknownHostException e) {
+            throw new IllegalStateException(e); // 16 bytes are always one
+        }
+    }
+
     /** False if the address has too many connections already. */
-    private boolean count(InetAddress ip) {
+    private boolean count(InetAddress address) {
+        InetAddress ip = place(address);
         if (perIp.merge(ip, 1, Integer::sum) <= MAX_PER_IP) {
             return true;
         }
@@ -120,7 +140,7 @@ final class WsServer implements Closeable {
     }
 
     private void uncount(InetAddress ip) {
-        perIp.computeIfPresent(ip, (k, n) -> n > 1 ? n - 1 : null);
+        perIp.computeIfPresent(place(ip), (k, n) -> n > 1 ? n - 1 : null);
     }
 
     int port() {
@@ -496,6 +516,8 @@ final class WsServer implements Closeable {
         private final OutputStream out;
         private final ScheduledThreadPoolExecutor timer;
         private final BlockingQueue<byte[]> outbox = new ArrayBlockingQueue<>(1000);
+        /** Their bytes. */
+        private final AtomicLong waiting = new AtomicLong();
         /** The writer is done and the socket closed. */
         private final CountDownLatch ended = new CountDownLatch(1);
         private volatile Future<?> deadline;
@@ -534,7 +556,7 @@ final class WsServer implements Closeable {
             if (closed) {
                 return;
             }
-            if (!outbox.offer(frame)) {
+            if (waiting.addAndGet(frame.length) > MAX_WAITING || !outbox.offer(frame)) {
                 close(1008, "too slow"); // client does not read
             }
         }
@@ -557,6 +579,7 @@ final class WsServer implements Closeable {
                     if (f != null) {
                         out.write(f);
                         out.flush();
+                        waiting.addAndGet(-f.length);
                         if ((f[0] & 0x0F) == 0x8) {
                             break;
                         }

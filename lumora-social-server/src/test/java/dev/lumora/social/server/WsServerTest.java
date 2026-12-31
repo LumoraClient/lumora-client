@@ -16,6 +16,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -116,6 +117,22 @@ class WsServerTest {
         }
     }
 
+    /** Large answers somebody asks for and never fetches. */
+    @Test
+    void whatWaitsForAClientHasALimitInBytes() throws Exception {
+        WsServer.closeMs = NEVER;
+        start(false);
+        open();
+        byte[] frame = WsServer.frame(0x1, new byte[300_000]);
+        SocialServerTest.await(() -> {
+            for (int i = 0; i < 100 && !conn.isClosed(); i++) {
+                conn.queue(frame);
+            }
+            return conn.isClosed();
+        }, "too much");
+        assertTrue((long) (conn.queued() - 2) * frame.length <= WsServer.MAX_WAITING, conn.queued() + " frames");
+    }
+
     @Test
     void aConnectionCountsUntilItsSocketIsClosed() throws Exception {
         WsServer.closeMs = NEVER;
@@ -177,6 +194,19 @@ class WsServerTest {
         } catch (IOException e) {
             // reset
         }
+    }
+
+    /** A provider gives everybody at least 2^64 addresses. */
+    @Test
+    void anIpv6NetworkCountsAsOneAddress() {
+        assertEquals(place("2001:db8:1:2::1"), place("2001:db8:1:2:ffff:ffff:ffff:ffff"));
+        assertNotEquals(place("2001:db8:1:2::1"), place("2001:db8:1:3::1"));
+        assertNotEquals(place("203.0.113.5"), place("203.0.113.6"));
+        assertEquals(place("203.0.113.5"), place("::ffff:203.0.113.5"), "the same address in the other notation");
+    }
+
+    private static InetAddress place(String address) {
+        return WsServer.place(WsServer.realAddress(address));
     }
 
     @Test

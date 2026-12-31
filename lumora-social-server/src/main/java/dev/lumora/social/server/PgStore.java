@@ -913,6 +913,11 @@ final class PgStore implements Persistence {
     }
 
     @Override
+    public void forgetAudits(long logins, long others) throws IOException {
+        transaction(c -> update(c, "DELETE FROM audit_logs WHERE at < ? AND (action = 'login' OR at < ?)", logins, others));
+    }
+
+    @Override
     public void forgetReports(long time) throws IOException {
         transaction(c -> update(c, "DELETE FROM user_reports WHERE status = 'closed' AND closed < ?", time));
     }

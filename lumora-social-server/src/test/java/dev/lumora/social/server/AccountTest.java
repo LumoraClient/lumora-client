@@ -83,6 +83,11 @@ class AccountTest extends ServerFixture {
         }
         List<String> log = Js.list(api.export(MAX.uuid), "log", a -> Js.str(a, "action", ""));
         assertFalse(log.contains("privacy") || log.contains("settings"), "would grow with every click: " + log);
+        // logins are forgotten sooner than what is about the safety of the account
+        assertTrue(log.contains("login") && log.contains("report"), log.toString());
+        store.forgetAudits(Long.MAX_VALUE, 0);
+        List<String> left = Js.list(api.export(MAX.uuid), "log", a -> Js.str(a, "action", ""));
+        assertEquals(log.stream().filter(a -> !a.equals("login")).toList(), left);
         String all = api.export(MAX.uuid).toString();
         for (String part : List.of("Eigenes", "house", "Eigenes gemeldet", "cheating", "last_seen", "friends_of_friends", "9133302",
                 "favorite",

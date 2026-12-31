@@ -1,16 +1,17 @@
 #!/bin/sh
 # Sets up the Lumora backend on Ubuntu (20.04 or 24.04), run as root next to the files of packaging/server and
 # lumora-social-server.jar:   sh install.sh
-# Safe to run again (updates the jar and the units, keeps the database, its password and the nginx site).
+# For the first setup. A server that is in use is updated with update.sh, which can go back.
 # The database password is generated here and only written to /opt/lumora/config/backend.env (root, mode 600).
 # TLS: afterwards once  certbot --nginx -d lumora.jardateien.de --redirect  (see docs/SOCIAL.md).
 set -eu
 SRC=$(cd "$(dirname "$0")" && pwd)
+. "$SRC/lumora-files.sh"
 export DEBIAN_FRONTEND=noninteractive
 
 echo "== packages"
 apt-get update -q
-apt-get install -y -q openjdk-21-jre-headless postgresql nginx ufw openssl rsync
+apt-get install -y -q openjdk-21-jre-headless postgresql nginx ufw openssl rsync logrotate curl
 
 echo "== user and folders"
 id lumora >/dev/null 2>&1 || useradd --system --home-dir /opt/lumora --no-create-home --shell /usr/sbin/nologin lumora
@@ -51,24 +52,17 @@ chown root:root "$ENV"
 chmod 600 "$ENV"
 
 echo "== backend"
-install -m 644 -o root -g root "$SRC/lumora-social-server.jar" /opt/lumora/backend/lumora-social-server.jar
-install -m 755 -o root -g root "$SRC/lumora-backup.sh" "$SRC/lumora-backup-releases.sh" /opt/lumora/backend/
-install -m 644 -o root -g root "$SRC/lumora-backend.service" "$SRC/lumora-backup.service" "$SRC/lumora-backup-releases.service" "$SRC/lumora-backup.timer" /etc/systemd/system/
-systemctl daemon-reload
+install_backend
 systemctl enable --now lumora-backup.timer
 systemctl enable lumora-backend
 systemctl restart lumora-backend
 
 echo "== nginx"
-if [ ! -f /etc/nginx/sites-available/lumora ]; then
-    # certbot adds TLS to this file later: only installed once
-    install -m 644 -o root -g root "$SRC/nginx-lumora.conf" /etc/nginx/sites-available/lumora
-fi
-ln -sf /etc/nginx/sites-available/lumora /etc/nginx/sites-enabled/lumora
+install_nginx
 # only the link to nginx's example page
 rm -f /etc/nginx/sites-enabled/default
 nginx -t
-systemctl reload nginx
+systemctl restart nginx
 
 echo "== firewall (SSH first)"
 ufw allow 22/tcp

@@ -18,6 +18,10 @@ import java.util.Set;
 /** Accounts: names, settings, ranks and punishments. */
 final class AccountService {
     private static final long REPORTS_KEPT = 180L * 24 * 3600 * 1000;
+    /** Long enough to notice a login that was not the own one; it also says when somebody played. */
+    private static final long LOGINS_KEPT = 30L * 24 * 3600 * 1000;
+    /** Everything else in the protocol: punishments, ranks, builds, changes of keys. */
+    private static final long AUDITS_KEPT = 365L * 24 * 3600 * 1000;
 
     private final Hub hub;
     private final State state;
@@ -235,6 +239,7 @@ final class AccountService {
         try {
             hub.store.forgetSanctions();
             hub.store.forgetReports(System.currentTimeMillis() - REPORTS_KEPT);
+            hub.store.forgetAudits(System.currentTimeMillis() - LOGINS_KEPT, System.currentTimeMillis() - AUDITS_KEPT);
         } catch (IOException | RuntimeException e) {
             Log.warn("Removing old punishments and reports failed: " + e);
         }

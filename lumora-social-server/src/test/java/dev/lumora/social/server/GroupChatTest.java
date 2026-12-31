@@ -515,6 +515,23 @@ class GroupChatTest extends DeviceFixture {
         assertEquals("group.too_many_links", max.change(link(E2ee.hex(E2ee.random(16)), 0)));
     }
 
+    @Test
+    void whoIsThrownOutDoesNotComeBackWithAnOldLink() throws Exception {
+        group();
+        byte[] code = E2ee.random(32);
+        assertEquals("ok", max.change(link(id(code), 0)));
+        String join = "{'op':'group.link.join','lookup':'" + E2ee.b64(code) + "','sig':'" + E2ee.b64(E2ee.random(64)) + "'}";
+        assertEquals("ok", max.group("group.kick", toby));
+        assertEquals("group.link_gone", toby.on.code(join));
+        assertEquals(Set.of(), named(max.state(), "links"));
+        max.tidy();
+        // somebody who leaves takes nothing away from the others
+        code = E2ee.random(32);
+        assertEquals("ok", max.change(link(id(code), 0)));
+        assertEquals("ok", sarah.group("group.leave"));
+        assertEquals("ok", toby.on.code("{'op':'group.link.open','lookup':'" + E2ee.b64(code) + "'}"));
+    }
+
     private static String id(byte[] code) {
         return E2ee.hex(Arrays.copyOf(KeyFormat.sha256(code), 16));
     }

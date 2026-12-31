@@ -7,9 +7,13 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 
 import java.io.IOException;
+import java.net.InetAddress;
+import java.net.Socket;
 import java.net.http.HttpResponse;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.stream.Stream;
@@ -25,8 +29,11 @@ class FileTest extends DeviceFixture {
     private static final long TICKET = FileService.ticketMs;
     private static final String NONE = "a".repeat(32);
 
+    private static final long GRACE = FileService.graceMs;
+
     @AfterEach
     void standardFiles() {
+        FileService.graceMs = GRACE;
         FileService.ticketMs = TICKET;
     }
 
@@ -209,6 +216,54 @@ class FileTest extends DeviceFixture {
         files().clean();
         assertEquals(0, onDisk());
         assertEquals(List.of(), store.files());
+    }
+
+    /** Transfers that hardly move: they neither keep out others nor last for ever. */
+    @Test
+    void slowTransfersDoNotKeepOutOthers() throws Exception {
+        startWithFiles();
+        TestPlayer max = connect(MAX);
+        TestPlayer toby = connect(TOBY);
+        byte[] file = E2ee.random(528);
+        FileService.graceMs = 60_000;
+        List<Socket> slow = new ArrayList<>();
+        try {
+            for (int i = 0; i < 8; i++) {
+                if (i == 7) {
+                    FileService.graceMs = 1000;
+                }
+                JsonObject o = TestPc.ok(max, announce(file));
+                Socket s = new Socket(InetAddress.getLoopbackAddress(), http.port());
+                slow.add(s);
+                s.setSoTimeout(20_000);
+                s.getOutputStream().write(("PUT /api/v1/social/files/" + Js.str(o, "id", "") + " HTTP/1.1\r\nHost: x\r\nContent-Length: 528\r\n"
+                        + "Authorization: Bearer " + Js.str(o, "ticket", "") + "\r\n\r\nx").getBytes(StandardCharsets.US_ASCII));
+                int n = i + 1;
+                SocialServerTest.await(() -> files().transfers() == n, "transfer " + n);
+            }
+            JsonObject o = TestPc.ok(max, announce(file));
+            assertEquals(503, transfer("PUT", Js.str(o, "id", ""), Js.str(o, "ticket", ""), file).statusCode());
+            assertEquals(200, download(toby, upload(toby, file)).statusCode(), "nobody else notices");
+            // the last one has less time: its connection ends, and its place is free
+            assertEnded(slow.get(7));
+            SocialServerTest.await(() -> files().transfers() == 7, "a free place");
+            upload(max, file);
+        } finally {
+            for (Socket s : slow) {
+                s.close();
+            }
+        }
+        SocialServerTest.await(() -> files().transfers() == 0, "all of them to end");
+    }
+
+    private static void assertEnded(Socket s) throws IOException {
+        try {
+            assertEquals(-1, s.getInputStream().read());
+        } catch (java.net.SocketTimeoutException e) {
+            throw new AssertionError("still open", e);
+        } catch (IOException e) {
+            // reset
+        }
     }
 
     /** Whoever reports a message with a file shows the moderation both, and the writer cannot take it back any more. */

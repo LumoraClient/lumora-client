@@ -119,6 +119,27 @@ class ReleaseServiceTest {
         return o;
     }
 
+    @Test
+    void nobodySendsMuchBeforeTheSignIn() throws Exception {
+        assertEquals(413, post("session/challenge", null, obj("name", "x".repeat(5000))).statusCode());
+        assertEquals(413, post("session", null, obj("serverId", "0".repeat(5000))).statusCode());
+        assertEquals(400, post("session/challenge", null, obj("name", "x".repeat(3000))).statusCode());
+    }
+
+    /** One network of IPv6 has more addresses than anybody can count. */
+    @Test
+    void signInsAreCountedForTheNetwork() throws Exception {
+        byte[] body = obj("name", "Player1").toString().getBytes(StandardCharsets.UTF_8);
+        int limited = 0;
+        for (int i = 1; i <= 45; i++) { // more than twice what is allowed: a new minute may begin meanwhile
+            if (send("POST", "session/challenge", null, body, "X-Real-IP", "2001:db8:1:2::" + i).statusCode() == 429) {
+                limited++;
+            }
+        }
+        assertTrue(limited > 0, "never refused");
+        assertEquals(200, send("POST", "session/challenge", null, body, "X-Real-IP", "2001:db8:1:3::1").statusCode());
+    }
+
     /** A signed-in account with this role. */
     private String account(int n, String role) throws Exception {
         try (Connection c = DriverManager.getConnection(url, "postgres", null); Statement st = c.createStatement()) {

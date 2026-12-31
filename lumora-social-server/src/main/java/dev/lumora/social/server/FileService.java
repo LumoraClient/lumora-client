@@ -26,7 +26,9 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutionException;
+import java.util.concurrent.Future;
 import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
@@ -48,12 +50,18 @@ final class FileService implements RestApi.Area {
     private static final long HELD_MS = 180 * DAY;
     /** Never fills the disk the database is on. */
     private static final long FREE_MIN = 3L << 30;
-    private static final int TRANSFERS = 64;
+    private static final int TRANSFERS = 128;
+    /** Of one account, or a few could keep out everybody else. Clients load no more than this at once. */
+    private static final int TRANSFERS_EACH = 8;
+    /** Bytes in a second; whoever is slower for the whole file is given up. */
+    private static final int SLOWEST = 32 << 10;
+    /** What a transfer may take longer than that (changed by tests). */
+    static long graceMs = 30_000;
     /** Uploads of one account that are not finished. */
     private static final int OPEN_MAX = 20;
     private static final int DROP_MAX = 100;
 
-    private record Ticket(String file, boolean upload, long until) {
+    private record Ticket(String who, String file, boolean upload, long until) {
     }
 
     private record Use(long at, long bytes) {
@@ -61,6 +69,8 @@ final class FileService implements RestApi.Area {
 
     private final Hub hub;
     private final Semaphore transfers = new Semaphore(TRANSFERS);
+    /** Account to its transfers that are going on. */
+    private final Map<String, Integer> running = new ConcurrentHashMap<>();
     // guarded by the hub's lock
     private final Map<String, StoredFile> files = new HashMap<>();
     /** Announced, but the bytes are not here yet. */
@@ -157,9 +167,9 @@ final class FileService implements RestApi.Area {
         return id;
     }
 
-    private String ticket(String file, boolean upload) {
+    private String ticket(String who, String file, boolean upload) {
         String t = RestApi.random(32);
-        tickets.put(RestApi.sha256(t), new Ticket(file, upload, System.currentTimeMillis() + ticketMs));
+        tickets.put(RestApi.sha256(t), new Ticket(who, file, upload, System.currentTimeMillis() + ticketMs));
         return t;
     }
 
@@ -206,7 +216,7 @@ final class FileService implements RestApi.Area {
         use(up, r.me(), now, size, Limit.FILES_DAY, "file.day_full");
         String id = RestApi.random(16);
         expected.put(id, new StoredFile(id, r.me(), size, hash, now, now + hub.limits.get(Limit.FILES_KEEP) * DAY, false));
-        return r.ok().put("id", id).put("ticket", ticket(id, true));
+        return r.ok().put("id", id).put("ticket", ticket(r.me(), id, true));
     }
 
     /** Whoever knows the ID was told it in a message, and without that message the file says nothing. */
@@ -218,7 +228,7 @@ final class FileService implements RestApi.Area {
             throw new Hub.Refusal("file.gone");
         }
         use(down, r.me(), now, f.size(), Limit.FILES_DOWN, "file.downloads_full");
-        return r.ok().put("size", f.size()).put("ticket", ticket(f.id(), false));
+        return r.ok().put("size", f.size()).put("ticket", ticket(r.me(), f.id(), false));
     }
 
     /** The message of the player with these files is deleted, or was never sent. */
@@ -264,9 +274,9 @@ final class FileService implements RestApi.Area {
     }
 
     /** A ticket to download it for a moderator, whose right was checked; null if the file is gone. */
-    Js.Obj forModerator(String id) {
+    Js.Obj forModerator(String who, String id) {
         StoredFile f = dir == null ? null : files.get(id);
-        return f == null ? null : Js.obj().put("size", f.size()).put("ticket", ticket(id, false));
+        return f == null ? null : Js.obj().put("size", f.size()).put("ticket", ticket(who, id, false));
     }
 
     // ------------------------------------------------------------------ over HTTP
@@ -282,6 +292,7 @@ final class FileService implements RestApi.Area {
             throw new Refused(401, "invalid_ticket");
         }
         StoredFile f;
+        String who;
         synchronized (hub) {
             // valid once
             Ticket t = tickets.remove(RestApi.sha256(h.substring(7)));
@@ -289,14 +300,16 @@ final class FileService implements RestApi.Area {
                 throw new Refused(401, "invalid_ticket");
             }
             f = (put ? expected : files).get(p[2]);
+            who = t.who;
         }
         RestApi.found(f);
-        if (!transfers.tryAcquire()) {
+        if (!begin(who)) {
             if (put) {
                 failed(f);
             }
             throw new Refused(503, "busy");
         }
+        Deadline end = new Deadline(f.size());
         try {
             if (put) {
                 receive(x, f);
@@ -304,7 +317,49 @@ final class FileService implements RestApi.Area {
                 send(x, f);
             }
         } finally {
+            end.over();
+            running.computeIfPresent(who, (k, n) -> n > 1 ? n - 1 : null);
             transfers.release();
+        }
+    }
+
+    /** Transfers that are going on. */
+    int transfers() {
+        return TRANSFERS - transfers.availablePermits();
+    }
+
+    /** Takes a place for a transfer of this account, if there is one. */
+    private boolean begin(String who) {
+        if (!transfers.tryAcquire()) {
+            return false;
+        }
+        if (running.merge(who, 1, Integer::sum) > TRANSFERS_EACH) {
+            running.computeIfPresent(who, (k, n) -> n - 1);
+            transfers.release();
+            return false;
+        }
+        return true;
+    }
+
+    /** Ends the connection of this thread when it takes longer than anybody needs: a byte now and then would keep its place. */
+    private final class Deadline {
+        private final Thread transfer = Thread.currentThread();
+        private final Future<?> alarm;
+        private boolean done;
+
+        Deadline(long size) {
+            alarm = hub.after(graceMs + size * 1000 / SLOWEST, this::end);
+        }
+
+        private synchronized void end() {
+            if (!done) {
+                transfer.interrupt(); // whatever it reads or writes is closed by that
+            }
+        }
+
+        synchronized void over() {
+            done = true;
+            alarm.cancel(false);
         }
     }
 

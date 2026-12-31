@@ -10,6 +10,7 @@ import dev.lumora.social.Rules;
 import dev.lumora.social.model.Profile;
 
 import java.io.IOException;
+import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
@@ -33,7 +34,10 @@ final class RestApi implements AutoCloseable {
     private static final String BASE = "/api/v1/";
     private static final long SESSION_MS = 3_600_000;
     private static final long CHALLENGE_MS = 120_000;
+    /** For those who may manage builds. */
     private static final int MAX_JSON = 4 << 20;
+    /** For everybody else: a name or an ID. Many large ones at once would fill the memory. */
+    private static final int MAX_SIGN_IN = 4 << 10;
     private static final int CHALLENGES_PER_MINUTE = 20;
     private static final int MAX_CHALLENGES = 20_000;
     private static final SecureRandom RANDOM = new SecureRandom();
@@ -159,12 +163,12 @@ final class RestApi implements AutoCloseable {
     /** The random server id the account joins at Mojang, as on an online-mode server (see {@link Hub}). */
     private void challenge(HttpExchange x) throws IOException, Refused {
         long now = System.currentTimeMillis();
-        String name = text(body(x), "name");
+        String name = text(body(x, MAX_SIGN_IN), "name");
         if (!Rules.validName(name)) {
             throw new Refused(400, "invalid_name");
         }
-        String real = x.getRequestHeaders().getFirst("X-Real-IP");
-        String ip = real != null ? real : x.getRemoteAddress().getAddress().getHostAddress();
+        InetAddress real = WsServer.realAddress(x.getRequestHeaders().getFirst("X-Real-IP"));
+        String ip = WsServer.place(real != null ? real : x.getRemoteAddress().getAddress()).getHostAddress();
         challenges.values().removeIf(c -> c.expires < now);
         attempts.values().removeIf(w -> w.minute != now / 60_000);
         Window w = attempts.merge(ip, new Window(now / 60_000, 1), (a, b) -> a.minute == b.minute ? new Window(a.minute, a.count + 1) : b);
@@ -180,7 +184,7 @@ final class RestApi implements AutoCloseable {
 
     private void session(HttpExchange x) throws IOException, SQLException, Refused {
         long now = System.currentTimeMillis();
-        JsonObject b = body(x);
+        JsonObject b = body(x, MAX_SIGN_IN);
         String serverId = text(b, "serverId");
         Challenge c = challenges.remove(serverId); // valid once
         if (c == null || c.expires < now) {
@@ -271,9 +275,14 @@ final class RestApi implements AutoCloseable {
         return t;
     }
 
+    /** Only once it is clear that the caller may send so much. */
     static JsonObject body(HttpExchange x) throws IOException, Refused {
-        byte[] b = x.getRequestBody().readNBytes(MAX_JSON + 1);
-        if (b.length > MAX_JSON) {
+        return body(x, MAX_JSON);
+    }
+
+    private static JsonObject body(HttpExchange x, int max) throws IOException, Refused {
+        byte[] b = x.getRequestBody().readNBytes(max + 1);
+        if (b.length > max) {
             throw new Refused(413, "too_large");
         }
         try {

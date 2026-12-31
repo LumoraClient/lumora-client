@@ -9,10 +9,11 @@ dependencies {
     // versions and version ranges of addons mean the same as in the client
     implementation(project(":lumora-api"))
     implementation(libs.gson)
-    implementation("org.postgresql:postgresql:42.7.7")
+    implementation("org.postgresql:postgresql:42.7.15")
     // real PostgreSQL in the tests (binaries from Maven Central, started in a temporary folder)
     testImplementation("io.zonky.test:embedded-postgres:2.1.0")
-    testImplementation(enforcedPlatform("io.zonky.test.postgres:embedded-postgres-binaries-bom:17.5.0"))
+    testImplementation(enforcedPlatform("io.zonky.test.postgres:embedded-postgres-binaries-bom:"
+            + providers.systemProperty("lumora.postgres").getOrElse("17.5.0")))
     // a second opinion on the formats of the end-to-end encryption; the server itself needs neither
     testImplementation("org.bouncycastle:bcprov-jdk18on:1.87")
     testImplementation("org.bouncycastle:bcmls-jdk18on:1.87")
@@ -29,7 +30,8 @@ tasks.withType<JavaCompile>().configureEach {
 // -Dlumora.load=1000: LoadTest with that many connections; -Dlumora.seed=...: the same random choices as in an earlier run;
 // -Dlumora.exchange=...: E2eeExchangeTest with the folder of the Rust library;
 // -Dlumora.talk=...: E2eeTalkTest with the program `talk` of the Rust library;
-// -Dlumora.java=21: on the Java that packaging/server/install.sh sets up, instead of the one of the build
+// -Dlumora.java=21: on the Java that packaging/server/install.sh sets up, instead of the one of the build;
+// -Dlumora.postgres=12.22.0: on another PostgreSQL, such as the one of the official server
 tasks.test {
     providers.systemProperty("lumora.java").orNull?.let { version ->
         javaLauncher.set(javaToolchains.launcherFor { languageVersion.set(JavaLanguageVersion.of(version)) })

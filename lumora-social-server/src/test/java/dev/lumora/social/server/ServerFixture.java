@@ -183,6 +183,11 @@ abstract class ServerFixture {
         }
 
         @Override
+        public void forgetAudits(long logins, long others) throws IOException {
+            to.forgetAudits(logins, others);
+        }
+
+        @Override
         public void forgetReports(long time) throws IOException {
             to.forgetReports(time);
         }

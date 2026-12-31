@@ -23,6 +23,7 @@ import java.util.Set;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
@@ -221,6 +222,11 @@ final class Hub implements WsServer.Handler {
         every(60, profiles::minute);
         every(3600, notices::prune);
         every(3600, discover::prune);
+    }
+
+    /** Runs something short once, off the lock. */
+    Future<?> after(long ms, Runnable r) {
+        return timer.schedule(r, ms, TimeUnit.MILLISECONDS);
     }
 
     private static ScheduledExecutorService timer(String name) {
@@ -542,7 +548,7 @@ final class Hub implements WsServer.Handler {
                     conn.send(error(rid, r));
                 }
             } catch (RuntimeException e) {
-                Log.warn("Request " + op + " of " + profile.name + " failed: " + Log.where(e));
+                Log.warn("Request " + Rules.clean(op, 32, false) + " failed: " + Log.where(e));
                 conn.send(error(rid, new Refusal("server.internal")));
             }
         }
@@ -580,7 +586,7 @@ final class Hub implements WsServer.Handler {
             try {
                 p = dev ? claimed : verifier.verify(claimed.name, serverId);
             } catch (IOException | RuntimeException e) {
-                Log.warn("Mojang check for " + claimed.name + " failed: " + e.getMessage());
+                Log.warn("Mojang check failed: " + e.getMessage());
                 reject(true, "login.mojang_unreachable");
                 return;
             }
@@ -670,7 +676,7 @@ final class Hub implements WsServer.Handler {
             c.profile = p;
             c.since = System.currentTimeMillis();
             online.computeIfAbsent(p.uuid, k -> new ArrayList<>()).add(c);
-            Log.info("Login " + p.name + " (" + c.kind + ")");
+            Log.info("Login (" + c.kind + ")"); // not whose: the log is not there to tell who played when
             audit(p.uuid, "login", c.kind, renamed ? "renamed to " + p.name : null);
             JsonObject welcome = welcome(p.uuid);
             if (c.caps.contains(DeviceService.CAP)) {

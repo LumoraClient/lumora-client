@@ -1,0 +1,11 @@
+# /etc/logrotate.d/lumora: 14 days of the backend's log. Copied and emptied, the service keeps its file open.
+/opt/lumora/logs/*.log {
+	su root lumora
+	daily
+	rotate 14
+	missingok
+	notifempty
+	compress
+	delaycompress
+	copytruncate
+}

@@ -1,0 +1,192 @@
+name: server
+
+# What build.yml does not check about the Lumora backend: its update on a real Ubuntu with systemd, nginx and PostgreSQL,
+# including the way back, its tests on the PostgreSQL of the official server, and a thousand players at once.
+on:
+  push:
+    paths:
+      - 'lumora-social-server/**'
+      - 'lumora-social/src/main/**'
+      - 'packaging/server/**'
+      - '.github/workflows/server.yml'
+  pull_request:
+    paths:
+      - 'lumora-social-server/**'
+      - 'packaging/server/**'
+      - '.github/workflows/server.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: server-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  tests:
+    name: ${{ matrix.name }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Tests on PostgreSQL 12
+            options: -Dlumora.postgres=12.22.0
+          - name: A thousand players
+            options: -Dlumora.load=1000 --tests *LoadTest
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: |
+            21
+            25
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: true
+          gradle-home-cache-excludes: caches/build-cache-1
+      - run: ./gradlew :lumora-social-server:test -Dlumora.java=21 ${{ matrix.options }} --configure-on-demand --no-daemon --stacktrace
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: reports ${{ matrix.name }}
+          path: lumora-social-server/build/reports/tests/**
+
+  update:
+    name: Rehearsal of an update
+    runs-on: ubuntu-22.04
+    timeout-minutes: 30
+    env:
+      # the version of 2026-12-26 with schema 5: from there the official server is updated
+      OLD: f1fbf52e125fc07c968d949091c923c8a6ce0dba
+      NAME: lumora.jardateien.de
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: true
+          gradle-home-cache-excludes: caches/build-cache-1
+      - name: Build both versions
+        run: |
+          git worktree add -q ../old "$OLD"
+          ./gradlew :lumora-social-server:jar --configure-on-demand --no-daemon
+          (cd ../old && ./gradlew :lumora-social-server:jar --configure-on-demand --no-daemon)
+          for v in old new; do mkdir "$RUNNER_TEMP/$v"; done
+          cp packaging/server/*.* packaging/server/lumora-logrotate lumora-social-server/build/libs/lumora-social-server.jar "$RUNNER_TEMP/new"
+          cp ../old/packaging/server/*.* ../old/lumora-social-server/build/libs/lumora-social-server.jar "$RUNNER_TEMP/old"
+      - name: Set up the old version, as in 2026
+        run: |
+          sudo systemctl start postgresql
+          sudo sh "$RUNNER_TEMP/old/install.sh"
+          # a certificate of our own instead of the one of Let's Encrypt, and the site as certbot has left it
+          live=/etc/letsencrypt/live/$NAME
+          sudo mkdir -p "$live"
+          sudo openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj "/CN=$NAME" -addext "subjectAltName=DNS:$NAME" \
+            -keyout "$live/privkey.pem" -out "$live/fullchain.pem" 2> /dev/null
+          echo 'ssl_protocols TLSv1.2 TLSv1.3;' | sudo tee /etc/letsencrypt/options-ssl-nginx.conf > /dev/null
+          sudo openssl dhparam -dsaparam -out /etc/letsencrypt/ssl-dhparams.pem 2048 2> /dev/null
+          sudo cp packaging/server/test/nginx-site-2026.conf /etc/nginx/sites-available/lumora
+          sudo nginx -t && sudo systemctl restart nginx
+          sudo cp "$live/fullchain.pem" "$RUNNER_TEMP/ca.pem" && sudo chmod 644 "$RUNNER_TEMP/ca.pem"
+          cat > "$RUNNER_TEMP/look.sh" <<'EOF'
+          # the state of the server in a few lines
+          db() { sudo -u postgres psql -X -tA -d lumora -c "$1"; }
+          echo "schema $(db 'SELECT max(version) FROM schema_version')"
+          echo "users $(db 'SELECT count(*), max(name) FROM users') messages $(db 'SELECT count(*), md5(string_agg(text, chr(44) ORDER BY id)) FROM messages')"
+          sudo sha256sum /opt/lumora/backend/* /etc/nginx/nginx.conf /etc/nginx/sites-available/lumora /etc/systemd/system/lumora-*
+          ls /etc/nginx/conf.d /etc/nginx/snippets /etc/logrotate.d | grep -i lumora || true
+          curl -s --cacert "$RUNNER_TEMP/ca.pem" --resolve "$NAME:443:127.0.0.1" "https://$NAME/health"; echo
+          systemctl is-active lumora-backend nginx
+          EOF
+          for i in $(seq 30); do [ "$(curl -s http://127.0.0.1:25600/health)" = ok ] && break; sleep 1; done
+          sudo systemctl stop lumora-backend
+          cd /
+          sudo -u postgres psql -X -v ON_ERROR_STOP=1 -d lumora <<'EOF'
+          INSERT INTO users (uuid, name, first_seen, last_seen) SELECT lpad(to_hex(i), 32, '0'), 'Player' || i, 1, 1 FROM generate_series(1, 200) i;
+          EOF
+          sudo systemctl start lumora-backend
+          for i in $(seq 30); do [ "$(curl -s http://127.0.0.1:25600/health)" = ok ] && break; sleep 1; done
+          bash "$RUNNER_TEMP/look.sh" | tee "$RUNNER_TEMP/before.txt"
+          grep -qx 'schema 5' "$RUNNER_TEMP/before.txt"
+      - name: A wrong file is not even tried
+        run: |
+          cd "$RUNNER_TEMP/new"
+          if sudo sh update.sh "$(printf '0%.0s' $(seq 64))"; then exit 1; fi
+          bash "$RUNNER_TEMP/look.sh" | diff "$RUNNER_TEMP/before.txt" -
+      - name: A version that does not start is taken back
+        run: |
+          cp -r "$RUNNER_TEMP/new" "$RUNNER_TEMP/broken" && cd "$RUNNER_TEMP/broken"
+          echo "no jar" > lumora-social-server.jar
+          if sudo env LUMORA_WAIT=10 sh update.sh "$(sha256sum lumora-social-server.jar | cut -c1-64)"; then exit 1; fi
+          bash "$RUNNER_TEMP/look.sh" | diff "$RUNNER_TEMP/before.txt" -
+      - name: A version that has changed the database already is taken back, too
+        run: |
+          cd "$RUNNER_TEMP/new"
+          if sudo env LUMORA_WAIT=10 LUMORA_HEALTH=http://127.0.0.1:9/health sh update.sh "$(sha256sum lumora-social-server.jar | cut -c1-64)"; then exit 1; fi
+          sudo -u postgres psql -X -tA -c "SELECT datname FROM pg_database" | grep lumora_failed
+          bash "$RUNNER_TEMP/look.sh" | diff "$RUNNER_TEMP/before.txt" -
+      - name: The update, twice
+        run: |
+          cd "$RUNNER_TEMP/new"
+          for i in 1 2; do
+            sudo env LUMORA_CA="$RUNNER_TEMP/ca.pem" sh update.sh "$(sha256sum lumora-social-server.jar | cut -c1-64)"
+            bash "$RUNNER_TEMP/look.sh" | tee "$RUNNER_TEMP/after$i.txt"
+          done
+          diff "$RUNNER_TEMP/after1.txt" "$RUNNER_TEMP/after2.txt"
+          diff <(grep '^users' "$RUNNER_TEMP/before.txt") <(grep '^users' "$RUNNER_TEMP/after1.txt")
+          grep -qx "schema $(ls "$GITHUB_WORKSPACE"/lumora-social-server/src/main/resources/db/V*.sql | wc -l)" "$RUNNER_TEMP/after1.txt"
+          cat /etc/nginx/sites-available/lumora
+      - name: What reaches the server, and what the logs say about it
+        run: |
+          ask() { curl -s -o /dev/null -w '%{http_code}' --cacert "$RUNNER_TEMP/ca.pem" --resolve "$NAME:443:127.0.0.1" "$@"; }
+          head -c 20000000 /dev/zero > "$RUNNER_TEMP/large"
+          expect() { [ "$1" = "$2" ] || { echo "$3: $2 instead of $1"; exit 1; }; }
+          # 20 MB get through to the files of messages, where the ticket is missing; nowhere else
+          code=$(ask -T "$RUNNER_TEMP/large" "https://$NAME/api/v1/social/files/00000000000000000000000000000000"); echo "file: $code"
+          [ "$code" != 413 ] && [ "$code" != 502 ] && [ "$code" -ge 400 ]
+          expect 413 "$(ask --data-binary "@$RUNNER_TEMP/large" "https://$NAME/api/v1/session")" "large login"
+          expect 101 "$(ask -m 3 --http1.1 -H 'Connection: Upgrade' -H 'Upgrade: websocket' -H 'Sec-WebSocket-Version: 13' \
+            -H 'Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==' "https://$NAME/" || true)" "WebSocket"
+          codes=$(for i in $(seq 60); do ask -d '{}' "https://$NAME/api/v1/session"; echo; done | sort | uniq -c); echo "$codes"
+          grep -q 429 <<< "$codes"
+          sudo cat /var/log/nginx/lumora.log | tail -5
+          if sudo grep -rE '127\.0\.0\.1|/api/' /var/log/nginx/lumora.log /var/log/nginx/lumora-error.log; then echo "an address or a path in the log"; exit 1; fi
+          sudo systemd-analyze security --no-pager lumora-backend | tail -1
+          [ "$(systemctl show -p NRestarts --value lumora-backend)" = 0 ]
+      - name: The nightly backup can be restored
+        run: |
+          cd /
+          sudo systemctl start lumora-backup
+          dump=$(sudo sh -c 'ls -t /opt/lumora/backups/*.dump | head -1')
+          sudo -u postgres createdb restored
+          sudo cat "$dump" | sudo -u postgres pg_restore --exit-on-error -d restored
+          count="SELECT (SELECT count(*) FROM users), (SELECT max(version) FROM schema_version), (SELECT count(*) FROM information_schema.tables WHERE table_schema = 'public')"
+          diff <(sudo -u postgres psql -X -tA -d restored -c "$count") <(sudo -u postgres psql -X -tA -d lumora -c "$count")
+      - name: The log is rotated and goes on
+        run: |
+          sudo logrotate -f /etc/logrotate.d/lumora
+          sudo ls -la /opt/lumora/logs
+          sudo test -s /opt/lumora/logs/backend.log.1
+          sudo systemctl restart lumora-backend && sleep 8
+          sudo test -s /opt/lumora/logs/backend.log
+          # nothing was written over the hole a file has when its writer does not append
+          [ "$(sudo head -c 1 /opt/lumora/logs/backend.log)" = "[" ]
+      - name: Logs
+        if: failure()
+        run: |
+          sudo tail -50 /opt/lumora/logs/backend.log || true
+          sudo journalctl --no-pager -n 40 -u lumora-backend -u nginx -u lumora-backup || true
+          sudo nginx -T 2>&1 | tail -150 || true

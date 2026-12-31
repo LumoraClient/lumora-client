@@ -415,7 +415,7 @@ final class SocialAdmin implements SocialApi {
             checkModerator(by);
             boolean part = found.stream().filter(r -> r.id() == id && sees(by, r)).flatMap(r -> r.messages().stream())
                     .flatMap(s -> s.files().asList().stream()).anyMatch(f -> file.equals(Js.str(f.getAsJsonObject(), "id", null)));
-            Js.Obj ticket = part ? hub.files.forModerator(file) : null;
+            Js.Obj ticket = part ? hub.files.forModerator(by, file) : null;
             return ticket == null ? null : ticket.json();
         }
     }

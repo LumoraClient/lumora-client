@@ -603,6 +603,23 @@ final class FileStore implements Persistence {
     }
 
     @Override
+    public synchronized void forgetAudits(long logins, long others) throws IOException {
+        Path f = dir.resolve("audit.jsonl");
+        StringBuilder kept = new StringBuilder();
+        boolean[] gone = new boolean[1];
+        each(f, o -> {
+            if (Js.num(o, "at", 0) < (Js.str(o, "action", "").equals("login") ? Math.max(logins, others) : others)) {
+                gone[0] = true;
+            } else {
+                kept.append(o).append('\n');
+            }
+        });
+        if (gone[0]) {
+            writeAtomically(f, kept.toString());
+        }
+    }
+
+    @Override
     public synchronized void forgetReports(long time) throws IOException {
         if (reports.removeIf(r -> !r.open() && r.closed() < time)) {
             writeAccounts();

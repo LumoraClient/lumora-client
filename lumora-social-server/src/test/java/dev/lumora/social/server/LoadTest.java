@@ -1,6 +1,7 @@
 package dev.lumora.social.server;
 
 import com.google.gson.JsonArray;
+import com.google.gson.JsonNull;
 import com.google.gson.JsonObject;
 import dev.lumora.social.Conv;
 import dev.lumora.social.Js;
@@ -37,8 +38,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * Many players at once: 200 connections in the normal tests, with {@code -Dlumora.load=1000} as many as wanted. They make
- * friends, write, ask for status lines and badges, all lose the connection and come back. Every player keeps to the
- * limits of the server; the server runs with the memory it has in production.
+ * friends, write, also encrypted, ask for status lines, badges and suggestions, all lose the connection and come back. Every
+ * player keeps to the limits of the server; the server runs with the memory it has in production.
  */
 @Tag("load")
 class LoadTest {
@@ -70,6 +71,11 @@ class LoadTest {
         final Set<String> arrived = ConcurrentHashMap.newKeySet();
         final BlockingQueue<JsonObject> pages = new LinkedBlockingQueue<>();
         final List<String> confirmed = new ArrayList<>();
+        /** The chat with the next player; the server cannot read it and takes any bytes. */
+        final byte[] group = E2ee.random(32);
+        final List<String> secrets = new ArrayList<>();
+        /** Encrypted messages that arrived while connected, in this order. */
+        final Queue<String> told = new ConcurrentLinkedQueue<>();
         volatile WireClient wire;
         JsonObject last;
         private JsonObject welcome;
@@ -129,6 +135,61 @@ class LoadTest {
             ask("keys.publish", TestPc.packages(packages, null));
         }
 
+        /** Only new clients have keys. */
+        boolean encrypts() {
+            return n % 4 != 0 && other(1).n % 4 != 0;
+        }
+
+        void startChat() throws IOException {
+            if (encrypts()) {
+                ask("mls.create", chat("mls.create").put("replaces", JsonNull.INSTANCE).put("welcome", E2ee.b64(E2ee.random(1000)))
+                        .put("members", Js.array(List.of(pc.device(E2ee.GAME), other(1).pc.device(E2ee.GAME)), Js::prim)));
+            }
+        }
+
+        private Js.Obj chat(String op) {
+            return Js.op(op).put("uuid", other(1).self.uuid).put("id", E2ee.b64(E2ee.random(16))).put("group", E2ee.b64(group));
+        }
+
+        private void encrypted(int t) throws IOException {
+            String text = "e-" + n + "-" + t;
+            ask("mls.send", chat("mls.send").put("epoch", 1).put("data", E2ee.b64(ChatTest.bytes(text + " ".repeat(500))))
+                    .put("proof", E2ee.b64(E2ee.random(32))));
+            secrets.add(text);
+        }
+
+        /** Nothing was confirmed before the connection was lost: all of it waits, in the same order, and only once. */
+        void checkWaiting() throws IOException {
+            if (n % 4 == 0) {
+                return;
+            }
+            List<String> all = new ArrayList<>();
+            for (boolean more = true; more; ) {
+                JsonObject page = ask("mls.sync", Js.op("mls.sync").json());
+                List<JsonObject> entries = Js.list(page, "entries", x -> x);
+                entries.stream().filter(Player.this::isSecret).forEach(e -> all.add(ChatTest.text(e).strip()));
+                if (!entries.isEmpty()) {
+                    ask("mls.ack", Js.op("mls.ack").put("n", Js.num(entries.get(entries.size() - 1), "n", 0)));
+                }
+                more = Js.bool(page, "more", false);
+            }
+            List<String> expected = other(-1).secrets;
+            if (!all.equals(expected) || !List.copyOf(told).equals(expected)) {
+                problems.add("encrypted for " + self + ": " + expected + ", arrived " + told + ", waiting " + all);
+            }
+        }
+
+        private boolean isSecret(JsonObject entry) {
+            return "message".equals(Js.str(entry, "kind", "")) && entry.has("data");
+        }
+
+        void discover() throws IOException {
+            if (n % 4 != 0) {
+                ask("discover.list", Js.op("discover.list"));
+                ask("feed.list", Js.op("feed.list"));
+            }
+        }
+
         /** The keys of friends, as before a first encrypted message. */
         void askForKeys() throws IOException {
             for (int i = 1; i <= ASKED && n % 4 != 0; i++) {
@@ -145,6 +206,8 @@ class LoadTest {
             String op = Js.str(o, "op", "");
             if (op.equals("history")) {
                 pages.add(o);
+            } else if (op.equals("mls.entry") && isSecret(o)) {
+                told.add(ChatTest.text(o).strip());
             } else if (op.equals("msg")) {
                 JsonObject m = Js.obj(o, "message");
                 if (!self.uuid.equals(Js.str(m, "sender", "")) && !arrived.add(Js.str(m, "text", ""))) {
@@ -207,6 +270,9 @@ class LoadTest {
                 }
                 if (n % 4 != 0) {
                     phase2(t);
+                }
+                if (encrypts()) {
+                    encrypted(t);
                 }
             }
         }
@@ -324,6 +390,7 @@ class LoadTest {
                 }
             });
             each(Player::keys);
+            each(Player::startChat);
             times.keySet().removeIf(k -> !k.equals("login")); // all at once and once in a lifetime: not what is measured
 
             Map<String, Queue<Long>> logins = Map.of("login", times.remove("login"));
@@ -347,6 +414,8 @@ class LoadTest {
             each(Player::sendAgain);
             each(Player::keys);
             each(Player::askForKeys);
+            each(Player::checkWaiting);
+            each(Player::discover);
             each(Player::checkHistory);
             long used = server.memory();
             long closed = players.stream().filter(p -> p.wire.isClosed()).count();

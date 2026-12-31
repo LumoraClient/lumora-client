@@ -525,6 +525,9 @@ final class CircleService {
     private void remove(String id, String uuid, String why) {
         Circle.Draft d = circles.get(id).edit();
         d.members.remove(uuid);
+        if (why.equals("kicked")) {
+            d.links.clear(); // whoever is thrown out may know the code of one
+        }
         if (d.members.isEmpty()) {
             delete(id);
             return;

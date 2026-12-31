@@ -185,6 +185,10 @@ interface Persistence extends AutoCloseable {
         throw new UnsupportedOperationException();
     }
 
+    /** Deletes logins from before {@code logins} and everything else that was noted before {@code others}. */
+    default void forgetAudits(long logins, long others) throws IOException {
+    }
+
     /** Removes reports that were closed before {@code time}. */
     default void forgetReports(long time) throws IOException {
     }
