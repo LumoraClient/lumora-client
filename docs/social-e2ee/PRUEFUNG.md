@@ -23,6 +23,21 @@ Gelesen wurde der Server aus Sicht eines Angreifers: Verbindungen, Anmeldung, RE
 
 Bewusst so gelassen: Wer eine Nachricht meldet, die auf eine fremde Datei verweist, hält diese verschlüsselte Datei 180 Tage fest. Die Zahl der Meldungen am Tag ist begrenzt.
 
+## Lasttest
+
+1000 Spieler zugleich auf einer Maschine von GitHub, der Server mit 512 MB und Java 21 wie im Betrieb (`LoadTest` in `server.yml`, 31.12.2026):
+
+| Gemessen | Ergebnis |
+|---|---|
+| alle Anfragen im Spielbetrieb | 99 % unter 48 ms |
+| verschlüsselte Nachrichten senden | 99 % unter 74 ms |
+| alle verlieren die Verbindung und kommen zugleich zurück | 900 Anmeldungen je Sekunde, nichts verloren |
+| danach melden alle zugleich ihre Geräte und Schlüssel | bis 7 Sekunden |
+| Speicher des Servers | 50 MB |
+
+Die Geräte sind die erste Grenze: Jedes wird einzeln in der Datenbank gespeichert, und die Clients warten höchstens 15 Sekunden. Kommen deutlich mehr als 1000 Spieler im selben Moment zurück,
+muss der Server das bündeln. `ManyFriendsTest` prüft dazu, dass eine Statusänderung 500 Freunde in weniger als 2 Sekunden erreicht.
+
 ## Schlüsselverzeichnis
 
 **Heute:** Der Server gibt zu jedem Konto die Geräteliste heraus, unterschrieben mit der Identität des Kontos. Clients merken sich die erste Identität, warnen bei jeder anderen und bei älteren
