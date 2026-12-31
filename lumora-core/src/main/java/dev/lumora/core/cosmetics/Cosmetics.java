@@ -7,6 +7,7 @@ import dev.lumora.core.cosmetics.anim.Molang;
 import dev.lumora.core.cosmetics.anim.PoseBuffer;
 import dev.lumora.core.cosmetics.model.CosmeticMesh;
 import dev.lumora.core.cosmetics.model.MeshBuilder;
+import dev.lumora.social.PlayerSkins;
 
 import java.util.ArrayList;
 import java.util.Collection;
@@ -90,6 +91,8 @@ public final class Cosmetics {
     private RemoteSource remote = RemoteSource.NONE;
     private TextureUploader uploader;
     private final Map<String, String> uploaded = new HashMap<>();
+    private final Map<String, String> skinTextures = new HashMap<>();
+    private java.util.function.Function<String, PlayerSkins.Skin> skins = PlayerSkins::of;
     private final Set<String> failedUploads = new java.util.HashSet<>();
     private final Map<String, Tinted> tinted = new HashMap<>();
     /** Reads and prepares textures for picked colours away from the render thread. */
@@ -649,7 +652,9 @@ public final class Cosmetics {
                 continue;
             }
             CosmeticsState.Options opts = optsBuf.get(i);
-            String texture = d.skin() && in.skin != null ? in.skin : texture(d, opts);
+            // the skin of a named player as soon as it is there, else the wearer's
+            String named = d.skin() && opts.skin() != null ? skinTexture(opts.skin()) : null;
+            String texture = !d.skin() ? texture(d, opts) : named != null ? named : in.skin != null ? in.skin : d.texture();
             if (texture == null) {
                 continue;
             }
@@ -662,7 +667,8 @@ public final class Cosmetics {
             }
             c.used = ms;
             if (d.skin()) {
-                c.builder.without(in.slim ? "_wide" : "_slim");
+                boolean slim = named != null ? skins.apply(opts.skin()).slim() : in.slim;
+                c.builder.without(slim ? "_wide" : "_slim");
             }
             boolean still = in.preview || menu;
             if (follows && !still) {
@@ -673,22 +679,23 @@ public final class Cosmetics {
             }
             CosmeticMesh mesh = c.build(now, !follows ? playerState : still ? "idle" : c.follower.state(), emoting && !follows, animate,
                     opts.speed(), in.age / 20.0);
-            if (opts.hasShape()) {
-                c.shape(mesh, opts);
-            }
-            if (opts.hasOffset()) {
-                mesh.translate(opts.x() / 16f, -opts.y() / 16f, opts.z() / 16f);
-            }
-            if (follows && still) {
-                Follower.applyStill(d.follow(), mesh);
-            } else if (follows && !in.petsOnly) {
-                c.follower.apply(mesh, in, frame.pose);
+            CosmeticMesh parts = c.parts();
+            place(c, mesh, opts, in, frame, still);
+            if (parts != null) {
+                place(c, parts, opts, in, frame, still);
             }
             RenderMode render = opts.render(d.render());
             if (render == RenderMode.EMISSIVE) {
                 mesh.glow();
+                if (parts != null) {
+                    parts.glow();
+                }
             }
             int alpha = opts.opacity() * 255 / 100 << 24;
+            if (parts != null) {
+                CosmeticDefinition.Variant v = d.variant(opts.variant());
+                frame.add(d.id(), parts, v == null ? d.parts() : v.texture(), render, alpha | 0xFFFFFF, follows);
+            }
             if (opts.color() == 0 || d.skin()) { // a skin keeps its colours, whatever another client sends
                 frame.add(d.id(), mesh, texture, render, alpha | 0xFFFFFF, follows);
                 continue;
@@ -713,6 +720,21 @@ public final class Cosmetics {
         frame.glowLast();
         frames++;
         return frame.isEmpty() ? null : frame;
+    }
+
+    /** Brings a mesh into the shape the player chose and to its place; {@code still}: beside the figure of a menu. */
+    private static void place(CosmeticInstance c, CosmeticMesh mesh, CosmeticsState.Options opts, PlayerInput in, PlayerFrame frame, boolean still) {
+        if (opts.hasShape()) {
+            c.shape(mesh, opts);
+        }
+        if (opts.hasOffset()) {
+            mesh.translate(opts.x() / 16f, -opts.y() / 16f, opts.z() / 16f);
+        }
+        if (c.follower != null && still) {
+            Follower.applyStill(c.def.follow(), mesh);
+        } else if (c.follower != null && !in.petsOnly) {
+            c.follower.apply(mesh, in, frame.pose);
+        }
     }
 
     /** The emote layer of a frame. */
@@ -785,6 +807,31 @@ public final class Cosmetics {
             uploaded.put(d.id(), id);
         }
         return id;
+    }
+
+    /** The uploaded skin of this player, {@code null} while it is loading or if there is none. */
+    private String skinTexture(String player) {
+        String done = skinTextures.get(player);
+        if (done != null || uploader == null || skinTextures.containsKey(player)) {
+            return done;
+        }
+        PlayerSkins.Skin s = skins.apply(player);
+        if (s.state() == PlayerSkins.State.READY) {
+            done = uploader.upload("player_skin_" + player.toLowerCase(java.util.Locale.ROOT), 64, 64, s.pixels());
+            skinTextures.put(player, done); // null: the version cannot, not asked again
+        }
+        return done;
+    }
+
+    /** How far the skin of this player is (for the menu). */
+    public PlayerSkins.State skinState(String player) {
+        return skins.apply(player).state();
+    }
+
+    /** Where skins of named players come from (tests). */
+    public void skins(java.util.function.Function<String, PlayerSkins.Skin> source) {
+        skins = source;
+        skinTextures.clear();
     }
 
     /** The two textures a cosmetic in a picked colour is drawn with, {@code neutral} is {@code null} until they are there. */
@@ -907,6 +954,9 @@ public final class Cosmetics {
     static final class CosmeticInstance {
         final CosmeticDefinition def;
         final MeshBuilder builder;
+        /** What it wears with a texture of its own, {@code null} if there is nothing. */
+        private final MeshBuilder parts;
+        private boolean posed;
         final PoseBuffer pose;
         final AnimationController state;
         final AnimationController overlay;
@@ -926,6 +976,11 @@ public final class Cosmetics {
             this.scope = def.follow() == null ? playerScope : new Molang.Scope();
             this.follower = def.follow() == null ? null : new Follower(def.follow(), System.nanoTime());
             this.builder = new MeshBuilder(def.model());
+            this.parts = def.parts() == null ? null : new MeshBuilder(def.model());
+            if (parts != null) {
+                builder.part(CosmeticDefinition.PART, false);
+                parts.part(CosmeticDefinition.PART, true);
+            }
             this.pose = new PoseBuffer(def.model().boneNames());
             this.state = new AnimationController(scope);
             this.overlay = new AnimationController(scope);
@@ -960,7 +1015,8 @@ public final class Cosmetics {
 
         /** @param age the player's age in seconds, which animations may read */
         CosmeticMesh build(double real, String playerState, boolean emoting, boolean animate, int speed, double age) {
-            if (!animate || !def.animated()) {
+            posed = animate && def.animated();
+            if (!posed) {
                 return builder.build(null);
             }
             if (speed != 100) {
@@ -971,6 +1027,11 @@ public final class Cosmetics {
             CosmeticMesh mesh = build(real + ahead, playerState, emoting);
             scope.set(Molang.Query.LIFE_TIME, age); // shared with the player's other cosmetics
             return mesh;
+        }
+
+        /** What it wears itself, in the pose of the last {@link #build}; {@code null} if there is nothing. */
+        CosmeticMesh parts() {
+            return parts == null ? null : parts.build(posed ? pose : null);
         }
 
         private CosmeticMesh build(double now, String playerState, boolean emoting) {

@@ -5,6 +5,7 @@ import com.google.gson.JsonObject;
 import javax.imageio.ImageIO;
 import java.awt.image.BufferedImage;
 import java.io.ByteArrayInputStream;
+import java.io.IOException;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -26,7 +27,7 @@ import java.util.concurrent.Executors;
 public final class SkinFaces {
     private static final int[] NONE = new int[0];
     private static final Map<String, int[]> CACHE = new ConcurrentHashMap<>();
-    private static final ExecutorService LOADER = Executors.newFixedThreadPool(2, r -> {
+    static final ExecutorService LOADER = Executors.newFixedThreadPool(2, r -> {
         Thread t = new Thread(r, "lumora-skin-faces");
         t.setDaemon(true);
         return t;
@@ -57,27 +58,43 @@ public final class SkinFaces {
 
     static int[] load(String uuid) {
         try {
-            HttpResponse<String> profile = HTTP.send(HttpRequest.newBuilder(
-                            URI.create("https://sessionserver.mojang.com/session/minecraft/profile/" + uuid))
-                    .timeout(Duration.ofSeconds(10)).build(), HttpResponse.BodyHandlers.ofString());
-            if (profile.statusCode() != 200) {
-                return null;
-            }
-            JsonObject p = Js.object(profile.body());
-            String value = p.getAsJsonArray("properties").get(0).getAsJsonObject().get("value").getAsString();
-            JsonObject tex = Js.object(new String(Base64.getDecoder().decode(value), StandardCharsets.UTF_8));
-            String url = tex.getAsJsonObject("textures").getAsJsonObject("SKIN").get("url").getAsString().replace("http://", "https://");
-            URI skinUri = URI.create(url);
-            if (!"textures.minecraft.net".equals(skinUri.getHost())) {
-                return null;
-            }
-            HttpResponse<byte[]> skin = HTTP.send(HttpRequest.newBuilder(skinUri).timeout(Duration.ofSeconds(10)).build(),
-                    HttpResponse.BodyHandlers.ofByteArray());
-            BufferedImage s = ImageIO.read(new ByteArrayInputStream(skin.body()));
+            JsonObject skin = skin(uuid);
+            BufferedImage s = skin == null ? null : image(skin);
             return s == null || s.getWidth() < 64 ? null : crop(s);
         } catch (Exception e) {
             return null;
         }
+    }
+
+    static HttpResponse<byte[]> get(URI uri) throws IOException, InterruptedException {
+        return HTTP.send(HttpRequest.newBuilder(uri).timeout(Duration.ofSeconds(10)).build(), HttpResponse.BodyHandlers.ofByteArray());
+    }
+
+    /** What the profile says about the skin ({@code url}, {@code metadata}); {@code null} if the player has none. */
+    static JsonObject skin(String uuid) throws IOException, InterruptedException {
+        HttpResponse<byte[]> profile = get(URI.create("https://sessionserver.mojang.com/session/minecraft/profile/" + uuid));
+        if (profile.statusCode() == 204 || profile.statusCode() == 404) {
+            return null;
+        }
+        if (profile.statusCode() != 200) {
+            throw new IOException("status " + profile.statusCode());
+        }
+        JsonObject p = Js.object(new String(profile.body(), StandardCharsets.UTF_8));
+        String value = p.getAsJsonArray("properties").get(0).getAsJsonObject().get("value").getAsString();
+        return Js.object(new String(Base64.getDecoder().decode(value), StandardCharsets.UTF_8)).getAsJsonObject("textures").getAsJsonObject("SKIN");
+    }
+
+    /** The picture of a skin, only from Mojang's texture server; {@code null} if it is none. */
+    static BufferedImage image(JsonObject skin) throws IOException, InterruptedException {
+        URI uri = URI.create(skin.get("url").getAsString().replace("http://", "https://"));
+        if (!"textures.minecraft.net".equals(uri.getHost())) {
+            return null;
+        }
+        HttpResponse<byte[]> r = get(uri);
+        if (r.statusCode() != 200) {
+            throw new IOException("status " + r.statusCode());
+        }
+        return ImageIO.read(new ByteArrayInputStream(r.body()));
     }
 
     /** Face (8,8) with the hat layer (40,8) on top where it is not transparent. */

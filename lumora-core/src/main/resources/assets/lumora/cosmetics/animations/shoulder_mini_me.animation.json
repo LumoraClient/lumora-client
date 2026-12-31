@@ -1,0 +1,111 @@
+{
+	"format_version": "1.8.0",
+	"animations": {
+		"animation.lumora.shoulder_mini_me.idle": {
+			"loop": true,
+			"animation_length": 4,
+			"bones": {
+				"trunk": {
+					"scale": ["1 + math.sin(query.life_time * 110) * 0.008", "1 + math.sin(query.life_time * 110) * 0.014", "1 + math.sin(query.life_time * 110) * 0.02"],
+					"rotation": ["2 + math.sin(query.life_time * 50) * 2", "math.sin(query.life_time * 37) * 5", "math.sin(query.life_time * 43) * 2.5"]
+				},
+				"head": {
+					"rotation": ["-2 + math.sin(query.life_time * 70) * 3", "query.head_y_rotation * 0.5 + math.sin(query.life_time * 41) * 14 * (1 - math.clamp((math.sin(query.life_time * 23 + 200) - 0.82) * 9, 0, 1))", "math.sin(query.life_time * 29 + 40) * 5 + math.clamp((math.sin(query.life_time * 23 + 200) - 0.82) * 9, 0, 1) * 7"]
+				},
+				"arm_l": {
+					"rotation": ["-22 + math.sin(query.life_time * 83) * 3 + math.clamp((math.sin(query.life_time * 23 + 200) - 0.82) * 9, 0, 1) * 16", 0, "-10 - math.clamp((math.sin(query.life_time * 23 + 200) - 0.82) * 9, 0, 1) * (106 + math.sin(query.life_time * 700) * 20)"]
+				},
+				"arm_r": {
+					"rotation": ["-22 + math.sin(query.life_time * 83 + 90) * 3 - (math.clamp((math.sin(query.life_time * 31 + 60) - 0.86) * 9, 0, 1) * (1 - math.clamp((math.sin(query.life_time * 23 + 200) - 0.82) * 9, 0, 1))) * 66", 0, 8]
+				},
+				"leg_r": {
+					"rotation": ["4 + math.sin(query.life_time * 150 - 90) * 13", 0, 0]
+				},
+				"leg_l": {
+					"rotation": ["4 + math.sin(query.life_time * 150 + 90) * 13", 0, 0]
+				}
+			}
+		},
+		"animation.lumora.shoulder_mini_me.walk": {
+			"loop": true,
+			"animation_length": 4,
+			"bones": {
+				"figure": {
+					"position": [0, "math.abs(math.sin(query.life_time * 400) * 0.35)", 0]
+				},
+				"trunk": {
+					"rotation": ["-3 + math.sin(query.life_time * 800) * 2", 0, "math.sin(query.life_time * 400) * 4"]
+				},
+				"head": {
+					"rotation": ["math.sin(query.life_time * 800 - 50) * 3", "query.head_y_rotation * 0.5 + math.sin(query.life_time * 41) * 8", "math.sin(query.life_time * 400 + 180) * 3"]
+				},
+				"arm_l": {
+					"rotation": ["-30 + math.sin(query.life_time * 400) * 9", 0, -12]
+				},
+				"arm_r": {
+					"rotation": ["-30 + math.sin(query.life_time * 400 + 180) * 9", 0, 10]
+				},
+				"leg_r": {
+					"rotation": ["4 + math.sin(query.life_time * 400 - 90) * 9", 0, 0]
+				},
+				"leg_l": {
+					"rotation": ["4 + math.sin(query.life_time * 400 + 90) * 9", 0, 0]
+				}
+			}
+		},
+		"animation.lumora.shoulder_mini_me.run": {
+			"loop": true,
+			"animation_length": 4,
+			"bones": {
+				"figure": {
+					"position": [0, "math.abs(math.sin(query.life_time * 560) * 0.6)", 0]
+				},
+				"trunk": {
+					"rotation": ["12 + math.sin(query.life_time * 1120) * 3", 0, "math.sin(query.life_time * 560) * 4"]
+				},
+				"head": {
+					"rotation": ["-12 + math.sin(query.life_time * 1120 - 50) * 4", "query.head_y_rotation * 0.4 + 0", 0]
+				},
+				"arm_l": {
+					"rotation": ["-62 + math.sin(query.life_time * 560) * 6", 0, -4]
+				},
+				"arm_r": {
+					"rotation": ["-150 + math.sin(query.life_time * 560) * 14", 0, 6]
+				},
+				"leg_r": {
+					"rotation": ["4 + math.sin(query.life_time * 560 - 90) * 7", 0, 0]
+				},
+				"leg_l": {
+					"rotation": ["4 + math.sin(query.life_time * 560 + 90) * 7", 0, 0]
+				}
+			}
+		},
+		"animation.lumora.shoulder_mini_me.air": {
+			"loop": true,
+			"animation_length": 4,
+			"bones": {
+				"figure": {
+					"position": [0, "0.5 + math.sin(query.life_time * 400) * 0.35", 0]
+				},
+				"trunk": {
+					"rotation": [-6, 0, "math.sin(query.life_time * 300) * 4"]
+				},
+				"head": {
+					"rotation": ["-6 + math.sin(query.life_time * 300) * 3", "query.head_y_rotation * 0.4 + 0", "math.sin(query.life_time * 300 + 60) * 4"]
+				},
+				"arm_l": {
+					"rotation": ["math.sin(query.life_time * 700) * 12", 0, "-140 - math.sin(query.life_time * 900 + 60) * 12"]
+				},
+				"arm_r": {
+					"rotation": ["math.sin(query.life_time * 700 + 180) * 12", 0, "140 + math.sin(query.life_time * 900) * 12"]
+				},
+				"leg_r": {
+					"rotation": ["20 + math.sin(query.life_time * 800 - 90) * 24", 0, 0]
+				},
+				"leg_l": {
+					"rotation": ["20 + math.sin(query.life_time * 800 + 90) * 24", 0, 0]
+				}
+			}
+		}
+	}
+}

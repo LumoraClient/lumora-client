@@ -21,6 +21,8 @@ import java.util.Set;
  * {@code "options": {"turn": true, "color": false, "size": {"min": 80, "max": 120}}}.
  */
 public enum CosmeticOption {
+    /** Name of the player whose skin it shows; only for cosmetics with a skin, see {@link Options#skin}. */
+    SKIN(Kind.TEXT, 0, 0, 0, 0, ""),
     /** Up (positive) and down. */
     HEIGHT(Kind.SLIDER, -CosmeticsState.MAX_OFFSET, CosmeticsState.MAX_OFFSET, 0.5f, 0, "px"),
     SIDE(Kind.SLIDER, -CosmeticsState.MAX_OFFSET, CosmeticsState.MAX_OFFSET, 0.5f, 0, "px"),
@@ -41,7 +43,7 @@ public enum CosmeticOption {
     NAME_STRENGTH(Kind.SLIDER, -CosmeticsState.MAX_OFFSET, CosmeticsState.MAX_OFFSET, 0.5f, 0, "");
 
     /** How the menu shows it. */
-    public enum Kind { SLIDER, COLOR, SWITCH }
+    public enum Kind { SLIDER, COLOR, SWITCH, TEXT }
 
     /** A setting one cosmetic has, with the range it allows. */
     public record Spec(CosmeticOption option, float min, float max) {
@@ -104,6 +106,7 @@ public enum CosmeticOption {
             case LEAN -> o.lean();
             case TILT -> o.tilt();
             case COLOR -> o.color();
+            case SKIN -> o.skin() == null ? 0 : 1;
             case OPACITY -> o.opacity();
             case GLOW -> o.glow() == 0 ? normal(d) : o.glow() > 0 ? 1 : 0;
             case SPEED -> o.speed();
@@ -121,7 +124,7 @@ public enum CosmeticOption {
             case TURN -> o.withRotation(o.lean(), n, o.tilt());
             case LEAN -> o.withRotation(n, o.turn(), o.tilt());
             case TILT -> o.withRotation(o.lean(), o.turn(), n);
-            case COLOR -> throw new IllegalArgumentException("a colour is no number");
+            case COLOR, SKIN -> throw new IllegalArgumentException(id() + " is no number");
             case OPACITY -> o.withOpacity(n);
             case GLOW -> o.withGlow(v == normal(d) ? 0 : n > 0 ? 1 : -1);
             case SPEED -> o.withSpeed(n);
@@ -130,7 +133,7 @@ public enum CosmeticOption {
 
     /** {@code o} without this choice. */
     public Options reset(CosmeticDefinition d, Options o) {
-        return this == COLOR ? o.withColor(0) : with(d, o, normal(d));
+        return this == COLOR ? o.withColor(0) : this == SKIN ? o.withSkin(null) : with(d, o, normal(d));
     }
 
     /** Whether the player changed it. */
@@ -191,7 +194,7 @@ public enum CosmeticOption {
         for (CosmeticOption option : values()) {
             JsonElement e = o.get(option.id());
             boolean has = defaults.contains(option);
-            if (!has && (!model || option == NAME_SPEED || option == NAME_STRENGTH)) {
+            if (!has && (!model || option == NAME_SPEED || option == NAME_STRENGTH || option == SKIN)) {
                 continue; // a model has no name to animate and the other way round
             }
             if (e != null && e.isJsonPrimitive() && e.getAsJsonPrimitive().isBoolean()) {

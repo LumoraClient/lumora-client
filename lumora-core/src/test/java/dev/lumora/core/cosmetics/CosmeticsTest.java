@@ -255,7 +255,7 @@ class CosmeticsTest {
                 cos.setEquipped(List.of(id));
                 PlayerFrame f = cos.frame(in);
                 assertNotNull(f, id);
-                assertEquals(1, f.count(), id);
+                assertEquals(r.cosmetic(id).parts() == null ? 1 : 2, f.count(), id);
                 assertTrue(f.item(0).mesh().totalVertices() > 0 || id.equals("sparkle_trail"), id + " in " + state);
             }
         }
@@ -506,7 +506,9 @@ class CosmeticsTest {
         PlayerInput in = new PlayerInput();
         in.self = true;
         in.id = UUID.randomUUID();
-        assertEquals(slots - 2, c.frame(in).count(), "all but effect and style of the name are drawn at the model");
+        // what a cosmetic with a skin wears itself is drawn apart
+        int drawn = slots - 2 + (int) c.equippedDefinitions().stream().filter(d -> d.parts() != null).count();
+        assertEquals(drawn, c.frame(in).count(), "all but effect and style of the name are drawn at the model");
         // the whole outfit survives the server's rules and shows on another client
         CosmeticsSync sync = new CosmeticsSync(c, () -> null, () -> null);
         com.google.gson.JsonArray sent = dev.lumora.social.Rules.cosmetics(sync.ownLoadout());
@@ -518,7 +520,7 @@ class CosmeticsTest {
         viewerSync.loadout("0f8fad5bd9cb469fa16570867728950e", sent);
         in.reset();
         in.id = other;
-        assertEquals(slots - 2, viewer.frame(in).count());
+        assertEquals(drawn, viewer.frame(in).count());
         assertEquals(2, viewer.names(other).size());
         assertTrue(viewerSync.anyNames());
         viewer.options(true, false, true, true);
@@ -638,12 +640,43 @@ class CosmeticsTest {
         assertTrue(built >= 2, "built " + built);
     }
 
+    /** The elephant squirts now and then; before and after that the drops wait inside its trunk. */
+    @Test
+    void theElephantSquirtsWater() {
+        CosmeticRegistry r = new CosmeticRegistry(null);
+        r.loadBuiltIn();
+        CosmeticDefinition d = r.cosmetic("baby_elephant");
+        List<String> names = List.of(d.model().boneNames());
+        for (String state : List.of("idle", "sit")) {
+            Molang.Scope scope = new Molang.Scope();
+            AnimationController c = new AnimationController(scope);
+            c.play(d.animations().get(state), 0, 0, false);
+            PoseBuffer pose = new PoseBuffer(d.model().boneNames());
+            int most = 0;
+            double wet = 0;
+            for (double t = 0; t < 18; t += 0.05) {
+                scope.set(Molang.Query.LIFE_TIME, t);
+                pose.clear();
+                c.sample(t, pose, 1);
+                int flying = 0;
+                for (int i = 0; names.contains("drop" + i); i++) {
+                    int b = names.indexOf("drop" + i);
+                    flying += Math.abs(pose.value(b, PoseBuffer.POS, 1)) + Math.abs(pose.value(b, PoseBuffer.POS, 2)) > 0.01 ? 1 : 0;
+                }
+                most = Math.max(most, flying);
+                wet += flying > 0 ? 0.05 : 0;
+            }
+            assertTrue(most >= 10, state + ": " + most + " drops at once");
+            assertTrue(wet > 1.5 && wet < 5, state + ": " + wet + " s of 18");
+        }
+    }
+
     /** Whatever they do, the animals stay on the ground instead of sinking into it. */
     @Test
     void walkingPetsDoNotSinkIntoTheGround() {
         CosmeticRegistry r = new CosmeticRegistry(null);
         r.loadBuiltIn();
-        for (String id : List.of("baby_elephant", "panda")) {
+        for (String id : List.of("baby_elephant", "panda", "husky")) {
             CosmeticDefinition d = r.cosmetic(id);
             for (String state : List.of("idle", "walk", "run", "jump", "fall", "sit")) {
                 assertNotNull(d.animations().get(state), id + " " + state);

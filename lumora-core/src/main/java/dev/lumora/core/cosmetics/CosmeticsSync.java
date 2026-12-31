@@ -39,6 +39,12 @@ public final class CosmeticsSync implements Cosmetics.RemoteSource, SocialClient
     /** At least this long between two loadouts: the server takes 30 a minute. */
     static final long PUBLISH_MIN_MS = 2500;
 
+    /**
+     * A chosen skin travels in front of the variant, {@code skin-<player>[-<variant>]}: servers pass on only the fields they
+     * know, and older clients take an unknown variant for the first one and show the wearer's skin.
+     */
+    static final String SKIN = "skin-";
+
     private final Cosmetics cosmetics;
     private final Supplier<SocialClient> client;
     private final Supplier<WorldAccess> world;
@@ -277,8 +283,12 @@ public final class CosmeticsSync implements Cosmetics.RemoteSource, SocialClient
             o.addProperty("id", d.id());
             CosmeticsState.Options opt = cosmetics.state().options(d.id());
             CosmeticDefinition.Variant v = d.variant(opt.variant());
-            if (v != null && !v.id().equals(d.variants().get(0).id())) {
-                o.addProperty("variant", v.id());
+            String variant = v == null || v.id().equals(d.variants().get(0).id()) ? null : v.id();
+            if (d.skin() && opt.skin() != null) {
+                variant = SKIN + opt.skin().toLowerCase(java.util.Locale.ROOT) + (variant == null ? "" : "-" + variant);
+            }
+            if (variant != null) {
+                o.addProperty("variant", variant);
             }
             opt.write(o);
             a.add(o);
@@ -291,7 +301,13 @@ public final class CosmeticsSync implements Cosmetics.RemoteSource, SocialClient
         for (JsonElement e : Rules.cosmetics(loadout)) {
             JsonObject o = e.getAsJsonObject();
             String variant = o.has("variant") ? o.get("variant").getAsString() : null;
-            out.add(new Cosmetics.Worn(o.get("id").getAsString(), CosmeticsState.Options.read(variant, o)));
+            String skin = null;
+            if (variant != null && variant.startsWith(SKIN)) {
+                String[] parts = variant.split("-", 3); // no name has a "-"
+                skin = parts[1];
+                variant = parts.length > 2 ? parts[2] : null;
+            }
+            out.add(new Cosmetics.Worn(o.get("id").getAsString(), CosmeticsState.Options.read(variant, o).withSkin(skin)));
         }
         return List.copyOf(out);
     }

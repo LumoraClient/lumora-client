@@ -7,6 +7,8 @@ import dev.lumora.core.cosmetics.Cosmetics;
 import dev.lumora.core.cosmetics.CosmeticsState.Options;
 import dev.lumora.core.cosmetics.NameFx;
 import dev.lumora.core.hub.HubGlyphs;
+import dev.lumora.api.input.Keys;
+import dev.lumora.social.PlayerSkins;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -21,6 +23,9 @@ final class OptionsPanel {
     private static final int SLIDER_H = 25;
     private static final int LINE_H = 19;
     private static final int VARIANT_H = 30;
+    private static final int TEXT_H = 41;
+    /** What was typed counts after this pause, or at once with Enter or a click elsewhere. */
+    private static final long TYPED_MS = 1200;
     private static final long SAVE_MS = 700;
 
     private final Cosmetics cosmetics;
@@ -37,6 +42,12 @@ final class OptionsPanel {
     private long scrolledAt;
     /** When something was changed that is not in the file yet, 0 for nothing. */
     private long unsaved;
+
+    private final Ui.TextBox skin = new Ui.TextBox(16);
+    private boolean typing;
+    private long typedAt;
+    /** The field for a player name: x, y, w, h; {@code null} while it is not shown. */
+    private int[] skinField;
 
     private boolean variantOpen;
     /** Variant field: x, y, w, h, index of the current variant; {@code null} while no field is shown. */
@@ -58,7 +69,9 @@ final class OptionsPanel {
     /** At the start of every frame. */
     void begin(CosmeticDefinition d) {
         if (d != shown) {
+            typed();
             save();
+            typing = false;
             shown = d;
             scroll = 0;
             drag = null;
@@ -68,14 +81,27 @@ final class OptionsPanel {
         area = null;
         box = null;
         variantField = null;
+        skinField = null;
         sliders.clear();
+        if (typedAt != 0 && System.currentTimeMillis() - typedAt > TYPED_MS) {
+            typed();
+        }
         if (unsaved != 0 && drag == null && System.currentTimeMillis() - unsaved > SAVE_MS) {
             save();
         }
     }
 
+    /** Takes over the name in the field. */
+    private void typed() {
+        if (typedAt != 0) {
+            typedAt = 0;
+            change(options().withSkin(skin.get()));
+        }
+    }
+
     /** Writes what was changed. */
     void save() {
+        typed();
         if (unsaved != 0) {
             unsaved = 0;
             cosmetics.state().flush();
@@ -111,6 +137,8 @@ final class OptionsPanel {
             Ui.button(g, regions, x + w - doneW - 5, y + 4, doneW, 15, tr("option.done"), true, true, mx, my, done);
         }
         Ui.button(g, regions, x + 6, y + h - 21, w - 12, 16, tr("option.reset_all"), false, !o.equals(Options.DEFAULT), mx, my, () -> {
+            typedAt = 0;
+            typing = false;
             change(Options.DEFAULT);
             save();
         });
@@ -119,7 +147,7 @@ final class OptionsPanel {
         area = new int[] {x + 1, top, w - 2, bottom - top};
         int total = d.variants().size() > 1 ? VARIANT_H : 0;
         for (CosmeticOption.Spec s : d.options()) {
-            total += s.option().kind == CosmeticOption.Kind.SLIDER ? SLIDER_H : LINE_H;
+            total += rowHeight(s.option().kind);
         }
         maxScroll = Math.max(0, total - area[3]);
         scroll = Math.max(0, Math.min(scroll, maxScroll));
@@ -135,12 +163,13 @@ final class OptionsPanel {
             ry += VARIANT_H;
         }
         for (CosmeticOption.Spec s : d.options()) {
-            int rowH = s.option().kind == CosmeticOption.Kind.SLIDER ? SLIDER_H : LINE_H;
+            int rowH = rowHeight(s.option().kind);
             if (visible(ry, rowH)) {
                 switch (s.option().kind) {
                     case SLIDER -> slider(g, regions, s, o, rx, ry, rw, mx, my);
                     case SWITCH -> toggle(g, regions, s.option(), o, rx, ry, rw, mx, my);
                     case COLOR -> color(g, regions, o, rx, ry, rw, mx, my);
+                    case TEXT -> skin(g, regions, o, rx, ry, rw, mx, my);
                 }
             }
             ry += rowH;
@@ -212,7 +241,15 @@ final class OptionsPanel {
         };
     }
 
+    private static int rowHeight(CosmeticOption.Kind kind) {
+        return kind == CosmeticOption.Kind.SLIDER ? SLIDER_H : kind == CosmeticOption.Kind.TEXT ? TEXT_H : LINE_H;
+    }
+
     private void reset(CosmeticOption option) {
+        if (option == CosmeticOption.SKIN) {
+            typedAt = 0;
+            typing = false;
+        }
         change(option.reset(shown, options()));
         save();
     }
@@ -281,6 +318,28 @@ final class OptionsPanel {
             }
         }
         g.text(Ui.fit(g, chosen ? ColorPicker.hex(o.color()) : tr("option.original"), bw - 19), bx + 17, y + 5, chosen ? Ui.TEXT : Ui.MUTED, false);
+    }
+
+    /** Field for the name of the player whose skin it wears, below it what became of it. */
+    private void skin(HudGraphics g, Ui.Regions regions, Options o, int x, int y, int w, int mx, int my) {
+        label(g, regions, CosmeticOption.SKIN, o, null, x, y + 2, w, mx, my);
+        if (!typing && typedAt == 0) {
+            skin.text.setLength(0);
+            skin.append(o.skin());
+        }
+        skin.draw(g, x, y + 12, w, 15, tr("skin.own"), typing);
+        skinField = new int[] {x, y + 12, w, 15};
+        if (typedAt != 0 || o.skin() == null) {
+            return;
+        }
+        PlayerSkins.State state = cosmetics.skinState(o.skin());
+        g.text(Ui.fit(g, tr("skin." + state.name().toLowerCase(java.util.Locale.ROOT)), w), x, y + 29,
+                state == PlayerSkins.State.READY ? Ui.ACCENT : Ui.MUTED, false);
+    }
+
+    /** Where the field for the player name was drawn (tests). */
+    int[] skinField() {
+        return skinField;
     }
 
     /** Drop-down field: click opens the list (drawn last, over everything), the wheel steps through it. */
@@ -352,13 +411,29 @@ final class OptionsPanel {
     }
 
     boolean closePopup() {
-        boolean was = popup();
+        boolean was = popup() || typing;
+        typing = false;
+        typedAt = 0; // Escape: as it was
         variantOpen = false;
         picker.close();
         return was;
     }
 
     boolean press(double x, double y, int button) {
+        int[] f = skinField;
+        boolean field = !popup() && f != null && inside(x, y) && x >= f[0] && x < f[0] + f[2] && y >= f[1] && y < f[1] + f[3];
+        if (field) {
+            typing = true;
+            if (button == 1) {
+                skin.text.setLength(0);
+                typedAt = System.currentTimeMillis();
+            }
+            return true;
+        }
+        if (typing) {
+            typing = false;
+            save();
+        }
         if (picker.open()) {
             picker.press(x, y);
             return true;
@@ -448,6 +523,15 @@ final class OptionsPanel {
     }
 
     boolean key(int key, boolean ctrl) {
+        if (typing && !picker.open()) {
+            if (key == Keys.ENTER) {
+                typing = false;
+                save();
+            } else if (skin.key(key, ctrl, playerName(host.clipboard()))) {
+                typedAt = System.currentTimeMillis();
+            }
+            return true;
+        }
         if (!picker.open()) {
             return false;
         }
@@ -455,7 +539,17 @@ final class OptionsPanel {
         return true;
     }
 
+    /** Only what can be in a player name. */
+    private static String playerName(String s) {
+        return s == null ? "" : s.replaceAll("[^A-Za-z0-9_]", "");
+    }
+
     boolean type(char ch) {
+        if (typing && !picker.open()) {
+            skin.append(playerName(String.valueOf(ch)));
+            typedAt = System.currentTimeMillis();
+            return true;
+        }
         if (!picker.open()) {
             return false;
         }

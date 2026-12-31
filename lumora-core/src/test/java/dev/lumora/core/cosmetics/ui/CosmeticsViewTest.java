@@ -120,6 +120,44 @@ class CosmeticsViewTest {
         }
     }
 
+    /** A player name typed into the field counts with Enter or a click elsewhere; Escape leaves it as it was. */
+    @Test
+    void theNameOfAPlayerForTheSkin() {
+        List<String> asked = new java.util.ArrayList<>();
+        cosmetics.skins(name -> {
+            asked.add(name);
+            return new dev.lumora.social.PlayerSkins.Skin(dev.lumora.social.PlayerSkins.State.UNKNOWN, false, null);
+        });
+        view.select(registry.cosmetic("angel_mini_me"));
+        view.customize = true;
+        List<String> texts = draw();
+        assertTrue(texts.contains("option.skin") && texts.contains("skin.own"), texts.toString());
+        int[] f = view.options.skinField();
+        assertTrue(view.mouseClicked(f[0] + 5, f[1] + 5, 0));
+        for (char ch : "Net flix!HD".toCharArray()) {
+            view.charTyped(ch);
+        }
+        draw();
+        assertEquals(null, options("angel_mini_me").skin());
+        assertEquals(List.of(), asked, "nobody is asked for half a name");
+        assertTrue(view.keyPressed(dev.lumora.api.input.Keys.ENTER, false, false));
+        assertEquals("NetflixHD", options("angel_mini_me").skin());
+        texts = draw();
+        assertTrue(texts.contains("NetflixHD") && texts.contains("skin.unknown"), texts.toString());
+        // Escape
+        view.mouseClicked(f[0] + 5, f[1] + 5, 0);
+        view.keyPressed(dev.lumora.api.input.Keys.BACKSPACE, false, false);
+        assertTrue(view.keyPressed(dev.lumora.api.input.Keys.ESCAPE, false, false));
+        draw();
+        assertEquals("NetflixHD", options("angel_mini_me").skin());
+        // emptied, and a click beside it
+        view.mouseClicked(f[0] + 5, f[1] + 5, 0);
+        view.keyPressed(dev.lumora.api.input.Keys.BACKSPACE, true, false);
+        view.mouseClicked(0, 0, 0);
+        assertEquals(CosmeticsState.Options.DEFAULT, options("angel_mini_me"));
+        assertTrue(draw().contains("skin.own"));
+    }
+
     @Test
     void slidersDragScrollAndReset() {
         view.select(registry.cosmetic("top_hat"));

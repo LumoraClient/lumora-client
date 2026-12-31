@@ -20,6 +20,8 @@ public final class MeshBuilder {
     private final Mat4[] matrices;
     private final CosmeticMesh mesh;
     private String without;
+    private String part;
+    private boolean onlyPart;
 
     public MeshBuilder(GeoModel model) {
         this.model = model;
@@ -37,6 +39,16 @@ public final class MeshBuilder {
     /** Leaves out the cubes of all bones whose name ends like this ({@code null}: draws everything). */
     public void without(String suffix) {
         without = suffix;
+    }
+
+    /** Draws only the bones whose name ends like this, or ({@code only} false) all the others. */
+    public void part(String suffix, boolean only) {
+        part = suffix;
+        onlyPart = only;
+    }
+
+    private boolean draws(String bone) {
+        return (without == null || !bone.endsWith(without)) && (part == null || bone.endsWith(part) == onlyPart);
     }
 
     /**
@@ -78,7 +90,7 @@ public final class MeshBuilder {
                     .rotateZYX(b.rotZ + rz, b.rotY + ry, b.rotX + rx)
                     .scale(sx, sy, sz)
                     .translate(-b.pivotX, -b.pivotY, -b.pivotZ);
-            if (b.quadCount > 0 && (sx != 0 || sy != 0 || sz != 0) && (without == null || !b.name.endsWith(without))) {
+            if (b.quadCount > 0 && (sx != 0 || sy != 0 || sz != 0) && draws(b.name)) {
                 emit(b, m);
             }
         }

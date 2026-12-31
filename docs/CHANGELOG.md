@@ -6,8 +6,13 @@
 Alles gilt für 1.8.9 bis 26.3.
 
 **Cosmetics & Emotes**
-- **Neues Haustier „Baby-Elefant“:** Er stapft dir hinterher, wedelt mit den großen Ohren, trompetet mit erhobenem Rüssel und setzt sich hin, wenn du stehen bleibst. In Silber, Blau, Rosa und Weiß.
-- **Biene überarbeitet:** Rund und flauschig, mit vier Flügeln und einem Lächeln. Sie verliert Blütenstaub, blinzelt und tanzt manchmal mit dem Hinterteil.
+- **Neues Haustier „Baby-Elefant“:** Er stapft dir hinterher, wedelt mit den großen Ohren, trompetet mit erhobenem Rüssel und setzt sich hin, wenn du stehen bleibst. Ab und zu spritzt er Wasser. In Silber, Blau, Rosa und Weiß.
+- **Neues Haustier „Husky“:** Er trabt dir hechelnd hinterher, legt den Kopf schief, fordert dich zum Spielen auf und heult manchmal. In Silber, Schwarz, Braun und Weiß, der schwarze mit zwei verschiedenen Augenfarben.
+- **Vier neue Mini-Mes:** Engel (fliegt mit Federflügeln und Heiligenschein), Teufel (fliegt mit Hörnern, Schwanz und Dreizack), König (läuft mit Krone und Umhang) und Schulter-Mini-Me (sitzt auf deiner Schulter und winkt).
+- **Mini-Mes mit fremdem Skin:** Trag unter „Anpassen“ einen Spielernamen ein, und dein Mini-Me trägt dessen Skin. Das geht bei jedem Mini-Me, und andere Lumora-Spieler sehen es auch.
+- **Schulterfuchs überarbeitet:** Jetzt ein richtiger Fuchs mit spitzer Schnauze, dunklen Pfoten und buschigem Schwanz. Er schaut sich um und hält manchmal ein Nickerchen.
+- **Mini-Drache:** Die Flügel sitzen jetzt richtig an den Schultern und schlagen auf und ab.
+- **Biene überarbeitet:** Rund und flauschig, mit großen Augen, vier Flügeln und einem Lächeln. Sie verliert Blütenstaub, blinzelt und tanzt manchmal mit dem Hinterteil.
 - **Panda überarbeitet:** Runder und mit neuem Gesicht. Er blinzelt und schlägt ab und zu einen Purzelbaum.
 - **Spirit Orb verwandelt sich:** Er zerfällt ab und zu in kleine Blöcke und baut daraus Block, Baum, Herz, Haus, Kristall oder Burg, immer in seiner Farbe.
 - **NameTag: Effekt und Style zusammen:** Du kannst jetzt je einen Effekt und einen Style tragen, z. B. Regenbogen und Welle. Farbe und Leuchten kommen vom Effekt, Bewegung und Partikel vom Style. Beide haben im Menü einen eigenen Platz und eigene Einstellungen.
