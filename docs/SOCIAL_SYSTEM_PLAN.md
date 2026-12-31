@@ -460,7 +460,7 @@ Gebaut und getestet wird auf GitHub unter Linux, Windows und macOS. Ohne bestand
 ## 12. Deployment und Migration
 
 1. **Reihenfolge:** immer erst der Server, dann die Clients. Der Server unterstützt mindestens die letzten zwei Launcher-Versionen.
-2. **Server-Update:** Dump und alte Server-Datei sichern, tauschen, Zustand prüfen, bei Fehler automatisch zurück. Jedes Update nur nach Freigabe. Bis Phase 10 gibt es keines, siehe Abschnitt 10. Vorher laufen die Servertests auch mit der Java-Version des Live-Servers (`install.sh` richtet Java 21 ein, GitHub testet mit 25).
+2. **Server-Update:** Dump und alte Server-Datei sichern, tauschen, Zustand prüfen, bei Fehler automatisch zurück. Jedes Update nur nach Freigabe. Das erste war am 31.12.2026 nach Phase 10 mit `packaging/server/update.sh`, Schema 5 auf 13, ohne Fehler. Vorher laufen die Servertests auch mit der Java-Version des Live-Servers (`install.sh` richtet Java 21 ein, GitHub testet mit 25).
 3. **Migrationen** fügen nur hinzu. Alte Spalten entfernt erst eine spätere Version, damit ein Zurück möglich bleibt.
 4. **Schalter:** Jeder neue Bereich lässt sich auf dem Server abschalten, ohne neues Release.
 5. **Verschlüsselter Chat** startet im Snapshot, dann für alle. Danach lehnt der Server Klartext ab (`update_required`).
