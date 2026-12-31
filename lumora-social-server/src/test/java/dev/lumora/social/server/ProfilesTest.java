@@ -81,7 +81,8 @@ class ProfilesTest extends ServerFixture {
         return ProfileCard.read(Js.obj(by.card(of), "profile"));
     }
 
-    private static ProfileInfo own(TestPlayer p) {
+    private static ProfileInfo own(TestPlayer p) throws IOException {
+        p.wire.sync();
         List<JsonObject> l = p.all("profile");
         return ProfileInfo.read(Js.obj(l.get(l.size() - 1), "profile"));
     }

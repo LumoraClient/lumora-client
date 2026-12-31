@@ -109,6 +109,11 @@ class ProtocolFuzzTest {
             "{'op':'privacy.set','key':'online','level':'friends_of_friends'}",
             "{'op':'privacy.exception','uuid':'$mate','key':'server','allow':false}",
             "{'op':'privacy.reset'}",
+            "{'op':'profile.set','about':'Ich baue gern','color':9133302,'banner':'waves','links':[{'service':'github','name':'max'}],"
+                    + "'servers':['mc.example.net']}",
+            "{'op':'profile.count','on':true}",
+            "{'op':'notify.read','ids':[1]}",
+            "{'op':'notify.delete','all':true}",
             "{'op':'report','uuid':'$mate','reason':'spam','text':'Zu viel','messages':[{'mine':true,'at':1,'text':'Hallo'}]}",
             "{'op':'device.hello','device':'$device','sig':'$hello'}",
             "{'op':'device.all'}",

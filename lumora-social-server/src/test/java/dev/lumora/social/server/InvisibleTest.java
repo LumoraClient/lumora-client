@@ -561,6 +561,11 @@ class InvisibleTest {
             String folder = "0";
             for (List<String> requests : QUIET.values()) {
                 for (String r : requests) {
+                    // a profile is as public as its owner wants: that a visible player changes it is seen even by who is blocked,
+                    // because a different one than for strangers would tell them about the block
+                    if (then == Then.STAYS && r.contains("profile.set")) {
+                        continue;
+                    }
                     for (Viewer v : r.contains("$dm") ? List.of(Viewer.FRIEND, Viewer.GROUP_MEMBER, Viewer.BLOCKED)
                             : List.of(Viewer.FRIEND)) {
                         JsonObject o = TestPlayer.json(r.replace("$everybody", everybody).replace("$mode", mode())

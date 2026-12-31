@@ -445,6 +445,8 @@ class MigrationTest {
             "key_packages", "recovery_blobs");
     private static final List<String> CHATS = List.of("mls_groups", "mls_members", "mls_entries", "mls_deliveries",
             "chat_groups", "chat_group_roles", "chat_group_members", "chat_group_invites", "chat_group_links");
+    private static final List<String> PROFILES = List.of("user_profiles", "profile_links", "profile_servers", "user_playtime",
+            "friend_playtime", "notifications");
 
     /** Makes the database one of version 7, with some of what phase 2 brought. */
     private void phase2(Connection c) throws Exception {
@@ -478,8 +480,8 @@ class MigrationTest {
         }
         new PgStore(url, TestPostgres.USER, null).close();
         try (Connection c = connect(); Statement st = c.createStatement()) {
-            assertEquals(before, dump(c, columns), "versions 8 to 10 only add");
-            assertEquals(columns.size() + 2 + KEYS.size() + CHATS.size(), columns(c).size());
+            assertEquals(before, dump(c, columns), "versions 8 to 11 only add");
+            assertEquals(columns.size() + 2 + KEYS.size() + CHATS.size() + PROFILES.size(), columns(c).size());
             for (String table : KEYS) {
                 assertEquals(0, SocialServerPgTest.count(st, "SELECT COUNT(*) FROM " + table), table);
             }

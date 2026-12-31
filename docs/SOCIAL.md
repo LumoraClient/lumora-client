@@ -76,6 +76,7 @@ Die Ansicht (Taste **U**) hat fünf Bereiche: Freunde, Nachrichten, Party, Hinwe
   unsichtbar bist, stehen nur in deiner eigenen Ansicht. Andere sehen Zeiten nur, wenn sie auch deinen Online-Status und deine Aktivität sehen dürfen.
   „Zusammen gespielt“ zählt nur, solange zwei Freunde voneinander sehen, dass sie auf demselben Server sind.
 - **Unsichtbar:** Änderungen am Profil sehen andere erst, wenn du wieder sichtbar bist.
+- **Blockierte Spieler** sehen dein Profil wie jeder Fremde, auch wenn du es änderst: ab Werk nur Farbe und Muster. Ein anderes Profil würde ihnen die Blockierung verraten.
 - **Link:** „Profil-Link kopieren“ ergibt `Name (lumora:player/<UUID>)`. Im Direkt- und Gruppenchat öffnet er das Profil, ebenso in der Suche der Freunde. Außerhalb von Lumora
   wirkt er nicht: Es gibt keine Webseite dazu und kein eigenes Adressschema im Betriebssystem.
 - **Melden:** Der Grund „Unangemessenes Profil“ geht an das Team. Moderatoren können Text, Links und Lieblingsserver entfernen; der Spieler bekommt einen Hinweis. Wer stummgeschaltet ist, kann

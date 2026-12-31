@@ -397,7 +397,7 @@ async fn limits_mute_and_deletion_come_from_the_server() {
         let go = g.clone();
         async move {
             let hello = read(&mut ws).await;
-            let caps = json!(["account", "privacy", "friend.meta", "status", "report"]);
+            let caps = json!(["account", "privacy", "friend.meta", "status", "report", "profile", "notify"]);
             assert_eq!((hello["op"].as_str(), &hello["caps"]), (Some("hello"), &caps));
             write(&mut ws, json!({"op": "challenge", "serverId": SERVER_ID})).await;
             assert_eq!(read(&mut ws).await["op"], "login");

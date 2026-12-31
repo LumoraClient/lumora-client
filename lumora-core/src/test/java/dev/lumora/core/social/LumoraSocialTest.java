@@ -55,14 +55,19 @@ class LumoraSocialTest {
     }
 
     private void presence(Presence p) {
-        f.receive(Js.op("presence").put("uuid", ALEX.uuid).put("presence", p.json()));
+        presence(ALEX, p);
+    }
+
+    private void presence(Profile who, Presence p) {
+        f.receive(Js.op("presence").put("uuid", who.uuid).put("presence", p.json()));
     }
 
     @Test
     void busyKeepsCountingButShowsNothing() {
         String dm = Conv.dm(ME.uuid, ALEX.uuid);
+        Profile mia = new Profile("44444444444444444444444444444444", "Mia");
         f.receive(SocialFixture.settings("welcome", "busy").put("self", ME.json())
-                .put("friends", Js.array(List.of(new Friend(ALEX, Presence.OFFLINE, 1)), Friend::json)));
+                .put("friends", Js.array(List.of(new Friend(ALEX, Presence.OFFLINE, 1), new Friend(mia, Presence.OFFLINE, 1)), Friend::json)));
         presence(MENU);
         f.receive(Js.op("requests").put("requests", requests(TOBY)));
         f.receive(Js.op("party.invites").put("invites", Js.array(List.of(new PartyInvite("p1", ALEX, 2, 1)), PartyInvite::json)));
@@ -78,9 +83,11 @@ class LumoraSocialTest {
         assertEquals(1, shown(), "only the new request");
         f.receive(Js.op("msg").put("message", new ChatMessage(2, dm, ALEX.uuid, "Hello", 2, 0, false).json()));
         assertEquals(2, shown());
-        presence(Presence.OFFLINE);
-        presence(MENU);
+        presence(mia, MENU);
         assertEquals(3, shown());
+        presence(mia, Presence.OFFLINE);
+        presence(mia, MENU);
+        assertEquals(3, shown(), "the same is not said twice within a minute");
     }
 
     @Test
