@@ -92,6 +92,10 @@ jobs:
           # both are there, but switched off on this machine
           sudo systemctl start postgresql nginx
           (cd / && sudo sh "$RUNNER_TEMP/old/install.sh")
+          # this machine has several and uses an older one
+          sudo update-alternatives --set java "$(ls -d /usr/lib/jvm/java-21-openjdk-*/bin/java)"
+          sudo systemctl restart lumora-backend
+          wait_ok() { for i in $(seq 40); do [ "$(curl -s http://127.0.0.1:25600/health)" = ok ] && return; sleep 1; done; echo "does not answer"; exit 1; }
           # a certificate of our own instead of the one of Let's Encrypt, and the site as certbot has left it
           live=/etc/letsencrypt/live/$NAME
           sudo mkdir -p "$live"
@@ -112,14 +116,14 @@ jobs:
           curl -s --cacert "$RUNNER_TEMP/ca.pem" --resolve "$NAME:443:127.0.0.1" "https://$NAME/health"; echo
           systemctl is-active lumora-backend nginx
           EOF
-          for i in $(seq 30); do [ "$(curl -s http://127.0.0.1:25600/health)" = ok ] && break; sleep 1; done
+          wait_ok
           sudo systemctl stop lumora-backend
           cd /
           sudo -u postgres psql -X -v ON_ERROR_STOP=1 -d lumora <<'EOF'
           INSERT INTO users (uuid, name, first_seen, last_seen) SELECT lpad(to_hex(i), 32, '0'), 'Player' || i, 1, 1 FROM generate_series(1, 200) i;
           EOF
           sudo systemctl start lumora-backend
-          for i in $(seq 30); do [ "$(curl -s http://127.0.0.1:25600/health)" = ok ] && break; sleep 1; done
+          wait_ok
           bash "$RUNNER_TEMP/look.sh" | tee "$RUNNER_TEMP/before.txt"
           grep -qx 'schema 5' "$RUNNER_TEMP/before.txt"
       - name: A wrong file is not even tried
@@ -157,7 +161,8 @@ jobs:
           expect() { [ "$1" = "$2" ] || { echo "$3: $2 instead of $1"; exit 1; }; }
           # 20 MB get through to the files of messages, where the ticket is missing; nowhere else
           code=$(ask -T "$RUNNER_TEMP/large" "https://$NAME/api/v1/social/files/00000000000000000000000000000000"); echo "file: $code"
-          [ "$code" != 413 ] && [ "$code" != 502 ] && [ "$code" -ge 400 ]
+          # 502: the backend has refused and closed before all of it was sent
+          [ "$code" != 413 ] && [ "$code" -ge 400 ]
           expect 413 "$(ask --data-binary "@$RUNNER_TEMP/large" "https://$NAME/api/v1/session")" "large login"
           expect 101 "$(ask -m 3 --http1.1 -H 'Connection: Upgrade' -H 'Upgrade: websocket' -H 'Sec-WebSocket-Version: 13' \
             -H 'Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==' "https://$NAME/" || true)" "WebSocket"

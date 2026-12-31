@@ -176,7 +176,7 @@ class LoadTest {
                 List<JsonObject> entries = Js.list(page, "entries", x -> x);
                 entries.stream().filter(Player.this::isSecret).forEach(e -> all.add(ChatTest.text(e).strip()));
                 if (!entries.isEmpty()) {
-                    ask("mls.ack", Js.op("mls.ack").put("n", Js.num(entries.get(entries.size() - 1), "n", 0)));
+                    wire.send(Js.op("mls.ack").put("n", Js.num(entries.get(entries.size() - 1), "n", 0)).toString()); // has no answer
                 }
                 more = Js.bool(page, "more", false);
             }
