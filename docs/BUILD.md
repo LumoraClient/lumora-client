@@ -66,6 +66,17 @@ gradlew :launcher:stageBundled
 `natives` prüft die `SHA256SUMS.txt` und legt beide nach `launcher-tauri/build/native`. Fehlen sie, warnt `stageBundled` nur, Setup, `publish` und `promote`
 brechen ab. Daneben steht in `COMMIT.txt`, von welchem Commit sie sind: `publish` nimmt nur die von `HEAD`, und nur, wenn `stageBundled` genau sie eingesammelt hat.
 
+## Eigener Git-Server (Forgejo)
+
+Auf dem eigenen Git-Server läuft `.forgejo/workflows/build.yml`: Build und alle Java-Tests, der Social-Server auf Java 21 mit PostgreSQL 12, die
+Verschlüsselungsbibliothek und die Seite des Launchers. Alles für Windows und macOS, das Setup, Snapshots und Releases kommen weiter von
+GitHub (`.github/workflows`). Solange es den Ordner `.forgejo/workflows` gibt, beachtet Forgejo die Abläufe in `.github` nicht, es wird
+dort also nichts doppelt veröffentlicht. Zugangsdaten braucht der Ablauf keine.
+
+- **Nötig:** ein Forgejo Runner unter Linux (x64) mit Docker und dem Label `docker`, mindestens 8 GB Arbeitsspeicher und 30 GB Platz.
+- **Nicht auf dem Rechner des Social-Servers:** Ein Build führt Code aus dem Repository aus und braucht viel Leistung.
+- **Nur für eigene Repositories:** Pull Requests von Fremden erst nach einem Blick auf die Änderung freigeben.
+
 ## macOS (in Arbeit)
 
 > **Stand:** Die CI (`.github/workflows/macos.yml`) baut App und Disk-Image, testet den Launcher auf Apple Silicon und

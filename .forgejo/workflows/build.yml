@@ -1,0 +1,103 @@
+name: build
+
+# The checks that need nothing but Linux, for the Git server of our own (Forgejo Actions). Everything for Windows and macOS,
+# the setup and every release still come from .github/workflows on GitHub. While this folder exists, Forgejo does not look
+# into .github/workflows: nothing is published from here, and no secret is needed.
+#
+# Needs a runner with Docker and the label `docker`, 8 GB of memory and 30 GB of space (docs/BUILD.md).
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+# as the user `node`: PostgreSQL, which the tests of the server start, refuses to run as root
+jobs:
+  test:
+    name: ${{ matrix.name }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Build and test
+            tasks: build
+          - name: Social server on Java 21 and PostgreSQL 12
+            tasks: :lumora-social-server:test -Dlumora.java=21 -Dlumora.postgres=12.22.0 --configure-on-demand
+    runs-on: docker
+    container:
+      image: node:24-bookworm
+    timeout-minutes: 120
+    steps:
+      - uses: https://data.forgejo.org/actions/checkout@v7
+      - uses: https://github.com/actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: |
+            21
+            25
+      - uses: https://data.forgejo.org/actions/cache@v5
+        with:
+          path: |
+            /home/node/.gradle/caches/modules-2
+            /home/node/.gradle/wrapper
+          key: gradle-${{ hashFiles('gradle/**', '**/*.gradle.kts') }}
+          restore-keys: gradle-
+      - name: Fonts for the tests that draw
+        run: apt-get update -q && apt-get install -y -q --no-install-recommends fontconfig fonts-dejavu-core
+      - name: Gradle
+        run: |
+          mkdir -p /home/node/.gradle
+          chown -R node:node . /home/node/.gradle
+          runuser -u node -- env HOME=/home/node GRADLE_USER_HOME=/home/node/.gradle "JAVA_HOME=$JAVA_HOME" "PATH=$PATH" \
+            sh ./gradlew ${{ matrix.tasks }} "-Porg.gradle.java.installations.paths=$JAVA_HOME_21_X64,$JAVA_HOME_25_X64" --no-daemon --stacktrace
+      - uses: https://data.forgejo.org/forgejo/upload-artifact@v4
+        if: failure()
+        with:
+          name: reports ${{ matrix.name }}
+          path: '**/build/reports/tests/**'
+
+  e2ee:
+    name: Encryption library
+    runs-on: docker
+    container:
+      image: node:24-bookworm
+    timeout-minutes: 90
+    steps:
+      - uses: https://data.forgejo.org/actions/checkout@v7
+      - name: Rust
+        run: |
+          curl -fsSL --retry 5 -o rustup-init https://static.rust-lang.org/rustup/dist/x86_64-unknown-linux-gnu/rustup-init
+          want=$(curl -fsSL --retry 5 https://static.rust-lang.org/rustup/dist/x86_64-unknown-linux-gnu/rustup-init.sha256 | cut -c1-64)
+          echo "$want  rustup-init" | sha256sum -c
+          chmod +x rustup-init && ./rustup-init -y --profile minimal --default-toolchain stable
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+      - name: Tests
+        working-directory: launcher-tauri/src-tauri
+        env:
+          CARGO_INCREMENTAL: 0
+          CARGO_PROFILE_DEV_DEBUG: 0
+        run: |
+          cargo test --locked -p lumora-e2ee -p lumora-e2ee-jni
+          cargo test --locked -p lumora-e2ee --no-default-features --features identity
+
+  launcher-page:
+    name: Page of the launcher
+    runs-on: docker
+    container:
+      image: node:24-bookworm
+    timeout-minutes: 20
+    steps:
+      - uses: https://data.forgejo.org/actions/checkout@v7
+      - name: Check, build, known security problems
+        working-directory: launcher-tauri
+        run: |
+          npm ci
+          npm run build
+          npm audit --omit=dev
