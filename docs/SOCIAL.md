@@ -28,6 +28,7 @@ Adresse.
 | Lumora-Ränge | hinter dem Namen (Konto, Freunde, Gruppenmitglieder) | hinter dem Lumora-Stern, in der Freundesliste und im Spielermenü: Blitz (LAC+), Edelstein (Gremium), Schild (Team), Krone (Founder) |
 | Lumora-Badge | – | ein Lumora-Stern vor dem Namen anderer Lumora-Spieler, über dem Kopf und in der Tab-Liste (Modul „Lumora Badge“) |
 | Profile | ansehen und bearbeiten: Text, Farbe, Muster, Namen bei anderen Diensten, Lieblingsserver, Spielzeit; Link zum Profil | gleich |
+| Entdecken | Spieler suchen, Vorschläge, folgen, Aktivitäten, Interessen, Freundschaftslevel, Profile vergleichen | gleich |
 | Hinweise | Desktop-Hinweise mit Ton, Verlauf mit Filter, Ruhezeiten, je Art einstellbar; Ungelesen-Zähler je Freund und Gruppe, stummschalten | Einblendungen mit Ton, sonst gleich |
 
 Name, Symbol, Beschreibung und eigene Rollen einer Gruppe bearbeitet man im Launcher. Im Spiel gibt es dafür einen Hinweis. Gruppen aus der Zeit vor der
@@ -35,7 +36,7 @@ Verschlüsselung kann man in beiden nur noch lesen. Einzelheiten: [social-e2ee/G
 
 ### Im Spiel
 
-Die Ansicht (Taste **U**) hat fünf Bereiche: Freunde, Nachrichten, Party, Hinweise und Einstellungen (Status, Profil, Hinweise, Privatsphäre). **Tab** wechselt, **Strg+F** sucht.
+Die Ansicht (Taste **U**) hat sechs Bereiche: Freunde, Nachrichten, Party, Entdecken, Hinweise und Einstellungen (Status, Profil, Hinweise, Privatsphäre). **Tab** wechselt, **Strg+F** sucht.
 
 - **Freunde:** eine Liste mit den Teilen Anfragen, „Auf diesem Server“, Angepinnt, Favoriten, deinen Ordnern und allen anderen.
   Ein Klick auf eine Überschrift klappt den Teil zu. In jedem Teil stehen Freunde, die online sind, oben, dann gilt deine Reihenfolge.
@@ -64,7 +65,7 @@ Die Ansicht (Taste **U**) hat fünf Bereiche: Freunde, Nachrichten, Party, Hinwe
 - **Direktchat, verschlüsselt:** Schreiben geht, sobald beide im Launcher „Geräte und Schlüssel“ eingerichtet haben; sonst steht dort, was fehlt, und es wird nichts gesendet. Ein Klick auf eine
   Nachricht zeigt acht Reaktionen und das Menü: antworten, bearbeiten, anheften, weiterleiten, löschen (für beide oder nur hier). Über „⋯“ oben: Suche, Angeheftetes, archivieren, Nachrichten melden,
   Verlauf löschen. Ein neues Gerät beginnt mit leerem Verlauf. Alte, unverschlüsselte Nachrichten bleiben lesbar und sind so gekennzeichnet.
-- **Profil und Hinweise:** siehe die beiden Abschnitte unten. Das Profil eines Freundes steht in seinen Einzelheiten.
+- **Profil, Entdecken und Hinweise:** siehe die drei Abschnitte unten. Das Profil eines Freundes steht in seinen Einzelheiten.
 - **Tasten** (ab Werk ohne Belegung): Lumora-Chat öffnen, Spieler im Fadenkreuz in die Lumora-Party einladen.
 
 ### Profile
@@ -82,9 +83,28 @@ Die Ansicht (Taste **U**) hat fünf Bereiche: Freunde, Nachrichten, Party, Hinwe
 - **Melden:** Der Grund „Unangemessenes Profil“ geht an das Team. Moderatoren können Text, Links und Lieblingsserver entfernen; der Spieler bekommt einen Hinweis. Wer stummgeschaltet ist, kann
   nur noch etwas herausnehmen.
 
+### Entdecken
+
+Ab Werk ist alles aus: Niemand wird vorgeschlagen, niemandem kann man folgen, und keine Aktivität wird festgehalten. Jeder Teil hat seinen eigenen Schalter unter „Teilen“.
+
+- **Suchen:** mit dem vollständigen Namen, der UUID oder dem Profil-Link. Teile eines Namens finden niemanden. Wer nicht gefunden werden will (`search`), wer sein Profil verbirgt und wen es nicht
+  gibt, ergibt dieselbe Antwort. Höchstens 20 Suchen je Minute.
+- **Vorschläge:** nur Spieler, die das für dich erlauben (`discover`), höchstens 30. Oben steht, mit wem du Freunde, Interessen oder Lieblingsserver teilst, und nur, soweit du das ohnehin sehen darfst.
+  Der Server sieht je Liste höchstens 2.000 Spieler an und am nächsten Tag andere. Wen du ausblendest, der kommt nicht wieder, bis du alle zurückholst.
+- **Folgen:** geht nur, wenn der andere es erlaubt (`follow`). Er bekommt einen Hinweis, sieht dich in seiner Liste und kann dich entfernen. Folgen gibt keine Rechte: Du siehst nur, was seine
+  Privatsphäre dir ohnehin zeigt. Wird aus dem Folgen eine Freundschaft oder blockiert einer den anderen, endet es. Höchstens 200 Spieler.
+- **Aktivitäten:** neuer Lumora-Rang, neues Cosmetic, Server, Meilensteine der Spielzeit (10 bis 5.000 Stunden), jede Art einzeln. Festgehalten wird erst nach dem Einschalten, höchstens 30 je Spieler und
+  14 Tage lang. Ausschalten löscht. Wer sie sieht, sagt `feed`, dazu gilt für Server und Spielzeit auch deren eigene Einstellung. Solange du unsichtbar bist, entsteht keine, auch nicht nachträglich.
+  Eine nackte IP-Adresse wird nie zur Aktivität, denn dahinter steht meist der PC von jemandem.
+- **Interessen:** bis zu 5 aus einer festen Liste im Profil, sichtbar wie der Text über dich (`about`).
+- **Freundschaftslevel:** 1 bis 10 aus der Dauer der Freundschaft (ein Punkt je Tag) und der gemeinsamen Spielzeit (zwei je Stunde), dazu Abzeichen für 30, 180, 365 und 730 Tage und für 10, 50, 100 und
+  500 Stunden. Es steht nur bei dem, der es eingeschaltet hat, und sagt nichts, was beide nicht schon wissen.
+- **Gemeinsame Server:** bis zu 10 je Freund mit Zeit und erstem Treffen, nur solange beide es wollen und beide sehen, dass sie auf demselben Server sind. Schaltet einer es aus, ist die Liste weg.
+- **Vergleich:** dein Profil neben dem anderen: Spielzeit, Zeit auf Servern, Sitzungen, längste Sitzung, „Bei Lumora seit“. Es entsteht nur auf deinem PC und enthält nur, was du beim anderen sehen darfst.
+
 ### Hinweise
 
-- **Arten:** Nachricht, Erwähnung, Freundschaftsanfrage, angenommene Anfrage, beendete Freundschaft, Party-Einladung, Einladung in eine Gruppe, Änderung in einer Gruppe, dazu Freunde, die
+- **Arten:** Nachricht, Erwähnung, Freundschaftsanfrage, angenommene Anfrage, beendete Freundschaft, Party-Einladung, Einladung in eine Gruppe, Änderung in einer Gruppe, neue Follower, dazu Freunde, die
   online kommen. Freunde, die offline gehen, den Server wechseln oder ihren Status ändern, sind ab Werk aus. Je Art stellst du Desktop, Spiel und Ton ein.
 - **Ruhezeiten und „Alles stumm“:** Dann erscheint und tönt nichts, der Verlauf läuft weiter. „Beschäftigt“ wirkt genauso.
 - **Privatsphäre:** Hinweise entstehen nur aus dem, was der Server über einen Freund ohnehin schickt. Auf dem Desktop steht nie die Adresse eines Servers, der Text eines Status oder der Inhalt einer
@@ -118,7 +138,8 @@ Die Ansicht (Taste **U**) hat fünf Bereiche: Freunde, Nachrichten, Party, Hinwe
 - **Was der Server speichert** (PostgreSQL): UUID und Name der Spieler, erstes und letztes Erscheinen, wann andere den Spieler zuletzt
   online sehen konnten, Freundschaften und Anfragen, nach einer Ablehnung die Wartezeit, Blockierungen, Einstellungen (Status, Anfragen,
   Badge), die Privatsphäre mit Ausnahmen, den Statustext, wie jemand seine Freunde sortiert (Favorit, angeheftet, Position, Farbe, Ordner
-  ohne Namen), das Profil, die Spielzeit mit den gemeinsamen Minuten je Freund, den Verlauf der Hinweise (Art, Spieler, Zeit), Meldungen an das Team, Gruppen mit Rollen, Lesepositionen, Nachrichten
+  ohne Namen), das Profil, die Spielzeit mit den gemeinsamen Minuten je Freund,
+  wer wem folgt, wen jemand aus den Vorschlägen ausgeblendet hat, eingeschaltete Aktivitäten (14 Tage), gemeinsame Server zweier Freunde, wenn beide es wollen, den Verlauf der Hinweise (Art, Spieler, Zeit), Meldungen an das Team, Gruppen mit Rollen, Lesepositionen, Nachrichten
   (bearbeitete mit Zeitpunkt, gelöschte ohne Text), Schlüssel und Geräte (Abschnitt 6) und ein Protokoll sicherheitsrelevanter Aktionen (Anmeldung,
   Blockieren, Meldungen, Strafen; keine Änderungen an Einstellungen und Privatsphäre).
   IP-Adressen speichert und protokolliert der Server nicht. Nachrichten aus der Zeit vor der Verschlüsselung und die von Clients bis 0.4.6 liegen **im Klartext** in der Datenbank. Neue
@@ -132,7 +153,7 @@ Die Ansicht (Taste **U**) hat fünf Bereiche: Freunde, Nachrichten, Party, Hinwe
   Party-Einladung an dich wird genauso abgelehnt wie bei jemandem, der offline ist. „Beschäftigt“ schaltet bei dir selbst
   die eingeblendeten Benachrichtigungen aus, die Zähler laufen weiter. Die Server-Adresse sehen Freunde nur, solange „Server-Adresse
   für Freunde sichtbar“ an ist. Wer kein Freund ist, sieht ab Werk keinen Status.
-- **Privatsphäre:** Für achtzehn Dinge legst du fest, wer sie darf oder sieht, dazu bis zu 200 Ausnahmen für einzelne Spieler.
+- **Privatsphäre:** Für einundzwanzig Dinge legst du fest, wer sie darf oder sieht, dazu bis zu 200 Ausnahmen für einzelne Spieler.
   Blockieren und „Unsichtbar“ gehen immer vor, danach zählt die Ausnahme und dann die Stufe.
 
   | Schlüssel | Bedeutung | Stufen | ab Werk |
@@ -149,6 +170,9 @@ Die Ansicht (Taste **U**) hat fünf Bereiche: Freunde, Nachrichten, Party, Hinwe
   | `friend_list` | gemeinsame Freunde; nur wenn beide es erlauben, höchstens 100 | alle vier | niemand |
   | `about`, `links`, `favorite_servers`, `joined` | Text, Links, Lieblingsserver und „Bei Lumora seit“ im Profil; nur zusammen mit `profile` | alle vier | Freunde |
   | `playtime`, `stats` | Spielzeit; Zeit auf Servern und Sitzungen; nur zusammen mit `profile`, `online` und `activity` | alle vier | niemand |
+  | `discover` | dass Lumora dich vorschlägt | alle, Freunde von Freunden, niemand | niemand |
+  | `follow` | dir folgen | alle vier | niemand |
+  | `feed` | die Aktivitäten sehen, die du teilst | alle vier | Freunde |
   | `search` | dich über deinen Namen finden; sonst wie ein unbekannter Name | alle, Freunde von Freunden, niemand | alle |
 
   „Alle vier“ sind alle, Freunde von Freunden, Freunde, niemand. Konten aus der Zeit davor behalten „alle“ bei `party`, weil sie bis dahin
@@ -279,7 +303,7 @@ kein anderer Server gestartet ist. `--set-role`, `--ban` und `--release-token` g
   ob sie mit einer Stummschaltung erlaubt ist, und gehört einem Dienst: `FriendService`, `ConversationService`,
   `GroupService`, `PartyService`, `PresenceService`, `CosmeticsService`, `AccountService` (Namen, Einstellungen, Ränge,
   Strafen), `PrivacySettingsService`, `SortingService` (Reihenfolge und Ordner der
-  Freunde), `ReportService`, `ProfileService`, `NotificationService`, `DeletionService`, `DeviceService` (Abschnitt 6). Alle teilen eine Sperre. Wer was sehen und tun darf, steht nur in `PrivacyService`. Die
+  Freunde), `ReportService`, `ProfileService`, `DiscoverService`, `NotificationService`, `DeletionService`, `DeviceService` (Abschnitt 6). Alle teilen eine Sperre. Wer was sehen und tun darf, steht nur in `PrivacyService`. Die
   HTTPS-Anfragen kommen über `SocialAdmin` (Schnittstelle `SocialApi`): erst speichern, dann wirken lassen.
 - Was andere sehen, ändert sich nur über `PresenceService.change`: Es vergleicht je Empfänger das Bild davor und danach und schickt nur,
   was für ihn anders ist. Unsichtbar werden und die Verbindung trennen laufen durch denselben Code und ergeben dieselben Nachrichten in
@@ -295,7 +319,7 @@ kein anderer Server gestartet ist. `--set-role`, `--ban` und `--release-token` g
   nächsten Schreibvorgang in einer Transaktion samt Auftrag aus der Datenbank. Nach einem Absturz läuft der Auftrag noch einmal.
   Bis alles gespeichert ist, wird eine Anmeldung mit `account.deleting` abgelehnt.
 - Die Spielansicht ist versionsunabhängig (`lumora-core`, `dev.lumora.core.social.SocialView`), eine Ansicht wie die der Addons
-  (`AddonView`). `SocialView` verteilt auf `FriendsPane`, `ChatPane`, `PartyPane`, `HistoryPane` und `SettingsPane`; `SocialUi` hat das Gemeinsame.
+  (`AddonView`). `SocialView` verteilt auf `FriendsPane`, `ChatPane`, `PartyPane`, `DiscoverPane`, `HistoryPane` und `SettingsPane`; `SocialUi` hat das Gemeinsame.
   Die Freundesliste ist ein Zeilenmodell (`FriendRows`), das nur nach einer Änderung neu entsteht. Gezeichnet
   werden nur sichtbare Zeilen, Texte werden einmal zugeschnitten. Woran ein Bereich eine Änderung erkennt, sagt `SocialUi.state`.
   Was über der Ansicht liegt (Meldung, Emojis, Menüs), ist ein `SocialUi.Window` oder `PopupMenu`: Solange es offen ist, bekommt
@@ -328,7 +352,7 @@ Protokoll (JSON-Textnachrichten, Feld `op`; Anfragen mit `rid` werden mit `ok`/`
 `lumora-social-server/src/main/resources/lang/de_de.json` und ist nur für ältere Clients und unbekannte Codes da.
 `rejected` mit `retry` heißt: nur gerade nicht möglich, später selbst neu verbinden.
 `caps` nennt, was eine Seite über die erste Fassung des Protokolls hinaus kann (`account`, `privacy`, `friend.meta`, `status`,
-`report`, `profile`, `notify`, `e2ee.keys`, `e2ee.chat`, `e2ee.groups`); Unbekanntes überlesen beide.
+`report`, `profile`, `notify`, `discover`, `e2ee.keys`, `e2ee.chat`, `e2ee.groups`); Unbekanntes überlesen beide.
 `privacy` und `friend.meta` bekommen nur Clients, die es genannt haben. Ändern sich nur Statustext, AFK oder „zuletzt online“, geht
 `presence` nur an Clients mit `status`.
 `presence`, `presence.afk`, `msg.read` und `status.set` ohne `rid` lehnt der Server still ab, wenn es zu viele sind.
@@ -355,22 +379,31 @@ Operationen und Felder der zweiten Fassung (alles Weitere ist unverändert):
 | `report` | `uuid`, `reason`, `text` (höchstens 1000 Zeichen), `messages` (höchstens 20, je `mine`, `at`, `text`); Antwort `id` |
 | `conv.archive` | `conv`, `on`: nur für dieses Konto, auf allen Geräten. Push `conv.archived`, beim Anmelden `welcome.archived` |
 | `mls.*`, `typing` | der verschlüsselte Direktchat, siehe [social-e2ee/CHAT.md](social-e2ee/CHAT.md#protokoll) |
-| `profile.set` | das ganze Profil: `about`, `color`, `banner`, `links` (`service`, `name`), `servers`. Falsches wird abgelehnt, nicht weggelassen |
+| `profile.set` | das ganze Profil: `about`, `color`, `banner`, `links` (`service`, `name`), `servers`, `interests`. Falsches wird abgelehnt, nicht weggelassen |
 | `profile.count` | `on`: ob die Spielzeit gezählt wird; `false` löscht sie |
 | `notify.read`, `notify.delete` | `ids` oder `all: true` |
+| `player.find` | `q`: voller Name, UUID oder Link; Antwort `player` oder `null` |
+| `discover.list` | Antwort `players`: je `player`, `color`, `banner`, `mutual`, `interests`, `servers` |
+| `discover.hide`, `discover.unhide` | `uuid` nicht mehr vorschlagen; alle zurückholen |
+| `discover.set` | was sich ändert: `feed` (Arten: `rank`, `cosmetic`, `server`, `milestone`), `levels`, `history`. Ausschalten löscht |
+| `follow.add`, `follow.remove`, `follow.drop` | `uuid`: folgen, nicht mehr folgen, einen Follower entfernen |
+| `feed.list` | `before` (ms, 0 = neueste); Antwort `list` (`at`, `kind`, `player`, `detail`) und `more`, 50 je Seite |
+| `feed.delete` | `at`: eine eigene Aktivität |
+| Push `discover` | `feed`, `levels`, `history`, `following`, `followers`, `hidden` (Zahl) |
 | Push `profile` | `profile`: das eigene, dazu `count` |
 | Push `notices` | `list` (neueste zuerst: `id` = Zeit in ms, `kind`, `player`, `read`), immer der ganze Verlauf |
-| Push `privacy` | `levels` (alle achtzehn), `exceptions` (`profile`, `key`, `allow`) |
+| Push `privacy` | `levels` (alle einundzwanzig), `exceptions` (`profile`, `key`, `allow`) |
 | Push `friend.meta` | `friends` (UUID → Angaben oder `null`), `folders` (immer die ganze Liste; fehlt sie, bleibt sie), `full` = ersetzt alles |
 | Push `presence` | `presence` mit `afk` (seit wann) und `activity` (`false`: nicht erlaubt), dazu `statusText` und `lastSeen` |
-| `friends`, `player.card` | zusätzlich `statusText`, `lastSeen` (0 = nicht sichtbar); Karte auch `mutual` und `profile` (`color`, `banner` und nur, was zu sehen ist: `about`, `links`, `servers`, `joined`, `total`, `stats`, `together`, `playing`; Zeiten in Minuten). Auch für das eigene Konto |
+| `friends`, `player.card` | zusätzlich `statusText`, `lastSeen` (0 = nicht sichtbar); Karte auch `mutual` und `profile` (`color`, `banner` und nur, was zu sehen ist: `about`, `links`, `servers`, `joined`, `total`, `stats`, `together`, `playing`, `interests`, `friendship` (`level`, `percent`, `badges`), `shared` (`address`, `minutes`, `first`); Zeiten in Minuten) und `follow` (`following`, `follower`, `offered`). Auch für das eigene Konto |
 | `requests` | zusätzlich `expires` |
 | `settings` | zusätzlich `statusText`: der eigene oder `null` |
 | `welcome.limits` | zusätzlich `folders` und `exceptions` |
 
 Neue Codes: `friend.cooldown` (Dauer in ms), `friend.folder_not_found`, `friend.too_many_folders`, `group.not_accepting`,
 `msg.not_accepting`, `privacy.invalid`, `privacy.too_many_exceptions`, `report.already_open`, `report.invalid`, `report.self`,
-`report.too_many`, `status.text_invalid`, `profile.about_too_long`, `profile.link_invalid`, `profile.server_invalid`, `profile.too_many_servers`, `profile.cleared`, `notify.invalid`. In den Servertexten steht `{0:time}` für einen Zeitpunkt und `{0:duration}` für eine Dauer.
+`report.too_many`, `status.text_invalid`, `profile.about_too_long`, `profile.link_invalid`, `profile.server_invalid`, `profile.too_many_servers`, `profile.cleared`, `profile.interests_invalid`, `notify.invalid`,
+`follow.self`, `follow.friend`, `follow.too_many`, `follow.not_accepting`. In den Servertexten steht `{0:time}` für einen Zeitpunkt und `{0:duration}` für eine Dauer.
 
 ### Schlüssel im Spiel
 
@@ -506,6 +539,7 @@ denselben Spieler.
   ein neuer Name, solange man unsichtbar ist, und wer welche Meldungen sieht.
 - `PrivacyTest`, `LimitsTest`, `SanctionTest`, `AccountTest`: wer was sehen und tun darf in allen Kombinationen, geänderte Limits,
   Strafen mit Ende und nach einem Neustart, Export und Löschung (auch mit Neustart mittendrin).
+- `DiscoverTest`, `DiscoverPgTest`: Suchen, Vorschläge, Folgen, Aktivitäten, Level und gemeinsame Server in allen Stufen der Privatsphäre, unsichtbar, blockiert und nach einem Neustart.
 - `KeyFormatTest`, `DeviceServiceTest`: die gemeinsamen Testwerte aus `social-e2ee/cases.json`, gleichzeitige Listen und Identitäten, eine
   Datenbank, die ausfällt oder deren Antwort verloren geht, PCs und Verbindungen über die REST-Schnittstelle.
 - `ChatTest`: der verschlüsselte Direktchat aus Sicht des Servers. `E2eeTalkTest`: zwei echte Geräte über den echten Server, danach die Suche nach Klartext.
@@ -518,6 +552,8 @@ denselben Spieler.
 ## 8. Grenzen
 
 - Ein Profil hat keine Webadresse, und niemand prüft die Namen bei anderen Diensten.
+- Freunde aus anderen Quellen einlesen geht nicht: Das wären viele Anfragen auf einmal, und eine Liste von Namen verriete dem Server, wen du kennst. Verabredungen zum Spielen gibt es auch nicht.
+- Beim Cosmetic einer Aktivität nennt der Launcher keinen Namen, er kennt die Cosmetics nicht.
 - Kein Dateiversand, keine Sprachkanäle (dafür LabyVoice).
 - Eigene Rollen und Gruppendetails bearbeitet man im Launcher, im Spiel nur ansehen.
 - Ohne Mojang-Konto (z. B. Demo-Modus) keine Anmeldung, außer bei einem Testserver mit `--dev-auth`.

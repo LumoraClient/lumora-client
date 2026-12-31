@@ -397,7 +397,7 @@ async fn limits_mute_and_deletion_come_from_the_server() {
         let go = g.clone();
         async move {
             let hello = read(&mut ws).await;
-            let caps = json!(["account", "privacy", "friend.meta", "status", "report", "profile", "notify"]);
+            let caps = json!(["account", "privacy", "friend.meta", "status", "report", "profile", "notify", "discover"]);
             assert_eq!((hello["op"].as_str(), &hello["caps"]), (Some("hello"), &caps));
             write(&mut ws, json!({"op": "challenge", "serverId": SERVER_ID})).await;
             assert_eq!(read(&mut ws).await["op"], "login");
@@ -1201,19 +1201,99 @@ fn actions_are_cleaned_before_sending() {
 #[test]
 fn a_profile_holds_only_names_and_addresses() {
     let sent = |links: Value, servers: Value| {
-        let a = json!({"do": "profile", "about": " a\n\n\n\nb ", "color": 5, "banner": "x", "links": links, "servers": servers});
+        let a = json!({"do": "profile", "about": " a\n\n\n\nb ", "color": 5, "banner": "x", "links": links, "servers": servers, "interests": ["pvp"]});
         serde_json::from_value::<Action>(a).unwrap().request()
     };
     let link = |service: &str, name: &str| json!({"service": service, "name": name});
     let ok = sent(json!([link("youtube", " @Alex_1"), link("discord", "Alex.1"), link("x", "")]), json!(["MC.Example.net:25565", "", "mc.example.net:25565"])).unwrap();
     let links = json!([link("youtube", "Alex_1"), link("discord", "alex.1")]);
-    assert_eq!(ok, json!({"op": "profile.set", "about": "a\n\nb", "color": 0, "banner": "plain", "links": links, "servers": ["mc.example.net:25565"]}));
+    assert_eq!(ok, json!({"op": "profile.set", "about": "a\n\nb", "color": 0, "banner": "plain", "links": links, "servers": ["mc.example.net:25565"], "interests": ["pvp"]}));
     for wrong in ["https://evil.example", "a/../b", "a b", "a?x=1", "a\nb"] {
         assert_eq!(sent(json!([link("github", wrong)]), json!([])).unwrap_err().key, "social.server.profile.link_invalid", "{wrong}");
     }
     assert_eq!(sent(json!([]), json!(["no server"])).unwrap_err().key, "social.server.profile.server_invalid");
     assert_eq!(super::rules::link("github", "@alex").unwrap().2.as_deref(), Some("https://github.com/alex"));
     assert_eq!(super::rules::link("discord", "alex").unwrap().2, None);
+}
+
+#[test]
+fn sharing_and_following_name_only_what_changes() {
+    let sent = |a: Value| serde_json::from_value::<Action>(a).unwrap().request().unwrap();
+    assert_eq!(sent(json!({"do": "share", "levels": true})), json!({"op": "discover.set", "levels": true}));
+    assert_eq!(sent(json!({"do": "share", "feed": []})), json!({"op": "discover.set", "feed": []}));
+    assert_eq!(sent(json!({"do": "share", "feed": ["rank", "x", "server"]})), json!({"op": "discover.set", "feed": ["rank", "server"]}));
+    assert_eq!(sent(json!({"do": "follow", "uuid": STEVE, "on": true})), json!({"op": "follow.add", "uuid": STEVE}));
+    assert_eq!(sent(json!({"do": "follow", "uuid": STEVE, "on": false})), json!({"op": "follow.remove", "uuid": STEVE}));
+    assert_eq!(sent(json!({"do": "dropFollower", "uuid": STEVE})), json!({"op": "follow.drop", "uuid": STEVE}));
+    assert_eq!(sent(json!({"do": "hideSuggestion", "uuid": STEVE})), json!({"op": "discover.hide", "uuid": STEVE}));
+    assert_eq!(sent(json!({"do": "showSuggestions"})), json!({"op": "discover.unhide"}));
+    assert_eq!(sent(json!({"do": "deleteActivity", "at": 7})), json!({"op": "feed.delete", "at": 7}));
+    let liked = |l: Value| {
+        let a = json!({"do": "profile", "about": "", "color": 0, "banner": "", "links": [], "servers": [], "interests": l});
+        serde_json::from_value::<Action>(a).unwrap().request()
+    };
+    let wrong = liked(json!(["pvp", "x"])).unwrap_err();
+    assert_eq!((wrong.key.as_str(), wrong.args), ("social.server.profile.interests_invalid", vec!["5".to_string()]));
+    assert!(liked(json!(["pvp", "building", "events", "economy", "parkour", "modded"])).is_err());
+}
+
+#[tokio::test]
+async fn discovering_shows_only_what_makes_sense() {
+    let (told, mut seen) = tokio::sync::mpsc::unbounded_channel::<Value>();
+    let url = server(move |mut ws, _| {
+        let told = told.clone();
+        async move {
+            let steve = json!({"uuid": STEVE, "name": "Steve"});
+            sign_in(&mut ws, json!({"op": "welcome", "caps": ["profile", "notify", "discover"]})).await;
+            write(&mut ws, json!({"op": "discover", "feed": ["rank", "later"], "levels": true, "following": [steve], "followers": [], "hidden": 2})).await;
+            loop {
+                let asked = read(&mut ws).await;
+                let deed = |kind: &str, detail: &str| json!({"at": 5, "kind": kind, "player": steve, "detail": detail});
+                let mut answer = match asked["op"].as_str().unwrap() {
+                    "player.find" => json!({"player": if asked["q"] == "Steve" { steve.clone() } else { Value::Null }}),
+                    "discover.list" => json!({"players": [
+                        {"player": steve, "mutual": 3, "banner": "waves", "interests": ["pvp", "x", "pvp"], "servers": ["mc.example.net", "a b"]},
+                        {"player": {"uuid": "x", "name": "Eve"}},
+                    ]}),
+                    "feed.list" => json!({"more": true, "list": [
+                        deed("rank", "team"), deed("rank", "later"), deed("server", "https://evil.example"), deed("milestone", "100"), deed("later", ""), deed("cosmetic", "<b>"),
+                    ]}),
+                    "player.card" => json!({"card": {"name": "Steve", "friend": true, "follow": {"offered": true}, "profile": {
+                        "interests": ["events"],
+                        "friendship": {"level": 99, "percent": 44, "badges": ["days_30", "x", "hours_"]},
+                        "shared": [{"address": "mc.example.net", "minutes": 90, "first": 1}, {"address": "../x", "minutes": 1}],
+                    }}}),
+                    _ => json!({}),
+                };
+                answer["op"] = json!("ok");
+                answer["rid"] = asked["rid"].clone();
+                write(&mut ws, answer).await;
+                told.send(asked).unwrap();
+            }
+        }
+    })
+    .await;
+    let (alex, _) = client(&url, "Alex", ALEX, proven());
+    until("told", || !state(&alex)["discover"].is_null()).await;
+    let d = state(&alex)["discover"].clone();
+    assert_eq!((&d["feed"], &d["levels"], &d["history"], &d["hidden"]), (&json!(["rank"]), &json!(true), &json!(false), &json!(2)));
+    assert_eq!(d["following"][0]["name"], "Steve");
+    assert_eq!(alex.find("Steve").await.unwrap().unwrap().uuid, STEVE);
+    assert!(alex.find("Nobody").await.unwrap().is_none());
+    let players = serde_json::to_value(alex.suggestions().await.unwrap()).unwrap();
+    assert_eq!(players.as_array().unwrap().len(), 1);
+    assert_eq!((&players[0]["interests"], &players[0]["servers"], &players[0]["mutual"]), (&json!(["pvp"]), &json!(["mc.example.net"]), &json!(3)));
+    let (deeds, more) = alex.activities(-1).await.unwrap();
+    let shown: Vec<_> = deeds.iter().map(|d| (d.kind, d.detail.as_str())).collect();
+    assert_eq!((shown, more), (vec![("rank", "team"), ("milestone", "100"), ("cosmetic", "")], true));
+    for _ in 0..3 {
+        seen.recv().await.unwrap();
+    }
+    assert_eq!(seen.recv().await.unwrap()["before"], 0);
+    let card = serde_json::to_value(alex.card(STEVE).await.unwrap()).unwrap();
+    assert_eq!(card["follow"], json!({"following": false, "follower": false, "offered": true}));
+    assert_eq!(card["profile"]["friendship"], json!({"level": 10, "percent": 44, "badges": ["days_30"]}));
+    assert_eq!(card["profile"]["shared"], json!([{"address": "mc.example.net", "minutes": 90, "first": 1}]));
 }
 
 /// The profile and the history as the server tells them; what friends do is only here.
@@ -1244,7 +1324,7 @@ async fn profile_and_history_follow_the_server() {
     until("told", || alerts().len() == 2).await;
     assert_eq!(alerts(), ["online", "party_invite"], "what was there before the login is not new");
     let s = state(&alex);
-    assert_eq!(s["profile"], json!({"about": "Hi", "color": 0, "banner": "waves", "links": [], "servers": [], "count": false}));
+    assert_eq!(s["profile"], json!({"about": "Hi", "color": 0, "banner": "waves", "links": [], "servers": [], "interests": [], "count": false}));
     let ids = |s: &Value| s["history"].as_array().unwrap().iter().map(|e| e["id"].as_i64().unwrap()).collect::<Vec<_>>();
     assert_eq!(ids(&s), [-1, 9, 5], "newest first, the own ones with other numbers");
     alex.mark(Some(vec![-1, 9]), false).await.unwrap();

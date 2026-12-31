@@ -37,6 +37,7 @@
   import SocialAccount from "../components/social/SocialAccount.svelte";
   import SocialAlerts from "../components/social/SocialAlerts.svelte";
   import SocialDevices from "../components/social/SocialDevices.svelte";
+  import SocialDiscover from "../components/social/SocialDiscover.svelte";
   import SocialDialog, { type SocialForm } from "../components/social/SocialDialog.svelte";
   import SocialInfo from "../components/social/SocialInfo.svelte";
   import SocialModeration from "../components/social/SocialModeration.svelte";
@@ -548,6 +549,12 @@
             </span>
           </div>
           <div class="lists" bind:this={lists}>
+            {#if social.can("discover")}
+              {@const on = social.panel === "discover"}
+              <button class="discover borderless" class:on aria-pressed={on} onclick={() => (on ? closePanel() : social.open("discover"))}>
+                <Icon kind="compass" size={18} /> {t("social.discover.title")}
+              </button>
+            {/if}
             {#if social.notes && (social.notes.waiting || social.notes.readOnly || social.notes.unreadable)}
               {@const n = social.notes}
               <div class="empty" role="status">
@@ -595,6 +602,8 @@
           <SocialAccount {toast} onform={(f) => (form = f)} onclose={closePanel} />
         {:else if social.panel === "profile"}
           <SocialProfile {toast} onform={(f) => (form = f)} onclose={closePanel} />
+        {:else if social.panel === "discover"}
+          <SocialDiscover {toast} onclose={closePanel} />
         {:else if social.panel === "alerts"}
           <SocialAlerts {toast} onform={(f) => (form = f)} onclose={closePanel} onselect={select} onrequests={() => (dialog = "friends")} />
         {:else if social.panel === "privacy"}
@@ -914,6 +923,22 @@
     min-height: 0;
     overflow-y: auto;
     padding: 8px 6px 8px 8px;
+  }
+  .discover {
+    width: 100%;
+    height: 40px;
+    display: flex;
+    align-items: center;
+    gap: 11px;
+    margin-bottom: 6px;
+    padding: 0 10px;
+    font-size: 13px;
+    font-weight: 700;
+    color: var(--muted);
+  }
+  .discover.on,
+  .discover:hover {
+    color: var(--text);
   }
   .archive {
     width: 100%;

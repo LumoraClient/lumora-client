@@ -29,7 +29,7 @@ use crate::{toast, AppState, UiError};
 use alerts::{Settings, Store};
 use chats::{History, Look, Preview, Write};
 use client::{Chat, Client, End, Event, Snapshot, Status};
-use model::{Card, Failure, Profile};
+use model::{Card, Deed, Failure, Profile, Suggestion};
 use notes::{Change, Notes, Said, View};
 use sort::{MetaPatch, Place};
 
@@ -406,9 +406,20 @@ pub enum Action {
     /// Empty text and emoji: none. `until` in ms, 0 = stays.
     StatusText { text: String, emoji: String, until: i64 },
     /// The whole profile at once.
-    Profile { about: String, color: i64, banner: String, links: Vec<Named>, servers: Vec<String> },
+    Profile { about: String, color: i64, banner: String, links: Vec<Named>, servers: Vec<String>, interests: Vec<String> },
     /// Whether the server counts the time in worlds; off deletes what there is.
     CountTime { on: bool },
+    /// What others are told and what is counted for friendships; None stays as it is.
+    Share { feed: Option<Vec<String>>, levels: Option<bool>, history: Option<bool> },
+    Follow { uuid: String, on: bool },
+    /// The player does not follow this one any more.
+    DropFollower { uuid: String },
+    /// Not suggested any more.
+    HideSuggestion { uuid: String },
+    /// All hidden ones may be suggested again.
+    ShowSuggestions,
+    /// An own activity.
+    DeleteActivity { at: i64 },
     /// `messages`: of an encrypted chat, chosen by the player. The only way the server learns what they say.
     Report {
         uuid: String,
@@ -456,8 +467,25 @@ impl Action {
                 let text = rules::clean(&text, rules::STATUS_TEXT_MAX, false);
                 json!({"op": "status.text.set", "text": text, "emoji": rules::emoji(&emoji), "until": until.max(0)})
             }
-            Action::Profile { about, color, banner, links, servers } => profile(&about, color, &banner, &links, &servers)?,
+            Action::Profile { about, color, banner, links, servers, interests } => profile(&about, color, &banner, &links, &servers, &interests)?,
             Action::CountTime { on } => json!({"op": "profile.count", "on": on}),
+            Action::Share { feed, levels, history } => {
+                let mut o = json!({"op": "discover.set"});
+                if let Some(feed) = feed {
+                    o["feed"] = feed.iter().filter_map(|k| rules::deed(k)).collect();
+                }
+                for (key, on) in [("levels", levels), ("history", history)] {
+                    if let Some(on) = on {
+                        o[key] = json!(on);
+                    }
+                }
+                o
+            }
+            Action::Follow { uuid, on } => json!({"op": if on { "follow.add" } else { "follow.remove" }, "uuid": uuid}),
+            Action::DropFollower { uuid } => json!({"op": "follow.drop", "uuid": uuid}),
+            Action::HideSuggestion { uuid } => json!({"op": "discover.hide", "uuid": uuid}),
+            Action::ShowSuggestions => json!({"op": "discover.unhide"}),
+            Action::DeleteActivity { at } => json!({"op": "feed.delete", "at": at}),
             Action::Archive { conv, on } => json!({"op": "conv.archive", "conv": conv, "on": on}),
             Action::Report { uuid, reason, text, messages } => {
                 if !rules::REPORT_REASONS.contains(&reason.as_str()) {
@@ -477,7 +505,7 @@ impl Action {
 }
 
 /// Nothing is left out in silence: the player would think it is there. Empty fields are none.
-fn profile(about: &str, color: i64, banner: &str, links: &[Named], servers: &[String]) -> CmdResult<Value> {
+fn profile(about: &str, color: i64, banner: &str, links: &[Named], servers: &[String], interests: &[String]) -> CmdResult<Value> {
     let wrong = |key: &str, what: &str| UiError { key: key.into(), args: vec![rules::clean(what, 40, false)] };
     let mut names = Vec::new();
     for l in links.iter().filter(|l| !l.name.trim().is_empty()) {
@@ -491,8 +519,18 @@ fn profile(about: &str, color: i64, banner: &str, links: &[Named], servers: &[St
             addresses.push(address);
         }
     }
-    let about = rules::clean(about, rules::PROFILE_ABOUT_MAX, true);
-    Ok(json!({"op": "profile.set", "about": about, "color": rules::mark_color(color), "banner": rules::banner(banner), "links": names, "servers": addresses}))
+    let known: Option<Vec<_>> = interests.iter().map(|i| rules::interest(i)).collect();
+    let interests = known.filter(|l| l.len() <= rules::INTERESTS_MAX);
+    let interests = interests.ok_or_else(|| wrong("social.server.profile.interests_invalid", &rules::INTERESTS_MAX.to_string()))?;
+    Ok(json!({
+        "op": "profile.set",
+        "about": rules::clean(about, rules::PROFILE_ABOUT_MAX, true),
+        "color": rules::mark_color(color),
+        "banner": rules::banner(banner),
+        "links": names,
+        "servers": addresses,
+        "interests": interests,
+    }))
 }
 
 /// Runs an action and waits for the server's answer.
@@ -577,6 +615,32 @@ pub async fn social_folder_move(state: State<'_, AppState>, me: String, id: u32,
 #[tauri::command]
 pub async fn social_card(state: State<'_, AppState>, uuid: String) -> Result<Card, Failure> {
     state.social.online()?.card(&player(&uuid)?).await
+}
+
+// ---- finding players, activities
+
+/// A player by the full name, the UUID or a link; null if there is none who wants to be found.
+#[tauri::command]
+pub async fn social_find(state: State<'_, AppState>, me: String, text: String) -> Result<Option<Profile>, Failure> {
+    state.social.of(&me)?.find(&rules::clean(&text, 100, false)).await
+}
+
+#[tauri::command]
+pub async fn social_suggestions(state: State<'_, AppState>, me: String) -> Result<Vec<Suggestion>, Failure> {
+    state.social.of(&me)?.suggestions().await
+}
+
+#[derive(Serialize)]
+pub struct Deeds {
+    list: Vec<Deed>,
+    more: bool,
+}
+
+/// `before`: older than that (ms), 0 for the newest.
+#[tauri::command]
+pub async fn social_activities(state: State<'_, AppState>, me: String, before: i64) -> Result<Deeds, Failure> {
+    let (list, more) = state.social.of(&me)?.activities(before).await?;
+    Ok(Deeds { list, more })
 }
 
 /// Opens the page of a name in a profile; the address is put together here, never taken from somebody else.

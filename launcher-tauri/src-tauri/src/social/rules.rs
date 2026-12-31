@@ -8,7 +8,7 @@ use regex::Regex;
 /// Protocol version; a server rejects clients with another major version.
 pub const PROTOCOL: u32 = 1;
 /// What this client understands beyond the first version of the protocol (`hello.caps`).
-pub const CAPS: &[&str] = &["account", PRIVACY, FRIEND_META, STATUS, REPORT, PROFILE, NOTIFY, KEYS, CHAT, GROUPS];
+pub const CAPS: &[&str] = &["account", PRIVACY, FRIEND_META, STATUS, REPORT, PROFILE, NOTIFY, DISCOVER, KEYS, CHAT, GROUPS];
 pub const PRIVACY: &str = "privacy";
 pub const FRIEND_META: &str = "friend.meta";
 pub const STATUS: &str = "status";
@@ -16,6 +16,8 @@ pub const REPORT: &str = "report";
 pub const PROFILE: &str = "profile";
 /// The history of requests, invitations and friendships.
 pub const NOTIFY: &str = "notify";
+/// Finding and following players, activities, levels of friendships.
+pub const DISCOVER: &str = "discover";
 /// Devices and keys; only said where this computer can store keys safely.
 pub const KEYS: &str = "e2ee.keys";
 /// Encrypted direct chats, only together with [`KEYS`].
@@ -43,6 +45,19 @@ pub const REPORT_REASONS: &[&str] = &["spam", "insult", "cheating", "name", "ski
 /// The profile, as in `dev.lumora.social.model.ProfileInfo`.
 pub const PROFILE_ABOUT_MAX: usize = 300;
 pub const PROFILE_SERVERS_MAX: usize = 3;
+/// What a player likes to play; the texts are in the language files.
+const INTERESTS: &[&str] = &[
+    "survival", "hardcore", "building", "creative", "redstone", "technical", "exploring", "farming", "modded", "pvp", "bedwars", "skywars",
+    "skyblock", "minigames", "parkour", "speedrun", "roleplay", "economy", "events", "streaming",
+];
+pub const INTERESTS_MAX: usize = 5;
+/// What a player can let friends and followers know (`dev.lumora.social.model.Activity.Kind`).
+pub const DEEDS: &[&str] = &["rank", "cosmetic", "server", "milestone"];
+/// The same numbers as in Java: players in one list of suggestions, activities in one page, servers kept of two friends.
+pub const SUGGESTIONS_MAX: usize = 30;
+pub const ACTIVITY_PAGE: usize = 50;
+pub const SHARED_SERVERS_MAX: usize = 10;
+pub const FRIENDSHIP_MAX: i64 = 10;
 /// Patterns behind the head of a profile; the first one is the standard.
 const BANNERS: &[&str] = &["plain", "gradient", "waves", "blocks", "stars", "stripes"];
 pub const NOTICES_MAX: usize = 100;
@@ -76,9 +91,12 @@ pub const PRIVACY_KEYS: &[(&str, &[&str], &str)] = &[
     ("joined", ALL_LEVELS, "friends"),
     ("playtime", ALL_LEVELS, NOBODY),
     ("stats", ALL_LEVELS, NOBODY),
+    ("discover", STRANGERS, NOBODY),
+    ("follow", ALL_LEVELS, NOBODY),
+    ("feed", ALL_LEVELS, "friends"),
 ];
-/// What a server without profiles does not know.
-pub const PRIVACY_OF_PROFILE: &[&str] = &["about", "links", "favorite_servers", "joined", "playtime", "stats"];
+/// What an older server does not know.
+pub const PRIVACY_LATER: &[&str] = &["about", "links", "favorite_servers", "joined", "playtime", "stats", "discover", "follow", "feed"];
 
 /// Icons a group or role may use; unknown keys fall back to "circle".
 const ICONS: &[&str] = &["circle", "crown", "shield", "sword", "star", "bow", "pickaxe", "heart", "flame", "bolt", "gem", "flag"];
@@ -171,6 +189,20 @@ pub fn color(rgb: i64) -> u32 {
 /// The color of a friend or folder: one of the palette, 0 (none) for anything else.
 pub fn mark_color(rgb: i64) -> u32 {
     u32::try_from(rgb).ok().filter(|c| COLORS.contains(c)).unwrap_or(0)
+}
+
+pub fn interest(id: &str) -> Option<&'static str> {
+    INTERESTS.iter().find(|i| **i == id).copied()
+}
+
+pub fn deed(id: &str) -> Option<&'static str> {
+    DEEDS.iter().find(|d| **d == id).copied()
+}
+
+/// "days_30" or "hours_100", what a friendship is honoured for.
+pub fn badge(id: &str) -> bool {
+    let n = id.strip_prefix("days_").or_else(|| id.strip_prefix("hours_")).unwrap_or("");
+    (1..=5).contains(&n.len()) && n.bytes().all(|b| b.is_ascii_digit())
 }
 
 pub fn banner(id: &str) -> &'static str {

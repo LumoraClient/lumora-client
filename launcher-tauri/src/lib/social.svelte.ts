@@ -105,7 +105,7 @@ export interface Notes {
 }
 
 /** What a server can do beyond the first version; older servers know none of it. */
-export type Cap = "account" | "privacy" | "friend.meta" | "status" | "report" | "profile" | "notify" | "e2ee.keys" | "e2ee.chat" | "e2ee.groups";
+export type Cap = "account" | "privacy" | "friend.meta" | "status" | "report" | "profile" | "notify" | "discover" | "e2ee.keys" | "e2ee.chat" | "e2ee.groups";
 
 export interface Role {
   id: string;
@@ -315,6 +315,8 @@ export interface ProfileInfo {
   banner: string;
   links: ProfileLink[];
   servers: string[];
+  /** Ids from INTERESTS. */
+  interests: string[];
   /** The server counts the time in worlds. */
   count: boolean;
 }
@@ -328,6 +330,39 @@ export interface ProfileCard extends ProfileInfo {
   together: number;
   /** Since when the player is in the game (ms). */
   playing: number;
+  /** null unless this player wants to see it; `percent` of the way to the next level, badges as "days_30", "hours_10". */
+  friendship: { level: number; percent: number; badges: string[] } | null;
+  /** Servers both were on together, most time (minutes) first; only while both want that. */
+  shared: { address: string; minutes: number; first: number }[];
+}
+
+/** What a player shares beyond the privacy settings, and who follows whom. */
+export interface Discover {
+  /** Kinds of DEEDS others are told about. */
+  feed: string[];
+  levels: boolean;
+  history: boolean;
+  following: Profile[];
+  followers: Profile[];
+  /** How many players are not suggested any more. */
+  hidden: number;
+}
+
+/** A player who wants to be discovered, with what both have in common. */
+export interface Suggestion extends Profile {
+  color: number;
+  banner: string;
+  mutual: number;
+  interests: string[];
+  servers: string[];
+}
+
+/** Something a player lets friends and followers know; `detail`: rank, address or hours. */
+export interface Deed {
+  at: number;
+  kind: string;
+  player: Profile;
+  detail: string;
 }
 
 /** What the server tells about any player; `name` "" if there is no such account. */
@@ -340,6 +375,8 @@ export interface Card extends Profile {
   lastSeen: number;
   mutual: Profile[];
   profile: ProfileCard | null;
+  /** `offered`: the player lets this one follow. */
+  follow: { following: boolean; follower: boolean; offered: boolean };
 }
 
 /** Something that happened; negative ids are only known to this launcher and gone when it ends. */
@@ -417,6 +454,8 @@ export interface SocialState {
   ownStatus: StatusText | null;
   /** null: not told yet. */
   profile: ProfileInfo | null;
+  /** null: not told yet. */
+  discover: Discover | null;
   /** What happened, newest first. */
   history: HistoryEntry[];
   requests: FriendRequest[];
@@ -465,10 +504,16 @@ export type Action =
   | ({ do: "profile" } & Omit<ProfileInfo, "count">)
   /** Off deletes the time that was counted. */
   | { do: "countTime"; on: boolean }
+  /** What is missing stays as it is. */
+  | { do: "share"; feed?: string[]; levels?: boolean; history?: boolean }
+  | { do: "follow"; uuid: string; on: boolean }
+  | { do: "dropFollower" | "hideSuggestion"; uuid: string }
+  | { do: "showSuggestions" }
+  | { do: "deleteActivity"; at: number }
   | { do: "archive"; conv: string; on: boolean };
 
 /** What takes the place of the chat. */
-export type Panel = "account" | "profile" | "alerts" | "privacy" | "devices" | "moderation";
+export type Panel = "account" | "profile" | "discover" | "alerts" | "privacy" | "devices" | "moderation";
 
 type SocialEvent =
   | { kind: "state" }
@@ -490,6 +535,17 @@ export const TAGS_MAX = 10;
 export const REPORT_REASONS = ["spam", "insult", "cheating", "name", "skin", "profile", "other"];
 export const PROFILE_ABOUT_MAX = 300;
 export const PROFILE_SERVERS_MAX = 3;
+/** What a player likes to play, and how much of it a profile holds; as in rules.rs. */
+export const INTERESTS = [
+  "survival", "hardcore", "building", "creative", "redstone", "technical", "exploring", "farming", "modded", "pvp",
+  "bedwars", "skywars", "skyblock", "minigames", "parkour", "speedrun", "roleplay", "economy", "events", "streaming",
+];
+export const INTERESTS_MAX = 5;
+export const interestText = (id: string) => t(`social.interest.${id}`);
+/** What a player can let friends and followers know. */
+export const DEEDS = ["rank", "cosmetic", "server", "milestone"];
+/** So many servers are kept of two friends. */
+export const SHARED_SERVERS_MAX = 10;
 export const BANNERS = ["plain", "gradient", "waves", "blocks", "stars", "stripes"];
 export const SOUNDS = ["none", "soft", "bright", "short"];
 /** `page`: what stands in front of a name there; Rust puts the address together again before it opens it. */
@@ -697,6 +753,7 @@ class Social {
         if (this.panel === "privacy" && !this.state?.privacy) this.open(null); // another account or server
         if (this.panel === "moderation" && !this.team) this.open(null);
         if (this.panel === "profile" && !this.state?.profile) this.open(null);
+        if (this.panel === "discover" && this.online && !this.can("discover")) this.open(null);
         this.#loadRights();
         await this.#loadChat();
         if (this.selected && !this.#exists(this.selected)) this.select(null);
@@ -918,6 +975,20 @@ class Social {
 
   card(uuid: string): Promise<Card> {
     return invoke("social_card", { uuid });
+  }
+
+  /** By the full name, the UUID or a link; null if nobody wants to be found with that. */
+  find(text: string): Promise<Profile | null> {
+    return invoke("social_find", { me: this.me, text });
+  }
+
+  suggestions(): Promise<Suggestion[]> {
+    return invoke("social_suggestions", { me: this.me });
+  }
+
+  /** Newest first; `before` (ms): only older ones, 0 = the newest. */
+  activities(before: number): Promise<{ list: Deed[]; more: boolean }> {
+    return invoke("social_activities", { me: this.me, before });
   }
 
   /** Opens the page of a name in the browser. */

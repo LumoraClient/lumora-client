@@ -389,7 +389,7 @@ Spiel- oder Zeichen-Thread. Ziele, jeweils gemessen: 500 Freunde und 10.000 Nach
 | **9 Anhänge und Nachweis** | Dateien, Bilder, GIFs, Emotes, Link-Vorschau, Message Franking | Kontingente halten, gefälschte Meldung wird erkannt |
 | **10 Härtung** | externe Prüfung, Lasttests, Penetrationstest, Bewertung des Schlüsselverzeichnisses | offene Befunde behoben |
 
-**Stand 31.12.2026:** Phase 0 bis 5 und 7 sind umgesetzt, Phase 6 ist übersprungen. Phase 0 und 1: Tests grün (Linux und Windows, mit Last-, Absturz- und Fuzz-Test), Phase 1 unabhängig geprüft und die Befunde
+**Stand 31.12.2026:** Phase 0 bis 5, 7 und 8 sind umgesetzt, Phase 6 ist übersprungen. Phase 0 und 1: Tests grün (Linux und Windows, mit Last-, Absturz- und Fuzz-Test), Phase 1 unabhängig geprüft und die Befunde
 behoben. Für Phase 2 gilt dasselbe, dazu grün auf macOS (Intel und Apple Silicon). Noch nicht geprüft: die neue Ansicht im laufenden Spiel und die Zeit des Freunde-HUDs je Bild.
 
 **Phase 3:** Tests grün auf Windows, Linux und macOS (Intel und Apple Silicon), der Server auch mit Java 21. Die Bibliothek lädt in Java 21 und 25 auf Windows und beiden Arten von Mac. Offizielle
@@ -412,7 +412,13 @@ Aussehen im laufenden Spiel.
 ([SOCIAL.md](SOCIAL.md), „Profile“ und „Hinweise“). Geprüft wird bei jedem Push, dass Hinweise und Profile nicht mehr sagen, als die Privatsphäre erlaubt, auch bei Spielern, die unsichtbar sind.
 Anders als geplant: Die Tabellen stehen in `V11`, Profile und Hinweise laufen über die Echtzeit-Verbindung statt über REST, und was Freunde gerade tun, steht nicht auf dem Server, sondern nur im
 Speicher von Launcher und Spiel. Ein Profil hat keine Adresse im Web, der Link dazu wirkt nur in Lumora. Noch nicht geprüft: Launcher, Spiel und Server zusammen von Hand und das Aussehen im
-laufenden Spiel. Phase 8 beginnt erst nach Freigabe.
+laufenden Spiel.
+
+**Phase 8:** Suchen, Vorschläge, Folgen, Aktivitäten, Interessen, Freundschaftslevel, gemeinsame Server und Vergleich in Launcher und Spiel ([SOCIAL.md](SOCIAL.md), „Entdecken“). Alles hat einen
+eigenen Schalter und ist ab Werk aus. Bei jedem Push wird geprüft, dass keiner dieser Wege mehr sagt, als die Privatsphäre erlaubt, auch nicht über Unsichtbare und Blockierte. Anders als geplant:
+Die Tabellen stehen in `V12` (`user_discover`, `follows`, `discover_hidden`, `activities`, `worn_cosmetics`, `friend_servers`), alles läuft über die Echtzeit-Verbindung statt über REST, und die Suche
+findet nur vollständige Namen. Nicht gebaut: Freunde einlesen und Verabredungen ([SOCIAL.md](SOCIAL.md), „Grenzen“). Noch nicht geprüft: Launcher, Spiel und Server zusammen von Hand und das
+Aussehen im laufenden Spiel. Phase 9 beginnt erst nach Freigabe.
 
 Jede Phase wird einzeln auf GitHub getestet und dokumentiert, bevor die nächste beginnt. Der Server bekommt **ein** Update nach Phase 10, mit Backup
 (Entscheidung des Betreibers vom 26.12.2026). Bis dahin bleibt alles auf dem Branch `social-system`; Snapshot und Production folgen danach, jeweils nach Freigabe. **Öffentlich mit

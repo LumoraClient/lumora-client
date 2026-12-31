@@ -354,6 +354,7 @@ pub struct ProfileInfo {
     pub banner: &'static str,
     pub links: Vec<Link>,
     pub servers: Vec<String>,
+    pub interests: Vec<&'static str>,
     pub count: bool,
 }
 
@@ -378,8 +379,53 @@ impl ProfileInfo {
             banner: rules::banner(text(o, "banner")),
             links,
             servers,
+            interests: interests(o),
             count: o.get("count").and_then(Value::as_bool).unwrap_or(true),
         }
+    }
+}
+
+/// The known ones, each once.
+fn interests(o: &Value) -> Vec<&'static str> {
+    let mut all: Vec<&'static str> = Vec::new();
+    for i in list(o, "interests", |i| rules::interest(i.as_str()?)) {
+        if !all.contains(&i) && all.len() < rules::INTERESTS_MAX {
+            all.push(i);
+        }
+    }
+    all
+}
+
+/// How far a friendship has come (`dev.lumora.social.model.Friendship`); the server counts.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct Friendship {
+    pub level: i64,
+    /// Of the way to the next level.
+    pub percent: i64,
+    pub badges: Vec<String>,
+}
+
+impl Friendship {
+    fn read(o: &Value) -> Self {
+        Self {
+            level: num(o, "level").clamp(1, rules::FRIENDSHIP_MAX),
+            percent: num(o, "percent").clamp(0, 100),
+            badges: list(o, "badges", |b| b.as_str().filter(|b| rules::badge(b)).map(str::to_string)),
+        }
+    }
+}
+
+/// A server two friends were on together; only kept while both want that.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct SharedServer {
+    pub address: String,
+    pub minutes: i64,
+    pub first: i64,
+}
+
+impl SharedServer {
+    fn read(o: &Value) -> Option<Self> {
+        Some(Self { address: rules::server(text(o, "address"))?, minutes: num(o, "minutes").max(0), first: num(o, "first").max(0) })
     }
 }
 
@@ -405,10 +451,16 @@ pub struct ProfileCard {
     pub together: i64,
     /// Since when the player is in the game.
     pub playing: i64,
+    /// None unless this player wants to see it.
+    pub friendship: Option<Friendship>,
+    /// Most time first.
+    pub shared: Vec<SharedServer>,
 }
 
 impl ProfileCard {
     pub fn read(o: &Value) -> Self {
+        let mut shared = list(o, "shared", SharedServer::read);
+        shared.truncate(rules::SHARED_SERVERS_MAX);
         let stats = |s: &Value| Stats { multiplayer: num(s, "multiplayer").max(0), sessions: num(s, "sessions").max(0), longest: num(s, "longest").max(0) };
         Self {
             info: ProfileInfo::read(o),
@@ -417,7 +469,93 @@ impl ProfileCard {
             stats: o.get("stats").filter(|s| s.is_object()).map(stats),
             together: num(o, "together").max(0),
             playing: num(o, "playing").max(0),
+            friendship: o.get("friendship").filter(|f| f.is_object()).map(Friendship::read),
+            shared,
         }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize)]
+pub struct Follow {
+    pub following: bool,
+    /// The player follows this one.
+    pub follower: bool,
+    /// The player lets this one follow.
+    pub offered: bool,
+}
+
+/// What a player shares beyond the privacy settings, and who follows whom (the push `discover`).
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct Discover {
+    /// Kinds of activities others are told about.
+    pub feed: Vec<&'static str>,
+    pub levels: bool,
+    pub history: bool,
+    pub following: Vec<Profile>,
+    pub followers: Vec<Profile>,
+    /// How many players are not suggested any more.
+    pub hidden: i64,
+}
+
+impl Discover {
+    pub fn read(o: &Value) -> Self {
+        Self {
+            feed: list(o, "feed", |k| rules::deed(k.as_str()?)),
+            levels: flag(o, "levels"),
+            history: flag(o, "history"),
+            following: list(o, "following", Profile::read),
+            followers: list(o, "followers", Profile::read),
+            hidden: num(o, "hidden").max(0),
+        }
+    }
+}
+
+/// A player who wants to be discovered, with what both have in common as far as it is to be seen.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct Suggestion {
+    #[serde(flatten)]
+    pub profile: Profile,
+    pub color: u32,
+    pub banner: &'static str,
+    pub mutual: i64,
+    pub interests: Vec<&'static str>,
+    pub servers: Vec<String>,
+}
+
+impl Suggestion {
+    pub fn read(o: &Value) -> Option<Self> {
+        Some(Self {
+            profile: Profile::read(o.get("player")?)?,
+            color: rules::mark_color(num(o, "color")),
+            banner: rules::banner(text(o, "banner")),
+            mutual: num(o, "mutual").clamp(0, rules::FRIENDS_CAP as i64),
+            interests: interests(o),
+            servers: list(o, "servers", |s| rules::server(s.as_str()?)),
+        })
+    }
+}
+
+/// Something a player lets friends and followers know.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct Deed {
+    pub at: i64,
+    pub kind: &'static str,
+    pub player: Profile,
+    /// rank: its id; cosmetic: its id; server: the address; milestone: the hours.
+    pub detail: String,
+}
+
+impl Deed {
+    /// None for a kind this version does not know, or a detail that is none.
+    pub fn read(o: &Value) -> Option<Self> {
+        let (kind, detail) = (rules::deed(text(o, "kind"))?, text(o, "detail"));
+        let detail = match kind {
+            "rank" => Some(rules::rank(detail)).filter(|r| !r.is_empty())?.to_string(),
+            "server" => rules::server(detail)?,
+            "milestone" => detail.parse::<u32>().ok()?.to_string(),
+            _ => String::new(), // the launcher has no names of cosmetics
+        };
+        Some(Self { at: num(o, "at"), kind, player: Profile::read(o.get("player")?)?, detail })
     }
 }
 
@@ -439,11 +577,13 @@ pub struct Card {
     last_seen: i64,
     mutual: Vec<Profile>,
     profile: Option<ProfileCard>,
+    follow: Follow,
 }
 
 impl Card {
     pub fn read(uuid: String, o: &Value) -> Self {
         let name = text(o, "name");
+        let follow = |f: &Value| Follow { following: flag(f, "following"), follower: flag(f, "follower"), offered: flag(f, "offered") };
         let mut mutual = list(o, "mutual", Profile::read);
         mutual.truncate(rules::MUTUAL_MAX);
         Self {
@@ -458,6 +598,7 @@ impl Card {
             last_seen: num(o, "lastSeen").max(0),
             mutual,
             profile: o.get("profile").filter(|p| p.is_object()).map(ProfileCard::read),
+            follow: o.get("follow").map(follow).unwrap_or_default(),
         }
     }
 }
@@ -474,7 +615,7 @@ pub struct Notice {
 impl Notice {
     /// None for a kind this version does not know.
     pub fn read(o: &Value) -> Option<Self> {
-        let kinds = ["friend_request", "friend_accepted", "friend_removed", "party_invite", "group_invite"];
+        let kinds = ["friend_request", "friend_accepted", "friend_removed", "party_invite", "group_invite", "follower"];
         let kind = kinds.into_iter().find(|k| *k == text(o, "kind"))?;
         Some(Self { id: num(o, "id"), kind, player: Profile::read(o.get("player")?)?, read: flag(o, "read") })
     }
@@ -506,8 +647,8 @@ pub struct Privacy {
 impl Privacy {
     pub fn read(o: &Value) -> Self {
         let chosen = |key: &str| o.get("levels").and_then(|l| l.get(key)).and_then(Value::as_str);
-        // a server without profiles says nothing about their parts
-        let known = |key: &str| chosen(key).is_some() || !rules::PRIVACY_OF_PROFILE.contains(&key);
+        // an older server says nothing about what came later
+        let known = |key: &str| chosen(key).is_some() || !rules::PRIVACY_LATER.contains(&key);
         let settings = rules::PRIVACY_KEYS.iter().filter(|k| known(k.0)).map(|&(key, levels, standard)| {
             // a newer server may know a level this version does not: the narrowest one instead of a wrong promise
             let level = chosen(key).map_or(standard, |c| levels.iter().find(|l| **l == c).copied().unwrap_or(rules::NOBODY));

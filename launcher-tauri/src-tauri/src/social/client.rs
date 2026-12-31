@@ -21,8 +21,8 @@ use tokio_tungstenite::tungstenite::{Error as WsError, Message};
 use tokio_util::sync::CancellationToken;
 
 use super::model::{
-    flag, list, num, text, Account, Card, ChatMessage, Circle, Conversation, Deletion, Failure, Folder, Friend, FriendMeta, FriendRequest, Group, GroupInvite,
-    Limits, Notice, Privacy, Profile, ProfileInfo, StatusText,
+    flag, list, num, text, Account, Card, ChatMessage, Circle, Conversation, Deed, Deletion, Discover, Failure, Folder, Friend, FriendMeta, FriendRequest, Group, GroupInvite,
+    Limits, Notice, Privacy, Profile, ProfileInfo, StatusText, Suggestion,
 };
 use super::alerts::{Alert, Entry, Log, Watch};
 use super::chats::{self, Chats};
@@ -97,6 +97,8 @@ struct State {
     own_status: Option<StatusText>,
     /// What the player wrote for the profile; None until the server tells it.
     profile: Option<ProfileInfo>,
+    /// What the player shares and who follows whom; None until the server tells it.
+    discover: Option<Discover>,
     /// The history the server keeps, newest first; None until it tells it.
     notices: Option<Vec<Notice>>,
     log: Log,
@@ -150,6 +152,7 @@ pub struct Snapshot {
     /// What the player wrote about himself; `status_text` belongs to the connection.
     own_status: Option<StatusText>,
     profile: Option<ProfileInfo>,
+    discover: Option<Discover>,
     /// What happened, newest first.
     history: Vec<Entry>,
     requests: Vec<FriendRequest>,
@@ -281,6 +284,7 @@ impl Client {
                 privacy: None,
                 own_status: None,
                 profile: None,
+                discover: None,
                 notices: None,
                 log: Log::default(),
                 watch: Watch::default(),
@@ -656,6 +660,10 @@ impl Client {
                 self.state().profile = o.get("profile").map(ProfileInfo::read);
                 self.fire(Event::State);
             }
+            "discover" => {
+                self.state().discover = Some(Discover::read(&o));
+                self.fire(Event::State);
+            }
             "notices" => {
                 let list = list(&o, "list", Notice::read);
                 let before = self.state().notices.replace(list.clone());
@@ -850,6 +858,7 @@ impl Client {
             }
             s.own_status = None;
             s.profile = None;
+            s.discover = None;
             s.notices = None;
             s.limits = Limits::read(o.get("limits"));
             s.friends = by_uuid(list(o, "friends", Friend::read));
@@ -1171,6 +1180,27 @@ impl Client {
         Ok(Card::read(uuid.to_string(), &answer["card"]))
     }
 
+    /// The player with this full name, UUID or link to a profile, None also if the player does not want to be found.
+    pub async fn find(&self, asked: &str) -> Result<Option<Profile>, Failure> {
+        let answer = self.call(json!({"op": "player.find", "q": asked})).await?;
+        Ok(answer.get("player").and_then(Profile::read))
+    }
+
+    /// Players who want to be discovered.
+    pub async fn suggestions(&self) -> Result<Vec<Suggestion>, Failure> {
+        let mut players = list(&self.call(json!({"op": "discover.list"})).await?, "players", Suggestion::read);
+        players.truncate(rules::SUGGESTIONS_MAX);
+        Ok(players)
+    }
+
+    /// Activities of friends, followed players and the own account, newest first, and whether there are older ones.
+    pub async fn activities(&self, before: i64) -> Result<(Vec<Deed>, bool), Failure> {
+        let answer = self.call(json!({"op": "feed.list", "before": before.max(0)})).await?;
+        let mut deeds = list(&answer, "list", Deed::read);
+        deeds.truncate(rules::ACTIVITY_PAGE);
+        Ok((deeds, flag(&answer, "more")))
+    }
+
     // ---- state
 
     pub fn uuid(&self) -> &str {
@@ -1230,6 +1260,7 @@ impl Client {
             privacy: s.privacy.clone(),
             own_status: s.own_status.clone(),
             profile: s.profile.clone(),
+            discover: s.discover.clone(),
             history: s.log.all(s.notices.as_deref().unwrap_or_default()),
             requests: s.requests.clone(),
             groups,

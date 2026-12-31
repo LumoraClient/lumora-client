@@ -3,9 +3,10 @@
   // levels that have an effect; what is not known to the server counts as "nobody".
   import type { Snippet } from "svelte";
   import { t, te } from "../../lib/i18n";
-  import { social, type Action, type Level, type Profile } from "../../lib/social.svelte";
+  import { social, type Action, type Profile } from "../../lib/social.svelte";
   import Icon from "../Icon.svelte";
   import PlayerFace from "./PlayerFace.svelte";
+  import PrivacyLevels from "./PrivacyLevels.svelte";
   import type { SocialForm } from "./SocialDialog.svelte";
   import SocialPanel from "./SocialPanel.svelte";
 
@@ -27,12 +28,6 @@
       failure = te(e);
     }
     busy = "";
-  }
-
-  async function choose(key: string, select: HTMLSelectElement) {
-    await run(key, { do: "privacyLevel", key, level: select.value as Level });
-    // after a refusal the old level is shown again
-    select.value = social.state?.privacy?.settings.find((x) => x.key === key)?.level ?? select.value;
   }
 
   /** Friends and members of the own groups: the players this page knows. */
@@ -62,19 +57,7 @@
   <p>{t("social.privacy.text")}</p>
   {#if failure}<div class="error" role="alert">{failure}</div>{/if}
   {#if privacy}
-    <div class="settings">
-      {#each privacy.settings as x (x.key)}
-        <label for="privacy-{x.key}">
-          <span class="name">{t(`social.privacy.${x.key}`)}</span>
-          <span class="hint">{t(`social.privacy.${x.key}.hint`)}</span>
-        </label>
-        <select id="privacy-{x.key}" value={x.level} disabled={!!busy || !social.online} onchange={(e) => choose(x.key, e.currentTarget)}>
-          {#each x.levels as level (level)}
-            <option value={level}>{t(`social.privacy.level.${level}`)}{level === x.standard ? ` (${t("common.default")})` : ""}</option>
-          {/each}
-        </select>
-      {/each}
-    </div>
+    <PrivacyLevels settings={privacy.settings} busy={!!busy} {run} />
 
     <h3>{t("social.privacy.exceptions")}</h3>
     <p>{t("social.privacy.exceptions.text")}</p>
@@ -120,21 +103,8 @@
   .error {
     margin-bottom: 12px;
   }
-  .settings {
-    max-width: 720px;
-    display: grid;
-    grid-template-columns: 1fr minmax(170px, max-content);
-    align-items: center;
-    gap: 14px 20px;
-  }
-  .name,
   .hint {
     display: block;
-  }
-  .name {
-    font-weight: 700;
-  }
-  .hint {
     font-size: 12px;
     color: var(--muted);
   }

@@ -1,7 +1,7 @@
 <script lang="ts">
   // The profile of any player, opened from a link, the history or the own settings: what the server lets this player see.
   import { t, te } from "../../lib/i18n";
-  import { modeColor, nameColor, presenceText, rgb, social, type Card, type Profile } from "../../lib/social.svelte";
+  import { modeColor, nameColor, presenceText, rgb, social, type Action, type Card, type Profile } from "../../lib/social.svelte";
   import Icon from "../Icon.svelte";
   import PlayerFace from "./PlayerFace.svelte";
   import ProfileBanner from "./ProfileBanner.svelte";
@@ -34,13 +34,16 @@
   }
   load();
 
-  async function add() {
-    if (!card) return;
+  const add = () => card && run({ do: "addFriend", name: card.name }, t("social.request_sent", card.name));
+  const follow = (on: boolean) => run({ do: "follow", uuid, on }, "");
+
+  async function run(action: Action, done: string) {
+    if (busy) return;
     busy = true;
-    failure = "";
+    failure = said = "";
     try {
-      await social.act({ do: "addFriend", name: card.name });
-      said = t("social.request_sent", card.name);
+      await social.act(action);
+      said = done;
       await load();
     } catch (e) {
       failure = te(e);
@@ -65,10 +68,11 @@
           <div class="name">{card.name} <RankBadge rank={card.rank} named /></div>
           {#if card.presence}<div class="under" style:color={modeColor(card.presence)}>● {presenceText(card.presence)}</div>{/if}
           {#if status?.text}<div class="under">{status.text}</div>{/if}
+          {#if card.follow.follower}<div class="under">{t("social.follow.follows_you")}</div>{/if}
         </div>
       </div>
-      {#if p}<ProfileView card={p} />{/if}
-      {#if !p || (!p.about && !p.links.length && !p.servers.length && !p.joined && p.total === null)}
+      {#if p}<ProfileView card={p} name={own ? "" : card.name} />{/if}
+      {#if !p || (!p.about && !p.interests.length && !p.links.length && !p.servers.length && !p.joined && p.total === null)}
         <div class="none">{t(own ? "social.profile.empty.own" : "social.profile.empty")}</div>
       {/if}
     </div>
@@ -79,6 +83,12 @@
         <button class="primary" onclick={() => { onclose(); onselect(social.dm(uuid)); }}><Icon kind="chat" size={16} /> {t("social.write_message")}</button>
       {:else if !card.request && !card.blocked}
         <button class="primary" disabled={busy || !social.online} onclick={add}><Icon kind="user_plus" size={16} /> {t("social.add_friend")}</button>
+      {/if}
+      {#if !own && !card.friend && (card.follow.following || (card.follow.offered && !card.blocked))}
+        {@const on = card.follow.following}
+        <button disabled={busy || !social.online} onclick={() => follow(!on)}>
+          <Icon kind={on ? "x" : "bell"} size={16} /> {t(on ? "social.discover.unfollow" : "social.follow")}
+        </button>
       {/if}
       <button onclick={copyLink}><Icon kind="copy" size={16} /> {t("social.profile.link.copy")}</button>
       {#if !own && social.can("report")}

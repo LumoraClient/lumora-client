@@ -23,6 +23,7 @@ Alles gilt für 1.8.9 bis 26.3.
 - **Freunde-Seite neu gestaltet:** Freunde und Gruppen stehen jetzt in einer Liste, der neueste Chat oben, mit Datum und einem Gamepad bei allen, die gerade spielen. Den Status wechselst du oben links am farbigen Punkt. Anfragen und Einladungen findest du im neuen Fenster „Freunde“, und eine neue Gruppe erstellst du samt eingeladenen Freunden in einem Schritt. „Beschäftigt“ heißt im Launcher jetzt „Nicht stören“.
 - **Profile:** Erzähl etwas über dich, wähle Farbe und Muster, trage deine Namen bei Discord, YouTube und anderen ein und zeig deine Lieblingsserver. Wer was sieht, legst du einzeln fest. Spielzeit und Statistik sieht ab Werk nur du. Geht auch im Spiel.
 - **Hinweise mit Verlauf, Tönen und Ruhezeiten:** An der Glocke siehst du, was du verpasst hast. Für jede Art von Hinweis wählst du Desktop, Spiel und Ton, und nachts bleibt auf Wunsch alles still. Launcher und Spiel teilen sich die Einstellungen.
+- **Spieler entdecken:** Such nach Spielern, lass dir welche mit gleichen Interessen vorschlagen, folge ihnen und sieh, was es bei deinen Freunden Neues gibt. Dazu kommen Freundschaftslevel mit Abzeichen, gemeinsame Server und ein Vergleich eurer Spielzeit. Alles ist aus, bis du es einschaltest, und jeder Teil hat seinen eigenen Schalter. Geht auch im Spiel.
 - **Leere Seiten behoben:** Mit „Bewegung reduzieren“ blieben Seiten, Artikel und die Versionsauswahl leer.
 
 ## 0.4.6 (2026-12-26)

@@ -43,6 +43,7 @@ pub const KINDS: &[Kind] = &[
     kind("friend_request", "friends", true, "soft", false),
     kind("friend_accepted", "friends", true, "soft", false),
     kind("friend_removed", "friends", true, "none", false),
+    kind("follower", "friends", true, "none", false),
     kind("online", "friends", true, "none", true),
     kind("offline", "friends", false, "none", true),
     kind("server", "friends", false, "none", true),

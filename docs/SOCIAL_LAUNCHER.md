@@ -9,6 +9,7 @@ Ein Rahmen: links die Chats, rechts der gewählte Chat, daneben die Infospalte (
 - **Statuspunkt oben links:** Online, Abwesend, Nicht stören, Unsichtbar, darunter „Statustext …“ und „Einstellungen …“ (Konto,
   Profil, Hinweise, Privatsphäre, Geräte, Moderation, Anfragen, Blockierte, neuer Ordner).
 - **Chats:** Freunde und Gruppen in einer Liste, der neueste oben. Ohne Auswahl bleibt die rechte Seite leer, denn ein geöffneter Chat gilt als gelesen.
+- **„Spieler entdecken“** steht über den Chats: suchen, Vorschläge, Aktivitäten, Folgen und was du teilst.
 - **„Freunde“** (Knopf mit dem Plus): hinzufügen über den Namen, dazu offene Anfragen und Einladungen in Gruppen. Die Zahl am Knopf zählt, was auf eine Antwort wartet.
 - **Glocke:** der Verlauf der Hinweise und ihre Einstellungen. Die Zahl zählt, was noch nicht gelesen ist, ohne Nachrichten und ohne das, was Freunde gerade tun.
 - **Verbindung:** Nur wenn sie fehlt, steht oben eine Anzeige. Ein Klick verbindet neu.
@@ -72,6 +73,17 @@ Was sie können und wer was sieht, steht in [SOCIAL.md](SOCIAL.md) unter „Prof
 - **Hinweise auf dem Desktop** kommen nur, wenn das Fenster nicht vorne ist und der Status nicht „Nicht stören“ ist. Einstellungen › Chat › Benachrichtigungen geht vor. Hinweise zum eigenen Konto,
   etwa eine Verwarnung, erscheinen immer, in Ruhezeiten ohne Ton.
 - **Töne:** unter Windows Töne des Systems, unter macOS Ping, Glass und Tink.
+
+## Spieler entdecken
+
+Was es kann und wer was sieht, steht in [SOCIAL.md](SOCIAL.md) unter „Entdecken“.
+
+- **Vier Reiter:** Suchen, Aktivitäten, Folgen, Teilen. Der Server wird nur gefragt, wenn du einen Reiter öffnest oder „Aktualisieren“ drückst, nie von allein.
+- **„Teilen“** zeigt die drei Stufen `discover`, `follow` und `feed`, die auch unter „Privatsphäre“ stehen, dazu je einen Schalter für jede Art von Aktivität, das Freundschaftslevel und die gemeinsamen Server.
+- **Folgen** steht im Fenster mit dem Profil, bei Spielern, die es erlauben.
+- **Interessen** wählst du unter „Mein Profil“. In einem anderen Profil sind die gemeinsamen umrandet.
+- **„Mit mir vergleichen“** holt nur dein eigenes Profil dazu. Der andere erfährt nichts davon.
+- Was der Server schickt, geht durch `model.rs`: Unbekannte Arten, falsche Adressen und Abzeichen fallen weg.
 
 ## Direktchat
 
@@ -188,6 +200,7 @@ Limits heißen `social.limit.<Schlüssel>` in den Sprachdateien. Ein Limit ohne 
 | Moderation | `crates/lumora-builds/src/admin.rs`, `src/social/moderation.rs`, `components/social/SocialModeration.svelte` |
 | Privatsphäre | `components/social/SocialPrivacy.svelte` |
 | Hinweise: Einstellungen, was Freunde tun, Verlauf | `src/social/alerts.rs`, `src/toast.rs`, `components/social/SocialAlerts.svelte` |
+| Entdecken | `components/social/SocialDiscover.svelte`, `PrivacyLevels.svelte` (auch für „Privatsphäre“), Modelle in `src/social/model.rs` |
 | Profile | `components/social/SocialProfile.svelte`, `ProfileView.svelte`, `ProfileBanner.svelte`, `PlayerDialog.svelte` |
 | Schlüsseldateien, Schritte darauf | `src/e2ee/files.rs`, `src/e2ee/pc.rs` |
 | Geräte und Schlüssel über das Protokoll | `src/social/devices.rs`, Befehle in `src/social/device_commands.rs` |
@@ -207,7 +220,7 @@ Limits heißen `social.limit.<Schlüssel>` in den Sprachdateien. Ein Limit ohne 
 
 ## Protokoll
 
-- `hello.caps` ist `["account", "privacy", "friend.meta", "status", "report", "profile", "notify"]`, dazu `e2ee.keys`, `e2ee.chat` und `e2ee.groups`, wo der PC Schlüssel sicher speichern kann. Nennt `welcome.caps` einen dieser Namen nicht, blendet der
+- `hello.caps` ist `["account", "privacy", "friend.meta", "status", "report", "profile", "notify", "discover"]`, dazu `e2ee.keys`, `e2ee.chat` und `e2ee.groups`, wo der PC Schlüssel sicher speichern kann. Nennt `welcome.caps` einen dieser Namen nicht, blendet der
   Launcher den Bereich aus. Notizen und Suche gehen auch ohne.
 - Eine neue Reihenfolge ist sofort zu sehen und wird zurückgenommen, wenn der Server ablehnt. Verschieben ändert die Position
   eines Freundes; erst wenn zwischen zwei Nachbarn kein Platz mehr ist, gehen mit `friend.order` alle neu nummeriert hinaus.

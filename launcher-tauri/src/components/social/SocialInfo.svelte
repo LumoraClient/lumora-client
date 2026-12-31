@@ -317,7 +317,7 @@
           <div class="description"><EmojiIcon name={status.emoji} size={18} /> {status.text}</div>
           {#if status.until}<div class="note">{t("social.account.sanction.until", dateTime(status.until))}</div>{/if}
         {/if}
-        {#if profile}{#key partner}<ProfileView card={profile} />{/key}{/if}
+        {#if profile}{#key partner}<ProfileView card={profile} name={f.name} />{/key}{/if}
         <div class="section">{t("social.section.friend_since")}</div>
         <div class="description">{longDay(f.since)}</div>
         {#if server}

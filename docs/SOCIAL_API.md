@@ -59,7 +59,7 @@ Alle Zeiten sind Millisekunden seit 1970. UUIDs gehen mit und ohne Bindestriche.
 - **Meldungen abfragen:** `status` (`open` oder `closed`) ist Pflicht, danach auf Wunsch `&before=<id>` für die Seite mit älteren. `more`
   sagt, ob es noch welche gibt.
 - **Meldung schließen:** genau `status` (`closed`) und `note` (höchstens 500 Zeichen, kann leer sein). Eine geschlossene bleibt geschlossen.
-- **Profil:** `about`, `color`, `banner`, `links` (`service`, `name`), `servers`. Farbe, Muster und Spielzeit bleiben beim Leeren. Es gelten
+- **Profil:** `about`, `color`, `banner`, `links` (`service`, `name`), `servers`. Farbe, Muster, Interessen und Spielzeit bleiben beim Leeren. Es gelten
   dieselben Ränge wie bei Strafen; `not_found`, wenn es nichts zu entfernen gibt.
 - **Limit:** `key`, `value`, `default`, `min`, `max`
 - **Limit ändern:** genau `key` und `value` (ganze Zahl)

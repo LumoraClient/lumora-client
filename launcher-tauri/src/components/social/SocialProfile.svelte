@@ -6,6 +6,9 @@
   import {
     BANNERS,
     COLORS,
+    INTERESTS,
+    INTERESTS_MAX,
+    interestText,
     nameColor,
     PROFILE_ABOUT_MAX,
     PROFILE_SERVERS_MAX,
@@ -29,6 +32,7 @@
     banner: string;
     links: Record<string, string>;
     servers: string[];
+    interests: string[];
   }
 
   /** The panel closes with a change of the account, too: what was typed belongs to the one before. */
@@ -41,6 +45,7 @@
     banner: p.banner,
     links: Object.fromEntries(services.map((id) => [id, p.links.find((l) => l.service === id)?.name ?? ""])),
     servers: Array.from({ length: PROFILE_SERVERS_MAX }, (_, i) => p.servers[i] ?? ""),
+    interests: INTERESTS.filter((x) => p.interests.includes(x)),
   });
 
   const saved = $derived(social.state?.profile ?? null);
@@ -78,13 +83,18 @@
     busy = false;
   }
 
+  function like(d: Draft, id: string) {
+    d.interests = INTERESTS.filter((x) => (x === id) !== d.interests.includes(x));
+  }
+
   function save(e: SubmitEvent) {
     e.preventDefault();
     if (!draft) return;
     const d = draft;
     const links = services.filter((id) => d.links[id].trim()).map((id) => ({ service: id, name: d.links[id] }));
     const before = base;
-    run({ do: "profile", about: d.about, color: d.color, banner: d.banner, links, servers: $state.snapshot(d.servers) }, t("social.profile.saved")).then(() => {
+    const { about, color, banner, servers, interests } = $state.snapshot(d);
+    run({ do: "profile", about, color, banner, links, servers, interests }, t("social.profile.saved")).then(() => {
       if (failure) return;
       // what the server made of it (a name without the @) is shown: it is here already, or the effect above waits for it
       if (base !== before) draft = JSON.parse(base);
@@ -145,6 +155,18 @@
       <h3><label for="profile-about">{t("social.profile.about")}</label></h3>
       <textarea id="profile-about" rows="4" maxlength={PROFILE_ABOUT_MAX} placeholder={t("social.profile.about.hint")} bind:value={d.about}></textarea>
       <div class="hint right">{d.about.length} / {PROFILE_ABOUT_MAX}</div>
+
+      {#if social.can("discover")}
+        <h3>{t("social.profile.interests.choose", INTERESTS_MAX)}</h3>
+        <div class="interests" role="group" aria-label={t("social.profile.interests")}>
+          {#each INTERESTS as id (id)}
+            {@const on = d.interests.includes(id)}
+            <button type="button" class:on aria-pressed={on} disabled={!on && d.interests.length >= INTERESTS_MAX} onclick={() => like(d, id)}>
+              {interestText(id)}
+            </button>
+          {/each}
+        </div>
+      {/if}
 
       <h3>{t("social.profile.links")}</h3>
       <div class="hint">{t("social.profile.links.hint")}</div>
@@ -237,6 +259,20 @@
   }
   .color.on {
     outline: 2px solid var(--text);
+  }
+  .interests {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .interests button {
+    min-height: 0;
+    padding: 5px 10px;
+    font-size: 12.5px;
+    outline-offset: -2px;
+  }
+  .interests button.on {
+    outline: 2px solid var(--accent);
   }
   textarea {
     width: 100%;
