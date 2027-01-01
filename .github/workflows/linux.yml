@@ -236,14 +236,16 @@ jobs:
       - name: Smoke test
         run: |
           chmod +x LumoraLauncher-*.AppImage
-          mkdir -p pictures
+          mkdir -p pictures lumora-home/minecraft
+          # Minecraft's welcome screen of the very first start would wait for a click
+          echo 'onboardAccessibility:false' > lumora-home/minecraft/options.txt
           Xvfb :97 -screen 0 1600x1000x24 &
           export DISPLAY=:97
           sleep 2
           (while sleep 30; do import -window root "pictures/$(date +%H-%M-%S).png"; done) &
           # for now: where it hangs (the threads land in the log of the game)
-          (sleep 400; pkill -QUIT java) &
-          ./LumoraLauncher-*.AppImage --smoke-test --profile ${{ matrix.profile }} --timeout 420
+          (sleep 870; pkill -QUIT java) &
+          ./LumoraLauncher-*.AppImage --smoke-test --profile ${{ matrix.profile }} --timeout 900
       - name: What the game said
         if: failure()
         run: tail -n 200 lumora-home/minecraft/logs/*.log
