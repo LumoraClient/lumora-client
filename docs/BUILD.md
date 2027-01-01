@@ -146,7 +146,8 @@ baut `launcher-tauri/build/LumoraLauncher-<version>.AppImage` und `.deb`, nur f�
   nie Klartext. Der Kontowechsel im Spiel liest denselben Schlüssel mit `libsecret` (`lumora-core/account/Keyring.java`).
 - **Test mit echtem Schlüsselbund:** Die Tests mit `real_` im Namen laufen nur von Hand oder in `linux.yml`, siehe dort.
 - **Verschlüsselungsbibliothek:** Sie entsteht unter Ubuntu 22.04 mit eigenem OpenSSL (Feature `vendored`) und braucht vom System
-  nur die C-Bibliothek.
+  nur die C-Bibliothek. In den Paketen liegt sie als `.so.gz`, weil das Werkzeug für das AppImage jede Bibliothek darin
+  verändert und dann die Prüfsumme nicht mehr stimmt. Der Launcher entpackt sie.
 - **Kein Selbst-Update:** wie unter macOS, maßgeblich ist das AppImage im Release.
 
 ## Smoke-Test des fertigen Clients

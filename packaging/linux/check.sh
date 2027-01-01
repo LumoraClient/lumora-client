@@ -47,10 +47,13 @@ test -f "$shipped/licenses/LICENSE-GPL-3.0.txt"
 sed -n 's/^ *"\(.*\)": "\([0-9a-f]\{128\}\)",\{0,1\}$/\2  \1/p' "$shipped/bundled/bundled-mods.json" > files.txt
 grep -q ' lumora-loader.jar$' files.txt
 grep -q ' lumora-e2ee-linux-x64.so$' files.txt
-(cd "$shipped/bundled" && sha512sum --check --quiet "$work/files.txt")
+# the library is packed in there (launcher-tauri/scripts/setup.mjs)
+cp -r "$shipped/bundled" bundled
+gunzip bundled/lumora-e2ee-linux-x64.so.gz
+(cd bundled && sha512sum --check --quiet "$work/files.txt")
 echo "$(wc -l < files.txt) files"
 # the encryption library for the game: everything it needs is on this system
-ldd -r "$shipped/bundled/lumora-e2ee-linux-x64.so" 2>&1 | tee library.txt
+ldd -r bundled/lumora-e2ee-linux-x64.so 2>&1 | tee library.txt
 if grep -E 'not found|undefined symbol' library.txt; then exit 1; fi
 
 step "Prepare versions (no game start, no account)"

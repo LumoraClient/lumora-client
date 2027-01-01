@@ -75,15 +75,27 @@ impl Bundled {
         Ok(file)
     }
 
-    /// The content of the file, after its hash matched.
+    /// The content of the file, after its hash matched. A Linux package has the library as `<name>.gz`: the tool that
+    /// makes the AppImage rewrites every library it finds (scripts/setup.mjs).
     fn read(&self, name: &str) -> GResult<Vec<u8>> {
         let Some(expected) = self.hashes.get(name) else { bail!("Lumora component {name} is not part of this build") };
-        let data = std::fs::read(fsutil::resolve_inside(&self.dir, name)?)?;
+        let data = match std::fs::read(fsutil::resolve_inside(&self.dir, name)?) {
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => unpack(&fsutil::resolve_inside(&self.dir, &format!("{name}.gz"))?)?,
+            other => other?,
+        };
         if hashing::bytes(&data, expected.algo) != expected.hex {
             return Err(GameError::new("play.error.bundled_corrupt", &[&name]));
         }
         Ok(data)
     }
+}
+
+/// At most as much as the game loads (`Library.java`).
+fn unpack(file: &Path) -> std::io::Result<Vec<u8>> {
+    use std::io::Read;
+    let mut data = Vec::new();
+    flate2::read::GzDecoder::new(std::fs::File::open(file)?).take(64 << 20).read_to_end(&mut data)?;
+    Ok(data)
 }
 
 #[derive(Serialize, Deserialize, Default)]
@@ -292,6 +304,19 @@ mod tests {
         assert_eq!(native().len(), 3, "a running game may load the older one any moment");
         native_props(&newer, lumora.path(), true);
         assert_eq!(native().len(), 2);
+        // packed, as in the packages for Linux
+        let pack = |data: &[u8]| {
+            use std::io::Write;
+            let mut w = flate2::write::GzEncoder::new(std::fs::File::create(src.path().join(format!("{name}.gz"))).unwrap(), flate2::Compression::best());
+            w.write_all(data).unwrap();
+            w.finish().unwrap();
+        };
+        let before = native_props(&newer, lumora.path(), true);
+        pack(b"three");
+        std::fs::remove_file(src.path().join(name)).unwrap();
+        assert_eq!(native_props(&newer, lumora.path(), true), before);
+        pack(b"other");
+        assert!(native_props(&newer, lumora.path(), true).is_empty(), "the hash is the one of the library");
         std::fs::write(src.path().join(name), b"bad").unwrap();
         assert!(native_props(&newer, lumora.path(), true).is_empty());
         assert!(native_props(&bundle(src.path(), &[("a.jar", b"x")]), lumora.path(), true).is_empty(), "an older build");

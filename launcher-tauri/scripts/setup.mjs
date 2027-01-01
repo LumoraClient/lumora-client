@@ -4,9 +4,10 @@
 // lumora.version of gradle.properties; the bundled Lumora jars have to be there (gradlew :launcher:stageBundled).
 // `gradlew :launcher:setup` does both.
 import { spawnSync } from "node:child_process";
-import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync } from "node:fs";
+import { copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { gzipSync } from "node:zlib";
 
 const kinds = {
   win32: { bundles: "nsis", folder: ["release", "bundle"], made: { nsis: "-setup.exe" }, args: [] },
@@ -39,7 +40,18 @@ function run(args) {
 run([join(app, "scripts", "licenses.mjs")]);
 const out = join(app, "src-tauri", "target", ...kind.folder);
 for (const folder of Object.keys(kind.made)) rmSync(join(out, folder), { recursive: true, force: true });
-const config = JSON.stringify({ version });
+// linuxdeploy rewrites every library it finds in the AppImage, and then its hash is wrong: so the one for the game is
+// packed there, and the launcher unpacks it (src-tauri/src/game/bundled.rs)
+let bundle;
+if (process.platform === "linux") {
+  const packed = join(app, "build", "linux-bundled");
+  rmSync(packed, { recursive: true, force: true });
+  cpSync(dirname(bundled), packed, { recursive: true });
+  writeFileSync(join(packed, `${native}.gz`), gzipSync(readFileSync(join(packed, native)), { level: 9 }));
+  rmSync(join(packed, native));
+  bundle = { resources: { "../build/bundled/": null, "../build/linux-bundled/": "bundled/" } };
+}
+const config = JSON.stringify({ version, bundle });
 run([join(app, "node_modules", "@tauri-apps", "cli", "tauri.js"), "build", "--ci", ...kind.args, "--bundles", kind.bundles, "--config", "src-tauri/tauri.setup.conf.json", "--config", config]);
 
 const dir = join(app, "build");
