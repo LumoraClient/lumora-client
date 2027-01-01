@@ -27,7 +27,7 @@ permissions:
   actions: read
 
 concurrency:
-  group: linux-${{ github.ref }}
+  group: linux-${{ github.ref }}-${{ inputs.run }}
   cancel-in-progress: true
 
 # with pipefail
