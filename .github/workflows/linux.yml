@@ -237,12 +237,17 @@ jobs:
         run: |
           chmod +x LumoraLauncher-*.AppImage
           xvfb-run -a -s "-screen 0 1600x1000x24" ./LumoraLauncher-*.AppImage --smoke-test --profile ${{ matrix.profile }} --timeout 1500
+      - name: What the game said
+        if: failure()
+        run: tail -n 200 lumora-home/minecraft/logs/*.log
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: linux-game-${{ matrix.profile }}
           path: |
             lumora-home/logs
+            lumora-home/minecraft/logs
+            lumora-home/minecraft/crash-reports
             lumora-home/diagnostics
             lumora-home/instances/*/logs
             lumora-home/instances/*/crash-reports
