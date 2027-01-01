@@ -18,9 +18,13 @@ on:
       - 'gradle.properties'
       - '.github/workflows/linux.yml'
   workflow_dispatch:
+    inputs:
+      run:
+        default: ''
 
 permissions:
   contents: read
+  actions: read
 
 concurrency:
   group: linux-${{ github.ref }}
@@ -40,6 +44,7 @@ jobs:
   # without the encryption library: Linux has no safe place for its keys yet, so nobody there gets it
   jars:
     name: Lumora jars
+    if: inputs.run == ''
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
@@ -70,7 +75,7 @@ jobs:
   # beside the packages, so neither waits for the other; not in a container, where nobody cleans up ended processes
   test:
     name: Unit tests
-    if: github.event_name != 'push'
+    if: github.event_name != 'push' && inputs.run == ''
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -160,6 +165,7 @@ jobs:
   check:
     name: Try the ${{ matrix.package }} (${{ matrix.image }})
     needs: package
+    if: ${{ !failure() && !cancelled() }}
     strategy:
       fail-fast: false
       matrix:
@@ -178,11 +184,11 @@ jobs:
         run: |
           if command -v dnf; then
             dnf install -y --setopt=install_weak_deps=False ca-certificates dejavu-sans-fonts file git ImageMagick \
-              fontconfig freetype fribidi harfbuzz libglvnd-gles mesa-dri-drivers mesa-libEGL mesa-libGL mesa-libgbm procps-ng xdg-utils xorg-x11-server-Xvfb
+              fontconfig freetype fribidi harfbuzz libglvnd-gles shared-mime-info mesa-dri-drivers mesa-libEGL mesa-libGL mesa-libgbm procps-ng xdg-utils xorg-x11-server-Xvfb
           else
             apt-get update
             apt-get install -y --no-install-recommends ca-certificates file fonts-dejavu-core git imagemagick libegl1 \
-              libfontconfig1 libfreetype6 libfribidi0 libgbm1 libgl1 libgl1-mesa-dri libgles2 libharfbuzz0b procps xdg-utils xvfb
+              libfontconfig1 libfreetype6 libfribidi0 libgbm1 libgl1 libgl1-mesa-dri libgles2 libharfbuzz0b shared-mime-info procps xdg-utils xvfb
           fi
       - uses: actions/checkout@v4
         with:
@@ -191,6 +197,8 @@ jobs:
         with:
           name: lumora-launcher-linux
           path: packages
+          run-id: ${{ inputs.run || github.run_id }}
+          github-token: ${{ github.token }}
       - run: bash packaging/linux/check.sh packages/LumoraLauncher-*.${{ matrix.package }} reports
       - uses: actions/upload-artifact@v4
         if: always()
@@ -203,7 +211,7 @@ jobs:
   game:
     name: Start Minecraft ${{ matrix.profile }}
     needs: package
-    if: github.event_name == 'workflow_dispatch'
+    if: ${{ !failure() && !cancelled() && github.event_name == 'workflow_dispatch' }}
     strategy:
       fail-fast: false
       matrix:
@@ -217,10 +225,13 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: lumora-launcher-linux
+          run-id: ${{ inputs.run || github.run_id }}
+          github-token: ${{ github.token }}
       - name: Libraries
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends libfuse2t64 libgl1-mesa-dri mesa-vulkan-drivers xvfb
+          sudo apt-get install -y --no-install-recommends libegl1 libfuse2t64 libgl1-mesa-dri libgles2 mesa-vulkan-drivers \
+            shared-mime-info xvfb
       # without APPIMAGE_EXTRACT_AND_RUN: mounted, as on the computer of a player
       - name: Smoke test
         run: |
