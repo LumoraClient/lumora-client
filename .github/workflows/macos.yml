@@ -149,7 +149,8 @@ jobs:
   check:
     name: Try the app (${{ matrix.os }})
     needs: package
-    if: ${{ !failure() && !cancelled() }}
+    # a job that got no machine counts as cancelled: then there is nothing to try
+    if: ${{ !cancelled() && needs.package.result == 'success' }}
     strategy:
       fail-fast: false
       matrix:
