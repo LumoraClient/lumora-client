@@ -1,0 +1,38 @@
+{
+	"format_version": "1.8.0",
+	"animations": {
+		"animation.lumora.spy_drone.idle": {
+			"loop": true,
+			"animation_length": 4,
+			"bones": {
+				"drone": {"position": ["math.sin(query.life_time * 47) * 0.3", "0.4 + math.sin(query.life_time * 110) * 0.45", 0], "rotation": [0, 0, "math.sin(query.life_time * 70) * 4"]},
+				"rotor_l": {"rotation": [0, "query.life_time * 1500", 0]},
+				"rotor_r": {"rotation": [0, "query.life_time * -1500", 0]},
+				"eye": {"rotation": ["math.sin(query.life_time * 37 + 50) * 10 - 0", "math.sin(query.life_time * 53) * 26 + math.sin(query.life_time * 23) * 16", 0]},
+				"light": {"scale": ["math.clamp(math.sin(query.life_time * 360) * 20, 0.25, 1)", "math.clamp(math.sin(query.life_time * 360) * 20, 0.25, 1)", "math.clamp(math.sin(query.life_time * 360) * 20, 0.25, 1)"]}
+			}
+		},
+		"animation.lumora.spy_drone.walk": {
+			"loop": true,
+			"animation_length": 4,
+			"bones": {
+				"drone": {"position": ["math.sin(query.life_time * 47) * 0.3", "0.4 + math.sin(query.life_time * 110) * 0.45", 0], "rotation": [10, 0, "math.sin(query.life_time * 70) * 4"]},
+				"rotor_l": {"rotation": [0, "query.life_time * 1500", 0]},
+				"rotor_r": {"rotation": [0, "query.life_time * -1500", 0]},
+				"eye": {"rotation": ["math.sin(query.life_time * 37 + 50) * 10 - 10", "math.sin(query.life_time * 70) * 26 + math.sin(query.life_time * 23) * 16", 0]},
+				"light": {"scale": ["math.clamp(math.sin(query.life_time * 360) * 20, 0.25, 1)", "math.clamp(math.sin(query.life_time * 360) * 20, 0.25, 1)", "math.clamp(math.sin(query.life_time * 360) * 20, 0.25, 1)"]}
+			}
+		},
+		"animation.lumora.spy_drone.run": {
+			"loop": true,
+			"animation_length": 4,
+			"bones": {
+				"drone": {"position": ["math.sin(query.life_time * 47) * 0.3", "0.4 + math.sin(query.life_time * 110) * 0.45", 0], "rotation": [18, 0, "math.sin(query.life_time * 70) * 4"]},
+				"rotor_l": {"rotation": [0, "query.life_time * 1500", 0]},
+				"rotor_r": {"rotation": [0, "query.life_time * -1500", 0]},
+				"eye": {"rotation": ["math.sin(query.life_time * 37 + 50) * 10 - 18", "math.sin(query.life_time * 80) * 26 + math.sin(query.life_time * 23) * 16", 0]},
+				"light": {"scale": ["math.clamp(math.sin(query.life_time * 360) * 20, 0.25, 1)", "math.clamp(math.sin(query.life_time * 360) * 20, 0.25, 1)", "math.clamp(math.sin(query.life_time * 360) * 20, 0.25, 1)"]}
+			}
+		}
+	}
+}

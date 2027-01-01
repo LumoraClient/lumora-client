@@ -1,0 +1,105 @@
+{
+	"format_version": "1.8.0",
+	"animations": {
+		"animation.lumora.axolotl.idle": {
+			"loop": true,
+			"animation_length": 4,
+			"bones": {
+				"body": {"scale": ["1 + math.sin(query.life_time * 110) * 0.02", "1 + math.sin(query.life_time * 110) * 0.03", 1]},
+				"head": {"rotation": ["0 - math.abs(math.sin(query.life_time * 53) * 5)", "query.head_y_rotation * 0.8", "math.clamp((math.sin(query.life_time * 27 + 0) - 0.6) * 5, 0, 1) * math.sin(query.life_time * 240) * 7"]},
+				"tail1": {"rotation": [0, "math.sin(query.life_time * 90) * 14", 0]},
+				"tail2": {"rotation": [0, "math.sin(query.life_time * 90 - 60) * 20", 0]},
+				"gill_l0": {"rotation": [0, "-(math.sin(query.life_time * 130) * 12 + 12)", "math.sin(query.life_time * 91) * 6"]},
+				"gill_l1": {"rotation": [0, "-(math.sin(query.life_time * 130 - 40) * 12 + 12)", "math.sin(query.life_time * 91 + 50) * 6"]},
+				"gill_l2": {"rotation": [0, "-(math.sin(query.life_time * 130 - 80) * 12 + 12)", "math.sin(query.life_time * 91 + 100) * 6"]},
+				"gill_r0": {"rotation": [0, "(math.sin(query.life_time * 130) * 12 + 12)", "math.sin(query.life_time * 91) * 6"]},
+				"gill_r1": {"rotation": [0, "(math.sin(query.life_time * 130 - 40) * 12 + 12)", "math.sin(query.life_time * 91 + 50) * 6"]},
+				"gill_r2": {"rotation": [0, "(math.sin(query.life_time * 130 - 80) * 12 + 12)", "math.sin(query.life_time * 91 + 100) * 6"]}
+			}
+		},
+		"animation.lumora.axolotl.walk": {
+			"loop": true,
+			"animation_length": 4,
+			"bones": {
+				"body": {"rotation": [0, "math.sin(query.limb_swing) * 7", "math.sin(query.limb_swing + 90) * 2"]},
+				"head": {"rotation": [0, "math.sin(query.limb_swing + 200) * 7 + query.head_y_rotation * 0.4", 0]},
+				"tail1": {"rotation": [0, "math.sin(query.limb_swing + -50) * 14", 0]},
+				"tail2": {"rotation": [0, "math.sin(query.limb_swing + -110) * 18.2", 0]},
+				"leg_fl": {"rotation": ["math.sin(query.limb_swing) * 26", 0, 0]},
+				"leg_br": {"rotation": ["math.sin(query.limb_swing) * 26", 0, 0]},
+				"leg_fr": {"rotation": ["math.sin(query.limb_swing + 180) * 26", 0, 0]},
+				"leg_bl": {"rotation": ["math.sin(query.limb_swing + 180) * 26", 0, 0]},
+				"gill_l0": {"rotation": [0, "-(math.sin(query.life_time * 200) * 14 + 12)", "math.sin(query.life_time * 140) * 7"]},
+				"gill_l1": {"rotation": [0, "-(math.sin(query.life_time * 200 - 40) * 14 + 12)", "math.sin(query.life_time * 140 + 50) * 7"]},
+				"gill_l2": {"rotation": [0, "-(math.sin(query.life_time * 200 - 80) * 14 + 12)", "math.sin(query.life_time * 140 + 100) * 7"]},
+				"gill_r0": {"rotation": [0, "(math.sin(query.life_time * 200) * 14 + 12)", "math.sin(query.life_time * 140) * 7"]},
+				"gill_r1": {"rotation": [0, "(math.sin(query.life_time * 200 - 40) * 14 + 12)", "math.sin(query.life_time * 140 + 50) * 7"]},
+				"gill_r2": {"rotation": [0, "(math.sin(query.life_time * 200 - 80) * 14 + 12)", "math.sin(query.life_time * 140 + 100) * 7"]}
+			}
+		},
+		"animation.lumora.axolotl.run": {
+			"loop": true,
+			"animation_length": 4,
+			"bones": {
+				"body": {"rotation": [0, "math.sin(query.limb_swing) * 11", "math.sin(query.limb_swing + 90) * 2"]},
+				"head": {"rotation": [0, "math.sin(query.limb_swing + 200) * 11 + query.head_y_rotation * 0.4", 0]},
+				"tail1": {"rotation": [0, "math.sin(query.limb_swing + -50) * 22", 0]},
+				"tail2": {"rotation": [0, "math.sin(query.limb_swing + -110) * 28.6", 0]},
+				"leg_fl": {"rotation": ["math.sin(query.limb_swing) * 40", 0, 0]},
+				"leg_br": {"rotation": ["math.sin(query.limb_swing) * 40", 0, 0]},
+				"leg_fr": {"rotation": ["math.sin(query.limb_swing + 180) * 40", 0, 0]},
+				"leg_bl": {"rotation": ["math.sin(query.limb_swing + 180) * 40", 0, 0]},
+				"gill_l0": {"rotation": [0, "-(math.sin(query.life_time * 200) * 14 + 12)", "math.sin(query.life_time * 140) * 7"]},
+				"gill_l1": {"rotation": [0, "-(math.sin(query.life_time * 200 - 40) * 14 + 12)", "math.sin(query.life_time * 140 + 50) * 7"]},
+				"gill_l2": {"rotation": [0, "-(math.sin(query.life_time * 200 - 80) * 14 + 12)", "math.sin(query.life_time * 140 + 100) * 7"]},
+				"gill_r0": {"rotation": [0, "(math.sin(query.life_time * 200) * 14 + 12)", "math.sin(query.life_time * 140) * 7"]},
+				"gill_r1": {"rotation": [0, "(math.sin(query.life_time * 200 - 40) * 14 + 12)", "math.sin(query.life_time * 140 + 50) * 7"]},
+				"gill_r2": {"rotation": [0, "(math.sin(query.life_time * 200 - 80) * 14 + 12)", "math.sin(query.life_time * 140 + 100) * 7"]}
+			}
+		},
+		"animation.lumora.axolotl.jump": {
+			"loop": true,
+			"animation_length": 4,
+			"bones": {
+				"body": {"rotation": [-12, 0, 0], "position": [0, 0.5, 0]},
+				"tail1": {"rotation": [16, 0, 0]},
+				"gill_l0": {"rotation": [0, "-(math.sin(query.life_time * 300) * 18 + 12)", "math.sin(query.life_time * 210) * 9"]},
+				"gill_l1": {"rotation": [0, "-(math.sin(query.life_time * 300 - 40) * 18 + 12)", "math.sin(query.life_time * 210 + 50) * 9"]},
+				"gill_l2": {"rotation": [0, "-(math.sin(query.life_time * 300 - 80) * 18 + 12)", "math.sin(query.life_time * 210 + 100) * 9"]},
+				"gill_r0": {"rotation": [0, "(math.sin(query.life_time * 300) * 18 + 12)", "math.sin(query.life_time * 210) * 9"]},
+				"gill_r1": {"rotation": [0, "(math.sin(query.life_time * 300 - 40) * 18 + 12)", "math.sin(query.life_time * 210 + 50) * 9"]},
+				"gill_r2": {"rotation": [0, "(math.sin(query.life_time * 300 - 80) * 18 + 12)", "math.sin(query.life_time * 210 + 100) * 9"]}
+			}
+		},
+		"animation.lumora.axolotl.fall": {
+			"loop": true,
+			"animation_length": 4,
+			"bones": {
+				"body": {"rotation": [9, 0, 0], "position": [0, 0.5, 0]},
+				"tail1": {"rotation": [-14, 0, 0]},
+				"gill_l0": {"rotation": [0, "-(math.sin(query.life_time * 300) * 18 + 12)", "math.sin(query.life_time * 210) * 9"]},
+				"gill_l1": {"rotation": [0, "-(math.sin(query.life_time * 300 - 40) * 18 + 12)", "math.sin(query.life_time * 210 + 50) * 9"]},
+				"gill_l2": {"rotation": [0, "-(math.sin(query.life_time * 300 - 80) * 18 + 12)", "math.sin(query.life_time * 210 + 100) * 9"]},
+				"gill_r0": {"rotation": [0, "(math.sin(query.life_time * 300) * 18 + 12)", "math.sin(query.life_time * 210) * 9"]},
+				"gill_r1": {"rotation": [0, "(math.sin(query.life_time * 300 - 40) * 18 + 12)", "math.sin(query.life_time * 210 + 50) * 9"]},
+				"gill_r2": {"rotation": [0, "(math.sin(query.life_time * 300 - 80) * 18 + 12)", "math.sin(query.life_time * 210 + 100) * 9"]}
+			}
+		},
+		"animation.lumora.axolotl.sit": {
+			"loop": true,
+			"animation_length": 4,
+			"bones": {
+				"body": {"position": [0, -0.55, 0], "scale": ["1.03 + math.sin(query.life_time * 80) * 0.02", "0.96 + math.sin(query.life_time * 80) * 0.03", 1]},
+				"head": {"rotation": [0, "query.head_y_rotation * 0.8", "math.sin(query.life_time * 40) * 5"]},
+				"tail1": {"rotation": [0, "34 + math.sin(query.life_time * 50) * 6", 0]},
+				"tail2": {"rotation": [0, "38 + math.sin(query.life_time * 50 - 50) * 8", 0]},
+				"gill_l0": {"rotation": [0, "-(math.sin(query.life_time * 130) * 12 + 12)", "math.sin(query.life_time * 91) * 6"]},
+				"gill_l1": {"rotation": [0, "-(math.sin(query.life_time * 130 - 40) * 12 + 12)", "math.sin(query.life_time * 91 + 50) * 6"]},
+				"gill_l2": {"rotation": [0, "-(math.sin(query.life_time * 130 - 80) * 12 + 12)", "math.sin(query.life_time * 91 + 100) * 6"]},
+				"gill_r0": {"rotation": [0, "(math.sin(query.life_time * 130) * 12 + 12)", "math.sin(query.life_time * 91) * 6"]},
+				"gill_r1": {"rotation": [0, "(math.sin(query.life_time * 130 - 40) * 12 + 12)", "math.sin(query.life_time * 91 + 50) * 6"]},
+				"gill_r2": {"rotation": [0, "(math.sin(query.life_time * 130 - 80) * 12 + 12)", "math.sin(query.life_time * 91 + 100) * 6"]}
+			}
+		}
+	}
+}

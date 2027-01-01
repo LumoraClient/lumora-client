@@ -5,6 +5,8 @@
 ### Neu
 
 - **Konto im Spiel wechseln:** Klick oben rechts in der Server- oder Weltliste auf deine Kontokarte. Dort stehen alle Konten aus dem Launcher, und ein Klick wechselt ohne Neustart. Mit „Konto hinzufügen“ meldest du dich im Browser bei Microsoft an, das neue Konto steht danach auch im Launcher. Unter dem Namen steht dein Lumora-Rang in seiner Farbe, ohne Rang wie bisher „Premium“. Unter Windows und Linux. Verschlüsselte Chats gehen nur mit dem Konto, mit dem du das Spiel gestartet hast.
+- **Season „Minecraft“:** Wirbelwind-Aura, Glut-Aura, Fledermausflügel, Geisterschwingen, Laternengeist und Axolotl. Dazu der Papagei: Er fliegt neben dir, wenn du läufst, und landet auf deiner Schulter, wenn du stehst.
+- **Season „Agenten“:** Windklingen-, Blitz- und Schall-Aura, Gift-Underglow, Galaxie-Flügel, Spionhut, Kommandanten-Barett, Heilkristall, Roboterarme und Countdown-Rucksack. Als Begleiter Späher-Drohne und Blinzel für die Schulter sowie Knirps, Mini-Turm und Knall-Bot am Boden.
 
 ### Geändert
 

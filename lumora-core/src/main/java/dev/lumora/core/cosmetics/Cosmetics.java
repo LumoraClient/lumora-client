@@ -697,12 +697,12 @@ public final class Cosmetics {
             }
             boolean still = in.preview || menu;
             if (follows && !still) {
-                c.follow(in, now);
+                c.follow(in, now, !emoting);
                 if (c.follower.size() <= 0) {
                     continue;
                 }
             }
-            CosmeticMesh mesh = c.build(now, !follows ? playerState : still ? "idle" : c.follower.state(), emoting && !follows, animate,
+            CosmeticMesh mesh = c.build(now, !follows ? playerState : still ? Follower.stillState(d.follow()) : c.follower.state(), emoting && !follows, animate,
                     opts.speed(), in.age / 20.0);
             CosmeticMesh parts = c.parts();
             CosmeticMesh sparks = c.sparks == null ? null : c.sparks(opts, in, frame.pose, still, viewer(in, menu), animate);
@@ -1157,8 +1157,8 @@ public final class Cosmetics {
             this.overlay = new AnimationController(scope);
         }
 
-        void follow(PlayerInput in, double now) {
-            follower.update(in, now);
+        void follow(PlayerInput in, double now, boolean calm) {
+            follower.update(in, now, calm);
             scope.set(Molang.Query.LIFE_TIME, in.age / 20.0);
             scope.set(Molang.Query.GROUND_SPEED, follower.groundSpeed());
             scope.set(Molang.Query.LIMB_SWING, follower.steps());

@@ -279,6 +279,83 @@ class FollowerTest {
         assertEquals(0, c.pets(in).count());
     }
 
+    /** The top of the right shoulder of a player who looks to {@code bodyYaw}. */
+    private static double fromShoulder(Follower f, PlayerInput in) {
+        double a = Math.toRadians(in.bodyYaw);
+        double side = 6.3 / 16 * 0.9375;
+        double up = (in.sneaking ? 24 - 3.2 : 24) / 16 * 0.9375 - in.drop;
+        return Math.sqrt(Math.pow(f.x() - (in.x - Math.cos(a) * side), 2) + Math.pow(f.y() - in.y - up, 2) + Math.pow(f.z() - (in.z - Math.sin(a) * side), 2));
+    }
+
+    private Follower landed(PlayerInput in) {
+        Follower f = new Follower(Follower.Mode.PERCH, 5);
+        in.onGround = true;
+        for (int i = 0; i < 60 * 3; i++) {
+            frame(f, in);
+        }
+        assertEquals("sit", f.state());
+        return f;
+    }
+
+    /** It lands on the shoulder of a player who stands still and stays there, whatever way the player turns. */
+    @Test
+    void landsOnTheShoulder() {
+        PlayerInput in = player(FollowerTest::flat);
+        Follower f = landed(in);
+        assertEquals(0, fromShoulder(f, in), 0.01);
+        for (int i = 0; i < 60; i++) {
+            in.bodyYaw += 3;
+            in.sneaking = i > 30;
+            in.drop = in.sneaking ? 0.125f : 0;
+            now += FRAME;
+            f.update(in, now);
+            assertEquals("sit", f.state());
+            assertEquals(0, fromShoulder(f, in), 0.01);
+        }
+    }
+
+    /** Walking, jumping, an emote or looking out of the own eyes: it takes off softly and comes back afterwards. */
+    @Test
+    void takesOffAndComesBack() {
+        for (String why : new String[]{"walk", "jump", "emote", "eyes"}) {
+            PlayerInput in = player(FollowerTest::flat);
+            Follower f = landed(in);
+            for (int i = 0; i < 60; i++) {
+                in.onGround = !why.equals("jump");
+                in.firstPerson = why.equals("eyes");
+                in.z += why.equals("walk") ? 4.3 * FRAME : 0;
+                double y = f.y();
+                now += FRAME;
+                f.update(in, now, !why.equals("emote"));
+                assertTrue(Math.abs(f.y() - y) < 0.1, why);
+                assertTrue(i < 30 || !f.state().equals("sit"), why);
+            }
+            assertTrue(fromShoulder(f, in) > 0.3, why + ": " + fromShoulder(f, in));
+            in.onGround = true;
+            in.firstPerson = false;
+            for (int i = 0; i < 60 * 3; i++) {
+                frame(f, in);
+            }
+            assertEquals("sit", f.state(), why);
+        }
+    }
+
+    /** Few pictures per second or many: it lands at the same place. */
+    @Test
+    void landsAtEveryFrameRate() {
+        for (int fps : new int[]{12, 30, 240}) {
+            Follower f = new Follower(Follower.Mode.PERCH, 5);
+            PlayerInput in = player(FollowerTest::flat);
+            in.onGround = true;
+            for (int i = 0; i < fps * 4; i++) {
+                now += 1.0 / fps;
+                f.update(in, now);
+            }
+            assertEquals("sit", f.state(), fps + " fps");
+            assertEquals(0, fromShoulder(f, in), 0.01, fps + " fps");
+        }
+    }
+
     private static final double[][] LOOKS = {{0, 0}, {35, 0}, {-160, 40}, {90, -45}};
 
     /** Angle between where the player looks and the pet, to the sides (degrees). */
