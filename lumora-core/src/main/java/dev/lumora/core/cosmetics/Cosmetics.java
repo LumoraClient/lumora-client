@@ -998,6 +998,11 @@ public final class Cosmetics {
         moment = t;
     }
 
+    /** For pictures: the preview performs this part of an emote, beginning at the {@link #moment}. */
+    void previewPart(EmoteDefinition e, dev.lumora.core.cosmetics.anim.Animation part) {
+        preview.playEmote(e, new EmoteGroups.Part(part, moment, false));
+    }
+
     /** The textures of a picked colour are still being made. */
     boolean preparing() {
         return tinted.values().stream().anyMatch(t -> t.loading != null);

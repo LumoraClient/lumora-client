@@ -246,6 +246,39 @@ class EmotesViewTest {
         assertTrue(click(v, 1, () -> !cosmetics.beat().running()), "a right click ends it");
     }
 
+    /** The button at the bottom right of a card plays its emote and ends it again; the rest of the card only shows it. */
+    @Test
+    void theButtonOnACardPlaysIt() {
+        EmotesView v = new EmotesView(cosmetics, host);
+        "robot".chars().forEach(ch -> {
+            draw(v, 0, 0);
+            v.charTyped((char) ch);
+        });
+        assertEquals(List.of("robot"), v.visible().stream().map(EmoteDefinition::id).toList());
+        // the list begins under the filters with a heading
+        int x = 12 + 6 + 102 + 6;
+        int y = 12 + 28 + 19 + 18;
+        draw(v, 0, 0);
+        v.mouseClicked(x + 20, y + 30, 0);
+        assertEquals("robot", cosmetics.previewEmote().id());
+        assertNull(cosmetics.currentEmote(), "only looked at");
+        int[] at = null;
+        for (int cy = y; cy < H - 70 && at == null; cy += 3) {
+            for (int cx = x; cx < W - 190 && at == null; cx += 5) {
+                draw(v, cx, cy);
+                v.mouseClicked(cx, cy, 0);
+                at = cosmetics.currentEmote() == null ? null : new int[] {cx, cy};
+            }
+        }
+        assertTrue(at != null, "a button");
+        assertEquals("robot", cosmetics.currentEmote().id());
+        assertEquals(1, closed, "to be seen in the world");
+        draw(v, 0, 0);
+        v.mouseClicked(at[0], at[1], 0);
+        assertNull(cosmetics.currentEmote());
+        assertEquals(1, closed);
+    }
+
     @Test
     void theWheelTurnsAsManyPagesAsNeeded() {
         own(8);

@@ -131,7 +131,7 @@ public final class CosmeticRegistry {
                     NameStyle style = nameStyle(o);
                     if (id != null && style != null) {
                         register(new CosmeticDefinition(id, "lumora.cosmetics.item." + id, "lumora.cosmetics.item." + id + ".description",
-                                true, CosmeticCategory.OTHER, str(o, "type", ""), nameSlot(o, style), Rarity.of(str(o, "rarity", null)),
+                                true, CosmeticCategory.NAMETAGS, str(o, "type", ""), nameSlot(o, style), Rarity.of(str(o, "rarity", null)),
                                 !o.has("unlocked") || o.get("unlocked").getAsBoolean(), null, null, null, 0, 0, Map.of(), null,
                                 RenderMode.CUTOUT, 0, false, variants(o, null), style, null, options(o, style, null, Map.of(), null, false), false, null, null, false, season(o, id)));
                         continue;
@@ -441,7 +441,7 @@ public final class CosmeticRegistry {
         NameStyle style = nameStyle(o);
         if (style != null) {
             register(new CosmeticDefinition(id, str(o, "name", style.text() != null ? style.text() : pretty(folder)),
-                    str(o, "description", ""), false, CosmeticCategory.OTHER, str(o, "type", ""), nameSlot(o, style),
+                    str(o, "description", ""), false, CosmeticCategory.NAMETAGS, str(o, "type", ""), nameSlot(o, style),
                     Rarity.of(str(o, "rarity", null)), true, null, null, null, 0, 0, Map.of(), null, RenderMode.CUTOUT, 0, true,
                     List.of(), style, null, options(o, style, null, Map.of(), null, false), false, null, null, false, season(o, id)));
             return;

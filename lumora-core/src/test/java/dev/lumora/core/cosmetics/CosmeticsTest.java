@@ -268,7 +268,7 @@ class CosmeticsTest {
         assertTrue(r.cosmetics().size() >= 14, "start set");
         assertTrue(r.emotes().size() >= 15, "start set");
         for (CosmeticCategory c : CosmeticCategory.values()) {
-            assertTrue(r.cosmetics().stream().anyMatch(d -> d.category() == c), "something in " + c);
+            assertTrue(r.cosmetics().stream().anyMatch(d -> d.category() == c) != (c == CosmeticCategory.OTHER), "only own ones are left over: " + c);
         }
         for (EmoteType t : EmoteType.values()) {
             assertTrue(r.emotes().stream().anyMatch(d -> d.type() == t), "an emote of type " + t);

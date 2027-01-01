@@ -17,7 +17,7 @@ public interface UiHost {
     /** Draws the own player as preview; {@code false} outside a world or where the version cannot. */
     boolean drawPreview(HudGraphics g, int x, int y, int width, int height, float yaw, float pitch, float zoom);
 
-    /** Pictures of the cosmetics for the cards, {@code null} if there are none. */
+    /** Pictures of the cosmetics and emotes for the cards, {@code null} if there are none. */
     default CardPictures pictures() {
         return null;
     }

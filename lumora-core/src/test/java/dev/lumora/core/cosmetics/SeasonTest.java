@@ -52,6 +52,7 @@ class SeasonTest {
         assertEquals(CosmeticCategory.BODYWEAR, CosmeticCategory.of("accessories", CosmeticSlot.WAIST));
         assertEquals(CosmeticCategory.PETS, CosmeticCategory.of("companions", null));
         assertEquals(CosmeticCategory.AURAS, CosmeticCategory.of("Auras", CosmeticSlot.HEAD), "what the file says");
+        assertEquals(CosmeticCategory.NAMETAGS, CosmeticCategory.of(null, CosmeticSlot.NAME_STYLE));
         assertEquals(CosmeticCategory.OTHER, CosmeticCategory.of(null, null));
         for (String[] own : new String[][] {{"a", "halloween"}, {"b", "carnival"}}) {
             Files.writeString(Files.createDirectories(dir.resolve("cosmetics/" + own[0])).resolve("cosmetic.json"),

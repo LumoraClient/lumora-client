@@ -27,13 +27,16 @@ Karte zeigt ein 3D-Bild des Cosmetics mit deiner Variante und Farbe, links unten
 legt das Cosmetic sofort an oder ab. Ein Klick auf die Karte öffnet das Cosmetic in einem eigenen Fenster: oben die große
 Vorschau, darunter die Einstellungen (in niedrigen Fenstern daneben). „Meine Cosmetics“ zeigt es zusammen mit allem, was du
 trägst, oder allein. Zurück geht es mit dem Pfeil, Escape oder einem Klick daneben. Die Vorschau dreht sich beim Ziehen um 360°
-und zoomt mit dem Mausrad. Sie zeigt den eigenen Spieler und gibt es daher nur in einer Welt. Das Emote-Menü spielt das gewählte Emote
-in der Vorschau in einer Schleife. Darunter liegen die Plätze des Emote-Rads: immer 6 pro Seite und so viele Seiten, wie deine Emotes brauchen. Jedes
+und zoomt mit dem Mausrad. Sie zeigt den eigenen Spieler und gibt es daher nur in einer Welt.
+
+Das Emote-Menü hat die gleichen Karten: eine Figur in der Pose des Emotes (bei Synced-Emotes beide Spieler), links unten der Name und
+rechts unten ein Knopf, der das Emote abspielt und beendet. Ein Klick auf die Karte spielt es in der Vorschau in einer Schleife.
+Darunter liegen die Plätze des Emote-Rads: immer 6 pro Seite und so viele Seiten, wie deine Emotes brauchen. Jedes
 eigene Emote steht genau einmal im Rad, neue kommen von selbst dazu. Zum Umsortieren erst ein Emote wählen, dann einen
 Platz anklicken: die beiden Emotes tauschen. „Bearbeiten“ öffnet das Rad mit allen Seiten: ein Platz
 öffnet ein Fenster mit kleinem Rad und einer durchsuchbaren Liste aller Emotes zum Tauschen.
 
-**Kategorien:** Sie folgen aus dem Platz am Spieler.
+**Kategorien:** Sie folgen aus dem Platz am Spieler. Unter „Alle“ und in den Seasons steht jede mit eigener Überschrift.
 
 | Kategorie | Inhalt |
 |---|---|
@@ -42,7 +45,8 @@ Platz anklicken: die beiden Emotes tauschen. „Bearbeiten“ öffnet das Rad mi
 | Wings | Flügel |
 | Auras | um den Spieler, auf dem Boden und Spuren |
 | Pets | laufende und fliegende Haustiere, Schultertiere |
-| Other | der Rest: NameTags, eigene Symbole und Titel |
+| NameTags | Effekte und Styles für den Namen, eigene Symbole und Titel |
+| Other | eigene Cosmetics, die sonst nirgends passen; nur zu sehen, wenn es welche gibt |
 
 **Seasons:** Darunter stehen Silvester, Valentinstag, Ostern, Sommer, Halloween und Weihnachten, im Emote-Menü die, für die es
 Emotes gibt. Was zu einer Season gehört, steht dort und zusätzlich in seiner normalen Kategorie. Im Code: `Season`, in der
@@ -70,8 +74,8 @@ hinten (dritte Person, danach zurück). Gespeichert in `config/lumora/cosmetics.
 
 ## Plätze
 
-Jeder Platz trägt ein Cosmetic, alle 26 lassen sich gleichzeitig belegen. In der Seitenleiste des Menüs stehen sie unter
-„Plätze“: Ein Klick zeigt, was dort passt, ein Punkt heißt belegt, ein Rechtsklick legt es ab.
+Jeder Platz trägt ein Cosmetic, alle 26 lassen sich gleichzeitig belegen. Das Menü zeigt die Plätze nicht, es sortiert nach
+Kategorien; die Suche findet aber auch ihre Namen. Was du trägst, steht unter „Angelegt“.
 
 | Bereich | `slot` |
 |---|---|
@@ -83,7 +87,7 @@ Jeder Platz trägt ein Cosmetic, alle 26 lassen sich gleichzeitig belegen. In de
 | NameTag-Effekt, NameTag-Style | `name_effect` (Farben und Licht des Namens), `name_style` (Bewegung und Partikel) |
 
 **Symbole und Titel** gibt es nur noch als eigene Dateien (siehe „Eigene Cosmetics“), im Menü unter der Kategorie
-„Other“. Sie laufen über das Namensschild-Register des Kerns, in allen Versionen ohne eigenen Code. Symbole
+„NameTags“. Sie laufen über das Namensschild-Register des Kerns, in allen Versionen ohne eigenen Code. Symbole
 von Addons gehen vor, ihre Zeilen stehen neben dem Titel. Das eigene Namensschild zeigt Minecraft nur mit dem Modul
 „Name Tags“ (F5), in der Tabliste steht der Titel immer. Dafür fragt der Client auch die Spieler der Tabliste ab (mit denen in der Nähe
 höchstens 128).
@@ -212,7 +216,8 @@ Welt (`Follower` im Kern):
   - `model/`: `GeoModel`, `MeshBuilder`, `CosmeticMesh`, `SparkMesh` (Funken statt Modell);
   - `CosmeticRegistry` (eingebaute und eigene Inhalte), `CosmeticsState` (Speicherstand), `Cosmetics` (Laufzeit pro
     gezeichnetem Spieler), `NameFx` (animierte Namen), `Follower` (Haustiere), `Fireworks` (Feuerwerk), `EmotePose`, `PlayerFrame`, `CosmeticsModule`;
-  - `CosmeticPicture`: rechnet die Bilder der Karten ohne Minecraft aus Modell und Textur, auf dem passenden Teil einer Figur.
+  - `CosmeticPicture`: rechnet die Bilder der Karten ohne Minecraft aus Modell und Textur, auf dem passenden Teil einer Figur; bei Emotes
+    die Figur in dem Moment, in dem ihre Haltung am deutlichsten ist.
     `ui/CardPictures` lädt sie als Textur hoch (`Platform.uploadTexture`) und erneuert sie, wenn sich etwas am Aussehen ändert;
   - `ui/`: Menü, Emote-Menü, Rad, Vorschau.
 - **Pro Version** nur ein kleiner Adapter (`render/CosmeticsRender`, `render/CosmeticsLayer`, Mixins `Cosmetics*`,
@@ -267,9 +272,9 @@ Ordner `config/lumora/cosmetics/<name>/` (Minecraft-Ordner der Instanz):
   Oberste Bones mit dem Namen eines Körperteils (`head`, `body`, `right_arm`, `left_arm`, `right_leg`, `left_leg`,
   auch `bipedHead`, `armorBody` …) hängen an diesem Teil. Alle anderen hängen an `attach` (Standard: der Körperteil
   des Platzes, sonst `root`: dreht nur mit dem Körper). Für Arme und Beine beide Seiten als eigene Bones anlegen.
-- **category:** `headwear`, `bodywear`, `wings`, `auras`, `pets`, `other`; ohne Angabe oder mit einem älteren Namen (`hats`, `accessories` …) entscheidet der Platz. **season:** `new_year`, `valentine`, `easter`,
+- **category:** `headwear`, `bodywear`, `wings`, `auras`, `pets`, `nametags`, `other`; ohne Angabe oder mit einem älteren Namen (`hats`, `accessories` …) entscheidet der Platz. **season:** `new_year`, `valentine`, `easter`,
   `summer`, `halloween`, `christmas` (auch bei eigenen Emotes in der `.emotes.json`). **slot:** ein Cosmetic pro Platz
-  (Tabelle oben; ein anderes Wort ist ein eigener Platz, den die Seitenleiste nicht auflistet). **rarity:** `common` … `legendary`. **render:** `cutout`,
+  (Tabelle oben; ein anderes Wort ist ein eigener Platz). **rarity:** `common` … `legendary`. **render:** `cutout`,
   `translucent`, `emissive` (leuchtet).
 - **Animationen je Zustand:** `idle`, `walk`, `run`, `sneak`, `jump`, `fall`, `air`, `fly` (Elytra), `swim`, `emote`
   (während der eigene Spieler ein Emote spielt). Fehlt einer, gilt die Kette `run → walk → idle`,

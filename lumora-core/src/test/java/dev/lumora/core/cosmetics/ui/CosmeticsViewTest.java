@@ -245,20 +245,22 @@ class CosmeticsViewTest {
         assertEquals(Set.of(), cosmetics.previewSet(), "closed: only what is worn");
     }
 
-    /** Scrolled through, the sidebar shows every place; clicking each one lists only what fits there. */
+    /** Scrolled through, the sidebar shows every category that has something, and no places; clicking one lists only what belongs to it. */
     @Test
-    void everyPlaceIsReachableAndFilters() {
-        Set<String> clicked = new TreeSet<>();
-        for (int step = 0; step < 40; step++) {
+    void everyCategoryIsReachableAndFilters() {
+        Set<dev.lumora.core.cosmetics.CosmeticCategory> clicked = new TreeSet<>();
+        Set<String> texts = new TreeSet<>();
+        int all = view.visible().size();
+        int sum = 0;
+        for (int step = 0; step < 20; step++) {
             for (int y = 40; y < H - 15; y += 6) {
-                draw();
-                int before = view.visible().size();
+                texts.addAll(draw());
                 view.mouseClicked(40, y, 0);
                 List<dev.lumora.core.cosmetics.CosmeticDefinition> list = view.visible();
-                Set<String> slots = new TreeSet<>();
-                list.forEach(d -> slots.add(d.slot()));
-                if (list.size() != before && slots.size() == 1) {
-                    clicked.addAll(slots);
+                Set<dev.lumora.core.cosmetics.CosmeticCategory> categories = new TreeSet<>();
+                list.forEach(d -> categories.add(d.category()));
+                if (categories.size() == 1 && list.stream().anyMatch(d -> d.season() != list.get(0).season()) && clicked.addAll(categories)) {
+                    sum += list.size();
                 }
                 draw();
                 view.mouseClicked(40, y, 0); // the same row again: filter off
@@ -266,13 +268,11 @@ class CosmeticsViewTest {
             draw();
             view.mouseScrolled(40, 100, -1);
         }
-        for (CosmeticSlot s : CosmeticSlot.values()) {
-            assertTrue(clicked.contains(s.id()), "place not reachable: " + s);
-        }
-        CosmeticSlot[] places = CosmeticSlot.values();
-        List<String> bottom = draw();
-        assertTrue(bottom.contains("slot." + places[places.length - 1].id()), "the last place at the end");
-        assertFalse(bottom.stream().anyMatch(t -> t.startsWith("slot.emotes")), "emotes have their own menu");
+        Set<dev.lumora.core.cosmetics.CosmeticCategory> expected = new TreeSet<>(List.of(dev.lumora.core.cosmetics.CosmeticCategory.values()));
+        expected.remove(dev.lumora.core.cosmetics.CosmeticCategory.OTHER); // nothing of ours is left over
+        assertEquals(expected, clicked);
+        assertEquals(all, sum, "every cosmetic has exactly one category");
+        assertFalse(texts.stream().anyMatch(t -> t.startsWith("slot") || t.equals("category.other")), texts.toString());
     }
 
     /** Clicks a grid over this area until something is worn; where that was, {@code null} for nowhere. */
@@ -326,14 +326,14 @@ class CosmeticsViewTest {
         List<String> texts = draw();
         assertTrue(texts.contains("mine") && texts.contains("equip") && texts.contains("rarity." + registry.cosmetic(first).rarity().id()), texts.toString());
         assertTrue(texts.stream().anyMatch(t -> t.startsWith("item." + first)), texts.toString());
-        assertEquals(Set.of("crown", "sneakers", first), cosmetics.previewSet());
+        assertEquals(Set.of("sneakers", first), cosmetics.previewSet(), "the first one is a hat, too");
         assertEquals(Set.of("crown", "sneakers"), cosmetics.state().equipped(), "only looked at");
         // letters are not for the search below it
         view.charTyped('x');
         assertTrue(view.visible().size() > 50);
         // in the place of the crown the hat is shown, but the crown stays on
-        view.open(registry.cosmetic("top_hat"));
-        assertEquals(Set.of("top_hat", "sneakers"), cosmetics.previewSet());
+        view.open(registry.cosmetic("beanie"));
+        assertEquals(Set.of("beanie", "sneakers"), cosmetics.previewSet());
         assertEquals(Set.of("crown", "sneakers"), cosmetics.state().equipped());
         // a click beside the window closes it
         draw();
@@ -361,7 +361,7 @@ class CosmeticsViewTest {
         assertEquals(Set.of("halo", "sneakers"), cosmetics.state().equipped());
     }
 
-    /** The animated names stand under their two headings, other lists have none. */
+    /** The animated names stand under their two headings. */
     @Test
     void nameTagsHaveHeadings() {
         draw(); // the search field takes letters once it is there
@@ -386,7 +386,10 @@ class CosmeticsViewTest {
     @Test
     void seasonsHaveTheirOwnList() {
         int all = view.visible().size();
-        assertFalse(draw().contains("category.headwear"));
+        assertTrue(draw().contains("category.headwear"));
+        for (int i = 1; i < all; i++) {
+            assertTrue(view.visible().get(i - 1).category().compareTo(view.visible().get(i).category()) <= 0, "by category");
+        }
         view.mouseClicked(40, 198, 0); // season.new_year
         List<dev.lumora.core.cosmetics.CosmeticDefinition> list = view.visible();
         assertTrue(list.size() >= 19 && list.size() < all, "New Year: " + list.size());
@@ -404,8 +407,9 @@ class CosmeticsViewTest {
         assertEquals(all, view.visible().size());
     }
 
+    /** Own cosmetics that fit nowhere get the last category; symbols and titles belong to the name. */
     @Test
-    void rightClickOnAPlaceTakesItOffAndThePreviewShowsTheName(@org.junit.jupiter.api.io.TempDir java.nio.file.Path dir) throws Exception {
+    void ownOnesHaveTheirPlaceAndThePreviewShowsTheName(@org.junit.jupiter.api.io.TempDir java.nio.file.Path dir) throws Exception {
         for (String[] own : new String[][] {{"heart", "{\"symbol\": \"\u2665\"}"}, {"legend", "{\"title\": \"T\"}"}}) {
             java.nio.file.Files.writeString(java.nio.file.Files.createDirectories(dir.resolve("cosmetics/" + own[0])).resolve("cosmetic.json"), own[1]);
         }
@@ -416,14 +420,7 @@ class CosmeticsViewTest {
         cosmetics.setPreview(cosmetics.state().equipped());
         List<String> texts = draw();
         assertTrue(texts.contains("\u2665") && texts.contains("T"), texts.toString());
-        for (int step = 0; step < 40 && cosmetics.state().isEquipped("sneakers"); step++) {
-            for (int y = 40; y < H - 15; y += 6) {
-                draw();
-                view.mouseClicked(40, y, 1);
-            }
-            view.mouseScrolled(40, 100, -1);
-        }
-        assertFalse(cosmetics.state().isEquipped("sneakers"));
-        assertEquals(Set.of("custom:heart", "custom:legend"), cosmetics.previewSet(), "only what was clicked comes off");
+        assertEquals(dev.lumora.core.cosmetics.CosmeticCategory.NAMETAGS, registry.cosmetic("custom:heart").category());
+        assertEquals(dev.lumora.core.cosmetics.CosmeticCategory.NAMETAGS, registry.cosmetic("custom:legend").category());
     }
 }

@@ -18,16 +18,12 @@ import java.util.Locale;
 
 /**
  * The emote menu: favourites, the three types and the seasons on the left with the key to join others, search and duration above, all
- * emotes as cards sorted by type and duration, a looping preview of the selected emote on
+ * emotes as cards with a picture and a button that plays them, sorted by type and duration, a looping preview of the selected emote on
  * the own player (local only), play and stop, and the slots of the emote wheel (choose an emote, then click a slot:
  * the two emotes swap places).
  */
 public final class EmotesView implements AddonView {
     private static final String K = "lumora.cosmetics.";
-    private static final int CARD_H = 36;
-    private static final int GAP = 6;
-    /** Title of a type and duration above its cards. */
-    private static final int HEADER_H = 12;
     /** Pause before the preview emote starts again (seconds). */
     private static final long REPEAT_PAUSE_MS = 700;
 
@@ -57,6 +53,8 @@ public final class EmotesView implements AddonView {
     private int stripPage;
     private int scroll;
     private int maxScroll;
+    /** The whole name of the card below the mouse if it does not fit on it. */
+    private String wholeName;
     private int gridX;
     private int gridY;
     private int gridW;
@@ -120,6 +118,7 @@ public final class EmotesView implements AddonView {
     public void render(HudGraphics g, int width, int height, int mx, int my) {
         regions.clear();
         typed = false;
+        wholeName = null;
         loopPreview();
         g.fill(0, 0, width, height, Ui.BACKDROP);
         int m = width < 520 ? 6 : 12;
@@ -160,6 +159,9 @@ public final class EmotesView implements AddonView {
         info(g, px, top + bodyH - infoH, pv, infoH, mx, my);
 
         wheelSlots(g, x0 + 6, top + bodyH + 4, pw - 12, wheelH, mx, my);
+        if (wholeName != null) {
+            Cards.tooltip(g, wholeName, mx, my, width);
+        }
     }
 
     /** Plays the selected emote again in the preview after it ended (looping preview). */
@@ -267,52 +269,99 @@ public final class EmotesView implements AddonView {
         gridW = w;
         gridH = h;
         List<EmoteDefinition> list = visible();
-        int cols = Math.max(1, (w + GAP) / (90 + GAP));
-        int cardW = (w - (cols - 1) * GAP) / cols;
-        scroll = Math.max(0, Math.min(scroll, maxScroll));
         if (list.isEmpty()) {
             maxScroll = 0;
+            scroll = 0;
             g.centeredText(tr(favoritesOnly ? "empty_favorites" : "empty"), x + w / 2, y + 30, Ui.MUTED, false);
             return;
         }
+        int cols = Cards.columns(w);
+        int cardW = Cards.width(w);
+        int cardH = Cards.height(cardW);
+        if (host.pictures() != null) {
+            host.pictures().begin();
+        }
+        // where every card and every heading stands, from the top of the list
+        int[] cardY = new int[list.size()];
+        int[] cardCol = new int[list.size()];
+        int[] headY = new int[list.size()]; // above this card, -1 for none
+        int col = 0;
+        int end = 0;
+        for (int i = 0; i < list.size(); i++) {
+            headY[i] = -1;
+            if (i == 0 || !type(host, list.get(i)).equals(type(host, list.get(i - 1)))) {
+                headY[i] = end;
+                end += Cards.HEAD_H;
+                col = 0;
+            }
+            if (col == 0) {
+                end += cardH + Cards.GAP;
+            }
+            cardCol[i] = col;
+            cardY[i] = end - cardH - Cards.GAP;
+            col = (col + 1) % cols;
+        }
+        maxScroll = Math.max(0, end - Cards.GAP - h);
+        scroll = Math.max(0, Math.min(scroll, maxScroll));
         EmoteDefinition playing = cosmetics.currentEmote();
         g.enableScissor(x, y, x + w, y + h);
-        int cy = y - scroll;
-        int col = 0;
-        String section = null;
-        for (EmoteDefinition e : list) {
-            String title = type(host, e);
-            if (!title.equals(section)) {
-                cy += section == null ? 0 : CARD_H + GAP + 2;
-                section = title;
-                col = 0;
-                g.text(Ui.fit(g, title, w), x + 1, cy + 1, Ui.MUTED, false);
-                int line = x + g.textWidth(title) + 7;
-                g.fill(line, cy + 5, Math.max(line, x + w), cy + 6, Ui.BORDER);
-                cy += HEADER_H;
-            } else if (++col == cols) {
-                col = 0;
-                cy += CARD_H + GAP;
+        for (int i = 0; i < list.size(); i++) {
+            EmoteDefinition e = list.get(i);
+            int cy = y + cardY[i] - scroll;
+            if (cy + cardH >= y && cy <= y + h) {
+                card(g, e, x + cardCol[i] * (cardW + Cards.GAP), cy, cardW, cardH, playing == e, my >= y && my < y + h, mx, my);
             }
-            if (cy + CARD_H >= y && cy <= y + h) {
-                card(g, e, x + col * (cardW + GAP), cy, cardW, playing == e, my >= y && my < y + h, mx, my);
+            int hy = y + headY[i] - scroll;
+            if (headY[i] >= 0 && hy + Cards.HEAD_H > y && hy < y + h) {
+                Cards.heading(g, type(host, e), x, hy, w);
             }
         }
         g.disableScissor();
-        maxScroll = Math.max(0, cy + CARD_H + scroll - y - h);
+        if (maxScroll > 0) {
+            int barH = Math.max(12, h * h / (h + maxScroll));
+            int barY = y + (h - barH) * scroll / maxScroll;
+            g.fill(x + w + 2, barY, x + w + 4, barY + barH, Ui.BORDER);
+        }
     }
 
-    private void card(HudGraphics g, EmoteDefinition e, int cx, int cy, int cardW, boolean playing, boolean inside, int mx, int my) {
-        boolean hot = inside && Ui.hover(mx, my, cx, cy, cardW, CARD_H);
-        g.card(cx, cy, cardW, CARD_H, 5, hot ? Ui.ROW_HOVER : Ui.CARD, selected == e ? Ui.ACCENT : playing ? Ui.GOOD : Ui.BORDER);
-        g.fill(cx + 1, cy + 4, cx + 3, cy + CARD_H - 4, e.rarity().color);
-        g.text(Ui.fit(g, name(host, e), cardW - 22), cx + 8, cy + 6, Ui.TEXT, false);
-        g.text(Ui.fit(g, playing ? tr("playing") : tr("emote_type." + e.type().id()), cardW - 12), cx + 8, cy + 19,
-                playing ? Ui.GOOD : Ui.MUTED, false);
-        Ui.star(g, cx + cardW - 12, cy + 6, cosmetics.state().isEmoteFavorite(e.id()));
-        if (inside) {
-            regions.add(cx, cy, cardW, CARD_H, () -> select(e), () -> cosmetics.state().toggleEmoteFavorite(e.id()));
-            regions.add(cx + cardW - 16, cy + 2, 14, 12, () -> cosmetics.state().toggleEmoteFavorite(e.id()));
+    private void card(HudGraphics g, EmoteDefinition e, int x, int y, int w, int h, boolean playing, boolean inside, int mx, int my) {
+        boolean hot = inside && Ui.hover(mx, my, x, y, w, h);
+        g.card(x, y, w, h, 5, hot ? Ui.ROW_HOVER : Ui.CARD, selected == e ? Ui.ACCENT : playing ? Ui.GOOD : hot ? e.rarity().color : Ui.BORDER);
+        if (host.pictures() == null || !host.pictures().draw(g, e, x + 3, y + 4, w - 6, h - Cards.NAME_H - 5)) {
+            g.centeredText(Ui.fit(g, tr("emote_type." + e.type().id()), w - 10), x + w / 2, y + (h - Cards.NAME_H - g.lineHeight()) / 2 + 2, Ui.DIM, false);
+        }
+        if (!Cards.name(g, name(host, e), x, y, w, h, hot) && hot) {
+            wholeName = name(host, e);
+        }
+        int bx = x + w - Ui.SWITCH_W - 4;
+        int by = y + h - Ui.SWITCH_H - 4;
+        boolean can = playing || host.inWorld() && e.unlocked();
+        Ui.play(g, bx, by, playing, can, hot && Ui.hover(mx, my, bx - 2, by - 3, Ui.SWITCH_W + 6, Ui.SWITCH_H + 7));
+        Runnable favorite = () -> cosmetics.state().toggleEmoteFavorite(e.id());
+        boolean starred = cosmetics.state().isEmoteFavorite(e.id());
+        if (starred || hot) {
+            Ui.star(g, x + w - 12, y + 5, starred);
+        }
+        region(x, y, w, h, () -> select(e), favorite);
+        region(x + w - 16, y + 1, 15, 14, favorite, favorite);
+        if (can) {
+            region(bx - 2, by - 3, Ui.SWITCH_W + 6, Ui.SWITCH_H + 7, () -> {
+                if (playing) {
+                    cosmetics.stopEmote();
+                } else {
+                    cosmetics.playEmote(e);
+                    host.close(this);
+                }
+            }, favorite);
+        }
+    }
+
+    /** Only the part within the list takes clicks, not what is scrolled out below the filters. */
+    private void region(int x, int y, int w, int h, Runnable left, Runnable right) {
+        int top = Math.max(y, gridY);
+        int bottom = Math.min(y + h, gridY + gridH);
+        if (bottom > top) {
+            regions.add(x, top, w, bottom - top, left, right);
         }
     }
 

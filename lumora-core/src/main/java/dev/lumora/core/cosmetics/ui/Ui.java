@@ -216,6 +216,20 @@ final class Ui {
         g.roundedRect(x + (on ? SWITCH_W - SWITCH_H + 2 : 2), y + 2, SWITCH_H - 4, SWITCH_H - 4, 2, enabled ? TEXT : DIM);
     }
 
+    /** A button as large as the switch: a triangle to play, a square while it plays. */
+    static void play(HudGraphics g, int x, int y, boolean playing, boolean enabled, boolean hot) {
+        boolean lit = enabled && hot;
+        g.card(x, y, SWITCH_W, SWITCH_H, 4, playing ? GOOD : lit ? ACCENT : FIELD, playing ? GOOD : lit ? 0xFF7FA6FF : BORDER);
+        int c = playing ? FIELD : enabled ? TEXT : DIM;
+        if (playing) {
+            g.fill(x + 7, y + 3, x + 11, y + 7, c);
+            return;
+        }
+        for (int i = 0; i < 3; i++) {
+            g.fill(x + 7 + i * 2, y + 2 + i, x + 9 + i * 2, y + 8 - i, c);
+        }
+    }
+
     /** A check mark drawn with rectangles. */
     static void check(HudGraphics g, int x, int y, int color) {
         g.fill(x, y + 3, x + 2, y + 5, color);

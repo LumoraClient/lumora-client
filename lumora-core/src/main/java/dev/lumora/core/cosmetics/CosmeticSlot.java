@@ -4,8 +4,8 @@ import java.util.Locale;
 
 /**
  * The places on (and around) the player that can hold one cosmetic each. A cosmetic names its place with
- * {@code "slot"}; own cosmetics may also use any other word, which then is a place of its own that the menu does not
- * list. {@link #attach} is where the model hangs if the cosmetic does not say so.
+ * {@code "slot"}; own cosmetics may also use any other word, which then is a place of its own. The
+ * menu sorts by {@link CosmeticCategory} and does not show the places. {@link #attach} is where the model hangs if the cosmetic does not say so.
  */
 public enum CosmeticSlot {
     HEAD(AttachPoint.HEAD, "head_top"),

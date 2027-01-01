@@ -4,6 +4,8 @@
 
 ### Geändert
 
+- **Cosmetics-Menü nach Kategorien:** Die Liste „Plätze“ ist weg. Alles steht jetzt in Headwear, Bodywear, Wings, Auras, Pets und der neuen Kategorie NameTags, unter „Alle“ mit Überschriften. Was du trägst, findest du unter „Angelegt“.
+- **Emotes mit Bild:** Das Emote-Menü hat die gleichen Karten wie die Cosmetics. Du siehst die Pose des Emotes und spielst es mit dem Knopf unten rechts direkt ab.
 - **NameTags behalten die Serverfarbe:** Effekte und Styles wie „Blinken“ oder „Welle“ färben deinen Namen nicht mehr um. Er bleibt so, wie ihn der Server zeigt, auch in Tabliste und Chat. Nur Effekte, bei denen es um Farbe geht (z. B. Farbverlauf, Regenbogen, Lava oder Feuer), ändern sie. Eine Farbe, die du selbst ausgewählt hast, bleibt.
 
 ## 0.5.0 (2027-01-01)

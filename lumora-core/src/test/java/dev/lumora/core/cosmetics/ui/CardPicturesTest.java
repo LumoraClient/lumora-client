@@ -69,6 +69,17 @@ class CardPicturesTest {
         assertEquals(List.of("cosmetics/card/crown 60x40", "cosmetics/card/crown 60x40", "cosmetics/card/crown 90x60"), uploads);
     }
 
+    /** Emotes have pictures of their own, also one with the id of a cosmetic. */
+    @Test
+    void emotesToo() {
+        for (int i = 0; i < 3; i++) {
+            pictures.begin();
+            assertTrue(pictures.draw(new FakeGraphics(), registry.emote("wave"), 0, 0, 30, 20));
+            finish();
+        }
+        assertEquals(List.of("cosmetics/card/emote/wave 60x40"), uploads);
+    }
+
     @Test
     void onlyAFewUploadsPerFrame() {
         String[] ids = registry.cosmetics().stream().filter(d -> d.model() != null).limit(10).map(CosmeticDefinition::id).toArray(String[]::new);
