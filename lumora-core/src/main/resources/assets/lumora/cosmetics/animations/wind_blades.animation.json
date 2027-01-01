@@ -1,0 +1,29 @@
+{
+	"format_version": "1.8.0",
+	"animations": {
+		"animation.lumora.wind_blades.idle": {
+			"loop": true,
+			"animation_length": 4,
+			"bones": {
+				"ring": {"rotation": [0, "query.life_time * -75", 0]},
+				"knife_0": {"position": [0, "math.sin(query.life_time * 100) * 2.6 + -2", 0], "rotation": ["20 + math.sin(query.life_time * 70) * 8", "52 + math.sin(query.life_time * 55) * 10", "46 + math.sin(query.life_time * 130) * 16"]},
+				"knife_1": {"position": [0, "math.sin(query.life_time * 100 + 72) * 2.6 + 3", 0], "rotation": ["-24 + math.sin(query.life_time * 70 + 50) * 8", "52 + math.sin(query.life_time * 55 + 72) * 10", "-46 + math.sin(query.life_time * 130 + 90) * 16"]},
+				"knife_2": {"position": [0, "math.sin(query.life_time * 100 + 144) * 2.6 + -2", 0], "rotation": ["20 + math.sin(query.life_time * 70 + 100) * 8", "52 + math.sin(query.life_time * 55 + 144) * 10", "46 + math.sin(query.life_time * 130 + 180) * 16"]},
+				"knife_3": {"position": [0, "math.sin(query.life_time * 100 + 216) * 2.6 + 3", 0], "rotation": ["-24 + math.sin(query.life_time * 70 + 150) * 8", "52 + math.sin(query.life_time * 55 + 216) * 10", "-46 + math.sin(query.life_time * 130 + 270) * 16"]},
+				"knife_4": {"position": [0, "math.sin(query.life_time * 100 + 288) * 2.6 + -2", 0], "rotation": ["20 + math.sin(query.life_time * 70 + 200) * 8", "52 + math.sin(query.life_time * 55 + 288) * 10", "46 + math.sin(query.life_time * 130 + 360) * 16"]}
+			}
+		},
+		"animation.lumora.wind_blades.run": {
+			"loop": true,
+			"animation_length": 4,
+			"bones": {
+				"ring": {"rotation": [0, "query.life_time * -150", 0]},
+				"knife_0": {"position": [0, "math.sin(query.life_time * 100) * 2.6 + -2", 0], "rotation": ["20 + math.sin(query.life_time * 70) * 8", "52 + math.sin(query.life_time * 55) * 10", "46 + math.sin(query.life_time * 130) * 16"]},
+				"knife_1": {"position": [0, "math.sin(query.life_time * 100 + 72) * 2.6 + 3", 0], "rotation": ["-24 + math.sin(query.life_time * 70 + 50) * 8", "52 + math.sin(query.life_time * 55 + 72) * 10", "-46 + math.sin(query.life_time * 130 + 90) * 16"]},
+				"knife_2": {"position": [0, "math.sin(query.life_time * 100 + 144) * 2.6 + -2", 0], "rotation": ["20 + math.sin(query.life_time * 70 + 100) * 8", "52 + math.sin(query.life_time * 55 + 144) * 10", "46 + math.sin(query.life_time * 130 + 180) * 16"]},
+				"knife_3": {"position": [0, "math.sin(query.life_time * 100 + 216) * 2.6 + 3", 0], "rotation": ["-24 + math.sin(query.life_time * 70 + 150) * 8", "52 + math.sin(query.life_time * 55 + 216) * 10", "-46 + math.sin(query.life_time * 130 + 270) * 16"]},
+				"knife_4": {"position": [0, "math.sin(query.life_time * 100 + 288) * 2.6 + -2", 0], "rotation": ["20 + math.sin(query.life_time * 70 + 200) * 8", "52 + math.sin(query.life_time * 55 + 288) * 10", "46 + math.sin(query.life_time * 130 + 360) * 16"]}
+			}
+		}
+	}
+}

@@ -16,7 +16,9 @@ public enum CosmeticCategory {
     AURAS,
     /** Walking, flying and on the shoulder. */
     PETS,
-    /** The rest: name tags, own symbols and titles. */
+    /** Everything about the name: effects, styles, own symbols and titles. */
+    NAMETAGS,
+    /** Own cosmetics that fit nowhere else; the menu lists it only if there are some. */
     OTHER;
 
     public String id() {
@@ -50,7 +52,7 @@ public enum CosmeticCategory {
             case WINGS -> WINGS;
             case AROUND, GROUND, PARTICLES -> AURAS;
             case PET, SHOULDER_PET, COMPANION -> PETS;
-            case NAME_EFFECT, NAME_STYLE -> OTHER;
+            case NAME_EFFECT, NAME_STYLE -> NAMETAGS;
         };
     }
 }

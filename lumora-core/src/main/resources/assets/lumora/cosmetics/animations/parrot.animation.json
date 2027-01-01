@@ -1,0 +1,74 @@
+{
+	"format_version": "1.8.0",
+	"animations": {
+		"animation.lumora.parrot.idle": {
+			"loop": true,
+			"animation_length": 4,
+			"bones": {
+				"pet": {"position": [0, "math.sin(query.life_time * 760 + 90) * 0.5", 0]},
+				"body": {"rotation": [38, 0, "math.sin(query.life_time * 70) * 3"]},
+				"head": {"rotation": ["-30.400000000000002 + math.sin(query.life_time * 60) * 3", "math.sin(query.life_time * 41) * 9", 0]},
+				"wing_l": {"rotation": [0, 0, "-96 + math.sin(query.life_time * 760) * 30"]},
+				"wing_r": {"rotation": [0, 0, "96 - math.sin(query.life_time * 760) * 30"]},
+				"tip_l": {"rotation": [0, 0, "math.sin(query.life_time * 760 - 70) * 18"]},
+				"tip_r": {"rotation": [0, 0, "0 - math.sin(query.life_time * 760 - 70) * 18"]},
+				"leg_l": {"rotation": [58, 0, 0], "position": [0, 0.6, 0.4]},
+				"leg_r": {"rotation": [58, 0, 0], "position": [0, 0.6, 0.4]},
+				"tail": {"rotation": ["-3.8000000000000003 + math.sin(query.life_time * 760 + 40) * 5", 0, 0]},
+				"tail2": {"rotation": ["math.sin(query.life_time * 760) * 6", 0, 0]},
+				"crest": {"rotation": [14, 0, 0]}
+			}
+		},
+		"animation.lumora.parrot.walk": {
+			"loop": true,
+			"animation_length": 4,
+			"bones": {
+				"pet": {"position": [0, "math.sin(query.life_time * 840 + 90) * 0.5", 0]},
+				"body": {"rotation": [46, 0, "math.sin(query.life_time * 70) * 3"]},
+				"head": {"rotation": ["-36.800000000000004 + math.sin(query.life_time * 60) * 3", "math.sin(query.life_time * 41) * 9", 0]},
+				"wing_l": {"rotation": [0, 0, "-96 + math.sin(query.life_time * 840) * 36"]},
+				"wing_r": {"rotation": [0, 0, "96 - math.sin(query.life_time * 840) * 36"]},
+				"tip_l": {"rotation": [0, 0, "math.sin(query.life_time * 840 - 70) * 21.599999999999998"]},
+				"tip_r": {"rotation": [0, 0, "0 - math.sin(query.life_time * 840 - 70) * 21.599999999999998"]},
+				"leg_l": {"rotation": [58, 0, 0], "position": [0, 0.6, 0.4]},
+				"leg_r": {"rotation": [58, 0, 0], "position": [0, 0.6, 0.4]},
+				"tail": {"rotation": ["-4.6000000000000005 + math.sin(query.life_time * 840 + 40) * 5", 0, 0]},
+				"tail2": {"rotation": ["math.sin(query.life_time * 840) * 6", 0, 0]},
+				"crest": {"rotation": [14, 0, 0]}
+			}
+		},
+		"animation.lumora.parrot.run": {
+			"loop": true,
+			"animation_length": 4,
+			"bones": {
+				"pet": {"position": [0, "math.sin(query.life_time * 980 + 90) * 0.5", 0]},
+				"body": {"rotation": [58, 0, "math.sin(query.life_time * 70) * 3"]},
+				"head": {"rotation": ["-46.400000000000006 + math.sin(query.life_time * 60) * 3", "math.sin(query.life_time * 41) * 9", 0]},
+				"wing_l": {"rotation": [0, 0, "-96 + math.sin(query.life_time * 980) * 40"]},
+				"wing_r": {"rotation": [0, 0, "96 - math.sin(query.life_time * 980) * 40"]},
+				"tip_l": {"rotation": [0, 0, "math.sin(query.life_time * 980 - 70) * 24"]},
+				"tip_r": {"rotation": [0, 0, "0 - math.sin(query.life_time * 980 - 70) * 24"]},
+				"leg_l": {"rotation": [58, 0, 0], "position": [0, 0.6, 0.4]},
+				"leg_r": {"rotation": [58, 0, 0], "position": [0, 0.6, 0.4]},
+				"tail": {"rotation": ["-5.800000000000001 + math.sin(query.life_time * 980 + 40) * 5", 0, 0]},
+				"tail2": {"rotation": ["math.sin(query.life_time * 980) * 6", 0, 0]},
+				"crest": {"rotation": [14, 0, 0]}
+			}
+		},
+		"animation.lumora.parrot.sit": {
+			"loop": true,
+			"animation_length": 4,
+			"bones": {
+				"pet": {"position": [0, "math.abs(math.sin(query.life_time * 560) * 0.35) * math.clamp((math.sin(query.life_time * 33 + 20) - 0.55) * 6, 0, 1)", 0], "rotation": [0, "math.clamp((math.sin(query.life_time * 17 + 200) - 0.8) * 8, 0, 1) * math.sin(query.life_time * 240) * 12", 0]},
+				"body": {"rotation": ["8 + math.clamp((math.sin(query.life_time * 33 + 20) - 0.55) * 6, 0, 1) * math.sin(query.life_time * 560) * 9", 0, 0], "scale": ["1", "1 + math.sin(query.life_time * 120) * 0.015", "1"]},
+				"head": {"rotation": ["-6 + math.clamp((math.sin(query.life_time * 33 + 20) - 0.55) * 6, 0, 1) * math.sin(query.life_time * 560 + 60) * 12", "math.sin(query.life_time * 29) * 34 + math.sin(query.life_time * 67 + 40) * 12", "math.clamp((math.sin(query.life_time * 21 + 120) - 0.5) * 5, 0, 1) * 24"]},
+				"wing_l": {"rotation": ["4 + math.clamp((math.sin(query.life_time * 17 + 200) - 0.8) * 8, 0, 1) * 8", 0, "-4 - math.clamp((math.sin(query.life_time * 17 + 200) - 0.8) * 8, 0, 1) * (22 + math.sin(query.life_time * 900) * 14)"]},
+				"wing_r": {"rotation": ["4 + math.clamp((math.sin(query.life_time * 17 + 200) - 0.8) * 8, 0, 1) * 8", 0, "4 + math.clamp((math.sin(query.life_time * 17 + 200) - 0.8) * 8, 0, 1) * (22 + math.sin(query.life_time * 900) * 14)"]},
+				"tip_l": {"rotation": [16, 0, 0], "scale": ["1", "0.62", "0.9"]},
+				"tip_r": {"rotation": [16, 0, 0], "scale": ["1", "0.62", "0.9"]},
+				"tail": {"rotation": ["-14 + math.sin(query.life_time * 80) * 4", 0, 0]},
+				"crest": {"rotation": ["-16 * math.clamp((math.sin(query.life_time * 33 + 20) - 0.55) * 6, 0, 1) + math.sin(query.life_time * 50) * 3", 0, 0]}
+			}
+		}
+	}
+}

@@ -217,7 +217,8 @@ public final class NameFxText {
         float[] x = new float[chars.length + 1];
         for (int i = 0; i < chars.length; i++) {
             float width = font.getSplitter().stringWidth(FormattedCharSequence.codepoint(chars[i], styles[i]));
-            line.add(new String(Character.toChars(chars[i])), 0xFFFFFF, width);
+            TextColor c = styles[i].getColor();
+            line.add(new String(Character.toChars(chars[i])), c == null ? 0xFFFFFF : c.getValue(), width);
             x[i + 1] = x[i] + width;
         }
         List<Part> parts = new ArrayList<>();

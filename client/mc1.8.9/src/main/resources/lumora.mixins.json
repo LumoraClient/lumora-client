@@ -63,6 +63,7 @@
     "CreateWorldScreenAccessor",
     "CreateWorldScreenMixin",
     "NewWorldDifficultyMixin",
+    "AccountAccessor",
     "ButtonStyleMixin",
     "platform.LegacyLifecycleMixin",
     "platform.LegacyHudMixin",

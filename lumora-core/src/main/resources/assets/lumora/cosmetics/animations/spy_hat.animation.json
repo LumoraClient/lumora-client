@@ -1,0 +1,13 @@
+{
+	"format_version": "1.8.0",
+	"animations": {
+		"animation.lumora.spy_hat.idle": {
+			"loop": true,
+			"animation_length": 4,
+			"bones": {
+				"lens": {"rotation": [0, 0, "query.life_time * 50"], "scale": [1, 1, "1 + math.sin(query.life_time * 90) * 0.18"]},
+				"light": {"scale": ["0.75 + math.clamp(math.sin(query.life_time * 240) * 2, 0, 1) * 0.5", "0.75 + math.clamp(math.sin(query.life_time * 240) * 2, 0, 1) * 0.5", "0.75 + math.clamp(math.sin(query.life_time * 240) * 2, 0, 1) * 0.5"]}
+			}
+		}
+	}
+}

@@ -144,6 +144,21 @@ class FireworksTest {
         assertEquals(0, f.build(moment(in, t + 0.02, "gold", null)).totalVertices());
     }
 
+    /** Running makes more lightning, and it reaches over the ground behind the player. */
+    @Test
+    void moreLightningWhenRunning() {
+        int[] most = new int[2];
+        for (int run = 0; run < 2; run++) {
+            Fireworks f = new Fireworks(Fireworks.Kind.LIGHTNING);
+            PlayerInput in = player();
+            in.groundSpeed = run * 0.28f;
+            for (int i = 0; i < 200; i++) {
+                most[run] += f.build(moment(in, i * 0.05, "cyan", null)).totalVertices();
+            }
+        }
+        assertTrue(most[1] > most[0] * 1.4, most[0] + " " + most[1]);
+    }
+
     @Test
     void theGroundSparksWhileStanding() {
         Fireworks f = new Fireworks(Fireworks.Kind.GROUND);

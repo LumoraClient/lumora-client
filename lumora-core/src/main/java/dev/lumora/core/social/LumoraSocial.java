@@ -133,6 +133,9 @@ public final class LumoraSocial {
         Faces.use(platform);
     }
 
+    /** The keys of encrypted chats were asked for: once per game, for the account it was started with. */
+    private static final AtomicBoolean KEYS_ASKED = new AtomicBoolean();
+
     /** Reads the launcher's settings and connects; a disabled instance (with reason) when that is not possible. */
     public static LumoraSocial start(LumoraCore core, Platform platform) {
         boolean share = !"false".equals(System.getProperty("lumora.social.shareServer"));
@@ -160,7 +163,9 @@ public final class LumoraSocial {
                 MojangSession.join(session.accessToken().get(), me.uuid, serverId);
             }
         }, "game", platform.minecraftVersion(), new Presence(Presence.State.MENU, "", platform.minecraftVersion()),
-                new DeviceKeys(Library::open));
+                new DeviceKeys(KEYS_ASKED.compareAndSet(false, true) ? Library::open : () -> {
+                    throw new Library.Unavailable(Library.Reason.ACCOUNT); // after switching the account
+                }));
         LumoraSocial social = new LumoraSocial(core, platform, c, null, null, share);
         social.saveNotes(); // reads them
         social.alerts.sync();
@@ -168,6 +173,18 @@ public final class LumoraSocial {
         c.start();
         core.logger().info("Lumora Social: connecting to " + Endpoint.display(uri) + " as " + me.name);
         return social;
+    }
+
+    /** Whether the game uses another account now than the one this was started with. */
+    public boolean outdated() {
+        String now = platform.session().map(x -> Rules.uuid(x.uuid())).orElse(null);
+        return now != null && client != null && !now.equals(client.self().uuid);
+    }
+
+    /** The rank the server gave the account {@code uuid}, if that is the one signed in here; else {@link dev.lumora.social.model.Rank#USER}. */
+    public dev.lumora.social.model.Rank ownRank(String uuid) {
+        Profile me = client == null ? null : client.self();
+        return me != null && me.uuid.equals(Rules.uuid(uuid)) ? me.rank : dev.lumora.social.model.Rank.USER;
     }
 
     /** The client, or null when disabled. */

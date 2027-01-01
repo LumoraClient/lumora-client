@@ -131,7 +131,7 @@ public final class CosmeticRegistry {
                     NameStyle style = nameStyle(o);
                     if (id != null && style != null) {
                         register(new CosmeticDefinition(id, "lumora.cosmetics.item." + id, "lumora.cosmetics.item." + id + ".description",
-                                true, CosmeticCategory.OTHER, str(o, "type", ""), nameSlot(o, style), Rarity.of(str(o, "rarity", null)),
+                                true, CosmeticCategory.NAMETAGS, str(o, "type", ""), nameSlot(o, style), Rarity.of(str(o, "rarity", null)),
                                 !o.has("unlocked") || o.get("unlocked").getAsBoolean(), null, null, null, 0, 0, Map.of(), null,
                                 RenderMode.CUTOUT, 0, false, variants(o, null), style, null, options(o, style, null, Map.of(), null, false), false, null, null, false, season(o, id)));
                         continue;
@@ -280,8 +280,9 @@ public final class CosmeticRegistry {
                 // a model runs through the rainbow with its first texture, sparks have one with all colours
                 boolean first = out.isEmpty() || v.equals(Fireworks.RGB) && o.has("model");
                 String file = first ? texture : texture + "_" + v;
+                boolean onlySparks = o.has("sparks") && !o.has("model");
                 out.add(new CosmeticDefinition.Variant(v, "lumora.cosmetics.variant." + v,
-                        texture == null ? null : "lumora:textures/cosmetics/" + file + ".png"));
+                        onlySparks ? Fireworks.texture(v) : texture == null ? null : "lumora:textures/cosmetics/" + file + ".png"));
             }
         }
         return List.copyOf(out);
@@ -319,6 +320,7 @@ public final class CosmeticRegistry {
         return switch (str(o, "follow", "")) {
             case "ground" -> Follower.Mode.GROUND;
             case "air" -> Follower.Mode.AIR;
+            case "perch" -> Follower.Mode.PERCH;
             default -> null;
         };
     }
@@ -441,7 +443,7 @@ public final class CosmeticRegistry {
         NameStyle style = nameStyle(o);
         if (style != null) {
             register(new CosmeticDefinition(id, str(o, "name", style.text() != null ? style.text() : pretty(folder)),
-                    str(o, "description", ""), false, CosmeticCategory.OTHER, str(o, "type", ""), nameSlot(o, style),
+                    str(o, "description", ""), false, CosmeticCategory.NAMETAGS, str(o, "type", ""), nameSlot(o, style),
                     Rarity.of(str(o, "rarity", null)), true, null, null, null, 0, 0, Map.of(), null, RenderMode.CUTOUT, 0, true,
                     List.of(), style, null, options(o, style, null, Map.of(), null, false), false, null, null, false, season(o, id)));
             return;

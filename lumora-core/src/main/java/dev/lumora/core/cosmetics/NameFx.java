@@ -39,6 +39,14 @@ public final class NameFx {
             };
         }
 
+        /** Whether new colours are what it is about. All others leave a name the colour the server gave it. */
+        public boolean recolors() {
+            return switch (this) {
+                case GRADIENT, SCROLLING, RAINBOW, STRIPES, AURORA, LAVA, OPAL, DISCO, MIDNIGHT, GOLDEN_SHINE, FIRE, ICE, DRAGON -> true;
+                default -> false;
+            };
+        }
+
         /** The effect with this id, or {@code null}. */
         public static Effect of(String id) {
             for (Effect e : values()) {
@@ -53,6 +61,8 @@ public final class NameFx {
     /** Colours a name runs through: one of the named ones or one made from a colour the player picked. */
     public static final class Palette {
         private static final List<Palette> NAMED = new ArrayList<>();
+        /** No colours for the letters: they keep those of the server. The stops are for sparks around the name. */
+        public static final Palette SERVER = keeping("SERVER", 0x4F8DFF, 0xB06BFF);
         public static final Palette LUMORA = named("LUMORA", 0x4F8DFF, 0xB06BFF);
         public static final Palette MINT = named("MINT", 0x18C5D9, 0x22D65B);
         public static final Palette CRIMSON = named("CRIMSON", 0xFF6A62, 0xCE1C30);
@@ -69,26 +79,34 @@ public final class NameFx {
         // of the effects with colours of their own
         public static final Palette FLAME = named("FLAME", 0xFFE066, 0xFF8A1E, 0xF0351A);
         public static final Palette FROST = named("FROST", 0xFFFFFF, 0x9FE4FF, 0x5AB6F5);
-        public static final Palette BLOSSOM = named("BLOSSOM", 0xFFD9EA, 0xFF8FC0);
+        public static final Palette BLOSSOM = keeping("BLOSSOM", 0xFFD9EA, 0xFF8FC0);
         public static final Palette AURORA = named("AURORA", 0x4DFFB0, 0x35C8FF, 0xA65CFF);
         public static final Palette LAVA = named("LAVA", 0xFFF07A, 0xFF7A1E, 0x9F1E10);
         public static final Palette MIDNIGHT = named("MIDNIGHT", 0x8FA2FF, 0x3F55D6, 0x7A45E0);
-        public static final Palette CHAMPAGNE = named("CHAMPAGNE", 0xFFF7D6, 0xF4CB6A);
-        public static final Palette LOVE = named("LOVE", 0xFFB3CB, 0xFF4F86);
+        public static final Palette CHAMPAGNE = keeping("CHAMPAGNE", 0xFFF7D6, 0xF4CB6A);
+        public static final Palette LOVE = keeping("LOVE", 0xFFB3CB, 0xFF4F86);
 
         /** Made from picked colours, looked up for every drawn name. */
         private static final java.util.Map<Integer, Palette> PICKED = new java.util.concurrent.ConcurrentHashMap<>();
 
         private final String name;
+        private final boolean keeps;
         private final int[] stops;
 
-        private Palette(String name, int... stops) {
+        private Palette(String name, boolean keeps, int... stops) {
             this.name = name;
+            this.keeps = keeps;
             this.stops = stops;
         }
 
         private static Palette named(String name, int... stops) {
-            Palette p = new Palette(name, stops);
+            Palette p = new Palette(name, false, stops);
+            NAMED.add(p);
+            return p;
+        }
+
+        private static Palette keeping(String name, int... stops) {
+            Palette p = new Palette(name, true, stops);
             NAMED.add(p);
             return p;
         }
@@ -112,7 +130,7 @@ public final class NameFx {
                 }
                 float[] hsb = java.awt.Color.RGBtoHSB(key >> 16 & 255, key >> 8 & 255, key & 255, null);
                 int beside = java.awt.Color.HSBtoRGB(hsb[0] + 0.07f, hsb[1], Math.max(0.25f, hsb[2] * 0.85f)) & 0xFFFFFF;
-                p = new Palette(String.format("#%06X", key), mix(key, 0xFFFFFF, 0.4), key, beside);
+                p = new Palette(String.format("#%06X", key), false, mix(key, 0xFFFFFF, 0.4), key, beside);
                 PICKED.put(key, p);
             }
             return p;
@@ -135,6 +153,11 @@ public final class NameFx {
         @Override
         public String toString() {
             return name;
+        }
+
+        /** Whether the letters keep the colours they have; only sparks take these. */
+        public boolean keepsLetters() {
+            return keeps;
         }
 
         /** From the first ({@code 0}) to the last colour ({@code 1}). */
@@ -201,7 +224,7 @@ public final class NameFx {
                 case HEARTS -> Palette.LOVE;
                 case MIDNIGHT -> Palette.MIDNIGHT;
                 case CHAMPAGNE -> Palette.CHAMPAGNE;
-                default -> Palette.of(variant);
+                default -> variant == null && !effect.recolors() ? Palette.SERVER : Palette.of(variant);
             };
             return new Style(effect, p, (float) Math.pow(2, o.x() / 4), Math.max(0.1f, (o.y() + 8) / 16f));
         }
@@ -339,7 +362,8 @@ public final class NameFx {
     public static int[] colors(Line line, Style style, double time) {
         int[] out = line.colors.clone();
         for (int i = line.from; i < line.to; i++) {
-            out[i] = (style.under == null ? style : style.under).palette.at(part(line, i)); // of characters the effect leaves out right now
+            Palette p = (style.under == null ? style : style.under).palette;
+            out[i] = p.keeps ? out[i] : p.at(part(line, i)); // of characters the effect leaves out right now
         }
         draw(line, style, time, (glyph, i, x, y, argb, layer) -> {
             if (layer == MAIN && i >= line.from && i < line.to) {
@@ -363,7 +387,10 @@ public final class NameFx {
         if (style.under == null) {
             animate(line, style, time, OWN, sink);
         } else {
-            Colors c = new Colors(line, style.under, time);
+            // an effect that leaves the colours alone works on those of the style, not only on those of the server
+            int[] base = line.colors.clone();
+            animate(line, style, time, (i, own) -> base[i] = own, (glyph, i, x, y, argb, layer) -> { });
+            Colors c = new Colors(new Line(line.glyphs, base, line.x, line.width, line.from, line.to), style.under, time);
             animate(line, style, time, c, c.on(sink));
         }
     }
@@ -425,7 +452,9 @@ public final class NameFx {
         }
     }
 
-    private static void animate(Line line, Style style, double time, Tone tone, Sink sink) {
+    private static void animate(Line line, Style style, double time, Tone given, Sink sink) {
+        boolean keep = style.palette.keeps;
+        Tone tone = keep ? (i, own) -> given.of(i, line.colors[i]) : given;
         int n = line.to - line.from;
         double t = time * style.speed;
         double k = style.intensity * 2; // 1 at the default strength
@@ -448,39 +477,43 @@ public final class NameFx {
             case GLOWING -> {
                 double s = 0.5 + 0.5 * Math.sin(t * 2.4);
                 each(line, (i, j, p) -> {
-                    int c = pal.at(p);
+                    int c = tone.of(i, pal.at(p));
                     halo(sink, line, i, 0, 0, c, (0.12 + 0.3 * s) * Math.min(1.6, k));
-                    put(sink, line, i, 0, 0, mix(c, 0xFFFFFF, 0.55 * s), 1);
+                    put(sink, line, i, 0, 0, keep ? c : mix(c, 0xFFFFFF, 0.55 * s), 1);
                 });
             }
             case GLITCH -> glitch(line, sink, pal, tone, t, k);
             case TYPEWRITER -> typewriter(line, sink, pal, tone, t, n);
             case SHIMMER -> {
                 double at = (t * 0.55) % 1.9 * 1.4 - 0.2;
-                each(line, (i, j, p) -> put(sink, line, i, 0, 0, mix(mix(pal.at(p), DARK, 0.12), 0xFFFFFF, bump(p - at, 0.16) * Math.min(1, 0.5 + k / 2)), 1));
+                each(line, (i, j, p) -> put(sink, line, i, 0, 0, shine(keep ? tone.of(i, 0) : mix(pal.at(p), DARK, 0.12), bump(p - at, 0.16) * Math.min(1, 0.5 + k / 2)), 1));
             }
             case FADE -> {
                 double low = Math.max(0.2, 0.7 - 0.32 * k);
                 double a = low + (1 - low) * (0.5 + 0.5 * Math.sin(t * 2.2));
-                each(line, (i, j, p) -> put(sink, line, i, 0, 0, pal.at(p), a));
+                each(line, (i, j, p) -> put(sink, line, i, 0, 0, tone.of(i, pal.at(p)), a));
             }
             case BLINKING -> {
                 boolean on = frac(t * 1.1) < 0.55;
-                each(line, (i, j, p) -> put(sink, line, i, 0, 0, on ? mix(pal.at(p), 0xFFFFFF, 0.45) : mix(pal.at(p), DARK, 0.35), on ? 1 : 0.6));
+                each(line, (i, j, p) -> {
+                    int c = tone.of(i, pal.at(p));
+                    // only the opacity: the colour of the server stays exactly what it is
+                    put(sink, line, i, 0, 0, keep ? c : on ? mix(c, 0xFFFFFF, 0.45) : mix(c, DARK, 0.35), on ? 1 : keep ? 0.3 : 0.6);
+                });
             }
-            case NEON -> neon(line, sink, pal, t, k);
+            case NEON -> neon(line, sink, pal, tone, t, k);
             case CHROMATIC -> {
                 double o = (0.7 + 0.5 * Math.sin(t * 2.3)) * k;
                 double up = 0.4 * Math.sin(t * 3.1) * k;
                 each(line, (i, j, p) -> {
                     sink.glyph(line.glyphs[i], i, (float) (line.x[i] - o), (float) up, argb(0xFF2F4F, 0.6), BELOW);
                     sink.glyph(line.glyphs[i], i, (float) (line.x[i] + o), (float) -up, argb(0x2FD8FF, 0.6), BELOW);
-                    put(sink, line, i, 0, 0, mix(pal.at(p), 0xFFFFFF, 0.6), 1);
+                    put(sink, line, i, 0, 0, keep ? tone.of(i, 0) : mix(pal.at(p), 0xFFFFFF, 0.6), 1);
                 });
             }
             case METALLIC -> each(line, (i, j, p) -> {
                 double s = Math.sin(p * 9 - t * 2.2) * 0.5 + 0.5 * Math.sin(p * 4 + t * 1.1);
-                int c = mix(pal.at(p), 0xB4BCC8, 0.35);
+                int c = keep ? tone.of(i, 0) : mix(pal.at(p), 0xB4BCC8, 0.35);
                 put(sink, line, i, 0, 0, s > 0 ? mix(c, 0xFFFFFF, s * 0.75) : mix(c, 0x3A4048, -s * 0.42), 1);
             });
             case GOLDEN_SHINE -> {
@@ -502,12 +535,12 @@ public final class NameFx {
             case OUTLINE -> {
                 double s = 0.5 + 0.5 * Math.sin(t * 2);
                 each(line, (i, j, p) -> {
-                    int c = mix(pal.loop(p * 0.5 - t * 0.25), DARK, 0.42);
+                    int c = keep ? mix(tone.of(i, 0), DARK, 0.72) : mix(pal.loop(p * 0.5 - t * 0.25), DARK, 0.42);
                     for (int d = 0; d < 4; d++) {
                         sink.glyph(line.glyphs[i], i, line.x[i] + (d == 0 ? -1 : d == 1 ? 1 : 0), d == 2 ? -1 : d == 3 ? 1 : 0,
                                 argb(c, 0.8 + 0.2 * s), BELOW);
                     }
-                    put(sink, line, i, 0, 0, 0xFFFFFF, 1);
+                    put(sink, line, i, 0, 0, line.colors[i], 1); // a picked colour is for the border
                 });
             }
             case RADAR -> {
@@ -520,7 +553,7 @@ public final class NameFx {
                     int c = tone.of(i, pal.at(p));
                     put(sink, line, i, 0, 0, mix(mix(c, DARK, 0.42), mix(c, 0xFFFFFF, 0.75), lit), 1);
                 });
-                sink.glyph("|", -1, (float) (x0 + at * w - 0.5), 0, argb(mix(pal.at(at), 0xFFFFFF, 0.6), 0.9), ABOVE);
+                sink.glyph("|", -1, (float) (x0 + at * w - 0.5), 0, argb(mix(keep ? line.colors[line.from + (int) Math.round(at * (n - 1))] : pal.at(at), 0xFFFFFF, 0.6), 0.9), ABOVE);
             }
             case BINARY -> {
                 double at = frac(t * 0.22) * 1.8 - 0.3;
@@ -548,7 +581,7 @@ public final class NameFx {
             }
             case MATRIX -> {
                 long step = (long) Math.floor(t * 8);
-                each(line, (i, j, p) -> put(sink, line, i, 0, 0, mix(tone.of(i, pal.at(p)), 0xFFFFFF, noise(step / 2, j) > 0.8 ? 0.75 : 0.1), 1));
+                each(line, (i, j, p) -> put(sink, line, i, 0, 0, mix(tone.of(i, pal.at(p)), 0xFFFFFF, noise(step / 2, j) > 0.8 ? 0.75 : keep ? 0 : 0.1), 1));
                 int count = count(7, k);
                 for (int s = 0; s < count; s++) {
                     double life = frac(t * 0.6 + noise(s, 1));
@@ -591,7 +624,7 @@ public final class NameFx {
                     sink.glyph(s % 3 == 0 ? "\u2726" : ".", -1, (float) (x0 - 6 + sx * (w + 10)), (float) (-6 + noise(s, 5) * 11),
                             argb(s % 2 == 0 ? 0xFFFFFF : mix(pal.last(), 0xFFFFFF, 0.5), Math.max(0, a)), BELOW);
                 }
-                each(line, (i, j, p) -> put(sink, line, i, 0, 0, mix(tone.of(i, pal.loop(p * 0.6 - t * 0.15)), 0xFFFFFF, 0.12), 1));
+                each(line, (i, j, p) -> put(sink, line, i, 0, 0, mix(tone.of(i, pal.loop(p * 0.6 - t * 0.15)), 0xFFFFFF, keep ? 0 : 0.12), 1));
             }
             case HOLOGRAM -> {
                 long step = (long) Math.floor(t * 16);
@@ -599,8 +632,9 @@ public final class NameFx {
                 double jump = noise(step / 2, 2) > 0.9 ? (noise(step, 3) - 0.5) * 4 * k : 0;
                 double scan = frac(t * 0.8);
                 each(line, (i, j, p) -> {
-                    int c = mix(tone.of(i, pal.at(p)), 0xBFF6FF, 0.3);
-                    sink.glyph(line.glyphs[i], i, (float) (line.x[i] + jump + 0.8 * k), 0, argb(c, 0.25), BELOW);
+                    int ghost = mix(tone.of(i, pal.at(p)), 0xBFF6FF, 0.3);
+                    int c = keep ? tone.of(i, 0) : ghost;
+                    sink.glyph(line.glyphs[i], i, (float) (line.x[i] + jump + 0.8 * k), 0, argb(ghost, 0.25), BELOW);
                     put(sink, line, i, jump, 0, mix(c, 0xFFFFFF, 0.6 * bump(frac(p * 0.5 + scan) - 0.5, 0.12)), a);
                 });
             }
@@ -609,22 +643,22 @@ public final class NameFx {
                 fall(sink, "\u2740", 0xFFB3D4, 0xFFFFFF, t * 0.45, k, x0, w, 6, 3);
             }
             case SNOWFALL -> {
-                each(line, (i, j, p) -> put(sink, line, i, 0, 0, mix(tone.of(i, pal.at(p)), 0xFFFFFF, 0.2), 1));
+                each(line, (i, j, p) -> put(sink, line, i, 0, 0, mix(tone.of(i, pal.at(p)), 0xFFFFFF, keep ? 0 : 0.2), 1));
                 fall(sink, "\u2744", 0xFFFFFF, 0xCDEBFF, t * 0.4, k, x0, w, 7, 1.5);
             }
             case SHADOW -> {
                 double ox = Math.cos(t * 1.3) * 1.8 * k;
                 double oy = 0.9 + Math.sin(t * 1.3) * 0.9 * k;
                 each(line, (i, j, p) -> {
-                    sink.glyph(line.glyphs[i], i, (float) (line.x[i] + ox), (float) oy, argb(mix(pal.last(), 0, 0.65), 0.75), BELOW);
-                    put(sink, line, i, 0, 0, pal.at(p), 1);
+                    sink.glyph(line.glyphs[i], i, (float) (line.x[i] + ox), (float) oy, argb(mix(keep ? tone.of(i, 0) : pal.last(), 0, 0.65), 0.75), BELOW);
+                    put(sink, line, i, 0, 0, tone.of(i, pal.at(p)), 1);
                 });
             }
             case ITERATING -> {
                 double at = frac(t * 0.35) * (n + 3) - 1;
                 each(line, (i, j, p) -> {
                     double s = bump(j - at, 1.2);
-                    put(sink, line, i, 0, -2.4 * k * s, mix(mix(tone.of(i, pal.at(p)), DARK, 0.2), 0xFFFFFF, 0.8 * s), 1);
+                    put(sink, line, i, 0, -2.4 * k * s, mix(mix(tone.of(i, pal.at(p)), DARK, keep ? 0 : 0.2), 0xFFFFFF, 0.8 * s), 1);
                 });
             }
             case FLIPPING -> each(line, (i, j, p) -> {
@@ -653,9 +687,9 @@ public final class NameFx {
                 double beat = frac(t * 0.9);
                 double s = Math.max(bump(beat - 0.12, 0.11), 0.7 * bump(beat - 0.36, 0.14));
                 each(line, (i, j, p) -> {
-                    int c = pal.at(p);
+                    int c = tone.of(i, pal.at(p));
                     halo(sink, line, i, 0, 0, c, 0.4 * s * Math.min(1.6, k));
-                    put(sink, line, i, 0, 0, mix(mix(c, DARK, 0.28 * (1 - s)), 0xFFFFFF, 0.5 * s), 1);
+                    put(sink, line, i, 0, 0, keep ? c : mix(mix(c, DARK, 0.28 * (1 - s)), 0xFFFFFF, 0.5 * s), 1);
                 });
             }
             case STRIPES -> {
@@ -765,7 +799,7 @@ public final class NameFx {
                 });
             }
             case FIREWORK_GLOW -> each(line, (i, j, p) -> {
-                int c = mix(pal.at(p), DARK, 0.18);
+                int c = keep ? tone.of(i, 0) : mix(pal.at(p), DARK, 0.18);
                 double most = 0;
                 for (int s = 0; s < 3; s++) {
                     double u = t * 0.55 + s / 3.0;
@@ -985,19 +1019,20 @@ public final class NameFx {
         if (writing || frac(t * 1.4) < 0.5) {
             int at = line.from + last;
             float x = at < line.x.length ? line.x[at] : line.width;
-            sink.glyph("_", -1, x, 0, argb(mix(pal.last(), 0xFFFFFF, 0.4), 1), MAIN);
+            int c = pal.keeps ? line.colors[Math.max(line.from, at - 1)] : mix(pal.last(), 0xFFFFFF, 0.4);
+            sink.glyph("_", -1, x, 0, argb(c, 1), MAIN);
         }
     }
 
-    private static void neon(Line line, Sink sink, Palette pal, double t, double k) {
+    private static void neon(Line line, Sink sink, Palette pal, Tone tone, double t, double k) {
         long step = (long) Math.floor(t * 15);
         boolean flicker = noise(step / 12, 8) > 0.6 && noise(step, 9) > 0.55;
         each(line, (i, j, p) -> {
             boolean broken = noise(step / 40, j + 13) > 0.88 && noise(step, j) > 0.4;
             double on = broken ? 0.15 : flicker ? 0.5 : 1;
-            int c = pal.at(p);
+            int c = tone.of(i, pal.at(p));
             halo(sink, line, i, 0, 0, c, 0.26 * on * on * Math.min(1.6, k));
-            put(sink, line, i, 0, 0, mix(mix(c, DARK, 0.5), mix(c, 0xFFFFFF, 0.6), on), 1);
+            put(sink, line, i, 0, 0, mix(mix(c, DARK, 0.5), pal.keeps ? c : mix(c, 0xFFFFFF, 0.6), on), 1);
         });
     }
 
@@ -1136,6 +1171,12 @@ public final class NameFx {
         int g = (int) Math.round((a >> 8 & 255) + ((b >> 8 & 255) - (a >> 8 & 255)) * u);
         int l = (int) Math.round((a & 255) + ((b & 255) - (a & 255)) * u);
         return r << 16 | g << 8 | l;
+    }
+
+    /** Light on a letter: towards white, on a letter that is nearly white already a soft shade instead. */
+    private static int shine(int rgb, double amount) {
+        boolean bright = Math.min(rgb >> 16 & 255, Math.min(rgb >> 8 & 255, rgb & 255)) >= 0xC0;
+        return bright ? mix(rgb, 0x7C8AA0, 0.7 * amount) : mix(rgb, 0xFFFFFF, amount);
     }
 
     private static int hue(double h) {

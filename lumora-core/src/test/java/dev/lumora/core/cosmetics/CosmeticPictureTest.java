@@ -59,6 +59,27 @@ class CosmeticPictureTest {
         }
     }
 
+    /** Every emote has a picture of its own that fills the card and is the same every time. */
+    @Test
+    void everyEmoteHasOne() {
+        List<int[]> all = new ArrayList<>();
+        for (EmoteDefinition e : registry.emotes()) {
+            int[] p = picture.draw(e, W, H);
+            assertTrue(Arrays.stream(p).filter(c -> c >>> 24 > 64).count() > W * H / 12, e.id() + " is small");
+            for (int i = 0; i < p.length; i++) {
+                if (i % W == 0 || i % W == W - 1 || i < W || i >= W * (H - 1)) {
+                    assertTrue(p[i] >>> 24 < 64, e.id() + " is cut off");
+                }
+            }
+            for (int[] other : all) {
+                assertFalse(Arrays.equals(other, p), e.id() + " looks like another one");
+            }
+            all.add(p);
+        }
+        draw("panda", CosmeticsState.Options.DEFAULT);
+        assertArrayEquals(all.get(0), picture.draw(registry.emotes().get(0), W, H));
+    }
+
     /** The same picture whatever was drawn before; another variant, colour or size gives another one. */
     @Test
     void showsHowItIsSetUp() {

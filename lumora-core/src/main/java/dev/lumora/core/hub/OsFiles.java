@@ -44,9 +44,19 @@ public final class OsFiles {
 
     /** Opens a page in the browser; only https, and only addresses this program put together itself. */
     public static void openPage(String url) {
-        if (!url.matches("https://[a-z.]+/[@A-Za-z0-9_.-]+")) {
-            return;
+        if (url.matches("https://[a-z.]+/[@A-Za-z0-9_.-]+")) {
+            browse(url);
         }
+    }
+
+    /** Opens Microsoft's sign-in page in the browser. */
+    public static void openSignIn(String url) {
+        if (url.matches("https://login\\.microsoftonline\\.com/[A-Za-z0-9/._-]+\\?[A-Za-z0-9=&%+._*-]+")) {
+            browse(url);
+        }
+    }
+
+    private static void browse(String url) {
         if (windows()) {
             run(List.of("rundll32", "url.dll,FileProtocolHandler", url));
         } else {

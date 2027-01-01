@@ -102,8 +102,8 @@ public final class FriendWorlds implements WorldListener {
 
     private volatile Visit visit;
     private boolean joining;
-    /** The friend whose world the launcher wants to join. */
-    private String wanted = Rules.uuid(System.getProperty("lumora.joinWorld"));
+    /** The friend whose world the launcher wants to join; asked for once, not again after switching the account. */
+    private String wanted = Rules.uuid(System.clearProperty("lumora.joinWorld"));
     private int wantedTicks;
 
     /** @param say shows a short message, with true for a failure */

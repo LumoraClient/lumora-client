@@ -81,6 +81,7 @@
     "CreateWorldScreenAccessor",
     "WorldGenSettingsAccessor",
     "WorldPresetAccessor",
+    "AccountAccessor",
     "ButtonStyleMixin",
     "platform.MinecraftLifecycleMixin",
     "platform.ScreenHooksMixin",

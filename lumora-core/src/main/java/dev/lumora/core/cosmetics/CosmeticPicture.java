@@ -11,8 +11,8 @@ import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
- * Pictures of single cosmetics for the menu, computed without Minecraft: the cosmetic on the part of a figure it belongs to
- * (a hat on a head, shoes on legs, a pet alone), as large as it fits. The same in all versions and also outside a world.
+ * Pictures of single cosmetics and emotes for the menus, computed without Minecraft: the cosmetic on the part of a figure it
+ * belongs to (a hat on a head, shoes on legs, a pet alone) or the figure in the pose of the emote, as large as it fits. The same in all versions and also outside a world.
  * Not for more than one thread at a time.
  */
 public final class CosmeticPicture {
@@ -49,11 +49,27 @@ public final class CosmeticPicture {
 
     private static final Part[] BUST = {Part.HEAD, Part.BODY, Part.RIGHT_ARM, Part.LEFT_ARM};
 
+    /** Blocks per pixel of the player's model. */
+    private static final double BLOCK = 0.9375 / 16;
+    /** So many moments of an emote are compared to find the one that shows it best. */
+    private static final int MOMENTS = 24;
+    /** Two players are at least this far apart (blocks), or their heads would be one. */
+    private static final double APART = 0.62;
+    /** Bent further than this (radians) is more than a nod. */
+    private static final double LEANS = 0.5;
+
+    /** Somebody in the picture: what is seen of the body, what it wears or holds, and where each part is ({@code null}: standing still). */
+    private record Figure(Part[] parts, PlayerFrame frame, double[][] places, float white) {
+    }
+
     private record Image(int width, int height, int[] pixels) {
     }
 
     /** Has only the one cosmetic on that is being drawn; what the player wears is not touched. */
     private final Cosmetics cosmetics;
+    /** The second player of a synced emote. */
+    private final Cosmetics partner;
+    private final CosmeticRegistry registry;
     private final CosmeticsState state = new CosmeticsState(null);
     private final Map<String, Image> textures = new ConcurrentHashMap<>();
     // the picture being drawn
@@ -66,8 +82,14 @@ public final class CosmeticPicture {
     private double scale;
     private double midX;
     private double midY;
+    /** Of the figure being painted, and of its part. */
+    private double[][] places;
+    private double[] place;
+    private float white;
 
     public CosmeticPicture(CosmeticRegistry registry) {
+        this.registry = registry;
+        partner = new Cosmetics(registry, new CosmeticsState(null));
         cosmetics = new Cosmetics(registry, state);
         cosmetics.options(true, false, true, false);
         cosmetics.uploader((key, width, height, argb) -> {
@@ -109,6 +131,154 @@ public final class CosmeticPicture {
         if (f == null || f.count() == 0) {
             return null;
         }
+        return picture(yaw, width, height, new Figure(figure(d), f, null, 0));
+    }
+
+    /** The player at the moment an emote is known by, a synced one with both players; {@code null} if nothing is to be seen. */
+    public int[] draw(EmoteDefinition e, int width, int height) {
+        if (width <= 0 || height <= 0) {
+            return null;
+        }
+        // in a game the winner and the loser
+        java.util.List<EmoteDefinition> choices = registry.choices(e);
+        EmoteDefinition one = choices.size() > 1 ? choices.get(1) : e;
+        EmoteDefinition other = choices.isEmpty() ? e : choices.get(0);
+        double yaw = e.synced() ? 62 : 16;
+        double apart = Math.max(APART, e.distance());
+        cosmetics.setPreview(java.util.List.of());
+        double best = 0;
+        double most = Double.NEGATIVE_INFINITY;
+        double length = Math.max(0.1, e.keyframes().length() - 0.3);
+        for (int i = 0; i <= MOMENTS; i++) {
+            double t = 0.25 + length * i / MOMENTS;
+            PlayerFrame a = pose(cosmetics, one, e.keyframes(), t, yaw);
+            PlayerFrame b = e.synced() ? pose(partner, other, e.partner(), t, yaw) : null;
+            double shown = a == null || e.synced() && b == null ? -1000 : shown(a, b, apart);
+            if (shown > most + 1e-6) {
+                most = shown;
+                best = t;
+            }
+        }
+        PlayerFrame a = pose(cosmetics, one, e.keyframes(), best, yaw);
+        if (a == null) {
+            return null;
+        }
+        if (!e.synced() && Math.abs(a.pose().rootRotX()) + Math.abs(a.pose().rotation(AttachPoint.BODY.ordinal(), 0, 0)) > LEANS) {
+            yaw = 58; // who lies or bends down is seen better from the side
+            a = pose(cosmetics, one, e.keyframes(), best, yaw);
+        }
+        Part[] parts = !e.synced() && (a.pose().hasRoot() || a.pose().moves(AttachPoint.RIGHT_LEG.ordinal())
+                || a.pose().moves(AttachPoint.LEFT_LEG.ordinal()) || a.pose().painted() > 0) ? Part.values() : BUST;
+        Figure first = new Figure(parts, a, places(a.pose(), 0, false), a.pose().flash());
+        PlayerFrame b = e.synced() ? pose(partner, other, e.partner(), best, yaw) : null;
+        return b == null ? picture(yaw, width, height, first)
+                : picture(yaw, width, height, first, new Figure(parts, b, places(b.pose(), apart, true), b.pose().flash()));
+    }
+
+    /** One player {@code t} seconds into a part of an emote. */
+    private static PlayerFrame pose(Cosmetics c, EmoteDefinition e, dev.lumora.core.cosmetics.anim.Animation part, double t, double yaw) {
+        PlayerInput in = new PlayerInput();
+        in.self = true;
+        in.preview = true;
+        in.age = t * 20;
+        c.previewYaw(yaw);
+        c.reset();
+        c.moment(START);
+        c.previewPart(e, part);
+        c.moment(START + t);
+        return c.frame(in);
+    }
+
+    /** How well a moment shows what the emote is: how far everything is from standing still, and for two how close their hands are. */
+    private static double shown(PlayerFrame a, PlayerFrame b, double distance) {
+        EmotePose p = a.pose();
+        if (p.hasScale() && p.scaleY() < 0.9f) {
+            return -500; // about to vanish
+        }
+        double[][] at = places(p, 0, false);
+        double sum = 60 * p.painted() * p.paintSeen() + 30 * p.choice() + 12 * p.flash();
+        for (AttachPoint part : AttachPoint.values()) {
+            if (part != AttachPoint.ROOT) {
+                sum += moved(at, part);
+            }
+        }
+        if (b != null) {
+            double[] hand = put(at[AttachPoint.RIGHT_ARM.ordinal()], -6, 11, 0);
+            double[] theirs = put(places(b.pose(), distance, true)[AttachPoint.RIGHT_ARM.ordinal()], -6, 11, 0);
+            sum += 30 * b.pose().choice() - 3 * Math.sqrt(sq(hand[0] - theirs[0]) + sq(hand[1] - theirs[1]) + sq(hand[2] - theirs[2]));
+        }
+        return sum;
+    }
+
+    /** How far the end of a part is from where it is on somebody standing still. */
+    private static double moved(double[][] at, AttachPoint part) {
+        double x = part.pivotX;
+        double y = part == AttachPoint.HEAD ? -6 : part == AttachPoint.BODY ? 0 : 24 - part.pivotY + 10;
+        double z = part == AttachPoint.HEAD ? -4 : 0;
+        double[] to = put(at[part.ordinal()], x, y, z);
+        return Math.sqrt(sq(to[0] - x) + sq(to[1] - y) + sq(to[2] - z));
+    }
+
+    private static double sq(double v) {
+        return v * v;
+    }
+
+    /** Where every part is in an emote, as three rows of a matrix each; the partner stands opposite. */
+    private static double[][] places(EmotePose pose, double distance, boolean opposite) {
+        double[] all = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0};
+        if (pose.hasRoot()) {
+            // Minecraft moves the whole player in blocks from the feet, x and y the other way round
+            double[] in = {-BLOCK, 0, 0, 0, 0, -BLOCK, 0, 24 * BLOCK, 0, 0, BLOCK, 0};
+            double[] back = {-1 / BLOCK, 0, 0, 0, 0, -1 / BLOCK, 0, 24, 0, 0, 1 / BLOCK, 0};
+            double[] size = {pose.scaleX(), 0, 0, 0, 0, pose.scaleY(), 0, 0, 0, 0, pose.scaleZ(), 0};
+            all = times(back, times(turn(pose.rootRotX(), pose.rootRotY(), pose.rootRotZ(), pose.rootX(), pose.rootY(), pose.rootZ()), times(size, in)));
+        }
+        if (opposite) {
+            all = times(new double[] {-1, 0, 0, 0, 0, 1, 0, 0, 0, 0, -1, -distance / BLOCK}, all);
+        }
+        double[][] out = new double[AttachPoint.values().length][];
+        for (AttachPoint p : AttachPoint.values()) {
+            int i = p.ordinal();
+            if (p == AttachPoint.ROOT) {
+                out[i] = all;
+                continue;
+            }
+            double y = 24 - p.pivotY;
+            double[] part = turn(pose.rotation(i, 0, 0), pose.rotation(i, 1, 0), pose.rotation(i, 2, 0),
+                    pose.position(i, 0, p.pivotX), pose.position(i, 1, (float) y), pose.position(i, 2, p.pivotZ));
+            out[i] = times(all, times(part, new double[] {1, 0, 0, -p.pivotX, 0, 1, 0, -y, 0, 0, 1, -p.pivotZ}));
+        }
+        return out;
+    }
+
+    /** First around x, then y, then z, then moved. */
+    private static double[] turn(double rx, double ry, double rz, double x, double y, double z) {
+        double cx = Math.cos(rx);
+        double sx = Math.sin(rx);
+        double cy = Math.cos(ry);
+        double sy = Math.sin(ry);
+        double cz = Math.cos(rz);
+        double sz = Math.sin(rz);
+        return new double[] {cz * cy, cz * sy * sx - sz * cx, cz * sy * cx + sz * sx, x,
+                sz * cy, sz * sy * sx + cz * cx, sz * sy * cx - cz * sx, y,
+                -sy, cy * sx, cy * cx, z};
+    }
+
+    private static double[] times(double[] a, double[] b) {
+        double[] out = new double[12];
+        for (int r = 0; r < 3; r++) {
+            for (int c = 0; c < 4; c++) {
+                out[r * 4 + c] = a[r * 4] * b[c] + a[r * 4 + 1] * b[4 + c] + a[r * 4 + 2] * b[8 + c] + (c == 3 ? a[r * 4 + 3] : 0);
+            }
+        }
+        return out;
+    }
+
+    private static double[] put(double[] m, double x, double y, double z) {
+        return new double[] {m[0] * x + m[1] * y + m[2] * z + m[3], m[4] * x + m[5] * y + m[6] * z + m[7], m[8] * x + m[9] * y + m[10] * z + m[11]};
+    }
+
+    private int[] picture(double yaw, int width, int height, Figure... figures) {
         cos = Math.cos(Math.toRadians(-yaw));
         sin = Math.sin(Math.toRadians(-yaw));
         // where something is painted: first roughly, then as large as the small picture allows; then the picture itself
@@ -117,15 +287,15 @@ public final class CosmeticPicture {
         scale = TRY_SCALE;
         midX = 0;
         midY = 0;
-        paint(d, f);
+        paint(figures);
         if (!fit(TRY, TRY)) {
             return null;
         }
-        paint(d, f);
+        paint(figures);
         if (!fit(width * FINE, height * FINE)) {
             return null;
         }
-        paint(d, f);
+        paint(figures);
         return smaller(width, height);
     }
 
@@ -161,13 +331,22 @@ public final class CosmeticPicture {
         };
     }
 
-    private void paint(CosmeticDefinition d, PlayerFrame f) {
+    private void paint(Figure... figures) {
         color = new int[w * h];
         depth = new float[w * h];
         Arrays.fill(depth, -Float.MAX_VALUE);
+        for (Figure f : figures) {
+            places = f.places;
+            white = f.white;
+            paint(f.parts, f.frame);
+        }
+    }
+
+    private void paint(Part[] parts, PlayerFrame f) {
         Image skin = texture(FIGURE);
         if (skin != null) {
-            for (Part p : figure(d)) {
+            for (Part p : parts) {
+                place = places == null ? null : places[p.ordinal()]; // the same order as the attach points
                 int[] b = p.box;
                 box(b, b[6], b[7], 0, skin);
                 box(b, b[8], b[9], p.outer, skin);
@@ -182,6 +361,7 @@ public final class CosmeticPicture {
             }
             boolean glows = item.render() == RenderMode.EMISSIVE;
             for (AttachPoint p : AttachPoint.values()) {
+                place = places == null ? null : places[p.ordinal()];
                 float[] m = item.mesh().data(p);
                 for (int q = 0; q < item.mesh().vertices(p); q += 4) {
                     for (int k = 0; k < 4; k++) {
@@ -227,7 +407,15 @@ public final class CosmeticPicture {
     }
 
     /** Two lamps as in Minecraft's menus, one to the left and one to the right above the viewer. */
-    private float light(float x, float y, float z) {
+    private float light(float nx, float ny, float nz) {
+        double x = nx;
+        double y = ny;
+        double z = nz;
+        if (place != null) {
+            x = place[0] * nx + place[1] * ny + place[2] * nz;
+            y = place[4] * nx + place[5] * ny + place[6] * nz;
+            z = place[8] * nx + place[9] * ny + place[10] * nz;
+        }
         double x2 = x * cos + z * sin;
         double z2 = -x * sin + z * cos;
         double left = Math.max(0, (-0.55 * x2 - 0.75 * y - 0.6 * z2) / 1.11);
@@ -238,9 +426,10 @@ public final class CosmeticPicture {
     private void quad(float[][] v, Image t, int tint, float light, boolean solid) {
         double[][] p = new double[4][];
         for (int k = 0; k < 4; k++) {
-            double x = v[k][0] * cos + v[k][2] * sin;
-            double z = -v[k][0] * sin + v[k][2] * cos;
-            double y = v[k][1] - 8;
+            double[] at = place == null ? new double[] {v[k][0], v[k][1], v[k][2]} : put(place, v[k][0], v[k][1], v[k][2]);
+            double x = at[0] * cos + at[2] * sin;
+            double z = -at[0] * sin + at[2] * cos;
+            double y = at[1] - 8;
             p[k] = new double[] {w / 2.0 + (x - midX) * scale, h / 2.0 + (y * Math.cos(PITCH) - z * Math.sin(PITCH) - midY) * scale,
                     -(y * Math.sin(PITCH) + z * Math.cos(PITCH))};
         }
@@ -290,8 +479,9 @@ public final class CosmeticPicture {
         }
     }
 
-    private static int channel(int texel, int tint, int shift, float light) {
-        return (int) ((texel >> shift & 255) * (tint >> shift & 255) / 255 * light);
+    private int channel(int texel, int tint, int shift, float light) {
+        float c = (texel >> shift & 255) * (tint >> shift & 255) / 255 * light;
+        return (int) (c + (255 - c) * white);
     }
 
     /** A colour painted over another one, which may be see-through itself. */

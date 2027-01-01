@@ -268,7 +268,7 @@ class CosmeticsTest {
         assertTrue(r.cosmetics().size() >= 14, "start set");
         assertTrue(r.emotes().size() >= 15, "start set");
         for (CosmeticCategory c : CosmeticCategory.values()) {
-            assertTrue(r.cosmetics().stream().anyMatch(d -> d.category() == c), "something in " + c);
+            assertTrue(r.cosmetics().stream().anyMatch(d -> d.category() == c) != (c == CosmeticCategory.OTHER), "only own ones are left over: " + c);
         }
         for (EmoteType t : EmoteType.values()) {
             assertTrue(r.emotes().stream().anyMatch(d -> d.type() == t), "an emote of type " + t);
@@ -571,6 +571,11 @@ class CosmeticsTest {
             assertNotNull(d, "no cosmetic for " + e);
             assertEquals(e, d.nameStyle().effect());
             assertEquals((e.colorsOnly() ? CosmeticSlot.NAME_EFFECT : CosmeticSlot.NAME_STYLE).id(), d.slot());
+            if (!d.variants().isEmpty()) {
+                assertEquals(e.recolors(), !d.variants().get(0).id().equals("server"), e + ": the colour of the server comes first");
+            }
+            NameFx.Style normal = NameFx.Style.of(d, CosmeticsState.Options.DEFAULT);
+            assertEquals(e.recolors(), !normal.palette().keepsLetters(), e + " as it comes");
             for (CosmeticDefinition.Variant v : d.variants()) {
                 assertEquals(v.id(), NameFx.Palette.of(v.id()).name().toLowerCase(java.util.Locale.ROOT), e + " has an unknown palette");
             }
@@ -643,6 +648,7 @@ class CosmeticsTest {
         }
         assertEquals(Follower.Mode.GROUND, r.cosmetic("puppy").follow());
         assertEquals(Follower.Mode.AIR, r.cosmetic("spirit_orb").follow());
+        assertEquals(Follower.Mode.PERCH, r.cosmetic("parrot").follow());
     }
 
     /** The orb falls apart into blocks and gathers again: never both at once, and never nothing. */
@@ -710,7 +716,7 @@ class CosmeticsTest {
     void walkingPetsDoNotSinkIntoTheGround() {
         CosmeticRegistry r = new CosmeticRegistry(null);
         r.loadBuiltIn();
-        for (String id : List.of("baby_elephant", "panda", "husky", "firework_peacock")) {
+        for (String id : List.of("baby_elephant", "panda", "husky", "firework_peacock", "axolotl", "scamp", "mini_turret", "boom_bot")) {
             CosmeticDefinition d = r.cosmetic(id);
             for (String state : List.of("idle", "walk", "run", "jump", "fall", "sit")) {
                 assertNotNull(d.animations().get(state), id + " " + state);

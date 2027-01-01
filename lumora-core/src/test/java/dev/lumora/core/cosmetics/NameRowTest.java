@@ -77,6 +77,18 @@ class NameRowTest {
         assertTrue(NameRow.runs(line, style(NameFx.Effect.GLOWING, 0), 5).size() <= 8);
     }
 
+    /** Tab list and chat: the colour of the server, too. */
+    @Test
+    void keepsTheColourOfTheServer() {
+        for (NameFx.Effect e : new NameFx.Effect[] {NameFx.Effect.BLINKING, NameFx.Effect.WAVE, NameFx.Effect.SAKURA}) {
+            for (NameRow.Run r : NameRow.runs(line(TEXT, FROM, TO), NameFx.Style.of(e, null, CosmeticsState.Options.DEFAULT), 5)) {
+                for (int i = 0; i < r.size(); i++) {
+                    assertTrue(r.index(i) < 0 || r.rgb(i) == 0xAA0000, e + " changes the colour");
+                }
+            }
+        }
+    }
+
     @Test
     void opacityOfTheLine() {
         NameRow.Run r = NameRow.runs(line(TEXT, FROM, TO), style(NameFx.Effect.GRADIENT, 0), 5).get(0);

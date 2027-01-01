@@ -27,13 +27,16 @@ Karte zeigt ein 3D-Bild des Cosmetics mit deiner Variante und Farbe, links unten
 legt das Cosmetic sofort an oder ab. Ein Klick auf die Karte öffnet das Cosmetic in einem eigenen Fenster: oben die große
 Vorschau, darunter die Einstellungen (in niedrigen Fenstern daneben). „Meine Cosmetics“ zeigt es zusammen mit allem, was du
 trägst, oder allein. Zurück geht es mit dem Pfeil, Escape oder einem Klick daneben. Die Vorschau dreht sich beim Ziehen um 360°
-und zoomt mit dem Mausrad. Sie zeigt den eigenen Spieler und gibt es daher nur in einer Welt. Das Emote-Menü spielt das gewählte Emote
-in der Vorschau in einer Schleife. Darunter liegen die Plätze des Emote-Rads: immer 6 pro Seite und so viele Seiten, wie deine Emotes brauchen. Jedes
+und zoomt mit dem Mausrad. Sie zeigt den eigenen Spieler und gibt es daher nur in einer Welt.
+
+Das Emote-Menü hat die gleichen Karten: eine Figur in der Pose des Emotes (bei Synced-Emotes beide Spieler), links unten der Name und
+rechts unten ein Knopf, der das Emote abspielt und beendet. Ein Klick auf die Karte spielt es in der Vorschau in einer Schleife.
+Darunter liegen die Plätze des Emote-Rads: immer 6 pro Seite und so viele Seiten, wie deine Emotes brauchen. Jedes
 eigene Emote steht genau einmal im Rad, neue kommen von selbst dazu. Zum Umsortieren erst ein Emote wählen, dann einen
 Platz anklicken: die beiden Emotes tauschen. „Bearbeiten“ öffnet das Rad mit allen Seiten: ein Platz
 öffnet ein Fenster mit kleinem Rad und einer durchsuchbaren Liste aller Emotes zum Tauschen.
 
-**Kategorien:** Sie folgen aus dem Platz am Spieler.
+**Kategorien:** Sie folgen aus dem Platz am Spieler. Unter „Alle“ und in den Seasons steht jede mit eigener Überschrift.
 
 | Kategorie | Inhalt |
 |---|---|
@@ -42,10 +45,11 @@ Platz anklicken: die beiden Emotes tauschen. „Bearbeiten“ öffnet das Rad mi
 | Wings | Flügel |
 | Auras | um den Spieler, auf dem Boden und Spuren |
 | Pets | laufende und fliegende Haustiere, Schultertiere |
-| Other | der Rest: NameTags, eigene Symbole und Titel |
+| NameTags | Effekte und Styles für den Namen, eigene Symbole und Titel |
+| Other | eigene Cosmetics, die sonst nirgends passen; nur zu sehen, wenn es welche gibt |
 
-**Seasons:** Darunter stehen Silvester, Valentinstag, Ostern, Sommer, Halloween und Weihnachten, im Emote-Menü die, für die es
-Emotes gibt. Was zu einer Season gehört, steht dort und zusätzlich in seiner normalen Kategorie. Im Code: `Season`, in der
+**Seasons:** Darunter stehen Silvester, Valentinstag, Ostern, Sommer, Halloween und Weihnachten und danach die Themen Minecraft und
+Agenten, im Emote-Menü die, für die es Emotes gibt. Was zu einer Season gehört, steht dort und zusätzlich in seiner normalen Kategorie. Im Code: `Season`, in der
 `index.json` das Feld `"season"`.
 
 **Einstellungen je Cosmetic:** Jedes Cosmetic hat eigene Einstellungen, ein Klick auf seine Karte öffnet sie.
@@ -70,8 +74,8 @@ hinten (dritte Person, danach zurück). Gespeichert in `config/lumora/cosmetics.
 
 ## Plätze
 
-Jeder Platz trägt ein Cosmetic, alle 26 lassen sich gleichzeitig belegen. In der Seitenleiste des Menüs stehen sie unter
-„Plätze“: Ein Klick zeigt, was dort passt, ein Punkt heißt belegt, ein Rechtsklick legt es ab.
+Jeder Platz trägt ein Cosmetic, alle 26 lassen sich gleichzeitig belegen. Das Menü zeigt die Plätze nicht, es sortiert nach
+Kategorien; die Suche findet aber auch ihre Namen. Was du trägst, steht unter „Angelegt“.
 
 | Bereich | `slot` |
 |---|---|
@@ -83,7 +87,7 @@ Jeder Platz trägt ein Cosmetic, alle 26 lassen sich gleichzeitig belegen. In de
 | NameTag-Effekt, NameTag-Style | `name_effect` (Farben und Licht des Namens), `name_style` (Bewegung und Partikel) |
 
 **Symbole und Titel** gibt es nur noch als eigene Dateien (siehe „Eigene Cosmetics“), im Menü unter der Kategorie
-„Other“. Sie laufen über das Namensschild-Register des Kerns, in allen Versionen ohne eigenen Code. Symbole
+„NameTags“. Sie laufen über das Namensschild-Register des Kerns, in allen Versionen ohne eigenen Code. Symbole
 von Addons gehen vor, ihre Zeilen stehen neben dem Titel. Das eigene Namensschild zeigt Minecraft nur mit dem Modul
 „Name Tags“ (F5), in der Tabliste steht der Titel immer. Dafür fragt der Client auch die Spieler der Tabliste ab (mit denen in der Nähe
 höchstens 128).
@@ -92,14 +96,15 @@ höchstens 128).
 
 | Art | Ids |
 | --- | --- |
-| Flügel | `angel_wings`, `dragon_wings`, `butterfly_wings`, `fairy_wings`, `crystal_wings`, `phoenix_wings`, `thorn_wings`, `mech_wings`, `shadow_wings`, `firework_wings` |
-| Neue Kopfbedeckungen | `straw_hat`, `propeller_cap`, `bucket_hat`, `safari_hat`, `flower_crown`, `pumpkin_head`, `mushroom_cap`, `panda_hat`, `fox_hat`, `frog_hat`, `sand_castle`, `miner_helmet`, `steampunk_goggles_hat`, `pirate_hat`, `viking_helmet`, `santa_hat`, `snow_beanie`, `turkey_hat`, `chef_hat`, `hat_2027`, `wiggly_2027` (Platz `ears`), `firework_halo` (Platz `above_head`) |
-| Augen und Taille | `cyber_visor`, `beach_sunglasses`, `glasses_2027`, `swim_ring` |
-| Rücken | `backpack`, `firework_backpack` |
-| Haustiere am Boden | `puppy`, `kitten`, `bunny`, `baby_penguin`, `panda`, `baby_elephant`, `husky`, `firework_peacock`, `mini_me`, `king_mini_me`, `slime` |
-| Boden, Aura und Effekte | `underglow`, `flame_aura` („Flammen-Underglow“, Platz `ground`), `rune_circle`, `enchanted_aura` („Verzauberter Effekt“, Platz `particles`), `sparkle_trail`, `firework_underglow`, `firework_aura`, `rocket_aura`, `firework_trail` |
-| Schwebende Begleiter | `spirit_orb`, `mini_dragon`, `ghost`, `bee`, `tiny_ufo`, `angel_mini_me`, `devil_mini_me`, `rocket_mini_me` |
-| Auf der Schulter | `shoulder_fox`, `shoulder_mini_me` |
+| Flügel | `angel_wings`, `dragon_wings`, `butterfly_wings`, `fairy_wings`, `crystal_wings`, `phoenix_wings`, `thorn_wings`, `mech_wings`, `shadow_wings`, `firework_wings`, `bat_wings`, `spirit_wings`, `galaxy_wings` |
+| Neue Kopfbedeckungen | `straw_hat`, `propeller_cap`, `bucket_hat`, `safari_hat`, `flower_crown`, `pumpkin_head`, `mushroom_cap`, `panda_hat`, `fox_hat`, `frog_hat`, `sand_castle`, `miner_helmet`, `steampunk_goggles_hat`, `pirate_hat`, `viking_helmet`, `santa_hat`, `snow_beanie`, `turkey_hat`, `chef_hat`, `hat_2027`, `spy_hat`, `commander_beret`, `wiggly_2027` (Platz `ears`), `firework_halo` (Platz `above_head`) |
+| Augen und Taille | `cyber_visor`, `beach_sunglasses`, `glasses_2027`, `swim_ring`, `healing_crystal` |
+| Arme | `robot_arms` |
+| Rücken | `backpack`, `firework_backpack`, `countdown_backpack` |
+| Haustiere am Boden | `puppy`, `kitten`, `bunny`, `baby_penguin`, `panda`, `baby_elephant`, `husky`, `firework_peacock`, `mini_me`, `king_mini_me`, `slime`, `axolotl`, `scamp`, `mini_turret`, `boom_bot` |
+| Boden, Aura und Effekte | `underglow`, `flame_aura` („Flammen-Underglow“, Platz `ground`), `rune_circle`, `enchanted_aura` („Verzauberter Effekt“, Platz `particles`), `sparkle_trail`, `firework_underglow`, `firework_aura`, `rocket_aura`, `firework_trail`, `gust_aura`, `ember_aura`, `wind_blades`, `sound_aura`, `lightning_aura` (Platz `particles`), `toxic_underglow` |
+| Schwebende Begleiter | `spirit_orb`, `mini_dragon`, `ghost`, `bee`, `tiny_ufo`, `angel_mini_me`, `devil_mini_me`, `rocket_mini_me`, `parrot`, `lantern_sprite` |
+| Auf der Schulter | `shoulder_fox`, `shoulder_mini_me`, `spy_drone`, `blinky` |
 
 **Mini-Mes (`mini_me`, `king_mini_me`, `angel_mini_me`, `devil_mini_me`, `rocket_mini_me`, `shoulder_mini_me`):** Mit `"skin": true` im Index zeichnet der Client das Modell mit dem Skin des Trägers statt mit der
 eigenen Textur (`PlayerInput.skin`). Die eigene Textur springt ein, solange der Skin nicht bekannt ist. Knochen, deren Name auf
@@ -129,6 +134,12 @@ feste Farbe. Die 14 Stile heißen `gold`, `silver`, `red`, `sunset`, `green`, `o
 bei Cosmetics mit Modell wird dafür die erste Textur eingefärbt. Die Spur merkt sich, wo der Spieler war. Die Zahl der Funken ist begrenzt
 (`FireworksTest`). Das Jahr steht in `Fireworks.YEAR`; Brille, Hut und Haarreif haben es im Modell.
 
+**Wind, Glut, Blitze, Schall und Gift** zeichnet `Auras` mit demselben `SparkMesh` und denselben Texturen: `wind`, `gust`, `embers`,
+`lightning`, `sound`, `toxic` und `pop` (Zündschnur des Knall-Bots). Dafür gibt es zusätzlich die Stile `fire` und `mint`. `embers` und `pop`
+brauchen Knochen `spark_0` …; `pop` geht alle 7 Sekunden los, die Animation von `boom_bot` zittert im selben Takt.
+
+**Themen-Seasons:** Alle Modelle, Texturen und Animationen der Seasons „Minecraft“ und „Agenten“ sind eigene Entwürfe für Lumora.
+
 **Leuchtende Cosmetics (`"render": "emissive"`):** Sie mischen sich in allen Versionen gleich mit dem Hintergrund und sind überall
 gleich hell. Der Kern richtet dafür ihre Normalen nach oben (`CosmeticMesh.glow`) und zeichnet sie zuletzt.
 
@@ -149,7 +160,12 @@ gemischten Farben, und lassen sich mit Symbol und Titel kombinieren. Ein solches
 | Technik | `typewriter`, `glitch`, `chromatic`, `hologram`, `radar`, `binary`, `matrix`, `electric` |
 | Natur und Magie | `fire`, `ice`, `dragon`, `magic`, `galaxy`, `sakura`, `snowfall` |
 
-- **Farben:** Die Variante ist eine Palette: `lumora`, `mint`, `crimson`, `forest`, `sunrise`, `aqua`, `sunset`, `galaxy`,
+- **Serverfarbe:** Ab Werk behält der Name die Farbe, die der Server ihm gibt (Rang, Team), in der Welt, in Tabliste und Chat.
+  Nur was von Farben lebt, färbt ihn (`NameFx.Effect.recolors`): `gradient`, `scrolling`, `rainbow`, `stripes`, `aurora`,
+  `lava`, `opal`, `disco`, `midnight`, `golden_shine`, `fire`, `ice` und `dragon`. Bei allen anderen ist die erste Variante
+  `server`. Wer eine Palette oder eine eigene Farbe wählt, bekommt sie weiterhin. Trägt man einen Effekt ohne eigene Farben
+  (z. B. `blinking`) zu einem Style mit Farben (z. B. `fire`), bleiben die des Styles.
+- **Farben:** Die Variante ist eine Palette: `server`, `lumora`, `mint`, `crimson`, `forest`, `sunrise`, `aqua`, `sunset`, `galaxy`,
   `candy`, `ocean`, `toxic`, `silver`, `gold`. Eigene feste Farben haben `rainbow`, `golden_shine`, `fire`, `ice`,
   `dragon`, `sakura`, `aurora`, `lava`, `opal`, `disco`, `hearts`, `midnight` und `champagne`.
 - **Tempo und Stärke:** 25–400 % und 10–100 %, Standard 100 % und 50 %. Sie stehen in den ersten beiden Zahlen des
@@ -170,20 +186,23 @@ Buchstaben.
 
 ## Haustiere mit eigener Bewegung
 
-Mit `"follow": "ground"` oder `"follow": "air"` hängt ein Cosmetic nicht am Spieler, sondern hat einen eigenen Platz in der
+Mit `"follow": "ground"`, `"air"` oder `"perch"` hängt ein Cosmetic nicht am Spieler, sondern hat einen eigenen Platz in der
 Welt (`Follower` im Kern):
 
 - **Am Boden (`ground`):** läuft hinterher, beschleunigt, bremst und dreht in Kurven, springt Blöcke hoch, fällt herunter und
   bleibt vor Wänden stehen. Steht der Spieler, streift es umher, schaut ihn an oder setzt sich.
 - **In der Luft (`air`):** schwebt neben dem Kopf und schwingt weich nach.
+- **Mit Landung (`perch`, Papagei):** fliegt wie `air`. Steht der Spieler eine halbe Sekunde am Boden, landet es auf der rechten
+  Schulter und dreht und duckt sich mit. Beim Laufen und Springen, während eines Emotes und in der Ich-Ansicht fliegt es. Auf der
+  Schulter gilt der Zustand `sit`, auch im Menü.
 - **Weg und wieder da:** Es verschwindet kurz und erscheint wieder neben dem Spieler, wenn es weiter als 12 Blöcke weg ist oder
   nicht vorbeikommt. Solange der Spieler schwimmt (außer mit `"swims": true`), mit Elytra fliegt, reitet oder schläft, ist es nicht da, ein Bodentier auch
   nicht ohne Boden in der Nähe.
 - **Zustände:** `idle`, `walk`, `run`, `jump`, `fall`, `sit` nach der Bewegung des Tiers, nicht des Spielers (`air`: nur
-  `idle`, `walk`, `run`). Fehlt `sit`, gilt `idle`. Auch die Abfragen `ground_speed`, `vertical_speed`, `is_on_ground`
+  `idle`, `walk`, `run`, `perch`: dazu `sit`). Fehlt `sit`, gilt `idle`. Auch die Abfragen `ground_speed`, `vertical_speed`, `is_on_ground`
   und `is_moving` meinen das Tier, `head_y_rotation` ist die Drehung zum Spieler (±60°). Andere Abfragen zum Spieler
   sind 0, außer `life_time` und `anim_time`.
-- **Modell:** Vorderseite nach `-z`, an `root`. Am Boden Füße bei `[0, 0, 0]`, in der Luft die Körpermitte dort.
+- **Modell:** Vorderseite nach `-z`, an `root`. Am Boden Füße bei `[0, 0, 0]`, in der Luft die Körpermitte dort, bei `perch` auch die Füße.
 - **Im Menü und im Inventar** steht es fest neben dem Spieler.
 - **Andere Spieler:** Jeder Client rechnet die Bewegung selbst, gesendet wird nichts. Zwei Spieler sehen dasselbe Tier daher an
   leicht verschiedenen Stellen.
@@ -207,7 +226,8 @@ Welt (`Follower` im Kern):
   - `model/`: `GeoModel`, `MeshBuilder`, `CosmeticMesh`, `SparkMesh` (Funken statt Modell);
   - `CosmeticRegistry` (eingebaute und eigene Inhalte), `CosmeticsState` (Speicherstand), `Cosmetics` (Laufzeit pro
     gezeichnetem Spieler), `NameFx` (animierte Namen), `Follower` (Haustiere), `Fireworks` (Feuerwerk), `EmotePose`, `PlayerFrame`, `CosmeticsModule`;
-  - `CosmeticPicture`: rechnet die Bilder der Karten ohne Minecraft aus Modell und Textur, auf dem passenden Teil einer Figur.
+  - `CosmeticPicture`: rechnet die Bilder der Karten ohne Minecraft aus Modell und Textur, auf dem passenden Teil einer Figur; bei Emotes
+    die Figur in dem Moment, in dem ihre Haltung am deutlichsten ist.
     `ui/CardPictures` lädt sie als Textur hoch (`Platform.uploadTexture`) und erneuert sie, wenn sich etwas am Aussehen ändert;
   - `ui/`: Menü, Emote-Menü, Rad, Vorschau.
 - **Pro Version** nur ein kleiner Adapter (`render/CosmeticsRender`, `render/CosmeticsLayer`, Mixins `Cosmetics*`,
@@ -262,9 +282,9 @@ Ordner `config/lumora/cosmetics/<name>/` (Minecraft-Ordner der Instanz):
   Oberste Bones mit dem Namen eines Körperteils (`head`, `body`, `right_arm`, `left_arm`, `right_leg`, `left_leg`,
   auch `bipedHead`, `armorBody` …) hängen an diesem Teil. Alle anderen hängen an `attach` (Standard: der Körperteil
   des Platzes, sonst `root`: dreht nur mit dem Körper). Für Arme und Beine beide Seiten als eigene Bones anlegen.
-- **category:** `headwear`, `bodywear`, `wings`, `auras`, `pets`, `other`; ohne Angabe oder mit einem älteren Namen (`hats`, `accessories` …) entscheidet der Platz. **season:** `new_year`, `valentine`, `easter`,
-  `summer`, `halloween`, `christmas` (auch bei eigenen Emotes in der `.emotes.json`). **slot:** ein Cosmetic pro Platz
-  (Tabelle oben; ein anderes Wort ist ein eigener Platz, den die Seitenleiste nicht auflistet). **rarity:** `common` … `legendary`. **render:** `cutout`,
+- **category:** `headwear`, `bodywear`, `wings`, `auras`, `pets`, `nametags`, `other`; ohne Angabe oder mit einem älteren Namen (`hats`, `accessories` …) entscheidet der Platz. **season:** `new_year`, `valentine`, `easter`,
+  `summer`, `halloween`, `christmas`, `minecraft`, `agents` (auch bei eigenen Emotes in der `.emotes.json`). **slot:** ein Cosmetic pro Platz
+  (Tabelle oben; ein anderes Wort ist ein eigener Platz). **rarity:** `common` … `legendary`. **render:** `cutout`,
   `translucent`, `emissive` (leuchtet).
 - **Animationen je Zustand:** `idle`, `walk`, `run`, `sneak`, `jump`, `fall`, `air`, `fly` (Elytra), `swim`, `emote`
   (während der eigene Spieler ein Emote spielt). Fehlt einer, gilt die Kette `run → walk → idle`,
@@ -281,7 +301,7 @@ Ordner `config/lumora/cosmetics/<name>/` (Minecraft-Ordner der Instanz):
 - **Eigene Einstellungen:** `"options"` in der `cosmetic.json` nimmt Einstellungen weg, fügt sie hinzu oder begrenzt sie, z. B.
   `"options": {"turn": true, "color": false, "size": {"min": 80, "max": 120}}`. Namen: `height`, `side`, `depth`, `size`,
   `turn`, `lean`, `tilt`, `color`, `opacity`, `glow`, `speed` (`CosmeticOption`).
-- **Eigenes Haustier:** `"follow": "ground"` oder `"air"` in der `cosmetic.json`, dazu `"slot": "pet"` oder `"companion"`
+- **Eigenes Haustier:** `"follow": "ground"`, `"air"` oder `"perch"` in der `cosmetic.json`, dazu `"slot": "pet"` oder `"companion"`
   (Modell und Zustände siehe „Haustiere mit eigener Bewegung“).
 
 ## Eigene Emotes

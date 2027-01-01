@@ -1,11 +1,20 @@
 # Änderungen
 
-## Nächste Version
+## Unveröffentlicht
 
 ### Neu
 
 - **Mit Freunden in deiner Welt spielen:** Öffne im Pausemenü „Mit Freunden spielen“ und teile deine Einzelspieler-Welt. Deine Lumora-Freunde mit derselben Minecraft-Version treten mit einem Klick bei, im Spiel oder im Launcher. Am Router stellst du nichts ein, und niemand sieht deine Adresse. Du legst fest, ob alle Freunde oder nur Eingeladene kommen, wie viele es sein dürfen und ob sie Cheats nutzen. Geht in 1.8.9 bis 26.3.
 - **Neues Menü „Welt erstellen“:** Überleben, Kreativ oder Hardcore als große Karten, darunter Name, Schwierigkeit und Cheats, dazu Seed, Welttyp, Strukturen und Bonustruhe. „Mehr Optionen“ öffnet das Menü von Minecraft mit deiner Auswahl. Abschalten kannst du es im Modul „Server- & Weltliste“.
+- **Konto im Spiel wechseln:** Klick oben rechts in der Server- oder Weltliste auf deine Kontokarte. Dort stehen alle Konten aus dem Launcher, und ein Klick wechselt ohne Neustart. Mit „Konto hinzufügen“ meldest du dich im Browser bei Microsoft an, das neue Konto steht danach auch im Launcher. Unter dem Namen steht dein Lumora-Rang in seiner Farbe, ohne Rang wie bisher „Premium“. Unter Windows und Linux. Verschlüsselte Chats gehen nur mit dem Konto, mit dem du das Spiel gestartet hast.
+- **Season „Minecraft“:** Wirbelwind-Aura, Glut-Aura, Fledermausflügel, Geisterschwingen, Laternengeist und Axolotl. Dazu der Papagei: Er fliegt neben dir, wenn du läufst, und landet auf deiner Schulter, wenn du stehst.
+- **Season „Agenten“:** Windklingen-, Blitz- und Schall-Aura, Gift-Underglow, Galaxie-Flügel, Spionhut, Kommandanten-Barett, Heilkristall, Roboterarme und Countdown-Rucksack. Als Begleiter Späher-Drohne und Blinzel für die Schulter sowie Knirps, Mini-Turm und Knall-Bot am Boden.
+
+### Geändert
+
+- **Cosmetics-Menü nach Kategorien:** Die Liste „Plätze“ ist weg. Alles steht jetzt in Headwear, Bodywear, Wings, Auras, Pets und der neuen Kategorie NameTags, unter „Alle“ mit Überschriften. Was du trägst, findest du unter „Angelegt“.
+- **Emotes mit Bild:** Das Emote-Menü hat die gleichen Karten wie die Cosmetics. Du siehst die Pose des Emotes und spielst es mit dem Knopf unten rechts direkt ab.
+- **NameTags behalten die Serverfarbe:** Effekte und Styles wie „Blinken“ oder „Welle“ färben deinen Namen nicht mehr um. Er bleibt so, wie ihn der Server zeigt, auch in Tabliste und Chat. Nur Effekte, bei denen es um Farbe geht (z. B. Farbverlauf, Regenbogen, Lava oder Feuer), ändern sie. Eine Farbe, die du selbst ausgewählt hast, bleibt.
 
 ## 0.5.1 (2027-01-01)
 

@@ -188,6 +188,11 @@ final class McPlatform implements Platform {
         return java.util.Optional.of(new dev.lumora.core.social.GameSession(u.getName(), u.getProfileId().toString(), u::getAccessToken));
     }
 
+    @Override
+    public dev.lumora.core.account.AccountPlatform accounts() {
+        return new McAccounts();
+    }
+
     // --- Lumora API 1.1 ---
 
     @Override

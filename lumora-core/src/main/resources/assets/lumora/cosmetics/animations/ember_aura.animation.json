@@ -1,0 +1,31 @@
+{
+	"format_version": "1.8.0",
+	"animations": {
+		"animation.lumora.ember_aura.idle": {
+			"loop": true,
+			"animation_length": 4,
+			"bones": {
+				"low": {"rotation": [0, "query.life_time * 46", 0], "position": [0, "math.sin(query.life_time * 70) * 1.2", 0]},
+				"high": {"rotation": [0, "query.life_time * -62", 0], "position": [0, "math.sin(query.life_time * 60 + 90) * 1.4", 0]},
+				"low_0": {"rotation": ["query.life_time * 50", "query.life_time * 70", 0]},
+				"low_0_arm": {"position": [0, "math.sin(query.life_time * 95) * 1.1", 0]},
+				"low_1": {"rotation": ["query.life_time * 59", "query.life_time * 59", 0]},
+				"low_1_arm": {"position": [0, "math.sin(query.life_time * 95 + 83) * 1.1", 0]},
+				"low_2": {"rotation": ["query.life_time * 68", "query.life_time * 48", 0]},
+				"low_2_arm": {"position": [0, "math.sin(query.life_time * 95 + 166) * 1.1", 0]},
+				"low_3": {"rotation": ["query.life_time * 77", "query.life_time * 37", 0]},
+				"low_3_arm": {"position": [0, "math.sin(query.life_time * 95 + 249) * 1.1", 0]},
+				"low_4": {"rotation": ["query.life_time * 86", "query.life_time * 26", 0]},
+				"low_4_arm": {"position": [0, "math.sin(query.life_time * 95 + 332) * 1.1", 0]},
+				"high_0": {"rotation": ["query.life_time * 50", "query.life_time * 70", 0]},
+				"high_0_arm": {"position": [0, "math.sin(query.life_time * 95) * 1.1", 0]},
+				"high_1": {"rotation": ["query.life_time * 59", "query.life_time * 59", 0]},
+				"high_1_arm": {"position": [0, "math.sin(query.life_time * 95 + 83) * 1.1", 0]},
+				"high_2": {"rotation": ["query.life_time * 68", "query.life_time * 48", 0]},
+				"high_2_arm": {"position": [0, "math.sin(query.life_time * 95 + 166) * 1.1", 0]},
+				"high_3": {"rotation": ["query.life_time * 77", "query.life_time * 37", 0]},
+				"high_3_arm": {"position": [0, "math.sin(query.life_time * 95 + 249) * 1.1", 0]}
+			}
+		}
+	}
+}

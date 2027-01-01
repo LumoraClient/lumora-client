@@ -1,0 +1,35 @@
+{
+	"format_version": "1.8.0",
+	"animations": {
+		"animation.lumora.robot_arms.idle": {
+			"loop": true,
+			"animation_length": 4,
+			"bones": {
+				"left_rod": {"position": [0, "math.sin(query.life_time * 90) * 0.5", 0]},
+				"right_rod": {"position": [0, "math.sin(query.life_time * 90 + 180) * 0.5", 0]},
+				"left_core": {"scale": ["1", "1 + math.sin(query.life_time * 130) * 0.12", "1 + math.sin(query.life_time * 130) * 0.12"]},
+				"right_core": {"scale": ["1", "1 + math.sin(query.life_time * 130) * 0.12", "1 + math.sin(query.life_time * 130) * 0.12"]}
+			}
+		},
+		"animation.lumora.robot_arms.walk": {
+			"loop": true,
+			"animation_length": 4,
+			"bones": {
+				"left_rod": {"position": [0, "math.sin(query.life_time * 480) * 0.5", 0]},
+				"right_rod": {"position": [0, "math.sin(query.life_time * 480 + 180) * 0.5", 0]},
+				"left_core": {"scale": ["1", "1 + math.sin(query.life_time * 130) * 0.12", "1 + math.sin(query.life_time * 130) * 0.12"]},
+				"right_core": {"scale": ["1", "1 + math.sin(query.life_time * 130) * 0.12", "1 + math.sin(query.life_time * 130) * 0.12"]}
+			}
+		},
+		"animation.lumora.robot_arms.run": {
+			"loop": true,
+			"animation_length": 4,
+			"bones": {
+				"left_rod": {"position": [0, "math.sin(query.life_time * 760) * 0.5", 0]},
+				"right_rod": {"position": [0, "math.sin(query.life_time * 760 + 180) * 0.5", 0]},
+				"left_core": {"scale": ["1", "1 + math.sin(query.life_time * 130) * 0.12", "1 + math.sin(query.life_time * 130) * 0.12"]},
+				"right_core": {"scale": ["1", "1 + math.sin(query.life_time * 130) * 0.12", "1 + math.sin(query.life_time * 130) * 0.12"]}
+			}
+		}
+	}
+}

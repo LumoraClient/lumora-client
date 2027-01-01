@@ -226,6 +226,10 @@ public final class LumoraCore implements Lumora {
         tabList.tick();
         keybinds.tick();
         if (social != null) {
+            if (social.outdated()) { // the account was switched
+                social.stop();
+                social = dev.lumora.core.social.LumoraSocial.start(this, platform);
+            }
             social.tick();
         }
         widgets.tick();
