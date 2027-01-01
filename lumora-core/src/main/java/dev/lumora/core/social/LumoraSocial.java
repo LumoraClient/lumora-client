@@ -10,6 +10,7 @@ import dev.lumora.core.LumoraCore;
 import dev.lumora.core.Platform;
 import dev.lumora.core.chat.emoji.EmojiRegistry;
 import dev.lumora.core.chat.preview.LinkPreviews;
+import dev.lumora.core.worlds.FriendWorlds;
 import dev.lumora.social.Conv;
 import dev.lumora.social.Endpoint;
 import dev.lumora.social.LocalNotes;
@@ -22,6 +23,7 @@ import dev.lumora.social.alerts.FriendWatch;
 import dev.lumora.social.e2ee.DeviceKeys;
 import dev.lumora.social.e2ee.Library;
 import dev.lumora.social.model.ConversationInfo;
+import dev.lumora.social.model.Friend;
 import dev.lumora.social.model.FriendRequest;
 import dev.lumora.social.model.Group;
 import dev.lumora.social.model.Notice;
@@ -85,6 +87,8 @@ public final class LumoraSocial {
     private volatile boolean notesDeleted;
     /** What the player is told, null without an account. */
     private final Alerts alerts;
+    /** Worlds of friends and the own one, null without an account. */
+    private final FriendWorlds worlds;
     private volatile EmojiRegistry emojis;
     private boolean emojisAsked;
     /** Pictures of encrypted chats. */
@@ -114,8 +118,17 @@ public final class LumoraSocial {
         });
         this.notes = client == null ? null : new LocalNotes(notesDir(platform), client.self().uuid);
         this.alerts = client == null ? null : new Alerts(core, platform, client);
+        this.worlds = client == null ? null : new FriendWorlds(core, platform, client,
+                (text, failure) -> show("Lumora Social", text, failure ? NotificationType.WARNING : NotificationType.SUCCESS));
         if (client != null) {
             client.addListener(events::add);
+            worlds.onInvited((uuid, world) -> {
+                Friend f = client.friend(uuid);
+                if (f != null) {
+                    alerts.tell(AlertKind.WORLD_INVITE, f.profile, null, null, () -> show(texts.text("notify.world"),
+                            texts.text("notify.world.text", f.profile.name, keyHint()), NotificationType.INFO));
+                }
+            });
         }
         Faces.use(platform);
     }
@@ -156,6 +169,7 @@ public final class LumoraSocial {
         LumoraSocial social = new LumoraSocial(core, platform, c, null, null, share);
         social.saveNotes(); // reads them
         social.alerts.sync();
+        social.worlds.installGlobal();
         c.start();
         core.logger().info("Lumora Social: connecting to " + Endpoint.display(uri) + " as " + me.name);
         return social;
@@ -198,6 +212,11 @@ public final class LumoraSocial {
     /** Notes, tags and folder names of this account on this computer, or null. */
     LocalNotes notes() {
         return notes;
+    }
+
+    /** Worlds of friends and the own one, or null. */
+    public FriendWorlds worlds() {
+        return worlds;
     }
 
     Alerts alerts() {
@@ -465,6 +484,7 @@ public final class LumoraSocial {
         if (client == null) {
             return;
         }
+        worlds.tick();
         if (++ticks % 20 == 0) {
             client.setPresence(presenceNow());
             serverPlayers.refresh(platform.world());
@@ -678,6 +698,7 @@ public final class LumoraSocial {
             if (alerts.unsaved()) {
                 alerts.sync();
             }
+            worlds.stop();
             client.close();
         }
     }

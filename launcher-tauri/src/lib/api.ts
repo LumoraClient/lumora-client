@@ -127,7 +127,8 @@ export interface QuickPlayServer {
 }
 
 /** Start straight into a world (folder name) or onto a server ("host[:port]"). */
-export type QuickPlay = { kind: "singleplayer" | "multiplayer"; target: string };
+/** `world`: the world of a friend, `target` is the friend's UUID. */
+export type QuickPlay = { kind: "singleplayer" | "multiplayer" | "world"; target: string };
 
 export interface RunningGame {
   instanceId: string;

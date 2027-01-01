@@ -550,6 +550,10 @@ final class SocialUi {
     String friendLine(Friend f) {
         StatusText s = f.statusText;
         long now = System.currentTimeMillis();
+        dev.lumora.social.model.FriendWorld world = social.client().world(f.profile.uuid);
+        if (world != null) {
+            return t("friend.world.line", world.version());
+        }
         if (f.presence.online()) {
             return s != null && !s.text.isEmpty() && s.visible(now) ? s.text : presenceText(f.presence);
         }

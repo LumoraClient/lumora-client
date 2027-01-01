@@ -28,7 +28,6 @@ import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
-import java.util.stream.Stream;
 
 /**
  * The connections of the server: login, handing requests to the service in charge, sending, saving. What a request does
@@ -91,7 +90,6 @@ final class Hub implements WsServer.Handler {
     /** What this server offers beyond the first version of the protocol ({@code welcome.caps}). */
     private static final List<String> CAPS = List.of("account", "privacy", "friend.meta", "status", "report", DeviceService.CAP, ChatService.CAP,
             CircleService.CAP, ProfileService.CAP, NotificationService.CAP, DiscoverService.CAP);
-    private static final List<String> CAPS_FILES = Stream.concat(CAPS.stream(), Stream.of(FileService.CAP)).toList();
 
     /**
      * Clients send these by themselves and without a request id. They would show the player an error nobody understands, so
@@ -130,6 +128,7 @@ final class Hub implements WsServer.Handler {
     final NotificationService notices;
     final DiscoverService discover;
     final FileService files;
+    final WorldService worlds;
     final Franking franking;
     /** For the REST service: overview, export and deletion of an account, punishments, limits. */
     final SocialAdmin admin;
@@ -189,6 +188,7 @@ final class Hub implements WsServer.Handler {
         notices = new NotificationService(this);
         discover = new DiscoverService(this);
         files = new FileService(this);
+        worlds = new WorldService(this);
         admin = new SocialAdmin(this);
         try {
             accounts.load();
@@ -211,6 +211,7 @@ final class Hub implements WsServer.Handler {
         every(1, devices::run);
         every(1800, devices::seenToday);
         every(1, this::saveChanges);
+        every(1, worlds::run);
         every(10, () -> writeAll |= store.checkNext(state));
         every(60, circles::prune);
         every(600, limits::prune);
@@ -696,6 +697,7 @@ final class Hub implements WsServer.Handler {
             profiles.welcome(c);
             notices.welcome(c);
             discover.welcome(c);
+            worlds.welcome(c);
         });
         if (renamed) {
             accounts.renamed(p.uuid);
@@ -712,7 +714,18 @@ final class Hub implements WsServer.Handler {
                 .put("conversations", Js.array(convs, ConversationInfo::json))
                 .put("party", parties.json(uuid)).put("partyInvites", parties.invitesJson(uuid))
                 .put("settings", accounts.settingsJson(uuid)).put("blocked", friends.blockedJson(uuid))
-                .put("caps", Js.array(files.ready() ? CAPS_FILES : CAPS, Js::prim)).put("limits", limits.forClients()).json();
+                .put("caps", Js.array(caps(), Js::prim)).put("limits", limits.forClients()).json();
+    }
+
+    private List<String> caps() {
+        List<String> all = new ArrayList<>(CAPS);
+        if (files.ready()) {
+            all.add(FileService.CAP);
+        }
+        if (worlds.ready()) {
+            all.add(WorldService.CAP);
+        }
+        return all;
     }
 
     private void logout(Client c) {
@@ -720,6 +733,7 @@ final class Hub implements WsServer.Handler {
         accounts.left(uuid);
         presence.change(uuid, () -> {
             cosmetics.end(c);
+            worlds.gone(c);
             List<Client> list = online.get(uuid);
             if (list != null) {
                 list.remove(c);

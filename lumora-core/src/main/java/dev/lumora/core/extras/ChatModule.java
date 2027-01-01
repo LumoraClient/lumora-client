@@ -356,7 +356,8 @@ public final class ChatModule implements LumoraAddon {
         ConnectionInfo c = platform.game().connection();
         String id = "";
         if (c.kind() == ConnectionInfo.Kind.MULTIPLAYER) {
-            id = ChatHistory.serverKey(c.address());
+            dev.lumora.core.worlds.FriendWorlds.Visit friend = dev.lumora.core.worlds.FriendWorlds.here(c);
+            id = friend == null ? ChatHistory.serverKey(c.address()) : "friend:" + friend.host;
         } else if (c.kind() == ConnectionInfo.Kind.SINGLEPLAYER) {
             String world = platform.extras().worldId();
             id = world == null || world.isBlank() ? "" : "world:" + world;

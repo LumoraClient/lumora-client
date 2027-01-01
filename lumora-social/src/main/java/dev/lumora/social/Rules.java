@@ -65,6 +65,19 @@ public final class Rules {
     public static final List<String> REPORT_REASONS = List.of("spam", "insult", "cheating", "name", "skin", "profile", "other");
     /** Members of a party, the leader and open invitations included. */
     public static final int PARTY_MAX = 8;
+    /** A world shared with friends. */
+    public static final int WORLD_NAME_MAX = 64;
+    public static final int WORLD_VERSION_MAX = 32;
+    /** Guests a world has room for: an opened world of Minecraft takes 8 players, the host included. */
+    public static final int WORLD_GUESTS = 7;
+    /** Why the server ended the connection to the world of a friend (close codes): sent away or no friend any more. */
+    public static final int TUNNEL_REMOVED = 4001;
+    /** The host shares the world no longer. */
+    public static final int TUNNEL_CLOSED = 4002;
+    /** One of the two has used up what goes through the server in a day. */
+    public static final int TUNNEL_DATA = 4003;
+    /** The other side did not come. */
+    public static final int TUNNEL_NOBODY = 4004;
     public static final int PRESENCE_DETAIL_MAX = 64;
     /** A shared status line (e.g. the song an addon shows under the name), in code points. */
     public static final int STATUS_MAX = 96;

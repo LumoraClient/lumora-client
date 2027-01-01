@@ -82,18 +82,23 @@ pub struct Loader {
 pub enum QuickPlay {
     Singleplayer(String),
     Multiplayer(String),
+    /// Into the world of a friend (UUID): the game joins over Lumora as soon as it is connected, Minecraft knows nothing of it.
+    World(String),
 }
 
 impl QuickPlay {
     pub fn target(&self) -> &str {
         match self {
-            QuickPlay::Singleplayer(t) | QuickPlay::Multiplayer(t) => t,
+            QuickPlay::Singleplayer(t) | QuickPlay::Multiplayer(t) | QuickPlay::World(t) => t,
         }
     }
 
     /// No empty target, nothing that looks like an option, no line breaks (as the Java record checks it).
     pub fn valid(&self) -> bool {
         let t = self.target();
+        if matches!(self, QuickPlay::World(_)) {
+            return crate::social::rules::uuid(t).is_some();
+        }
         !t.trim().is_empty() && !t.starts_with('-') && !t.contains(['\n', '\r'])
     }
 }
@@ -166,7 +171,7 @@ pub fn build(r: &Request, os: &Os) -> Vec<String> {
             features.insert("is_quick_play_multiplayer", true);
             vars.insert("quickPlayMultiplayer", t.clone());
         }
-        None => {}
+        Some(QuickPlay::World(_)) | None => {}
     }
 
     let mut cmd = vec![abs(r.java), format!("-Xms{}M", r.min_memory_mb), format!("-Xmx{}M", r.max_memory_mb)];
@@ -181,6 +186,9 @@ pub fn build(r: &Request, os: &Os) -> Vec<String> {
         }
     }
     cmd.extend(r.extra_jvm_args.iter().cloned());
+    if let Some(QuickPlay::World(friend)) = r.quick_play {
+        cmd.push(format!("-Dlumora.joinWorld={friend}"));
+    }
     if let (Some(cfg), Some(arg)) = (r.logging_config, r.version.logging.as_ref().and_then(|l| l.argument.as_ref())) {
         cmd.push(arg.replace("${path}", &abs(cfg)));
     }

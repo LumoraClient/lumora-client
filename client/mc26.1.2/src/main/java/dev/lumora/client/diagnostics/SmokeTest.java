@@ -5,6 +5,7 @@ import dev.lumora.client.anim.SwingAnimation;
 import dev.lumora.client.gui.LumoraHubScreen;
 import dev.lumora.client.gui.LumoraFont;
 import dev.lumora.client.gui.SettingsScreen;
+import dev.lumora.core.browser.WorldsCheck;
 import dev.lumora.core.cosmetics.CosmeticsCheck;
 import net.minecraft.network.chat.Component;
 import dev.lumora.client.hud.HudEditorScreen;
@@ -69,6 +70,8 @@ public final class SmokeTest {
     private int worldStep;
     /** The cosmetics check runs ({@link CosmeticsSmoke}). */
     private boolean cosmetics;
+    /** Only {@link WorldsSmoke} runs, from the main menu on. */
+    private boolean worldsOnly;
     /** Ids of the addon menus still to be opened, and the open one. */
     private Deque<String> addonMenus;
     private String openMenu;
@@ -137,6 +140,14 @@ public final class SmokeTest {
 
     public void tick(Minecraft mc) {
         ticks++;
+        if (worldsOnly) {
+            if (phase != Phase.DONE && WorldsSmoke.step(mc, extraProblems, name -> screenshot(mc, name))) {
+                worldResult = "PASSED: worlds only";
+                phase = Phase.DONE;
+                finish(mc);
+            }
+            return;
+        }
         switch (phase) {
             case WAIT_MENU -> {
                 if (!isMainMenu(mc)) {
@@ -323,6 +334,10 @@ public final class SmokeTest {
                     }, 160));
                     if (CosmeticsCheck.ONLY) {
                         pending.clear();
+                    }
+                    if (WorldsCheck.ONLY) {
+                        worldsOnly = true;
+                        return;
                     }
                     phase = Phase.SHOTS;
                     ticks = 0;

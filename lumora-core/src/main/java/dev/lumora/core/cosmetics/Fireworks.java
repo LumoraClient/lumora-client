@@ -7,7 +7,7 @@ import dev.lumora.core.cosmetics.model.SparkMesh;
 import java.util.Locale;
 
 /**
- * Cosmetics made of fireworks: works out where every spark of one worn cosmetic is at a moment and draws it into a
+ * Cosmetics made of fireworks and other light ({@link Auras}): works out where every spark of one worn cosmetic is at a moment and draws it into a
  * {@link SparkMesh}. A definition names what it is with {@code "sparks": "wings"}; with a model of its own the sparks come
  * on top of that ({@link Kind#BACKPACK}). The colours are the columns of the texture, one texture per style, so all of
  * them share the same few pictures.
@@ -37,7 +37,21 @@ final class Fireworks {
         /** The bones {@code spark_0} ... at the ends of a pet's feathers. */
         FAN(AttachPoint.ROOT, 0, 16),
         /** A jet out of the bones {@code spark_0} ..., bubbles under water. */
-        JET(AttachPoint.ROOT, 0, 16);
+        JET(AttachPoint.ROOT, 0, 16),
+        /** Bands of wind around the player. */
+        WIND(AttachPoint.ROOT, 0, 34),
+        /** Wind, and small balls of air that burst. */
+        GUST(AttachPoint.ROOT, 0, 34),
+        /** Flames at the bones {@code spark_0} ... and embers around the player. */
+        EMBERS(AttachPoint.ROOT, 0, 34),
+        /** Lightning jumps around the player, more of it when running. */
+        LIGHTNING(AttachPoint.ROOT, 0, 34),
+        /** Rings of sound, bars and notes to a beat. */
+        SOUND(AttachPoint.ROOT, 0, 34),
+        /** A glowing puddle with bubbles that burst. */
+        TOXIC(AttachPoint.ROOT, 0, 10),
+        /** The fuse {@code spark_0} of a pet that goes off now and then. */
+        POP(AttachPoint.ROOT, 0, 16);
 
         final AttachPoint attach;
         final float low;
@@ -130,6 +144,7 @@ final class Fireworks {
             case BACKPACK -> backpack(m);
             case FAN -> fan(m);
             case JET -> jet(m);
+            default -> Auras.draw(kind, out, t, m, ends(m.model));
         }
         return out.mesh();
     }
@@ -597,7 +612,7 @@ final class Fireworks {
     /** The bones the sparks come from. */
     private int[] ends(MeshBuilder model) {
         if (ends == null) {
-            ends = model.bones("spark_");
+            ends = model == null ? new int[0] : model.bones("spark_");
         }
         return ends;
     }
@@ -951,7 +966,7 @@ final class Fireworks {
         return Math.toRadians(degrees);
     }
 
-    private static double frac(double v) {
+    static double frac(double v) {
         return v - Math.floor(v);
     }
 

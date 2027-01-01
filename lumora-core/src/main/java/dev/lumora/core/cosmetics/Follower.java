@@ -7,14 +7,15 @@ import java.util.Random;
 /**
  * A pet with a will of its own: it has its own place in the world and runs after its player instead of hanging on the
  * model. On the ground it speeds up and brakes, turns in curves, falls, jumps up blocks and stops at walls; while the
- * player stands it strolls around, looks at the player and sits down. In the air it is pulled along by a soft spring.
+ * player stands it strolls around, looks at the player and sits down. In the air it is pulled along by a soft spring; some
+ * of the flying ones land on the player's right shoulder when the player stands still.
  * Every client works this out for itself, nothing is sent.
  * <p>
  * Units are blocks, seconds and degrees; yaw as in Minecraft (0 = south, +z).
  */
 public final class Follower {
-    /** How a cosmetic moves: {@code "follow": "ground"} or {@code "air"}. */
-    public enum Mode { GROUND, AIR }
+    /** How a cosmetic moves: {@code "follow": "ground"}, {@code "air"} or {@code "perch"} (flies and lands on the shoulder). */
+    public enum Mode { GROUND, AIR, PERCH }
 
     /** What the version tells about the blocks. */
     public interface Blocks {
@@ -36,6 +37,12 @@ public final class Follower {
     private static final double NEAR = 0.95;
     /** The player model is drawn a little smaller than its pixels say. */
     private static final float MODEL_SCALE = 0.9375f;
+    /** The top of the right shoulder on the player's model (blocks to the right and up), and how much lower it is when sneaking. */
+    private static final double SHOULDER_SIDE = 6.3 / 16;
+    private static final double SHOULDER_TOP = 24 / 16.0;
+    private static final double SHOULDER_SNEAK = 3.2 / 16;
+    /** So long the player has to stand before it lands (seconds). */
+    private static final double CALM = 0.5;
 
     private final Mode mode;
     private final boolean swims;
@@ -78,6 +85,14 @@ public final class Follower {
     private double facing;
     /** How much of its distance in first person there is room for. */
     private double room = 1;
+    /** How long the player has been standing (seconds), and whether it sits on the shoulder. */
+    private double calm;
+    private boolean perched;
+    /** What is left of the way to the shoulder after it touched down. */
+    private double offX;
+    private double offY;
+    private double offZ;
+    private double offYaw;
 
     Follower(Mode mode, long seed) {
         this(mode, false, seed);
@@ -92,7 +107,10 @@ public final class Follower {
 
     /** Its own state for its animations: idle, walk, run, jump, fall, sit. */
     String state() {
-        if (mode == Mode.AIR) {
+        if (perched) {
+            return "sit";
+        }
+        if (mode != Mode.GROUND) {
             return Math.hypot(vx, vz) > 3.5 ? "run" : Math.hypot(vx, vz) > 0.7 ? "walk" : "idle";
         }
         if (!grounded) {
@@ -101,7 +119,17 @@ public final class Follower {
         return sitting ? "sit" : speed > 3.4 ? "run" : speed > 0.25 ? "walk" : "idle";
     }
 
+    /** Its state in a menu, where it does not move. */
+    static String stillState(Mode mode) {
+        return mode == Mode.PERCH ? "sit" : "idle";
+    }
+
     void update(PlayerInput in, double now) {
+        update(in, now, true);
+    }
+
+    /** @param quiet the player plays no emote: an arm could go through what sits on the shoulder */
+    void update(PlayerInput in, double now, boolean quiet) {
         if (now - last > 1) {
             placed = false; // not drawn for a while (out of sight)
         }
@@ -149,9 +177,12 @@ public final class Follower {
         } else {
             size = Math.min(1, size + dt * 4);
         }
+        if (mode == Mode.PERCH && perch(in, dt, quiet)) {
+            return;
+        }
         int steps = (int) Math.ceil(dt / 0.02);
         for (int i = 0; i < steps; i++) {
-            if (mode == Mode.AIR) {
+            if (mode != Mode.GROUND) {
                 hover(in, dt / steps, now);
             } else {
                 walk(in, dt / steps);
@@ -162,11 +193,12 @@ public final class Follower {
     /** Behind the player, standing; {@code false} if there is no ground (the player flies or falls). */
     private boolean place(PlayerInput in) {
         boolean ground = true;
-        facing = mode == Mode.AIR && in.firstPerson ? in.bodyYaw + in.headYaw : in.bodyYaw;
-        double[] p = mode == Mode.AIR && in.firstPerson ? beside(in, facing, -1.3, 1.4) : beside(in, in.bodyYaw, 1.1, 0.7);
+        facing = mode != Mode.GROUND && in.firstPerson ? in.bodyYaw + in.headYaw : in.bodyYaw;
+        double[] p = mode != Mode.GROUND && in.firstPerson ? beside(in, facing, -1.3, 1.4)
+                : beside(in, in.bodyYaw, 1.1, mode == Mode.PERCH ? -0.7 : 0.7);
         x = p[0];
         z = p[1];
-        y = mode == Mode.AIR ? in.y + 1.5 : in.y;
+        y = mode != Mode.GROUND ? in.y + 1.5 : in.y;
         if (mode == Mode.GROUND) {
             double f = ahead(in, x, in.y, z);
             if (!(Math.abs(f - in.y) <= 1.3)) { // no room there: at the player's feet
@@ -184,7 +216,54 @@ public final class Follower {
         grounded = true;
         following = strolling = sitting = false;
         stuck = 0;
+        calm = 0;
+        perched = false;
         return ground;
+    }
+
+    /** Sits on the shoulder as if it was part of the player; {@code false} while it flies. */
+    private boolean perch(PlayerInput in, double dt, boolean quiet) {
+        boolean stands = quiet && in.onGround && !in.firstPerson && !in.swimming && playerSpeed < 0.3;
+        calm = stands ? calm + dt : 0;
+        if (!stands) {
+            if (perched) {
+                perched = false; // off it goes, with a hop
+                vx = pvx;
+                vy = 2.2;
+                vz = pvz;
+            }
+            return false;
+        }
+        double[] p = shoulder(in);
+        if (!perched) {
+            if (calm < CALM || Math.abs(x - p[0]) + Math.abs(y - p[1]) + Math.abs(z - p[2]) > 0.25) {
+                return false;
+            }
+            perched = true;
+            offX = x - p[0];
+            offY = y - p[1];
+            offZ = z - p[2];
+            offYaw = wrap(yaw - in.bodyYaw);
+        }
+        double left = Math.exp(-9 * dt);
+        offX *= left;
+        offY *= left;
+        offZ *= left;
+        offYaw *= left;
+        x = p[0] + offX;
+        y = p[1] + offY;
+        z = p[2] + offZ;
+        yaw = in.bodyYaw + offYaw;
+        vx = vy = vz = 0;
+        return true;
+    }
+
+    /** Where the right shoulder is in the world. */
+    private static double[] shoulder(PlayerInput in) {
+        double a = Math.toRadians(in.bodyYaw);
+        double side = SHOULDER_SIDE * MODEL_SCALE * in.scale;
+        double top = (SHOULDER_TOP - (in.sneaking ? SHOULDER_SNEAK : 0)) * MODEL_SCALE - in.drop;
+        return new double[]{in.x - Math.cos(a) * side, in.y + top * in.scale, in.z - Math.sin(a) * side};
     }
 
     /** A place {@code behind} the player, who looks to {@code yaw}, and to the side the pet prefers right now. */
@@ -340,7 +419,7 @@ public final class Follower {
     }
 
     double groundSpeed() {
-        return mode == Mode.AIR ? Math.hypot(vx, vz) : speed;
+        return mode != Mode.GROUND ? Math.hypot(vx, vz) : speed;
     }
 
     /** Where it is in its steps (degrees): one step of each leg is 360, and it only goes on while it moves. */
@@ -380,6 +459,9 @@ public final class Follower {
         double ty = in.y + (in.swimming ? 0.7 : in.sneaking ? 1.35 : 1.65) + Math.sin(now * 0.8) * 0.12;
         double behind = 0.55 + wander * 0.6;
         double aside = 0.85 + 0.2 * sway;
+        if (mode == Mode.PERCH) {
+            aside = -aside; // on the side where it lands
+        }
         if (in.firstPerson) {
             // with the eyes, but not faster than it can fly around the player
             double off = wrap(in.bodyYaw + in.headYaw - facing);
@@ -396,6 +478,11 @@ public final class Follower {
         behind += ((-1.3 + wander * 0.3) * room - behind) * front;
         aside += ((1.4 + 0.1 * sway) * room - aside) * front;
         double[] p = beside(in, facing, behind, aside);
+        if (mode == Mode.PERCH && calm >= CALM) {
+            double[] to = shoulder(in);
+            p = new double[]{to[0], to[2]};
+            ty = to[1];
+        }
         double pull = 26;
         double drag = 7.2; // a little less than critical: it swings past once
         // in first person it keeps up with the player instead of falling back out of the picture
@@ -442,7 +529,9 @@ public final class Follower {
     static void applyStill(Mode mode, CosmeticMesh mesh) {
         // seen from the front the pet stands to the left of the player
         float a = (float) Math.PI;
-        if (mode == Mode.AIR) {
+        if (mode == Mode.PERCH) {
+            mesh.place((float) SHOULDER_SIDE, (float) SHOULDER_TOP, 0, a, a, 1);
+        } else if (mode == Mode.AIR) {
             mesh.place(0.75f, 1.75f, 0, a, a, 1);
         } else {
             mesh.place(0.8f, 0, -0.15f, a, a, 1);

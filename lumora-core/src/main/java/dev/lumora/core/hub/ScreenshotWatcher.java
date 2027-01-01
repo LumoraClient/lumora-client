@@ -4,6 +4,7 @@ import dev.lumora.api.game.ConnectionInfo;
 import dev.lumora.api.game.PlayerSnapshot;
 import dev.lumora.api.game.WorldAccess;
 import dev.lumora.core.LumoraCore;
+import dev.lumora.core.worlds.FriendWorlds;
 
 import java.io.IOException;
 import java.nio.file.DirectoryStream;
@@ -89,7 +90,8 @@ public final class ScreenshotWatcher {
     /** Server, account and players nearby right now. */
     ScreenshotLibrary.Meta here() {
         ConnectionInfo c = core.platform().game().connection();
-        String server = c != null && c.multiplayer() ? host(c.address()) : "";
+        FriendWorlds.Visit friend = FriendWorlds.here(c);
+        String server = friend != null ? friend.label : c != null && c.multiplayer() ? host(c.address()) : "";
         Optional<PlayerSnapshot> self = core.platform().game().player();
         String account = self.map(PlayerSnapshot::name).orElseGet(() -> core.platform().session()
                 .map(dev.lumora.core.social.GameSession::name).orElse(""));

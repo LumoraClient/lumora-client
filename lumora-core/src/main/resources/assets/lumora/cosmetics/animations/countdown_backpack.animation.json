@@ -1,0 +1,18 @@
+{
+	"format_version": "1.8.0",
+	"animations": {
+		"animation.lumora.countdown_backpack.idle": {
+			"loop": true,
+			"animation_length": 4,
+			"bones": {
+				"lamp": {"scale": ["math.clamp(math.sin(math.mod(query.life_time, 10) * math.mod(query.life_time, 10) * 42 + math.mod(query.life_time, 10) * 200) * 30 + math.clamp((math.mod(query.life_time, 10) - 8.6) * 30, 0, 1) * 40, 0.05, 1)", "math.clamp(math.sin(math.mod(query.life_time, 10) * math.mod(query.life_time, 10) * 42 + math.mod(query.life_time, 10) * 200) * 30 + math.clamp((math.mod(query.life_time, 10) - 8.6) * 30, 0, 1) * 40, 0.05, 1)", "math.clamp(math.sin(math.mod(query.life_time, 10) * math.mod(query.life_time, 10) * 42 + math.mod(query.life_time, 10) * 200) * 30 + math.clamp((math.mod(query.life_time, 10) - 8.6) * 30, 0, 1) * 40, 0.05, 1)"]},
+				"minute": {"rotation": [0, 0, "math.mod(query.life_time, 10) * 41.86"]},
+				"hour": {"rotation": [0, 0, "query.life_time * 6"]},
+				"hammer": {"rotation": [0, 0, "math.clamp((math.mod(query.life_time, 10) - 8.6) * 30, 0, 1) * math.sin(query.life_time * 5400) * 24"]},
+				"bell_l": {"rotation": [0, 0, "math.clamp((math.mod(query.life_time, 10) - 8.6) * 30, 0, 1) * math.sin(query.life_time * 4100) * 7"]},
+				"bell_r": {"rotation": [0, 0, "math.clamp((math.mod(query.life_time, 10) - 8.6) * 30, 0, 1) * math.sin(query.life_time * 4100 + 90) * 7"]},
+				"pack": {"rotation": [0, 0, "math.clamp((math.mod(query.life_time, 10) - 8.6) * 30, 0, 1) * math.sin(query.life_time * 3300) * 1.2"]}
+			}
+		}
+	}
+}

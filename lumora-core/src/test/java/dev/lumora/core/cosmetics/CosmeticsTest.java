@@ -648,6 +648,7 @@ class CosmeticsTest {
         }
         assertEquals(Follower.Mode.GROUND, r.cosmetic("puppy").follow());
         assertEquals(Follower.Mode.AIR, r.cosmetic("spirit_orb").follow());
+        assertEquals(Follower.Mode.PERCH, r.cosmetic("parrot").follow());
     }
 
     /** The orb falls apart into blocks and gathers again: never both at once, and never nothing. */
@@ -715,7 +716,7 @@ class CosmeticsTest {
     void walkingPetsDoNotSinkIntoTheGround() {
         CosmeticRegistry r = new CosmeticRegistry(null);
         r.loadBuiltIn();
-        for (String id : List.of("baby_elephant", "panda", "husky", "firework_peacock")) {
+        for (String id : List.of("baby_elephant", "panda", "husky", "firework_peacock", "axolotl", "scamp", "mini_turret", "boom_bot")) {
             CosmeticDefinition d = r.cosmetic(id);
             for (String state : List.of("idle", "walk", "run", "jump", "fall", "sit")) {
                 assertNotNull(d.animations().get(state), id + " " + state);

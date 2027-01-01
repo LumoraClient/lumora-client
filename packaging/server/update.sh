@@ -12,6 +12,7 @@ SHA=${1:?"usage: sh update.sh <SHA-256 of lumora-social-server.jar>"}
 HEALTH=${LUMORA_HEALTH:-http://127.0.0.1:25600/health}
 WAIT=${LUMORA_WAIT:-60}
 BUILDS=http://127.0.0.1:25601/api/v1/session
+WORLDS=http://127.0.0.1:25602/health
 DB=lumora
 cd /
 
@@ -113,6 +114,7 @@ say "new version"
 install_backend
 systemctl start lumora-backend
 healthy
+[ "$(curl -s -m 5 "$WORLDS")" = "ok" ] # not in healthy: the version before may not have it
 
 say "nginx"
 install_nginx

@@ -247,6 +247,13 @@ final class McPlatform implements Platform {
         };
     }
 
+    private final McWorldHost worldHost = new McWorldHost();
+
+    @Override
+    public dev.lumora.core.worlds.WorldHostPlatform worldHost() {
+        return worldHost;
+    }
+
     private final McBrowsers browsers = new McBrowsers();
 
     @Override

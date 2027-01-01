@@ -7,6 +7,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -31,7 +32,7 @@ class SeasonTest {
         CosmeticRegistry r = new CosmeticRegistry(null);
         r.loadBuiltIn();
         for (CosmeticDefinition d : r.cosmetics()) {
-            if (d.sparks() != null || d.id().endsWith("2027")) {
+            if (d.id().startsWith("firework_") || d.id().startsWith("rocket_") || d.id().endsWith("2027")) {
                 assertEquals(Season.NEW_YEAR, d.season(), d.id());
             }
         }
@@ -42,6 +43,36 @@ class SeasonTest {
         for (Season s : Season.values()) {
             assertTrue(r.cosmetics().stream().anyMatch(d -> d.season() == s), "something for " + s);
         }
+    }
+
+    /** The two themes: everything is there, with names in both languages and sparks in the colours of every variant. */
+    @Test
+    void theThemes() throws Exception {
+        List<String> warnings = new ArrayList<>();
+        CosmeticRegistry r = new CosmeticRegistry(warnings::add);
+        r.loadBuiltIn();
+        assertEquals(List.of(), warnings);
+        Set<String> minecraft = Set.of("gust_aura", "ember_aura", "bat_wings", "spirit_wings", "parrot", "lantern_sprite", "axolotl");
+        Set<String> agents = Set.of("wind_blades", "lightning_aura", "sound_aura", "toxic_underglow", "galaxy_wings", "spy_hat", "commander_beret",
+                "healing_crystal", "robot_arms", "spy_drone", "blinky", "scamp", "countdown_backpack", "mini_turret", "boom_bot");
+        assertEquals(minecraft, ids(r, Season.MINECRAFT));
+        assertEquals(agents, ids(r, Season.AGENTS));
+        for (CosmeticDefinition d : r.cosmetics()) {
+            if (d.season() != Season.MINECRAFT && d.season() != Season.AGENTS) {
+                continue;
+            }
+            assertTrue(d.variants().size() >= 5, d.id());
+            for (CosmeticDefinition.Variant v : d.variants()) {
+                String sparks = "/assets/" + Fireworks.texture(v.id()).replace(':', '/');
+                assertTrue(d.sparks() == null || SeasonTest.class.getResource(sparks) != null, d.id() + " " + sparks);
+                String model = "/assets/" + (v.texture() == null ? d.texture() : v.texture()).replace(':', '/');
+                assertTrue(d.onlySparks() || SeasonTest.class.getResource(model) != null, d.id() + " " + model);
+            }
+        }
+    }
+
+    private static Set<String> ids(CosmeticRegistry r, Season season) {
+        return r.cosmetics().stream().filter(d -> d.season() == season).map(CosmeticDefinition::id).collect(java.util.stream.Collectors.toSet());
     }
 
     /** Own files keep working with the category names of before; a season can be given, a wrong one is reported. */

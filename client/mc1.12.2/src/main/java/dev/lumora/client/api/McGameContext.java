@@ -62,7 +62,8 @@ final class McGameContext implements GameContext {
             ping = info != null ? info.getLatency() : -1;
         }
         ConnectionInfo.Kind kind = mc.isInSingleplayer() ? ConnectionInfo.Kind.SINGLEPLAYER : ConnectionInfo.Kind.MULTIPLAYER;
-        String address = kind == ConnectionInfo.Kind.MULTIPLAYER && mc.getCurrentServerEntry() != null ? mc.getCurrentServerEntry().address : "";
+        String address = kind == ConnectionInfo.Kind.MULTIPLAYER && mc.getCurrentServerEntry() != null
+                ? dev.lumora.core.worlds.FriendWorlds.address(mc.getCurrentServerEntry().address) : "";
         if (cachedConnection.kind() != kind || cachedConnection.ping() != ping || !address.equals(lastServer)) {
             lastServer = address;
             cachedConnection = new ConnectionInfo(kind, address, ping);

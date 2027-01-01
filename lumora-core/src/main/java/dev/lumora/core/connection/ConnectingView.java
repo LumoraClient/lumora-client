@@ -7,6 +7,7 @@ import dev.lumora.core.Platform;
 import dev.lumora.core.browser.BrowserPlatform;
 import dev.lumora.core.browser.ServerPinger;
 import dev.lumora.core.social.GameSession;
+import dev.lumora.core.worlds.FriendWorlds;
 
 import java.util.List;
 
@@ -45,7 +46,8 @@ final class ConnectingView extends ConnectionView {
 
     @Override
     void draw(HudGraphics g, int width, int height, int mx, int my) {
-        String address = attempt.serverAddress();
+        FriendWorlds.Visit visit = FriendWorlds.visit(attempt.serverAddress());
+        String address = FriendWorlds.address(attempt.serverAddress());
         String name = attempt.serverName();
         startPing(address == null ? "" : address);
         int cw = Math.min(340, width - 24);
@@ -63,7 +65,8 @@ final class ConnectingView extends ConnectionView {
             y = Math.max(4, height - ch - 4);
         }
         if (y >= 40) {
-            brand(g, cx, y - 40, t("Verbinde mit dem Server", "Connecting to the server"));
+            brand(g, cx, y - 40, visit == null ? t("Verbinde mit dem Server", "Connecting to the server")
+                    : t("Verbinde mit der Welt", "Connecting to the world"));
         }
         g.card(x, y, cw, ch, 6, SURFACE, BORDER);
 
@@ -75,7 +78,7 @@ final class ConnectingView extends ConnectionView {
         ServerPinger.Status s = shownPing;
         String pingText;
         int pingColor;
-        if (!module.pingPreview()) {
+        if (!module.pingPreview() || visit != null) {
             pingText = "";
             pingColor = MUTED;
         } else if (s == null) {
@@ -100,14 +103,15 @@ final class ConnectingView extends ConnectionView {
                 py += 10;
             }
         } else {
-            g.text(fit(g, shown(address), cw - 24), px, py, MUTED, false);
+            g.text(fit(g, visit == null ? shown(address) : t("über den Lumora-Server", "through the Lumora server"), cw - 24), px, py, MUTED, false);
             py += 10;
         }
 
         // route: you <-> resolved socket <-> server (as LiquidBounce shows it)
         py += 4;
         String remote = tracker.remoteAddress();
-        String route = "§9" + t("Du", "You") + " §8⟷ §6" + (remote.isEmpty() ? "…" : shown(remote)) + " §8⟷ §a" + shown(address);
+        String route = "§9" + t("Du", "You") + " §8⟷ §6" + (visit != null ? t("Lumora-Server", "Lumora server") : remote.isEmpty() ? "…" : shown(remote))
+                + " §8⟷ §a" + (visit == null ? shown(address) : visit.label);
         g.text(fit(g, route, cw - 24), px, py, TEXT, false);
         py += 14;
         g.fill(px, py, x + cw - 12, py + 1, BORDER);

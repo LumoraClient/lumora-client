@@ -25,7 +25,7 @@
   import ArticleView from "./components/ArticleView.svelte";
   import SocialPage from "./pages/SocialPage.svelte";
   import { news } from "./lib/news.svelte";
-  import { social } from "./lib/social.svelte";
+  import { social, type Friend } from "./lib/social.svelte";
   import { launcherUpdate } from "./lib/launcherUpdate.svelte";
   import InstancesPage from "./pages/InstancesPage.svelte";
   import DiscoverPage from "./pages/DiscoverPage.svelte";
@@ -167,6 +167,27 @@
       if (i) await play.choose(i.key);
     }
     quickStart({ kind: "multiplayer", target: address });
+  }
+
+  /** Join the world of a friend: only Lumora with the same Minecraft version can. A running game has to do it itself. */
+  async function joinWorld(f: Friend) {
+    const version = f.world?.version;
+    if (!version) return;
+    const say = (text: string) => (message = { title: t("social.world.join"), text, options: [t("common.close")], crash: false, kind: "info" });
+    if (play.running.length > 0) {
+      say(t("social.world.running", f.name));
+      return;
+    }
+    const fits = (x: InstanceInfo) => x.kind === "lumora" && x.minecraftVersion === version;
+    if (!play.selected || !fits(play.selected)) {
+      const i = play.instances.find((x) => x.builtIn && fits(x));
+      if (!i) {
+        say(t("social.world.version", f.name, version));
+        return;
+      }
+      await play.choose(i.key);
+    }
+    quickStart({ kind: "world", target: f.uuid });
   }
 
   /** Starts the selected instance straight into a world or onto a server (Minecraft Quick Play). */
@@ -425,7 +446,7 @@
             {:else if page === "news"}
               <NewsPage />
             {:else if page === "social"}
-              <SocialPage onsignin={() => (signingIn = true)} onjoin={joinFriend} />
+              <SocialPage onsignin={() => (signingIn = true)} onjoin={joinFriend} onworld={joinWorld} />
             {:else if page === "crashes"}
               <CrashesPage
                 onplay={playCrashed}
@@ -447,6 +468,7 @@
           onchat={openChat}
           onopen={() => show("social")}
           onjoin={joinFriend}
+          onworld={joinWorld}
           onsignin={() => (signingIn = true)} />
       {/if}
     </div>

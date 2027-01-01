@@ -1,7 +1,11 @@
 package dev.lumora.client.api;
 
+import dev.lumora.client.mixin.CreateWorldScreenAccessor;
+import dev.lumora.client.mixin.WorldGenSettingsAccessor;
+import dev.lumora.client.mixin.WorldPresetAccessor;
 import dev.lumora.core.browser.BrowserModule;
 import dev.lumora.core.browser.BrowserPlatform;
+import dev.lumora.core.browser.WorldPlan;
 import net.minecraft.SharedConstants;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.ConnectScreen;
@@ -9,9 +13,14 @@ import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.gui.screens.multiplayer.JoinMultiplayerScreen;
 import net.minecraft.client.gui.screens.worldselection.CreateWorldScreen;
 import net.minecraft.client.gui.screens.worldselection.SelectWorldScreen;
+import net.minecraft.client.gui.screens.worldselection.WorldPreset;
 import net.minecraft.client.multiplayer.ServerData;
 import net.minecraft.client.multiplayer.ServerList;
 import net.minecraft.client.multiplayer.resolver.ServerAddress;
+import net.minecraft.world.Difficulty;
+import net.minecraft.world.level.levelgen.WorldGenSettings;
+
+import java.util.Optional;
 
 /** Starting servers and worlds for the Lumora server and world lists (1.17.1). */
 final class McBrowsers implements BrowserPlatform {
@@ -45,6 +54,42 @@ final class McBrowsers implements BrowserPlatform {
         Minecraft mc = Minecraft.getInstance();
         Screen back = mc.screen;
         mc.setScreen(CreateWorldScreen.create(back));
+    }
+
+    @Override
+    public void createWorld(WorldPlan plan, boolean openMenu) {
+        Minecraft mc = Minecraft.getInstance();
+        CreateWorldScreen screen = CreateWorldScreen.create(mc.screen);
+        CreateWorldScreenAccessor values = (CreateWorldScreenAccessor) screen;
+        values.lumora$name(plan.name());
+        if (!plan.hardcore()) {
+            values.lumora$difficulty(Difficulty.byId(plan.difficulty().ordinal()));
+        }
+        WorldGenSettingsAccessor gen = (WorldGenSettingsAccessor) screen.worldGenSettingsComponent;
+        WorldPreset preset = switch (plan.type()) {
+            case NORMAL -> WorldPreset.NORMAL;
+            case FLAT -> WorldPresetAccessor.lumora$flat();
+            case LARGE_BIOMES -> WorldPresetAccessor.lumora$largeBiomes();
+            case AMPLIFIED -> WorldPreset.AMPLIFIED;
+        };
+        WorldGenSettings settings = gen.lumora$settings();
+        gen.lumora$settings(preset.create(screen.worldGenSettingsComponent.registryHolder(), plan.seedValue().orElse(settings.seed()),
+                plan.structures(), plan.bonusChest()));
+        gen.lumora$preset(Optional.of(preset));
+        gen.lumora$seed(plan.seedValue());
+        mc.setScreen(screen); // builds its fields from these values
+        // the game mode type is not accessible: step Minecraft's own button to it (cheats follow the mode until chosen)
+        for (int i = 0; i < 3 && (screen.hardCore != plan.hardcore() || values.lumora$commands() != plan.creative()); i++) {
+            values.lumora$modeButton().onPress();
+        }
+        if (plan.cheats() != plan.creative()) {
+            values.lumora$commandsChanged(true);
+            values.lumora$commands(plan.cheats());
+            values.lumora$commandsButton().setValue(plan.cheats());
+        }
+        if (!openMenu) {
+            values.lumora$create();
+        }
     }
 
     @Override

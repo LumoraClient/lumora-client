@@ -16,6 +16,7 @@ public enum AlertKind {
     OFFLINE(Category.FRIENDS, false, "none"),
     SERVER(Category.FRIENDS, false, "none"),
     STATUS(Category.FRIENDS, false, "none"),
+    WORLD_INVITE(Category.FRIENDS, true, "soft"),
     PARTY_INVITE(Category.GROUPS, true, "soft"),
     GROUP_INVITE(Category.GROUPS, true, "soft"),
     GROUP(Category.GROUPS, true, "none");

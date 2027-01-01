@@ -2,7 +2,7 @@
   // The friends at the right edge of the start page: head with status, name in the colour of the rank and what the
   // friend is doing. Folded up only the heads stay. A click opens the chat on the "Freunde" page.
   import { t, te } from "../../lib/i18n";
-  import { activity, byRank, modeColor, RANKS, sharedServer, social, type Friend } from "../../lib/social.svelte";
+  import { activity, byRank, modeColor, RANKS, sharedServer, social, worldFull, worldText, type Friend } from "../../lib/social.svelte";
   import Avatar from "../Avatar.svelte";
   import ContextMenu, { type MenuEntry } from "../ContextMenu.svelte";
   import Icon from "../Icon.svelte";
@@ -14,6 +14,7 @@
     onchat,
     onopen,
     onjoin,
+    onworld,
     onsignin,
   }: {
     collapsed: boolean;
@@ -23,6 +24,8 @@
     /** Opens the "Freunde" page. */
     onopen: () => void;
     onjoin: (address: string, version: string) => void;
+    /** Joins the world of the friend. */
+    onworld: (f: Friend) => void;
     onsignin: () => void;
   } = $props();
 
@@ -50,6 +53,7 @@
   const toggleText = $derived(t(collapsed ? "friends.sidebar.expand" : "friends.sidebar.collapse"));
 
   function line(f: Friend): string {
+    if (f.world) return worldText(f.world);
     const a = activity(f.presence);
     return a.server ? `${a.text} ${a.server}` : a.text;
   }
@@ -62,6 +66,7 @@
       y: e.clientY,
       entries: [
         { icon: "chat", text: t("social.write_message"), action: () => onchat(social.dm(f.uuid)) },
+        ...(f.world ? [{ icon: "play" as const, text: t("social.world.join"), disabled: worldFull(f.world), action: () => onworld(f) }] : []),
         ...(server ? [{ icon: "play" as const, text: t("social.join_server_menu", server), action: () => onjoin(server, f.presence.version) }] : []),
       ],
     };
@@ -118,7 +123,7 @@
                 {#if !collapsed}
                   <span class="texts">
                     <span class="name" style:color={f.rank ? RANKS[f.rank].color : null}>{f.name}</span>
-                    <span class="doing">{a.text}{#if a.server}{" "}<b>{a.server}</b>{/if}</span>
+                    <span class="doing">{#if f.world}{worldText(f.world)}{:else}{a.text}{#if a.server}{" "}<b>{a.server}</b>{/if}{/if}</span>
                   </span>
                 {/if}
               </button>

@@ -140,5 +140,16 @@
   "file.day_full": "Du kannst höchstens {0} MB am Tag senden.",
   "file.downloads_full": "Du kannst höchstens {0} MB am Tag herunterladen.",
   "file.server_full": "Auf dem Server ist gerade kein Platz für weitere Dateien.",
-  "file.gone": "Diese Datei gibt es nicht mehr."
+  "file.gone": "Diese Datei gibt es nicht mehr.",
+  "world.off": "Auf diesem Server lassen sich keine Welten teilen.",
+  "world.invalid": "Die Angaben zur Welt sind ungültig.",
+  "world.none": "Du teilst gerade keine Welt.",
+  "world.friends_only": "In deine Welt kannst du nur Freunde einladen.",
+  "world.cannot_invite": "{0} kann gerade nicht eingeladen werden.",
+  "world.hidden": "Dieser Freund sieht dich gerade nicht online. Prüfe „Unsichtbar“ und deine Privatsphäre.",
+  "world.unavailable": "Diese Welt ist gerade nicht erreichbar.",
+  "world.version": "Diese Welt läuft mit Minecraft {0}. Ihr braucht dieselbe Version.",
+  "world.full": "Die Welt ist voll ({0}).",
+  "world.data": "Die Datenmenge für heute ist aufgebraucht. Morgen geht es weiter.",
+  "world.busy": "Gerade spielen zu viele über den Lumora-Server. Bitte versuche es später erneut."
 }

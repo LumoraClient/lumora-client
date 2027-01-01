@@ -48,6 +48,7 @@ pub const KINDS: &[Kind] = &[
     kind("offline", "friends", false, "none", true),
     kind("server", "friends", false, "none", true),
     kind("status", "friends", false, "none", true),
+    kind("world_invite", "friends", true, "soft", false),
     kind("party_invite", "groups", true, "soft", false),
     kind("group_invite", "groups", true, "soft", false),
     kind("group", "groups", true, "none", false),

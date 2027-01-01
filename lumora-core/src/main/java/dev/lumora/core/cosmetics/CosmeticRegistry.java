@@ -280,8 +280,9 @@ public final class CosmeticRegistry {
                 // a model runs through the rainbow with its first texture, sparks have one with all colours
                 boolean first = out.isEmpty() || v.equals(Fireworks.RGB) && o.has("model");
                 String file = first ? texture : texture + "_" + v;
+                boolean onlySparks = o.has("sparks") && !o.has("model");
                 out.add(new CosmeticDefinition.Variant(v, "lumora.cosmetics.variant." + v,
-                        texture == null ? null : "lumora:textures/cosmetics/" + file + ".png"));
+                        onlySparks ? Fireworks.texture(v) : texture == null ? null : "lumora:textures/cosmetics/" + file + ".png"));
             }
         }
         return List.copyOf(out);
@@ -319,6 +320,7 @@ public final class CosmeticRegistry {
         return switch (str(o, "follow", "")) {
             case "ground" -> Follower.Mode.GROUND;
             case "air" -> Follower.Mode.AIR;
+            case "perch" -> Follower.Mode.PERCH;
             default -> null;
         };
     }

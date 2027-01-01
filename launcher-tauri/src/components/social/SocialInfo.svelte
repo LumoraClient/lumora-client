@@ -22,6 +22,8 @@
     social,
     sortedMembers,
     symbol,
+    worldFull,
+    worldText,
     type Card,
     type Friend,
     type Group,
@@ -46,6 +48,7 @@
   let {
     onselect,
     onjoin,
+    onworld,
     onform,
     onmenu,
     onnote,
@@ -53,6 +56,8 @@
   }: {
     onselect: (conv: string) => void;
     onjoin: (p: Presence) => void;
+    /** Joins the world of the friend. */
+    onworld: (f: Friend) => void;
     onform: (f: SocialForm) => void;
     onmenu: (e: MouseEvent, entries: MenuEntry[]) => void;
     onnote: (f: Friend) => void;
@@ -320,6 +325,13 @@
         {#if profile}{#key partner}<ProfileView card={profile} name={f.name} />{/key}{/if}
         <div class="section">{t("social.section.friend_since")}</div>
         <div class="description">{longDay(f.since)}</div>
+        {#if f.world}
+          <div class="section">{t("social.section.world")}</div>
+          <div class="description">{worldText(f.world)}</div>
+          <button class="wide primary space" disabled={worldFull(f.world)} onclick={() => onworld(f)}>
+            <Icon kind="play" size={16} /> {t(worldFull(f.world) ? "social.world.full" : "social.world.join")}
+          </button>
+        {/if}
         {#if server}
           <div class="section">{t("social.section.playing_on")}</div>
           <button class="wide primary" onclick={() => onjoin(p)}><Icon kind="play" size={16} /> <span class="cut">{t("social.join_server", server)}</span></button>

@@ -109,7 +109,7 @@ public final class SocialFixture implements AutoCloseable {
     }
 
     /** The last message with this op the client sent, or null. */
-    static JsonObject last(List<String> sent, String op) {
+    public static JsonObject last(List<String> sent, String op) {
         JsonObject last = null;
         for (String s : sent) {
             JsonObject o = Js.object(s);
@@ -122,7 +122,11 @@ public final class SocialFixture implements AutoCloseable {
 
     /** Answers a message of the client. */
     void answer(JsonObject call, String op) {
-        receive(Js.op(op).put("rid", Js.num(call, "rid", 0)));
+        answer(call, Js.op(op));
+    }
+
+    public void answer(JsonObject call, Js.Obj answer) {
+        receive(answer.put("rid", Js.num(call, "rid", 0)));
     }
 
     /** A message of the server. */

@@ -3,8 +3,8 @@ package dev.lumora.core.cosmetics;
 import java.util.Locale;
 
 /**
- * The time of the year a cosmetic or an emote belongs to ({@code "season"}), in the order of the calendar. Both menus list
- * the seasons that have something below their other categories; what has a season stays in its own category as well.
+ * The set a cosmetic or an emote belongs to ({@code "season"}): a time of the year, in the order of the calendar, and after
+ * those the themes. Both menus list the seasons that have something below their other categories; what has a season stays in its own category as well.
  */
 public enum Season {
     NEW_YEAR,
@@ -12,7 +12,9 @@ public enum Season {
     EASTER,
     SUMMER,
     HALLOWEEN,
-    CHRISTMAS;
+    CHRISTMAS,
+    MINECRAFT,
+    AGENTS;
 
     public String id() {
         return name().toLowerCase(Locale.ROOT);

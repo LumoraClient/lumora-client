@@ -14,6 +14,7 @@ import dev.lumora.social.model.Discover;
 import dev.lumora.social.model.Folder;
 import dev.lumora.social.model.Friend;
 import dev.lumora.social.model.FriendMeta;
+import dev.lumora.social.model.FriendWorld;
 import dev.lumora.social.model.PlayTime;
 import dev.lumora.social.model.PlayerCard;
 import dev.lumora.social.model.Presence;
@@ -554,6 +555,16 @@ final class FriendDetails {
                     () -> actions.invite(player, f.profile.name));
         }
         if (chatButton || party) {
+            yy += 18;
+        }
+        FriendWorld world = actions.world(player);
+        if (world != null) {
+            ui.button(g, x + 6, yy, w - 12, 14, ui.t("friend.world.join"), SocialUi.OK, 0xFF070B14, () -> actions.join(player, world));
+            yy += 18;
+        }
+        if (actions.canInviteToWorld(f)) {
+            ui.button(g, x + 6, yy, w - 12, 14, ui.t("friend.world.invite"), SocialUi.SURFACE_2, SocialUi.TEXT,
+                    () -> actions.inviteToWorld(player, f.profile.name));
             yy += 18;
         }
         if (d.warning != null) { // nobody has to scroll to a warning

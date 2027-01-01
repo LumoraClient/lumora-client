@@ -5,7 +5,11 @@
 ### Neu
 
 - **Lumora für macOS und Linux (Beta):** Den Launcher gibt es jetzt auch als Disk-Image für den Mac (Apple Silicon und Intel) und als AppImage und `.deb` für Linux (x64). Beide wurden bisher nur automatisch getestet. Unter Linux fehlen noch der verschlüsselte Chat und die Benachrichtigungen. Wie du sie installierst, steht auf der Projektseite.
+- **Mit Freunden in deiner Welt spielen:** Öffne im Pausemenü „Mit Freunden spielen“ und teile deine Einzelspieler-Welt. Deine Lumora-Freunde mit derselben Minecraft-Version treten mit einem Klick bei, im Spiel oder im Launcher. Am Router stellst du nichts ein, und niemand sieht deine Adresse. Du legst fest, ob alle Freunde oder nur Eingeladene kommen, wie viele es sein dürfen und ob sie Cheats nutzen. Geht in 1.8.9 bis 26.3.
+- **Neues Menü „Welt erstellen“:** Überleben, Kreativ oder Hardcore als große Karten, darunter Name, Schwierigkeit und Cheats, dazu Seed, Welttyp, Strukturen und Bonustruhe. „Mehr Optionen“ öffnet das Menü von Minecraft mit deiner Auswahl. Abschalten kannst du es im Modul „Server- & Weltliste“.
 - **Konto im Spiel wechseln:** Klick oben rechts in der Server- oder Weltliste auf deine Kontokarte. Dort stehen alle Konten aus dem Launcher, und ein Klick wechselt ohne Neustart. Mit „Konto hinzufügen“ meldest du dich im Browser bei Microsoft an, das neue Konto steht danach auch im Launcher. Unter dem Namen steht dein Lumora-Rang in seiner Farbe, ohne Rang wie bisher „Premium“. Unter Windows und Linux. Verschlüsselte Chats gehen nur mit dem Konto, mit dem du das Spiel gestartet hast.
+- **Season „Minecraft“:** Wirbelwind-Aura, Glut-Aura, Fledermausflügel, Geisterschwingen, Laternengeist und Axolotl. Dazu der Papagei: Er fliegt neben dir, wenn du läufst, und landet auf deiner Schulter, wenn du stehst.
+- **Season „Agenten“:** Windklingen-, Blitz- und Schall-Aura, Gift-Underglow, Galaxie-Flügel, Spionhut, Kommandanten-Barett, Heilkristall, Roboterarme und Countdown-Rucksack. Als Begleiter Späher-Drohne und Blinzel für die Schulter sowie Knirps, Mini-Turm und Knall-Bot am Boden.
 
 ### Geändert
 

@@ -397,7 +397,7 @@ async fn limits_mute_and_deletion_come_from_the_server() {
         let go = g.clone();
         async move {
             let hello = read(&mut ws).await;
-            let caps = json!(["account", "privacy", "friend.meta", "status", "report", "profile", "notify", "discover"]);
+            let caps = json!(["account", "privacy", "friend.meta", "status", "report", "profile", "notify", "discover", "worlds"]);
             assert_eq!((hello["op"].as_str(), &hello["caps"]), (Some("hello"), &caps));
             write(&mut ws, json!({"op": "challenge", "serverId": SERVER_ID})).await;
             assert_eq!(read(&mut ws).await["op"], "login");
@@ -1433,4 +1433,28 @@ async fn files_go_there_and_back() {
     assert_eq!(load(&c, file.clone(), whole).await.err().unwrap().error.key, "chat.file.wrong", "longer");
     assert_eq!(load(&c, file, whole).await.err().unwrap().error.key, "chat.file.failed");
     assert!(http.received_requests().await.unwrap().iter().all(|r| r.url.path() != "/other"), "a ticket goes nowhere else");
+}
+
+#[tokio::test]
+async fn worlds_of_friends_can_be_joined() {
+    let url = server(|mut ws, _| async move {
+        let friend = json!({"profile": {"uuid": STEVE, "name": "Steve"}, "presence": {"state": "SINGLEPLAYER"}, "since": 1});
+        sign_in(&mut ws, json!({"op": "welcome", "caps": ["worlds"], "friends": [friend]})).await;
+        let world = json!({"version": "1.21.4", "players": 2, "max": 7, "name": "Base", "invited": false});
+        write(&mut ws, json!({"op": "worlds", "worlds": [{"uuid": STEVE, "world": world}, {"uuid": "broken", "world": world}, {"uuid": ALEX}]})).await;
+        write(&mut ws, json!({"op": "world.invited", "uuid": STEVE, "world": world})).await;
+        write(&mut ws, json!({"op": "world.invited", "uuid": ALEX, "world": world})).await;
+        read(&mut ws).await;
+        write(&mut ws, json!({"op": "world", "uuid": STEVE, "world": null})).await;
+        std::future::pending::<()>().await;
+    })
+    .await;
+    let (alex, log) = client(&url, "Alex", ALEX, proven());
+    let world = || state(&alex)["friends"][0]["world"].clone();
+    let alerts = || log.lock().unwrap().iter().filter_map(|e| if let Event::Alert(a) = e { Some(a.kind) } else { None }).collect::<Vec<_>>();
+    until("invited", || !alerts().is_empty()).await;
+    assert_eq!(world(), json!({"version": "1.21.4", "players": 2, "max": 7, "name": "Base", "invited": false}));
+    alex.send(json!({"op": "ping"}));
+    until("closed", || world().is_null()).await;
+    assert_eq!(alerts(), ["world_invite"], "only friends invite");
 }

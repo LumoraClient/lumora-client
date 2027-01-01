@@ -123,6 +123,11 @@ public final class LumoraClient implements ClientEntrypoint {
                         LumoraButton.Style.SECONDARY, "☻", () -> mc.gui.setScreen(dev.lumora.client.gui.SocialScreen.create(screen))));
                 Hooks.addWidget(screen, new LumoraButton(172, 6, 18, 18, Component.literal("Screenshots"), LumoraButton.Style.SECONDARY, "#camera",
                         () -> dev.lumora.core.hub.ScreenshotView.open(dev.lumora.client.api.LumoraRuntime.core())));
+                String share = dev.lumora.core.worlds.FriendWorlds.button();
+                if (share != null) {
+                    Hooks.addWidget(screen, new LumoraButton(6, 28, 126, 18, Component.literal(share),
+                            LumoraButton.Style.SECONDARY, "⚑", dev.lumora.core.worlds.FriendWorlds::clicked));
+                }
             } else if (screen instanceof JoinMultiplayerScreen && config.multiplayerProtocolLabel && RuntimeInfo.viaFabricPlusLoaded()) {
                 String target = RuntimeInfo.vfpTargetVersion();
                 Component text = Component.translatable("lumora.multiplayer.protocol",

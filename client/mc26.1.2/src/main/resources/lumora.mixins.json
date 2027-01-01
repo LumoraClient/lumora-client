@@ -3,6 +3,9 @@
   "package": "dev.lumora.client.mixin",
   "compatibilityLevel": "JAVA_25",
   "client": [
+    "GuestCheckMixin",
+    "LanPingerMixin",
+    "LocalWorldMixin",
     "CosmeticsStateMixin",
     "CosmeticsLayerInvoker",
     "CosmeticsFlashMixin",
@@ -94,6 +97,8 @@
     "DisconnectedScreenAccessor",
     "JoinMultiplayerScreenAccessor",
     "SelectWorldScreenAccessor",
+    "CreateWorldScreenMixin",
+    "CreateWorldScreenAccessor",
     "AccountAccessor",
     "RealmsAvailabilityAccessor",
     "RealmsClientAccessor",

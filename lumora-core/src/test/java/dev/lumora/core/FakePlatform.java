@@ -38,6 +38,19 @@ public final class FakePlatform implements Platform {
     public dev.lumora.core.building.BuildingPlatform building() {
         return building;
     }
+    public dev.lumora.core.browser.BrowserPlatform browsers;
+    public dev.lumora.core.worlds.WorldHostPlatform worldHost;
+
+    @Override
+    public dev.lumora.core.browser.BrowserPlatform browsers() {
+        return browsers;
+    }
+
+    @Override
+    public dev.lumora.core.worlds.WorldHostPlatform worldHost() {
+        return worldHost;
+    }
+
     /** Texts of the game; null: every key is its own text ({@link LanguageFiles} has the real ones). */
     public Translations translations;
     /** What game().inWorld() reports (tests of in-world widgets). */

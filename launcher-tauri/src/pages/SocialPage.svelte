@@ -16,6 +16,7 @@
     RIGHTS,
     sharedServer,
     social,
+    worldFull,
     type Folder,
     type DirectChat as Talk,
     type Friend,
@@ -46,7 +47,16 @@
   import SocialRow from "../components/social/SocialRow.svelte";
   import Symbol from "../components/social/Symbol.svelte";
 
-  let { onsignin, onjoin }: { onsignin: () => void; onjoin: (address: string, version: string) => void } = $props();
+  let {
+    onsignin,
+    onjoin,
+    onworld,
+  }: {
+    onsignin: () => void;
+    onjoin: (address: string, version: string) => void;
+    /** Joins the world of the friend. */
+    onworld: (f: Friend) => void;
+  } = $props();
 
   /** Below this width the information column makes room for the chat. */
   const INFO_FROM = 940;
@@ -314,6 +324,7 @@
     const groups = social.myGroups.filter((g) => ((g.rights ?? 0) & RIGHTS.invite) !== 0 && !inside(g.uuid));
     return [
       { icon: "chat", text: t("social.write_message"), action: () => select(social.dm(f.uuid)) },
+      ...(f.world ? [{ icon: "play" as const, text: t("social.world.join"), disabled: worldFull(f.world), action: () => onworld(f) }] : []),
       ...(server ? [{ icon: "play" as const, text: t("social.join_server_menu", server), action: () => join(f.presence) }] : []),
       {
         icon: "users",
@@ -566,6 +577,7 @@
               {onlineFirst}
               onselect={select}
               onjoin={join}
+              {onworld}
               onmenu={(x, y, f) => (menu = { x, y, entries: friendMenu(f) })}
               onfolder={(x, y, f) => (menu = { x, y, entries: folderMenu(f) })} />
             {#if elsewhere.length > 0}
@@ -708,7 +720,7 @@
             {/if}
           </div>
           {#if infoShown}
-            <SocialInfo onselect={select} onjoin={join} onform={(f) => (form = f)} onmenu={menuAt} onnote={editNote} onreport={report} />
+            <SocialInfo onselect={select} onjoin={join} {onworld} onform={(f) => (form = f)} onmenu={menuAt} onnote={editNote} onreport={report} />
           {/if}
         {/if}
         {#if connection}

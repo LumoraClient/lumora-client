@@ -255,7 +255,7 @@ class HubTest {
                 .replaceAll("(?:\\.on\\w*|\\bop|\\b[A-Z_]+)\\(\"[a-z_.]+\"", "(");
         Set<String> used = new java.util.TreeSet<>();
         Matcher m = Pattern.compile("\"((?:account|block|chat|conv|device|duration|emote|friend|group|identity|keys|limits|login|msg|party|player|privacy|rate|report|request|sanction"
-                + "|server|settings|status)\\.[a-z_.]+)\"").matcher(source);
+                + "|server|settings|status|world)\\.[a-z_.]+)\"").matcher(source);
         while (m.find()) {
             used.add(m.group(1));
         }

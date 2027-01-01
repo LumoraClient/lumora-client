@@ -14,6 +14,7 @@ import dev.lumora.social.model.Friend;
 import dev.lumora.social.model.FriendMeta;
 import dev.lumora.social.model.FriendMetas;
 import dev.lumora.social.model.FriendRequest;
+import dev.lumora.social.model.FriendWorld;
 import dev.lumora.social.model.Group;
 import dev.lumora.social.model.GroupInvite;
 import dev.lumora.social.model.Party;
@@ -26,6 +27,7 @@ import dev.lumora.social.model.Privacy;
 import dev.lumora.social.model.Profile;
 import dev.lumora.social.model.ProfileInfo;
 import dev.lumora.social.model.Role;
+import dev.lumora.social.model.SharedWorld;
 import dev.lumora.social.model.StatusText;
 import dev.lumora.social.model.Suggestion;
 
@@ -109,9 +111,9 @@ public final class SocialClient implements AutoCloseable {
     private static final long HISTORY_RETRY_MS = 10_000;
 
     /** What this client understands beyond the first version of the protocol ({@code hello.caps}). */
-    private static final List<String> CAPS = List.of("account", "privacy", "friend.meta", "status", "report", "profile", "notify", "discover");
+    private static final List<String> CAPS = List.of("account", "privacy", "friend.meta", "status", "report", "profile", "notify", "discover", "worlds");
     /** Additionally with keys for this account. */
-    private static final List<String> CAPS_KEYS = List.of("account", "privacy", "friend.meta", "status", "report", "profile", "notify", "discover",
+    private static final List<String> CAPS_KEYS = List.of("account", "privacy", "friend.meta", "status", "report", "profile", "notify", "discover", "worlds",
             DeviceKeys.CAP, Chats.CAP, Chats.CAP_GROUPS, ChatFiles.CAP);
     /** The server passes on that somebody is typing at most this often. */
     private static final long TYPING_EVERY_MS = 3_000;
@@ -201,6 +203,13 @@ public final class SocialClient implements AutoCloseable {
     private com.google.gson.JsonArray cosmetics;
     private String cosmeticsScope = "all";
     private volatile CosmeticsListener cosmeticsListener;
+    /** The worlds this player can join, by friend. */
+    private final Map<String, FriendWorld> worlds = new LinkedHashMap<>();
+    /** The own world as the server sees it, null while it is not shared. */
+    private SharedWorld sharedWorld;
+    /** How the own world was opened; sent again after every login, until it is closed. */
+    private JsonObject openedWorld;
+    private volatile WorldListener worldListener;
     private String focused;
     /** Conversations the player put away; views show them again as long as something in them is unread. */
     private final Set<String> archived = new HashSet<>();
@@ -863,6 +872,47 @@ public final class SocialClient implements AutoCloseable {
                 }
                 fire(SocialEvent.of(SocialEvent.Kind.PARTY));
             }
+            case "worlds" -> {
+                synchronized (this) {
+                    worlds.clear();
+                    for (JsonObject w : Js.list(o, "worlds", x -> x)) {
+                        world(Js.str(w, "uuid", null), FriendWorld.read(Js.obj(w, "world")));
+                    }
+                }
+                fire(SocialEvent.of(SocialEvent.Kind.WORLDS));
+            }
+            case "world" -> {
+                synchronized (this) {
+                    world(Js.str(o, "uuid", null), FriendWorld.read(Js.obj(o, "world")));
+                }
+                fire(SocialEvent.of(SocialEvent.Kind.WORLDS));
+            }
+            case "world.mine" -> {
+                SharedWorld w = SharedWorld.read(Js.obj(o, "world"));
+                synchronized (this) {
+                    sharedWorld = w;
+                    if (w == null) {
+                        openedWorld = null; // ended, for example because another game shares one now
+                    }
+                }
+                fire(SocialEvent.of(SocialEvent.Kind.WORLDS));
+            }
+            case "world.guest" -> {
+                WorldListener l = worldListener;
+                Profile guest = Profile.read(Js.obj(o, "guest"));
+                String ticket = Js.str(o, "ticket", "");
+                if (l != null && guest != null && !ticket.isEmpty()) {
+                    l.guest(guest, ticket);
+                }
+            }
+            case "world.invited" -> {
+                WorldListener l = worldListener;
+                String uuid = Rules.uuid(Js.str(o, "uuid", null));
+                FriendWorld w = FriendWorld.read(Js.obj(o, "world"));
+                if (l != null && uuid != null && w != null && friend(uuid) != null) {
+                    l.invited(uuid, w);
+                }
+            }
             case "cosmetics" -> {
                 CosmeticsListener l = cosmeticsListener;
                 String u = Rules.uuid(Js.str(o, "uuid", null));
@@ -917,6 +967,19 @@ public final class SocialClient implements AutoCloseable {
             default -> {
                 // unknown op from a newer server: ignore
             }
+        }
+    }
+
+    /** What is there now of a friend's world; null if nothing. Guarded by this. */
+    private void world(String uuid, FriendWorld w) {
+        String u = Rules.uuid(uuid);
+        if (u == null) {
+            return;
+        }
+        if (w == null) {
+            worlds.remove(u);
+        } else {
+            worlds.put(u, w);
         }
     }
 
@@ -995,6 +1058,7 @@ public final class SocialClient implements AutoCloseable {
         String focus;
         Map<String, String[]> ownStatuses;
         String ownCosmetics;
+        String ownWorld = null;
         synchronized (this) {
             self = me;
             logins++;
@@ -1018,6 +1082,12 @@ public final class SocialClient implements AutoCloseable {
             profile = null;
             notices = List.of();
             discover = null;
+            worlds.clear();
+            if (!serverCaps.contains("worlds")) {
+                sharedWorld = null;
+            } else if (openedWorld != null) { // with its ID: the guests are still in it after a short break
+                ownWorld = openedWorld(sharedWorld).toString();
+            }
             groups.clear();
             for (Group g : gl) {
                 groups.put(g.id, g);
@@ -1060,6 +1130,9 @@ public final class SocialClient implements AutoCloseable {
         ownStatuses.forEach((key, st) -> sendRaw(statusOp(key, st[0], st[1]).toString()));
         if (ownCosmetics != null) {
             sendRaw(ownCosmetics);
+        }
+        if (ownWorld != null) {
+            sendRaw(ownWorld);
         }
         for (Pending m : resend) {
             sendPending(m);
@@ -1528,6 +1601,99 @@ public final class SocialClient implements AutoCloseable {
     /** Removes a member or withdraws an invitation (leader only). */
     public CompletableFuture<Void> kickFromParty(String uuid) {
         return action(Js.op("party.kick").put("uuid", uuid));
+    }
+
+    // ------------------------------------------------------------------ worlds
+
+    public void setWorldListener(WorldListener l) {
+        worldListener = l;
+    }
+
+    /** The worlds of friends this player can join now, by the UUID of the friend. */
+    public synchronized Map<String, FriendWorld> worlds() {
+        return new LinkedHashMap<>(worlds);
+    }
+
+    /** The world of this friend, or null if there is none to join. */
+    public synchronized FriendWorld world(String uuid) {
+        return worlds.get(uuid);
+    }
+
+    /** The own world while it is shared, or null. */
+    public synchronized SharedWorld sharedWorld() {
+        return sharedWorld;
+    }
+
+    /** Whether the own world is shared, or is to be as soon as there is a connection again. */
+    public synchronized boolean sharesWorld() {
+        return openedWorld != null;
+    }
+
+    /**
+     * Shares the own world, or changes how it is shared. It stays shared over a lost connection until {@link #closeWorld}.
+     *
+     * @param name    empty if friends are not to see it
+     * @param friends whether every friend may join, otherwise only invited ones
+     */
+    public CompletableFuture<Void> openWorld(String version, String name, boolean friends, int max) {
+        JsonObject wanted = Js.obj().put("version", version).put("name", name).put("friends", friends).put("max", max).json();
+        JsonObject before;
+        Js.Obj body;
+        synchronized (this) {
+            before = openedWorld;
+            openedWorld = wanted;
+            body = openedWorld(sharedWorld);
+        }
+        return action(body).whenComplete((r, e) -> {
+            synchronized (this) {
+                if (e != null && openedWorld == wanted) {
+                    openedWorld = before;
+                }
+            }
+        });
+    }
+
+    /** Guarded by this. */
+    private Js.Obj openedWorld(SharedWorld now) {
+        Js.Obj o = Js.op("world.open").putAll(openedWorld);
+        return now == null ? o : o.put("id", now.id());
+    }
+
+    /** Nobody can join any more, and the tunnels of all guests end. */
+    public void closeWorld() {
+        boolean was;
+        synchronized (this) {
+            was = openedWorld != null || sharedWorld != null;
+            openedWorld = null;
+            sharedWorld = null;
+        }
+        if (was) {
+            sendRaw(Js.op("world.close").toString());
+            fire(SocialEvent.of(SocialEvent.Kind.WORLDS));
+        }
+    }
+
+    public CompletableFuture<Void> inviteToWorld(String uuid) {
+        return action(Js.op("world.invite").put("uuid", uuid));
+    }
+
+    /** Sends a guest away or takes an invitation back. */
+    public CompletableFuture<Void> kickFromWorld(String uuid) {
+        return action(Js.op("world.kick").put("uuid", uuid));
+    }
+
+    /** Asks to join the world of a friend; gives back the ticket for {@link #guestTunnel}. */
+    public CompletableFuture<String> joinWorld(String uuid, String version) {
+        return call(Js.op("world.join").put("uuid", uuid).put("version", version)).thenApply(r -> Js.str(r, "ticket", ""));
+    }
+
+    public WorldTunnel guestTunnel(String ticket, java.util.function.IntConsumer ended) throws IOException {
+        return WorldTunnel.guest(http, WorldTunnel.address(uri), ticket, ended);
+    }
+
+    /** @param port where the own world is open on this computer */
+    public WorldTunnel hostTunnel(String ticket, int port, java.util.function.IntConsumer ended) {
+        return WorldTunnel.host(http, WorldTunnel.address(uri), ticket, port, ended);
     }
 
     /**
@@ -2296,17 +2462,18 @@ public final class SocialClient implements AutoCloseable {
     }
 
     /** The limits of the server the player meets while typing or in a list. */
-    public record Limits(int message, int groupName, int groupDescription, int groups, int groupMembers, int friends, int fileSize) {
+    public record Limits(int message, int groupName, int groupDescription, int groups, int groupMembers, int friends, int fileSize,
+            int worldGuests) {
         static final Limits STANDARD = new Limits(Rules.MESSAGE_MAX, Rules.GROUP_NAME_MAX, Rules.GROUP_DESCRIPTION_MAX,
                 Rules.GROUPS_PER_USER_MAX, Rules.GROUP_MEMBERS_MAX, Rules.FRIENDS_MAX,
-                ChatFiles.MEGABYTES_MAX);
+                ChatFiles.MEGABYTES_MAX, Rules.WORLD_GUESTS);
 
         /** What is missing or makes no sense is the standard. */
         static Limits read(JsonObject o) {
             return new Limits(number(o, "message", STANDARD.message), number(o, "groupName", STANDARD.groupName),
                     number(o, "groupDescription", STANDARD.groupDescription), number(o, "groups", STANDARD.groups),
                     number(o, "groupMembers", STANDARD.groupMembers), number(o, "friends", STANDARD.friends),
-                    number(o, "fileSize", STANDARD.fileSize));
+                    number(o, "fileSize", STANDARD.fileSize), number(o, "worldGuests", STANDARD.worldGuests));
         }
 
         private static int number(JsonObject o, String key, int standard) {

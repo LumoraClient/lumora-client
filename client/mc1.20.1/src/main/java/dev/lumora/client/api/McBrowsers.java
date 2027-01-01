@@ -1,7 +1,9 @@
 package dev.lumora.client.api;
 
+import dev.lumora.client.mixin.CreateWorldScreenAccessor;
 import dev.lumora.core.browser.BrowserModule;
 import dev.lumora.core.browser.BrowserPlatform;
+import dev.lumora.core.browser.WorldPlan;
 import net.minecraft.SharedConstants;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.ConnectScreen;
@@ -45,6 +47,16 @@ final class McBrowsers implements BrowserPlatform {
         Minecraft mc = Minecraft.getInstance();
         Screen back = mc.screen;
         CreateWorldScreen.openFresh(mc, back);
+    }
+
+    @Override
+    public void createWorld(WorldPlan plan, boolean openMenu) {
+        Minecraft mc = Minecraft.getInstance();
+        Screen back = mc.screen;
+        NewWorld.with(plan, () -> CreateWorldScreen.openFresh(mc, back));
+        if (!openMenu && mc.screen instanceof CreateWorldScreen screen) {
+            ((CreateWorldScreenAccessor) screen).lumora$create();
+        }
     }
 
     @Override

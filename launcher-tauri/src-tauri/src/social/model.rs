@@ -286,6 +286,32 @@ impl Friend {
     }
 }
 
+/// The world of a friend that this player can join through the Lumora server.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct FriendWorld {
+    /// The Minecraft version, which has to be the same.
+    pub version: String,
+    /// Everybody in it, the host included.
+    pub players: i64,
+    /// Guests it has room for.
+    pub max: i64,
+    /// Empty unless the host shows it.
+    pub name: String,
+    pub invited: bool,
+}
+
+impl FriendWorld {
+    pub fn read(o: &Value) -> Option<Self> {
+        o.is_object().then(|| Self {
+            version: rules::clean(text(o, "version"), rules::WORLD_VERSION_MAX, false),
+            players: num(o, "players").max(1),
+            max: num(o, "max").max(1),
+            name: rules::clean(text(o, "name"), rules::WORLD_NAME_MAX, false),
+            invited: o.get("invited").and_then(Value::as_bool).unwrap_or(false),
+        })
+    }
+}
+
 /// How the player sorted one friend; nobody else sees it. The position counts for every view, `color` 0 = none.
 #[derive(Clone, Debug, Default, PartialEq, Serialize)]
 pub struct FriendMeta {

@@ -16,7 +16,7 @@ User=lumora
 Group=lumora
 EnvironmentFile=/opt/lumora/config/backend.env
 WorkingDirectory=/opt/lumora/backend
-ExecStart=/usr/bin/java -Xms128m -Xmx512m -XX:+UseG1GC -XX:+ExitOnOutOfMemoryError -Djdk.virtualThreadScheduler.parallelism=32 -jar /opt/lumora/backend/lumora-social-server.jar --bind 127.0.0.1 --port 25600 --behind-proxy --data /opt/lumora/data --releases-port 25601
+ExecStart=/usr/bin/java -Xms128m -Xmx512m -XX:+UseG1GC -XX:+ExitOnOutOfMemoryError -Djdk.virtualThreadScheduler.parallelism=32 -jar /opt/lumora/backend/lumora-social-server.jar --bind 127.0.0.1 --port 25600 --behind-proxy --data /opt/lumora/data --releases-port 25601 --worlds-port 25602
 Restart=always
 RestartSec=5
 # parallelism: with Java 21 a virtual thread that waits for the database inside of "synchronized" keeps its processor

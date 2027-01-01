@@ -62,6 +62,14 @@ final class LimitService {
         /** All files together, in GB. */
         FILES_TOTAL("files.total.max", 20, 1, 2000),
         FILES_KEEP("files.keep.days", 30, 1, 365),
+        /** Guests in one shared world. */
+        WORLD_GUESTS("worlds.guests.max", Rules.WORLD_GUESTS, 1, 50),
+        /** Guests in all worlds together. 0: nobody can join any more. */
+        WORLD_TUNNELS("worlds.tunnels.max", 50, 0, 2000),
+        /** Of one guest, both directions together, in KB a second. */
+        WORLD_SPEED("worlds.speed.max", 2048, 16, 100_000),
+        /** What goes through the server for one account in a day, as host and as guest together, in MB. */
+        WORLD_DATA("worlds.data.day.max", 20_000, 1, 1_000_000),
 
         RATE_MESSAGES("rate.messages", 12, 1, 1000, 10_000, "rate.messages"),
         RATE_MESSAGE_CHANGES("rate.messages.changes", 20, 1, 600, MINUTE, "rate.changes"),
@@ -78,6 +86,9 @@ final class LimitService {
         RATE_GROUP_CHANGES("rate.groups.changes", 60, 1, 600, MINUTE, "rate.changes"),
         RATE_PARTY("rate.party.invites", 20, 1, 600, MINUTE, "rate.party"),
         RATE_PARTY_CHANGES("rate.party.changes", 60, 10, 600, MINUTE, "rate.changes"),
+        RATE_WORLDS("rate.worlds.changes", 60, 10, 600, MINUTE, "rate.changes"),
+        RATE_WORLD_INVITES("rate.worlds.invites", 20, 1, 600, MINUTE, "rate.changes"),
+        RATE_WORLD_JOINS("rate.worlds.joins", 20, 1, 600, MINUTE, "rate.changes"),
         // clients send these by themselves, for everything that is read or played: only what no player does is too much
         RATE_PRESENCE("rate.presence", 120, 30, 1200, MINUTE, "rate.changes"),
         RATE_READ("rate.messages.read", 600, 60, 1200, MINUTE, "rate.changes"),
@@ -227,7 +238,8 @@ final class LimitService {
         return Js.obj().put("message", get(Limit.MESSAGE_LENGTH)).put("groupName", get(Limit.GROUP_NAME))
                 .put("groupDescription", get(Limit.GROUP_DESCRIPTION)).put("groups", get(Limit.GROUPS))
                 .put("groupMembers", get(Limit.GROUP_MEMBERS)).put("friends", get(Limit.FRIENDS)).put("folders", get(Limit.FOLDERS))
-                .put("exceptions", get(Limit.EXCEPTIONS)).put("fileSize", get(Limit.FILE_SIZE)).put("fileDays", get(Limit.FILES_KEEP)).json();
+                .put("exceptions", get(Limit.EXCEPTIONS)).put("fileSize", get(Limit.FILE_SIZE)).put("fileDays", get(Limit.FILES_KEEP))
+                .put("worldGuests", get(Limit.WORLD_GUESTS)).json();
     }
 
     /** The limit as an argument of a refusal. */

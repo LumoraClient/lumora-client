@@ -15,7 +15,7 @@ pub mod links;
 mod model;
 pub mod moderation;
 mod notes;
-mod rules;
+pub(crate) mod rules;
 mod sort;
 #[cfg(test)]
 mod tests;

@@ -176,6 +176,8 @@ jobs:
           expect 413 "$(ask --data-binary "@$RUNNER_TEMP/large" "https://$NAME/api/v1/session")" "large login"
           expect 101 "$(ask -m 3 --http1.1 -H 'Connection: Upgrade' -H 'Upgrade: websocket' -H 'Sec-WebSocket-Version: 13' \
             -H 'Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==' "https://$NAME/" || true)" "WebSocket"
+          expect 403 "$(ask -m 3 --http1.1 -H 'Connection: Upgrade' -H 'Upgrade: websocket' -H 'Sec-WebSocket-Version: 13' \
+            -H 'Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==' "https://$NAME/api/v1/relay")" "tunnel without a ticket"
           codes=$(for i in $(seq 60); do ask -d '{}' "https://$NAME/api/v1/session"; echo; done | sort | uniq -c); echo "$codes"
           grep -q 429 <<< "$codes"
           sudo cat /var/log/nginx/lumora.log | tail -5

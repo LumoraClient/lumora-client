@@ -66,8 +66,17 @@ public final class Main {
             hub.files.open(dir, http);
         }
 
+        /** Worlds can be shared, with the tunnels of their guests on this address; gives the port. */
+        public int worlds(InetSocketAddress bind) throws IOException {
+            synchronized (hub) {
+                hub.worlds.listen(bind);
+                return hub.worlds.port();
+            }
+        }
+
         @Override
         public void close() {
+            hub.worlds.stop();
             ws.close();
             hub.shutdown();
         }
@@ -103,6 +112,7 @@ public final class Main {
         boolean behindProxy = false;
         boolean dev = false;
         int releasesPort = 0;
+        int worldsPort = 0;
         String[] role = null;
         String[] token = null;
         String[] ban = null;
@@ -116,6 +126,7 @@ public final class Main {
                 case "--import" -> importDir = Path.of(args[++i]);
                 case "--behind-proxy" -> behindProxy = true;
                 case "--releases-port" -> releasesPort = Integer.parseInt(args[++i]);
+                case "--worlds-port" -> worldsPort = Integer.parseInt(args[++i]);
                 case "--set-role" -> role = new String[]{args[++i], args[++i]};
                 case "--ban", "--unban" -> ban = new String[]{args[i], args[++i]};
                 case "--release-token" -> token = new String[]{args[++i], args[++i], args[++i]};
@@ -131,6 +142,7 @@ public final class Main {
                             + "  --releases-port <n>    also the release service (builds for the launcher) on 127.0.0.1, needs a database;\n"
                             + "                         files in <data>/releases, public keys (base64) in env\n"
                             + "                         LUMORA_RELEASE_KEY_PRODUCTION and LUMORA_RELEASE_KEY_SNAPSHOT\n"
+                            + "  --worlds-port <n>      friends can join shared worlds, whose connections come to 127.0.0.1:<n>\n"
                             + "  --set-role <uuid> <role>   user, lac_plus, gremium, team or founder; then exits\n"
                             + "  --ban <uuid>, --unban <uuid>   locks an account out of Lumora Social (at the latest after 30 s); then exits\n"
                             + "  --release-token <name> <upload|manage> <file>   new token for the build pipeline (valid one year),\n"
@@ -176,6 +188,9 @@ public final class Main {
         if (releases != null) {
             releases.social(r.hub());
             r.files(data.resolve("files"), releases.http());
+        }
+        if (worldsPort != 0) {
+            Log.info("Shared worlds on 127.0.0.1:" + r.worlds(new InetSocketAddress(InetAddress.getLoopbackAddress(), worldsPort)));
         }
         CountDownLatch stop = new CountDownLatch(1);
         Runtime.getRuntime().addShutdownHook(new Thread(() -> {

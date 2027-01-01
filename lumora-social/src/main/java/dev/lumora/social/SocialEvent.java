@@ -16,7 +16,9 @@ public final class SocialEvent {
         /** The history of what happened. */
         NOTICES,
         /** What the player shares, and who follows whom. */
-        DISCOVER
+        DISCOVER,
+        /** The worlds of friends, or the own one. */
+        WORLDS
     }
 
     public final Kind kind;
