@@ -367,7 +367,7 @@ mod tests {
     fn encryption_keys_are_never_stored_in_plain_text() {
         let dir = tempfile::tempdir().unwrap();
         for (env, other) in [(&E2EE_IDENTITY, &E2EE_KEYS), (&E2EE_KEYS, &E2EE_IDENTITY)] {
-            let f = dir.path().join("k.bin");
+            let f = dir.path().join(env.entropy);
             if ENCRYPTS {
                 save(&f, env, PLAIN).unwrap();
                 assert!(!fs::read(&f).unwrap().windows(PLAIN.len()).any(|w| w == PLAIN));
