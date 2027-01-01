@@ -1,77 +1,103 @@
 # Änderungen
 
-## Unveröffentlicht
+## 0.5.0 (2027-01-01)
 
-### Client
-Alles gilt für 1.8.9 bis 26.3.
+Die bisher größte Version: das neue Lumora Social, ein neu gestalteter Launcher und das Silvester-Set. Spiel-Funktionen gelten für 1.8.9 bis 26.3.
 
-**Cosmetics & Emotes**
-- **Neue Karten im Cosmetics-Menü:** Jedes Cosmetic hat jetzt ein großes 3D-Bild, in deiner Variante und Farbe. Mit dem Schalter unten rechts legst du es direkt an oder ab.
-- **Eigenes Fenster je Cosmetic:** Ein Klick auf die Karte öffnet die große Vorschau mit allen Einstellungen darunter. Mit „Meine Cosmetics“ siehst du es allein oder zusammen mit dem, was du trägst.
-- **Cosmetics neu sortiert:** Es gibt jetzt Headwear, Bodywear, Wings, Auras, Pets und Other. Darunter stehen die Seasons: Silvester, Valentinstag, Ostern, Sommer, Halloween und Weihnachten. Dort findest du alles, was zur Jahreszeit passt, im Emote-Menü auch die Emotes.
-- **Silvester: das Feuerwerk-Set:** Flügel aus drei Lagen Feuerwerk, ein Heiligenschein, der die 2027 über deinem Kopf aufleuchten lässt, eine Aura mit Raketen rundherum, ein Underglow, der sich als Lichtkreis öffnet und sprüht, wenn du stehen bleibst, und eine Spur aus Funken und kleinen Raketen. Jedes in 14 Stilen und RGB.
+### Neu
+
+**Freunde, Chat und Gruppen (Launcher und Spiel)**
+- **Verschlüsselter Chat:** Nachrichten an Freunde und Gruppen werden auf deinem PC verschlüsselt, der Server kann sie nicht lesen. Dazu richten beide im Launcher einmal „Geräte und Schlüssel“ ein. Eine unabhängige Prüfung der Verschlüsselung gab es noch nicht.
+- **Mehr im Chat:** Auf Nachrichten antworten und reagieren, sie bearbeiten, anheften, weiterleiten und löschen. Dazu Suche und Archiv.
+- **Dateien im Chat:** Sende bis zu 10 Dateien auf einmal, je bis 25 MB, mit der Büroklammer, durch Hineinziehen oder Einfügen. Bilder und GIFs siehst du direkt im Chat. Alles geht verschlüsselt raus, und aus Bildern entfernt Lumora vorher den Standort. Im Spiel hängst du deine Screenshots mit „+“ an.
+- **Eigene Emotes und Link-Vorschau:** 12 Lumora-Emotes wie `:lumi_gg:` für den Chat. Zu Links kannst du auf Wunsch eine Vorschau mitschicken, dein Gegenüber ruft dafür nichts auf. Geht auch im Spiel.
+- **Neue Gruppen:** Eigene Rollen mit einzelnen Rechten, Erwähnungen und Einladungslinks mit Ablauf und Höchstzahl.
+- **Profile:** Erzähl etwas über dich, wähle Farbe und Muster, trage deine Namen bei Discord, YouTube und anderen ein und zeig deine Lieblingsserver. Wer was sieht, legst du einzeln fest. Spielzeit und Statistik sieht ab Werk nur du. Geht auch im Spiel.
+- **Spieler entdecken:** Such nach Spielern, lass dir welche mit gleichen Interessen vorschlagen, folge ihnen und sieh, was es bei deinen Freunden Neues gibt. Dazu kommen Freundschaftslevel mit Abzeichen, gemeinsame Server und ein Vergleich eurer Spielzeit. Alles ist aus, bis du es einschaltest, und jeder Teil hat seinen eigenen Schalter. Geht auch im Spiel.
+- **Hinweise mit Verlauf, Tönen und Ruhezeiten:** An der Glocke siehst du, was du verpasst hast. Für jede Art von Hinweis wählst du Desktop, Spiel und Ton, und nachts bleibt auf Wunsch alles still. Launcher und Spiel teilen sich die Einstellungen.
+- **Freunde ordnen:** Eigene Ordner, Favoriten und angepinnte Freunde, Farben, Notizen und Tags. Notizen und Tags bleiben auf deinem PC.
+- **Status mit Text:** Schreib dazu, was du gerade machst, mit Emoji und Ablaufzeit.
+- **Privatsphäre je Bereich:** Wer sieht deinen Online-Status, deine Aktivität, dein Profil? Du legst es einzeln fest, auch mit Ausnahmen für bestimmte Spieler. „Unsichtbar“ gilt überall.
+- **Neue Module im Spiel:** „Friends HUD“ zeigt, wer online ist, „Friend Marks“ setzt ein Herz vor die Namen deiner Freunde, und „AFK“ sagt ihnen, dass du gerade nicht da bist.
+- **Spieler melden:** Nachrichten und Profile gehen mit Begründung an das Lumora-Team.
+- **Deine Daten:** Im Launcher siehst du, was zu deinem Social-Konto gespeichert ist, lädst es herunter oder löschst das Konto.
+
+**Launcher**
+- **Freundesliste auf der Startseite:** Rechts siehst du deine Freunde mit Skin-Kopf, Statuspunkt, Namen in Rangfarbe und dem, was sie gerade machen, z. B. „spielt auf …“, „Im Launcher aktiv“ oder „abwesend“. Ein Klick öffnet den Chat, ein Rechtsklick lässt dich auf dem Server mitspielen. Eingeklappt bleiben nur Kopf und Statuspunkt, und der Launcher merkt sich das.
+
+**Silvester**
+- **Feuerwerk-Set:** Flügel aus drei Lagen Feuerwerk, ein Heiligenschein, der die 2027 über deinem Kopf aufleuchten lässt, eine Aura mit Raketen rundherum, ein Underglow, der sich als Lichtkreis öffnet und sprüht, wenn du stehen bleibst, und eine Spur aus Funken und kleinen Raketen. Jedes in 14 Stilen und RGB.
 - **Raketen-Mini-Me:** Fliegt auf seiner eigenen Rakete neben dir und setzt unter Wasser einen Schnorchel auf. In 8 Stilen und RGB, mit deinem Skin oder dem eines anderen Spielers.
 - **Neues Haustier „Feuerwerk-Pfau“:** Läuft neben dir her und schlägt ein Rad voller Feuerwerk. In 8 Farben und RGB.
 - **Feuerwerk-Rucksack und Raketen-Aura:** Der Rucksack schießt Raketen von deinem Rücken (8 Stile und RGB), bei der Aura jagen sich zwei Raketen um dich herum.
 - **Neues Emote „Lichtmalerei“:** Du schreibst mit einer Wunderkerze 2027 in die Luft, für jeden Zuschauer richtig herum.
 - **Bereit für 2027:** Brille, Partyhut und Wackelhaarreif mit der neuen Zahl, je in 8 Farben und RGB.
 - **Sieben Silvester-NameTags:** Als Effekt Mitternacht und Feuerwerksschein. Als Style Feuerwerk, Wunderkerze, Countdown, Sekt und Neujahr.
-- **Neues Haustier „Baby-Elefant“:** Er stapft dir hinterher, wedelt mit den großen Ohren, trompetet mit erhobenem Rüssel und setzt sich hin, wenn du stehen bleibst. Ab und zu spritzt er Wasser. In Silber, Blau, Rosa und Weiß.
-- **Neues Haustier „Husky“:** Er trabt dir hechelnd hinterher, legt den Kopf schief, fordert dich zum Spielen auf und heult manchmal. Mit weißer Gesichtsmaske, blauen Augen, Halskrause und buschigem Ringelschwanz. In Silber, Schwarz, Braun und Weiß, der schwarze mit zwei verschiedenen Augenfarben.
-- **Vier neue Mini-Mes:** Engel (fliegt mit Federflügeln und Heiligenschein), Teufel (fliegt mit Hörnern, Schwanz und Dreizack), König (läuft mit Krone und Umhang) und Schulter-Mini-Me (sitzt auf deiner Schulter und winkt).
-- **Mini-Mes mit fremdem Skin:** Klick deinen Mini-Me an und trag einen Spielernamen ein, und dein Mini-Me trägt dessen Skin. Das geht bei jedem Mini-Me, und andere Lumora-Spieler sehen es auch.
-- **Mini-Mes laufen natürlicher:** Mini-Me und König haben jetzt Knie und Ellbogen, schwingen mit den Armen und machen beim Rennen größere Schritte. Die Schritte passen zum Tempo.
-- **Schulterfuchs überarbeitet:** Jetzt ein richtiger Fuchs mit spitzer Schnauze, dunklen Pfoten und buschigem Schwanz. Er schaut sich um und hält manchmal ein Nickerchen.
-- **Mini-Drache:** Die Flügel sitzen jetzt richtig an den Schultern und schlagen auf und ab.
-- **Biene überarbeitet:** Rund und flauschig, mit großen Augen, vier Flügeln und einem Lächeln. Sie verliert Blütenstaub, blinzelt und tanzt manchmal mit dem Hinterteil.
-- **Panda überarbeitet:** Runder und mit neuem Gesicht. Er blinzelt und schlägt ab und zu einen Purzelbaum.
-- **Spirit Orb verwandelt sich:** Er zerfällt ab und zu in kleine Blöcke und baut daraus Block, Baum, Herz, Haus, Kristall oder Burg, immer in seiner Farbe.
-- **NameTag: Effekt und Style zusammen:** Du kannst jetzt je einen Effekt und einen Style tragen, z. B. Regenbogen und Welle. Farbe und Leuchten kommen vom Effekt, Bewegung und Partikel vom Style. Beide haben im Menü einen eigenen Platz und eigene Einstellungen.
-- **16 neue NameTags:** Als Effekt Polarlicht, Herzschlag, Streifen, Lava, Perlmutt und Disco. Als Style Herzen, Musiknoten, Blasen, Regen, Konfetti, Umlaufbahn, Pendeln, Atmen, Zusammensetzen und Entschlüsseln.
-- **Drei neue Emotes zu zweit:** „Umarmung“, „Faustcheck“ und „Schere-Stein-Papier“. Ihr dreht euch dabei zueinander und rückt zusammen, auch beim High Five. Bei Schere-Stein-Papier zeigt jeder seine Wahl in der Hand, der Sieger jubelt.
-- **Synced-Taste:** Wartet jemand neben dir mit einem Synced-Emote, zeigt ein Hinweis die Taste, mit der du einsteigst. Du wählst sie frei im Emote-Menü (ab Werk B). Den Hinweis kannst du abschalten.
-- **Emotes neu sortiert:** Es gibt drei Typen: Stationary (du bleibst stehen), Travel (du kannst dich weiter bewegen) und Synced (zu zweit). Dazu kommt die Dauer: Infinity läuft, bis du es beendest, One-Take genau einmal. Das Emote-Menü ist danach aufgeteilt.
-- **Zusammen tanzen:** Wer in der Nähe denselben Tanz startet, tanzt im Gleichtakt mit. Im Spieler-Menü gibt es dafür „Emote mitmachen“. Beide brauchen diese Version.
-- **Beat-Emotes:** Tänze folgen dem Takt deiner Musik. Tippe ihn viermal mit, im Emote-Menü oder mit einer Taste, die du selbst belegst.
-- **Neues Emote „Creeper“:** Du zischst, blähst dich auf, blinkst weiß und bist nach dem Knall kurz verschwunden. Danach tauchst du wieder auf.
-- **Drei neue Emotes:** „High Five“ zu zweit, „Moonwalk“ und „Fist Pump“, beide auch beim Laufen.
-- **Partikel bei Emotes:** Herzen bei „Herz“ und „Kusshand“, Funken beim High Five.
-- **Eigene Emotes einstellen:** Alle Eigenschaften gehen auch für eigene Emotes, in einer Datei neben der Animation. Eigene Cosmetics lassen sich mit `offset` verschieben. Beides steht in der COSMETICS.md.
-
-### Launcher
-- **Freundesliste auf der Startseite:** Rechts siehst du deine Freunde mit Skin-Kopf, Statuspunkt, Namen in Rangfarbe und dem, was sie gerade machen, z. B. „spielt auf …“, „Im Launcher aktiv“ oder „abwesend“. Ein Klick öffnet den Chat, ein Rechtsklick lässt dich auf dem Server mitspielen. Eingeklappt bleiben nur Kopf und Statuspunkt, und der Launcher merkt sich das.
-- **Neue Startseite:** Im Banner steht jetzt dein eigener Skin in 3D vor einem Nachthimmel, drehbar mit der Maus. Darunter kommen alle Lumora-News, einfach nach unten scrollen. Minecraft-News und Changelog öffnest du am Ende der Liste. „Zuletzt gespielt“ und „Downloads“ gibt es dort nicht mehr. Die gewählte Version steht unten in der Startleiste.
-- **Einstellungen neu gestaltet:** Jede Einstellung ist jetzt eine eigene Karte mit Beschreibung, und Schalter, Regler und Felder stehen rechts daneben. Alles ist neu sortiert, Zusammengehöriges steht jetzt beieinander. Das gilt für alle Reiter, auch Performance, Speicher und Builds.
-- **Freunde-Seite neu gestaltet:** Freunde und Gruppen stehen jetzt in einer Liste, der neueste Chat oben, mit Datum und einem Gamepad bei allen, die gerade spielen. Den Status wechselst du oben links am farbigen Punkt. Anfragen und Einladungen findest du im neuen Fenster „Freunde“, und eine neue Gruppe erstellst du samt eingeladenen Freunden in einem Schritt. „Beschäftigt“ heißt im Launcher jetzt „Nicht stören“.
-- **Profile:** Erzähl etwas über dich, wähle Farbe und Muster, trage deine Namen bei Discord, YouTube und anderen ein und zeig deine Lieblingsserver. Wer was sieht, legst du einzeln fest. Spielzeit und Statistik sieht ab Werk nur du. Geht auch im Spiel.
-- **Hinweise mit Verlauf, Tönen und Ruhezeiten:** An der Glocke siehst du, was du verpasst hast. Für jede Art von Hinweis wählst du Desktop, Spiel und Ton, und nachts bleibt auf Wunsch alles still. Launcher und Spiel teilen sich die Einstellungen.
-- **Spieler entdecken:** Such nach Spielern, lass dir welche mit gleichen Interessen vorschlagen, folge ihnen und sieh, was es bei deinen Freunden Neues gibt. Dazu kommen Freundschaftslevel mit Abzeichen, gemeinsame Server und ein Vergleich eurer Spielzeit. Alles ist aus, bis du es einschaltest, und jeder Teil hat seinen eigenen Schalter. Geht auch im Spiel.
-- **Dateien im Chat:** Sende bis zu 10 Dateien auf einmal, je bis 25 MB, mit der Büroklammer, durch Hineinziehen oder Einfügen. Bilder und GIFs siehst du direkt im Chat. Alles geht verschlüsselt raus, und aus Bildern entfernt Lumora vorher den Standort. Im Spiel hängst du deine Screenshots mit „+“ an.
-- **Eigene Emotes und Link-Vorschau:** 12 Lumora-Emotes wie `:lumi_gg:` für den Chat. Zu Links kannst du auf Wunsch eine Vorschau mitschicken, dein Gegenüber ruft dafür nichts auf. Geht auch im Spiel.
-- **Sichere Meldungen:** Gemeldete Nachrichten prüft der Server jetzt auf Echtheit. Niemand kann dir etwas unterschieben, das du nicht geschrieben hast.
-- **Entfernt heißt entfernt:** Wirfst du jemanden aus einer Gruppe, gelten ihre alten Einladungslinks nicht mehr.
-- **Leere Seiten behoben:** Mit „Bewegung reduzieren“ blieben Seiten, Artikel und die Versionsauswahl leer.
-
-## 0.4.6 (2026-12-26)
-
-### Client
-Alles gilt für 1.8.9 bis 26.3.
 
 **Cosmetics & Emotes**
 - **Neues Haustier „Mini-Me“:** Eine kleine Ausgabe von dir mit deinem eigenen Skin läuft dir hinterher, winkt dir zu und setzt sich hin, wenn du stehen bleibst.
+- **Vier neue Mini-Mes:** Engel (fliegt mit Federflügeln und Heiligenschein), Teufel (fliegt mit Hörnern, Schwanz und Dreizack), König (läuft mit Krone und Umhang) und Schulter-Mini-Me (sitzt auf deiner Schulter und winkt).
+- **Mini-Mes mit fremdem Skin:** Klick deinen Mini-Me an und trag einen Spielernamen ein, und dein Mini-Me trägt dessen Skin. Das geht bei jedem Mini-Me, und andere Lumora-Spieler sehen es auch.
+- **Neues Haustier „Baby-Elefant“:** Er stapft dir hinterher, wedelt mit den großen Ohren, trompetet mit erhobenem Rüssel und setzt sich hin, wenn du stehen bleibst. Ab und zu spritzt er Wasser. In Silber, Blau, Rosa und Weiß.
+- **Neues Haustier „Husky“:** Er trabt dir hechelnd hinterher, legt den Kopf schief, fordert dich zum Spielen auf und heult manchmal. Mit weißer Gesichtsmaske, blauen Augen, Halskrause und buschigem Ringelschwanz. In Silber, Schwarz, Braun und Weiß, der schwarze mit zwei verschiedenen Augenfarben.
 - **Neues Haustier „Panda“:** Er watschelt dir hinterher, setzt sich hin, wenn du stehen bleibst, und knabbert an seinem Bambus. In Schwarz, Braun und Rot.
-- **Menü aufgeräumt, 25 statt 30 Plätze:** Zusammen sind jetzt Füße und Schuhe, Taille und Hüfte sowie „Um den Spieler“ und Aura („Umgebung & Aura“). Dort passt nur noch ein Cosmetic hin, von zwei angelegten bleibt das erste. Die Plätze der Tiere heißen „Walking Pet“ und „Flying Pet“.
-- **NameTags:** Der Namensstil heißt jetzt „NameTag“ und ist in „Effekt“ und „Style“ sortiert. Die Symbole hinter dem Namen und die Titel für die Tabliste sind weg.
+- **16 neue NameTags:** Als Effekt Polarlicht, Herzschlag, Streifen, Lava, Perlmutt und Disco. Als Style Herzen, Musiknoten, Blasen, Regen, Konfetti, Umlaufbahn, Pendeln, Atmen, Zusammensetzen und Entschlüsseln.
 - **Neuer „Verzauberter Effekt“ (vorher „Verzauberte Aura“), bei den Partikeleffekten:** Ein Schimmer läuft über deinen Körper und leuchtende Runen schweben zu dir. In Lila, Cyan und Gold.
-- **Aus der Flammenaura wird „Flammen-Underglow“, beim Underglow:** Statt kleiner Klötzchen lodert jetzt ein echtes Feuer mit aufsteigenden Funken um deine Beine. In Orange, Blau und Grün.
-- **Leuchtende Cosmetics überall gleich hell:** In 1.16.5 bis 1.18.2 waren sie bei Tag zu weiß, ab 1.19.4 zu dunkel.
+- **Drei neue Emotes zu zweit:** „Umarmung“, „Faustcheck“ und „Schere-Stein-Papier“. Ihr dreht euch dabei zueinander und rückt zusammen, auch beim High Five. Bei Schere-Stein-Papier zeigt jeder seine Wahl in der Hand, der Sieger jubelt.
+- **Drei neue Emotes:** „High Five“ zu zweit, „Moonwalk“ und „Fist Pump“, beide auch beim Laufen.
+- **Neues Emote „Creeper“:** Du zischst, blähst dich auf, blinkst weiß und bist nach dem Knall kurz verschwunden. Danach tauchst du wieder auf.
+- **Synced-Taste:** Wartet jemand neben dir mit einem Synced-Emote, zeigt ein Hinweis die Taste, mit der du einsteigst. Du wählst sie frei im Emote-Menü (ab Werk B). Den Hinweis kannst du abschalten.
+- **Zusammen tanzen:** Wer in der Nähe denselben Tanz startet, tanzt im Gleichtakt mit. Im Spieler-Menü gibt es dafür „Emote mitmachen“. Beide brauchen diese Version.
+- **Beat-Emotes:** Tänze folgen dem Takt deiner Musik. Tippe ihn viermal mit, im Emote-Menü oder mit einer Taste, die du selbst belegst.
 - **Einstellungen für jedes Cosmetic:** Höhe, Position, Größe, Drehung, eigene Farbe mit Farbwähler, Deckkraft, Leuchten und Tempo, je nachdem, was zum Cosmetic passt. Die Vorschau zeigt alles sofort, ein Rechtsklick setzt einen Wert zurück.
 - **Haustiere in der ersten Person:** Du siehst deine Haustiere und Begleiter jetzt auch, wenn du aus deinen eigenen Augen schaust. Fliegende Begleiter bleiben dabei am Bildrand. Abschaltbar.
+- **Eigene Emotes einstellen:** Alle Eigenschaften gehen auch für eigene Emotes, in einer Datei neben der Animation. Eigene Cosmetics lassen sich mit `offset` verschieben. Beides steht in der COSMETICS.md.
+
+### Verbessert
+
+**Launcher**
+- **Neue Startseite:** Im Banner steht jetzt dein eigener Skin in 3D vor einem Nachthimmel, drehbar mit der Maus. Darunter kommen alle Lumora-News, einfach nach unten scrollen. Minecraft-News und Changelog öffnest du am Ende der Liste. „Zuletzt gespielt“ und „Downloads“ gibt es dort nicht mehr. Die gewählte Version steht unten in der Startleiste.
+- **Einstellungen neu gestaltet:** Jede Einstellung ist jetzt eine eigene Karte mit Beschreibung, und Schalter, Regler und Felder stehen rechts daneben. Alles ist neu sortiert, Zusammengehöriges steht jetzt beieinander. Das gilt für alle Reiter, auch Performance, Speicher und Builds.
+- **Freunde-Seite neu gestaltet:** Freunde und Gruppen stehen jetzt in einer Liste, der neueste Chat oben, mit Datum und einem Gamepad bei allen, die gerade spielen. Den Status wechselst du oben links am farbigen Punkt. Anfragen und Einladungen findest du im neuen Fenster „Freunde“, und eine neue Gruppe erstellst du samt eingeladenen Freunden in einem Schritt. „Beschäftigt“ heißt im Launcher jetzt „Nicht stören“.
+
+**Cosmetics & Emotes**
+- **Neue Karten im Cosmetics-Menü:** Jedes Cosmetic hat jetzt ein großes 3D-Bild, in deiner Variante und Farbe. Mit dem Schalter unten rechts legst du es direkt an oder ab.
+- **Eigenes Fenster je Cosmetic:** Ein Klick auf die Karte öffnet die große Vorschau mit allen Einstellungen darunter. Mit „Meine Cosmetics“ siehst du es allein oder zusammen mit dem, was du trägst.
+- **NameTag: Effekt und Style zusammen:** Du kannst jetzt je einen Effekt und einen Style tragen, z. B. Regenbogen und Welle. Farbe und Leuchten kommen vom Effekt, Bewegung und Partikel vom Style. Beide haben im Menü einen eigenen Platz und eigene Einstellungen.
 - **Animierte Namen in Tab-Liste und Chat:** Namen bewegen sich jetzt auch dort, beides einzeln abschaltbar. In 1.8.9 und 1.12.2 zeigt die Tab-Liste nun echte Farben statt der 16 Chat-Farben.
-- **Cosmetics und Emotes getrennt:** Die beiden Reiter im Lumora Hub öffnen jetzt zwei eigene Menüs, in jedem steht nur noch das eine.
-- **Emote-Rad füllt sich selbst:** Immer 6 Plätze pro Seite und so viele Seiten, wie du Emotes hast. Jedes Emote steht genau einmal im Rad, deine Belegung bleibt. Umsortieren geht weiter im Emote-Menü, dabei tauschen zwei Emotes den Platz.
-- **Aufgeräumte Einstellungen:** Weg sind „Cosmetics öffnen“, „Emotes öffnen“, „Plätze pro Seite“ und „Seiten im Emote-Rad“ sowie die Tasten für Emote-Menü, Emote beenden und Emote auf Platz 1 bis 4. Ein Emote beendest du in der Mitte des Rads, im Emote-Menü oder durch Laufen.
+- **Mini-Mes laufen natürlicher:** Mini-Me und König haben jetzt Knie und Ellbogen, schwingen mit den Armen und machen beim Rennen größere Schritte. Die Schritte passen zum Tempo.
+- **Schulterfuchs überarbeitet:** Jetzt ein richtiger Fuchs mit spitzer Schnauze, dunklen Pfoten und buschigem Schwanz. Er schaut sich um und hält manchmal ein Nickerchen.
+- **Biene überarbeitet:** Rund und flauschig, mit großen Augen, vier Flügeln und einem Lächeln. Sie verliert Blütenstaub, blinzelt und tanzt manchmal mit dem Hinterteil.
+- **Panda überarbeitet:** Runder und mit neuem Gesicht. Er blinzelt und schlägt ab und zu einen Purzelbaum.
+- **Spirit Orb verwandelt sich:** Er zerfällt ab und zu in kleine Blöcke und baut daraus Block, Baum, Herz, Haus, Kristall oder Burg, immer in seiner Farbe.
+- **Partikel bei Emotes:** Herzen bei „Herz“ und „Kusshand“, Funken beim High Five.
+- **Aus der Flammenaura wird „Flammen-Underglow“, beim Underglow:** Statt kleiner Klötzchen lodert jetzt ein echtes Feuer mit aufsteigenden Funken um deine Beine. In Orange, Blau und Grün.
 - **Kleinere Flügel:** Alle neun Flügel ragen nicht mehr über den Kopf hinaus, auch nicht beim Springen, Fallen und Fliegen.
+
+**Lumora Social**
+- **Sichere Meldungen:** Gemeldete Nachrichten prüft der Server jetzt auf Echtheit. Niemand kann dir etwas unterschieben, das du nicht geschrieben hast.
+- **Stabiler und schneller:** Nachrichten und Einstellungen werden sofort gespeichert, und auch bei sehr vielen Spielern bleibt der Server schnell.
+
+### Geändert
+- **Chat braucht 0.5.0:** Neue Nachrichten gehen nur noch verschlüsselt raus. Mit Freunden, die noch 0.4.6 haben, kannst du erst wieder schreiben, wenn sie aktualisiert haben. Alte Chats und Gruppen kannst du weiter lesen, schreiben geht nur in neuen Gruppen.
+- **Cosmetics und Emotes getrennt:** Die beiden Reiter im Lumora Hub öffnen jetzt zwei eigene Menüs, in jedem steht nur noch das eine.
+- **Cosmetics neu sortiert:** Es gibt jetzt Headwear, Bodywear, Wings, Auras, Pets und Other. Darunter stehen die Seasons: Silvester, Valentinstag, Ostern, Sommer, Halloween und Weihnachten. Dort findest du alles, was zur Jahreszeit passt, im Emote-Menü auch die Emotes.
+- **Emotes neu sortiert:** Es gibt drei Typen: Stationary (du bleibst stehen), Travel (du kannst dich weiter bewegen) und Synced (zu zweit). Dazu kommt die Dauer: Infinity läuft, bis du es beendest, One-Take genau einmal. Das Emote-Menü ist danach aufgeteilt.
+- **Emote-Rad füllt sich selbst:** Immer 6 Plätze pro Seite und so viele Seiten, wie du Emotes hast. Jedes Emote steht genau einmal im Rad, deine Belegung bleibt. Umsortieren geht weiter im Emote-Menü, dabei tauschen zwei Emotes den Platz.
+- **25 statt 30 Plätze:** Zusammen sind jetzt Füße und Schuhe, Taille und Hüfte sowie „Um den Spieler“ und Aura („Umgebung & Aura“). Dort passt nur noch ein Cosmetic hin, von zwei angelegten bleibt das erste. Die Plätze der Tiere heißen „Walking Pet“ und „Flying Pet“.
+- **NameTags:** Der Namensstil heißt jetzt „NameTag“ und ist in „Effekt“ und „Style“ sortiert.
+- **„Beschäftigt“ heißt im Launcher jetzt „Nicht stören“.**
+
+### Entfernt
+- **Startseite:** „Zuletzt gespielt“ und „Downloads“ gibt es dort nicht mehr.
+- **Namen:** Die Symbole hinter dem Namen und die Titel für die Tab-Liste sind weg.
+- **Cosmetics-Einstellungen:** Weg sind „Cosmetics öffnen“, „Emotes öffnen“, „Plätze pro Seite“ und „Seiten im Emote-Rad“ sowie die Tasten für Emote-Menü, Emote beenden und Emote auf Platz 1 bis 4. Ein Emote beendest du in der Mitte des Rads, im Emote-Menü oder durch Laufen.
+
+### Behoben
+- **Leere Seiten:** Mit „Bewegung reduzieren“ blieben Seiten, Artikel und die Versionsauswahl leer.
+- **Alte Einladungslinks:** Wirfst du jemanden aus einer Gruppe, gelten ihre alten Einladungslinks nicht mehr.
+- **Leuchtende Cosmetics überall gleich hell:** In 1.16.5 bis 1.18.2 waren sie bei Tag zu weiß, ab 1.19.4 zu dunkel.
+- **Mini-Drache:** Die Flügel sitzen jetzt richtig an den Schultern und schlagen auf und ab.
 
 ## 0.4.6 (2026-12-26)
 

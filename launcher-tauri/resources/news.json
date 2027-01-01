@@ -1,6 +1,70 @@
 {
   "news": [
     {
+      "id": "lumora-0-5-0",
+      "date": "2027-01-01",
+      "author": "Lumora",
+      "version": "0.5.0",
+      "title": "Lumora 0.5.0: neuer Chat, neuer Launcher, frohes neues Jahr",
+      "text": "Die bisher größte Version: ein ganz neues Lumora Social mit Profilen, Gruppen und Dateien im Chat, ein neu gestalteter Launcher und ein Silvester-Set für deinen Spieler.",
+      "image": "news-friends-page.png",
+      "body": [
+        { "h": "Neu" },
+        { "list": [
+          "Verschlüsselter Chat mit Freunden und Gruppen: antworten, reagieren, bearbeiten, anheften, weiterleiten und suchen.",
+          "Dateien im Chat: bis zu 10 auf einmal, je bis 25 MB. Bilder und GIFs siehst du direkt.",
+          "Profile mit Text, Farbe, Lieblingsservern und Spielzeit. Wer was sieht, legst du einzeln fest.",
+          "Spieler entdecken, ihnen folgen und Freundschaftslevel sammeln. Alles ist aus, bis du es einschaltest.",
+          "Freunde in Ordnern, mit Favoriten, Notizen und Status mit eigenem Text.",
+          "Neue Module: Friends HUD, Friend Marks und AFK.",
+          "Silvester-Set, neue Haustiere und Mini-Mes, 23 neue NameTags und viele neue Emotes, auch zu zweit."
+        ] },
+        { "h": "Verbessert" },
+        { "list": [
+          "Startseite mit deinem Skin in 3D, deinen Freunden rechts und allen News zum Scrollen.",
+          "Freunde-Seite und Einstellungen im Launcher sind neu gestaltet und neu sortiert.",
+          "Das Cosmetics-Menü zeigt jedes Cosmetic als 3D-Karte mit eigenem Fenster für alle Einstellungen.",
+          "Biene, Panda, Schulterfuchs, Spirit Orb und Mini-Me sind überarbeitet."
+        ] },
+        { "h": "Geändert" },
+        { "list": [
+          "Cosmetics und Emotes haben jetzt zwei eigene Menüs und neue Kategorien.",
+          "Das Emote-Rad füllt sich selbst, mit 6 Plätzen pro Seite.",
+          "Alte Chats und Gruppen kannst du weiter lesen, neue Nachrichten gehen nur noch verschlüsselt raus."
+        ] },
+        { "h": "Entfernt" },
+        { "list": [
+          "„Zuletzt gespielt“ und „Downloads“ auf der Startseite.",
+          "Symbole hinter dem Namen und Titel für die Tab-Liste.",
+          "Einige doppelte Einstellungen und Tasten für Cosmetics und Emotes."
+        ] },
+        { "h": "So startest du mit dem neuen Chat" },
+        { "p": "Öffne im Launcher die Freunde-Seite und richte einmal „Geräte und Schlüssel“ ein. Dein Gegenüber muss das auch tun und braucht ebenfalls Version 0.5.0. Bewahre deinen Wiederherstellungsschlüssel gut auf, denn Lumora kann ihn nicht ersetzen." },
+        { "p": "Gut zu wissen: Der Chat ist ganz neu, und eine unabhängige Stelle hat die Verschlüsselung noch nicht geprüft. Wenn etwas nicht klappt, sag uns Bescheid." }
+      ]
+    },
+    {
+      "id": "lumora-new-year-2027",
+      "date": "2027-01-01",
+      "author": "Lumora",
+      "version": "0.5.0",
+      "title": "Silvester-Set: Feuerwerk für deinen Spieler",
+      "text": "Flügel aus Feuerwerk, eine leuchtende 2027 über dem Kopf und ein Mini-Me auf seiner eigenen Rakete: So startest du ins neue Jahr.",
+      "body": [
+        { "p": "Du findest alles im Cosmetics-Menü (Taste J) unter „Seasons“ bei Silvester:" },
+        { "list": [
+          "Feuerwerk-Set: Flügel, Heiligenschein mit der 2027, Aura, Underglow und Spur, jedes in 14 Stilen und RGB.",
+          "Raketen-Mini-Me: fliegt auf seiner Rakete neben dir, mit deinem Skin oder dem eines anderen Spielers.",
+          "Feuerwerk-Pfau: Dein neues Haustier schlägt ein Rad voller Feuerwerk.",
+          "Feuerwerk-Rucksack und Raketen-Aura.",
+          "Brille, Partyhut und Wackelhaarreif mit der 2027.",
+          "Emote „Lichtmalerei“: Du schreibst 2027 mit einer Wunderkerze in die Luft.",
+          "Sieben NameTags, zum Beispiel Mitternacht, Countdown und Sekt."
+        ] },
+        { "p": "Dazu kommen Husky, Baby-Elefant, Panda und fünf neue Mini-Mes. Andere Spieler sehen die neuen Cosmetics, wenn sie auch Lumora 0.5.0 haben." }
+      ]
+    },
+    {
       "id": "lumora-animated-names",
       "date": "2026-12-26",
       "author": "Lumora",

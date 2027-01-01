@@ -69,6 +69,12 @@ Die erzeugten EXEs sind **nicht signiert**. Windows SmartScreen warnt deshalb be
 
 ## Teststatus dieses Standes
 
+**0.5.0 (2027-01-01):**
+- **Inhalt:** Lumora Social (Phasen 0 bis 5 und 7 bis 10), neues Launcher-Design, Silvester-Set und weitere Cosmetics und Emotes. Siehe `CHANGELOG.md`. Client und Launcher; der Lumora-Server läuft seit dem 31.12.2026 mit dem passenden Stand.
+- **Tests:** Der Code (`749226dd`) lief auf GitHub ohne Fehler: alle Tests unter Linux und Windows, Launcher, Verschlüsselungsbibliothek auf allen Systemen, Server mit Java 21 und PostgreSQL 12, 1000 Spieler. Danach kamen nur Build-Abläufe, Texte und die Versionsnummer dazu.
+- **Nicht von Hand geprüft:** Kein Smoke-Test und kein Test mit zwei echten Konten. Chat, Gruppen, Dateien, Profile und die neuen Cosmetics liefen so noch nie zusammen in Launcher, Spiel und mit dem echten Server.
+- **Offen:** unabhängige Prüfung der Verschlüsselung (`social-e2ee/PRUEFUNG.md`).
+
 **0.4.6 (2026-12-26):**
 - **Inhalt:** Cosmetics (30 Plätze, animierte Namen, Haustiere mit eigener Bewegung, neue Flügel und Hüte), Performance (Partikel, Funktionsblöcke, Spieler, Grenzen), Fehlerbehebungen. Siehe `CHANGELOG.md`. Client und Launcher; der Social-Server auf dem Lumora-Server kennt die 32 Cosmetics pro Spieler schon.
 - **Build:** `gradlew :launcher:releaseDist` erfolgreich. Alle Unit-Tests (Client, Server, Launcher) liefen auf GitHub unter Linux und Windows ohne Fehler, auf dem Release-Rechner auf Wunsch nicht noch einmal.
