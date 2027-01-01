@@ -150,11 +150,11 @@ jobs:
         run: |
           if command -v dnf; then
             dnf install -y --setopt=install_weak_deps=False ca-certificates dejavu-sans-fonts file git ImageMagick \
-              mesa-dri-drivers mesa-libEGL mesa-libGL mesa-libgbm procps-ng xdg-utils xorg-x11-server-Xvfb
+              fontconfig freetype fribidi harfbuzz libglvnd-gles mesa-dri-drivers mesa-libEGL mesa-libGL mesa-libgbm procps-ng xdg-utils xorg-x11-server-Xvfb
           else
             apt-get update
             apt-get install -y --no-install-recommends ca-certificates file fonts-dejavu-core git imagemagick libegl1 \
-              libgbm1 libgl1 libgl1-mesa-dri procps xdg-utils xvfb
+              libfontconfig1 libfreetype6 libfribidi0 libgbm1 libgl1 libgl1-mesa-dri libgles2 libharfbuzz0b procps xdg-utils xvfb
           fi
       - uses: actions/checkout@v4
         with:

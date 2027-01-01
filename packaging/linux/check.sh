@@ -30,6 +30,9 @@ case "$package" in
     shipped="$work/squashfs-root/usr/lib/Lumora Launcher"
     # what the start script of the image sets (src/child.rs takes it away from the game)
     cat squashfs-root/apprun-hooks/* || true
+    echo "Taken from this system and not there:"
+    find squashfs-root/usr \( -name '*.so*' -o -name lumora-launcher \) -type f -print0 |
+      LD_LIBRARY_PATH="$work/squashfs-root/usr/lib" xargs -0 ldd 2> /dev/null | grep 'not found' | sort -u || echo "nothing"
     # the licences of the libraries in it
     ls squashfs-root/usr/share/doc | tee "$reports/libraries.txt"
     test "$(wc -l < "$reports/libraries.txt")" -gt 20
@@ -81,6 +84,9 @@ for _ in {1..45}; do
   colours=$(identify -format %k "$reports/app.png")
   [[ "$colours" -le 500 ]] || break
 done
+# now with its pictures
+sleep 3
+import -window root "$reports/app.png"
 cat app.txt
 echo "$colours colours"
 test "$colours" -gt 500

@@ -35,8 +35,8 @@ fn changes() -> Vec<(OsString, Option<OsString>)> {
 #[cfg(target_os = "linux")]
 fn without_image(image: &OsStr, vars: impl Iterator<Item = (OsString, OsString)>) -> Vec<(OsString, Option<OsString>)> {
     use std::os::unix::ffi::{OsStrExt, OsStringExt};
-    // the start script of the image asks GTK for X11 and a theme, whatever the player has
-    const SET_BY_IMAGE: [&str; 7] = ["APPDIR", "APPIMAGE", "ARGV0", "OWD", "GDK_BACKEND", "GTK_THEME", "WEBKIT_DISABLE_DMABUF_RENDERER"];
+    // the start script of the image chooses a theme for GTK, whatever the player has; the last one is from below
+    const SET_BY_IMAGE: [&str; 6] = ["APPDIR", "APPIMAGE", "ARGV0", "OWD", "GTK_THEME", "WEBKIT_DISABLE_DMABUF_RENDERER"];
     vars.filter_map(|(name, value)| {
         if SET_BY_IMAGE.iter().any(|n| name == *n) {
             return Some((name, None));
@@ -114,8 +114,9 @@ mod tests {
     fn a_child_sees_nothing_of_the_image() {
         let vars = [
             ("APPDIR", "/tmp/.mount_Lumora"),
-            ("GDK_BACKEND", "x11"),
-            ("GTK_PATH", "/tmp/.mount_Lumora/usr/lib/gtk-3.0"),
+            ("GDK_BACKEND", "wayland"),
+            ("GTK_THEME", "Adwaita:light"),
+            ("GTK_PATH", "/tmp/.mount_Lumora//usr/lib/gtk-3.0"),
             ("LD_LIBRARY_PATH", "/tmp/.mount_Lumora/usr/lib:/opt/own/lib:"),
             ("XDG_DATA_DIRS", "/tmp/.mount_Lumora/usr/share:/usr/local/share:/usr/share"),
             ("PATH", "/usr/bin:/bin"),
@@ -124,7 +125,7 @@ mod tests {
         let changed = without_image(OsStr::new("/tmp/.mount_Lumora"), vars.iter().map(|(n, v)| (n.into(), v.into())));
         let expected: Vec<(OsString, Option<OsString>)> = vec![
             ("APPDIR".into(), None),
-            ("GDK_BACKEND".into(), None),
+            ("GTK_THEME".into(), None),
             ("GTK_PATH".into(), None),
             ("LD_LIBRARY_PATH".into(), Some("/opt/own/lib".into())),
             ("XDG_DATA_DIRS".into(), Some("/usr/local/share:/usr/share".into())),
