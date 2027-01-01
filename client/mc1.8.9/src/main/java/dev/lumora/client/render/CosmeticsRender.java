@@ -92,7 +92,8 @@ public final class CosmeticsRender {
         in.z = p.prevTickZ + (p.z - p.prevTickZ) * partial;
         in.riding = p.hasVehicle() || p.isSleeping() || p.deathTime > 0;
         in.drop = in.sneaking && !in.self ? 0.125f : 0;
-        in.skin = SKINS.computeIfAbsent(p.getSkinId(), Identifier::toString);
+        // the names of the two are swapped here: getCapeId() is the skin, getSkinId() the cape (null without one)
+        in.skin = SKINS.computeIfAbsent(p.getCapeId(), Identifier::toString);
         in.slim = "slim".equals(p.getModel());
         in.blocks = CosmeticsRender::top;
         in.frame = FrameCounter.current();

@@ -1,5 +1,9 @@
 # Änderungen
 
+## 0.5.1 (2027-01-01)
+
+- **Absturz in 1.8.9 und 1.12.2 behoben:** Ohne Umhang von Minecraft stürzte das Spiel beim Betreten einer Welt oder eines Servers ab, wenn das Modul „Cosmetics & Emotes“ an war. Der Mini-Me-Begleiter zeigt dort jetzt auch deinen Skin.
+
 ## 0.5.0 (2027-01-01)
 
 Die bisher größte Version: das neue Lumora Social, ein neu gestalteter Launcher und das Silvester-Set. Spiel-Funktionen gelten für 1.8.9 bis 26.3.
