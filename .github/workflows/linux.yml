@@ -231,12 +231,19 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends libegl1 libfuse2t64 libgl1-mesa-dri libgles2 mesa-vulkan-drivers \
-            shared-mime-info xvfb
+            imagemagick shared-mime-info xvfb
       # without APPIMAGE_EXTRACT_AND_RUN: mounted, as on the computer of a player
       - name: Smoke test
         run: |
           chmod +x LumoraLauncher-*.AppImage
-          xvfb-run -a -s "-screen 0 1600x1000x24" ./LumoraLauncher-*.AppImage --smoke-test --profile ${{ matrix.profile }} --timeout 1500
+          mkdir -p pictures
+          Xvfb :97 -screen 0 1600x1000x24 &
+          export DISPLAY=:97
+          sleep 2
+          (while sleep 30; do import -window root "pictures/$(date +%H-%M-%S).png"; done) &
+          # for now: where it hangs (the threads land in the log of the game)
+          (sleep 400; pkill -QUIT java) &
+          ./LumoraLauncher-*.AppImage --smoke-test --profile ${{ matrix.profile }} --timeout 420
       - name: What the game said
         if: failure()
         run: tail -n 200 lumora-home/minecraft/logs/*.log
@@ -245,6 +252,7 @@ jobs:
         with:
           name: linux-game-${{ matrix.profile }}
           path: |
+            pictures
             lumora-home/logs
             lumora-home/minecraft/logs
             lumora-home/minecraft/crash-reports
