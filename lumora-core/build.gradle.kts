@@ -11,8 +11,11 @@ dependencies {
     // Minecraft ships Gson on every supported version; the companion mod does not bundle it. Compiled against the
     // oldest one (Gson 2.2.4 in Minecraft 1.8.9 / 1.12.2); the tests run with the current Gson.
     compileOnly(libs.gson.minecraft.min)
+    // the same for JNA, which every supported version ships, too
+    compileOnly(libs.jna.minecraft.min)
 
     testImplementation(libs.gson)
+    testImplementation(libs.jna)
     testImplementation(platform(libs.junit.bom))
     testImplementation(libs.junit.jupiter)
     testRuntimeOnly(libs.junit.launcher)

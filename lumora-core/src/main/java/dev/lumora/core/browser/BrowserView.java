@@ -6,6 +6,7 @@ import dev.lumora.api.render.HudGraphics;
 import dev.lumora.api.render.TextureRef;
 import dev.lumora.api.screen.AddonView;
 import dev.lumora.core.Platform;
+import dev.lumora.core.account.Accounts;
 import dev.lumora.core.social.GameSession;
 import dev.lumora.core.social.Faces;
 
@@ -221,6 +222,8 @@ abstract class BrowserView implements AddonView {
     final Field search;
     Field focus;
     Dialog dialog;
+    /** The menu of the account card; null where the account cannot be switched. */
+    private final AccountMenu accountMenu;
     int selected = -1;
     double scroll;
     int listTop;
@@ -244,6 +247,15 @@ abstract class BrowserView implements AddonView {
         this.de = lang != null && lang.toLowerCase(Locale.ROOT).startsWith("de");
         this.search = new Field(64, t("Suchen…", "Search…"));
         this.focus = search;
+        Accounts accounts = Accounts.open(platform);
+        this.accountMenu = accounts == null ? null : new AccountMenu(this, accounts);
+        if (BrowserModule.takeAccountMenu() && accountMenu != null) {
+            accountMenu.show();
+        }
+    }
+
+    private boolean menuOpen() {
+        return accountMenu != null && accountMenu.open;
     }
 
     final String t(String german, String english) {
@@ -292,11 +304,15 @@ abstract class BrowserView implements AddonView {
     @Override
     public void render(HudGraphics g, int width, int height, int mouseX, int mouseY) {
         hits.clear();
-        int mx = dialog == null ? mouseX : -1000;
-        int my = dialog == null ? mouseY : -1000;
+        if (accountMenu != null) {
+            accountMenu.poll();
+        }
+        boolean covered = dialog != null || menuOpen();
+        int mx = covered ? -1000 : mouseX;
+        int my = covered ? -1000 : mouseY;
         background(g, width, height);
         int pad = width < 420 ? 8 : 16;
-        header(g, pad, width - pad, 8);
+        header(g, pad, width - pad, 8, mx, my);
         int tbY = 40;
         int searchEnd = toolbar(g, pad, width - pad, tbY, 20, mx, my);
         field(g, search, pad, tbY, Math.max(60, searchEnd - pad), 20, focus == search && dialog == null, mx, my, () -> focus = search);
@@ -310,6 +326,16 @@ abstract class BrowserView implements AddonView {
         if (dialog != null) {
             hits.clear();
             drawDialog(g, width, height, mouseX, mouseY);
+        } else if (menuOpen()) {
+            hits.clear();
+            accountMenu.draw(g, width - pad, 36, height - 8, mouseX, mouseY);
+        }
+    }
+
+    @Override
+    public void removed() {
+        if (accountMenu != null) {
+            accountMenu.close();
         }
     }
 
@@ -327,7 +353,7 @@ abstract class BrowserView implements AddonView {
         g.fill(0, h - 36, w, h, 0x50070B14);
     }
 
-    private void header(HudGraphics g, int left, int right, int y) {
+    private void header(HudGraphics g, int left, int right, int y, int mx, int my) {
         g.texture(LOGO, left, y, 22, 22, 128, 128);
         g.push();
         g.translate(left + 28, y + 2);
@@ -335,18 +361,26 @@ abstract class BrowserView implements AddonView {
         g.text("§lLUMORA", 0, 0, TEXT, true);
         g.pop();
         g.text(title(), left + 28, y + 16, LumoraTheme.accentHover(), false);
-        account(g, right, y - 2);
+        account(g, right, y - 2, mx, my);
     }
 
-    private void account(HudGraphics g, int right, int y) {
+    /** The account of the game; a click opens the menu for switching it. */
+    private void account(HudGraphics g, int right, int y, int mx, int my) {
         Optional<GameSession> s = platform.session();
         String name = s.map(GameSession::name).orElse("Spieler");
         String uuid = s.map(GameSession::uuid).orElse("");
         boolean premium = premium(uuid);
         String status = premium ? "Premium" : t("Offline-Konto", "Offline account");
-        int w = Math.max(g.textWidth(name), g.textWidth(status)) + 40;
+        int w = Math.max(g.textWidth(name), g.textWidth(status)) + (accountMenu == null ? 40 : 46);
         int x = right - w;
-        g.card(x, y, w, 26, 5, SURFACE, BORDER);
+        boolean hover = accountMenu != null && (menuOpen() || mx >= x && mx < right && my >= y && my < y + 26);
+        g.card(x, y, w, 26, 5, hover ? 0xF0232F40 : SURFACE, hover ? LumoraTheme.accent() : BORDER);
+        if (accountMenu != null) {
+            for (int i = 0; i < 4; i++) { // arrow down
+                g.fill(right - 15 + i, y + 11 + i, right - 8 - i, y + 12 + i, hover ? TEXT : MUTED);
+            }
+            hits.add(new Hit(x, y, right, y + 26, accountMenu::show));
+        }
         Faces.draw(g, uuid, name, x + 5, y + 5, 16);
         g.text(name, x + 26, y + 4, TEXT, false);
         g.text(status, x + 26, y + 14, premium ? OK : WARN, false);
@@ -733,6 +767,9 @@ abstract class BrowserView implements AddonView {
         }
         if (dialog != null) {
             closeDialog();
+        } else if (menuOpen()) {
+            accountMenu.close();
+            return true;
         }
         return false;
     }
@@ -788,7 +825,9 @@ abstract class BrowserView implements AddonView {
 
     @Override
     public boolean mouseScrolled(double x, double y, double delta) {
-        if (dialog == null) {
+        if (dialog == null && menuOpen()) {
+            accountMenu.scroll(delta);
+        } else if (dialog == null) {
             scroll -= delta * 24;
         }
         return true;
@@ -796,6 +835,9 @@ abstract class BrowserView implements AddonView {
 
     @Override
     public boolean keyPressed(int key, boolean ctrl, boolean shift) {
+        if (dialog == null && menuOpen()) {
+            return key != Keys.ESCAPE; // nothing below the menu reacts; Escape: closeRequested
+        }
         if (dialog != null) {
             Dialog d = dialog;
             if (key == Keys.ENTER || key == 335) {
@@ -881,7 +923,7 @@ abstract class BrowserView implements AddonView {
 
     @Override
     public boolean charTyped(char ch) {
-        if (focus == null) {
+        if (focus == null || dialog == null && menuOpen()) {
             return false;
         }
         focus.insert(String.valueOf(ch));
@@ -896,6 +938,10 @@ abstract class BrowserView implements AddonView {
     public boolean closeRequested() {
         if (dialog != null) {
             closeDialog();
+            return false;
+        }
+        if (menuOpen()) {
+            accountMenu.close();
             return false;
         }
         return true;

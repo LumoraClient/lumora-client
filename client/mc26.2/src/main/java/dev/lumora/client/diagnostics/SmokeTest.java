@@ -179,6 +179,20 @@ public final class SmokeTest {
                     pending.add(new Shot("options", parent -> new OptionsScreen(parent, mc.options, false)));
                     pending.add(new Shot("worlds", SelectWorldScreen::new));
                     pending.add(new Shot("multiplayer", JoinMultiplayerScreen::new, 100));
+                    // another account and back (version-specific), then the menu of the account card
+                    pending.add(new Shot("account", parent -> {
+                        dev.lumora.core.browser.BrowserModule.smoke("account");
+                        return null;
+                    }, 160));
+                    pending.add(new Shot("account-menu", parent -> {
+                        String problem = dev.lumora.core.browser.BrowserModule.smokeAccountResult();
+                        LOG.info("Smoke test: switching the account {}", problem == null ? "works" : problem);
+                        if (problem != null) {
+                            extraProblems.add(problem);
+                        }
+                        dev.lumora.core.browser.BrowserModule.smoke("account-menu");
+                        return new JoinMultiplayerScreen(parent);
+                    }, 60));
                     // version-specific actions of the Lumora lists: vanilla screen once, create world, join (local test server or refused)
                     pending.add(new Shot("browser-classic", parent -> {
                         dev.lumora.core.browser.BrowserModule.smoke("classic");

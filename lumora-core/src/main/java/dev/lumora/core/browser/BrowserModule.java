@@ -6,6 +6,11 @@ import dev.lumora.api.config.BooleanSetting;
 import dev.lumora.api.config.SettingsGroup;
 import dev.lumora.api.screen.AddonView;
 import dev.lumora.core.Platform;
+import dev.lumora.core.account.AccountPlatform;
+import dev.lumora.core.social.GameSession;
+import dev.lumora.social.Rules;
+
+import java.util.UUID;
 
 /**
  * Built-in module "Server- & Weltliste": Lumora's own multiplayer and singleplayer screens instead of Minecraft's
@@ -16,6 +21,9 @@ import dev.lumora.core.Platform;
 public final class BrowserModule implements LumoraAddon {
     private static volatile BrowserModule active;
     private static volatile boolean bypass;
+    private static volatile boolean accountMenu;
+    private static volatile Runnable smokeChange;
+    private static volatile String smokeProblem;
 
     private final Platform platform;
     BooleanSetting multiplayer;
@@ -56,7 +64,8 @@ public final class BrowserModule implements LumoraAddon {
 
     /**
      * Smoke test: runs one of the version-specific actions from the main menu ("classic", "create" or
-     * "join:&lt;address&gt;"), so every version adapter is exercised once.
+     * "join:&lt;address&gt;"), so every version adapter is exercised once. "account" puts a made-up account in place and the
+     * own one back, "account-menu" opens the next list with the menu of the account card.
      */
     public static void smoke(String action) {
         BrowserModule m = active;
@@ -70,7 +79,65 @@ public final class BrowserModule implements LumoraAddon {
             game.createWorld();
         } else if (action.startsWith("join:")) {
             game.join(action.substring(5), "Lumora Smoke");
+        } else if (action.equals("account")) {
+            smokeAccount(m.platform);
+        } else if (action.equals("account-menu")) {
+            accountMenu = true;
         }
+    }
+
+    private static void smokeAccount(Platform platform) {
+        GameSession own = platform.session().orElse(null);
+        AccountPlatform game = platform.accounts();
+        UUID id = own == null ? null : uuid(own.uuid());
+        if (game == null || id == null) {
+            smokeProblem = "switching the account: " + (game == null ? "not supported" : "no account");
+            return;
+        }
+        smokeProblem = "switching the account: not finished";
+        Thread t = new Thread(() -> {
+            try {
+                Runnable other = game.prepare("LumoraOther", new UUID(0x4000L, 0x8000000000000000L), "smoke");
+                Runnable back = game.prepare(own.name(), id, own.accessToken().get());
+                smokeChange = () -> {
+                    other.run();
+                    String now = platform.session().map(GameSession::name).orElse("");
+                    back.run();
+                    smokeProblem = now.equals("LumoraOther") && platform.session().map(GameSession::name).orElse("").equals(own.name()) ? null
+                            : "switching the account: the game kept " + now;
+                };
+            } catch (Exception | LinkageError e) {
+                smokeProblem = "switching the account: " + e;
+            }
+        }, "lumora-smoke-account");
+        t.setDaemon(true);
+        t.start();
+    }
+
+    private static UUID uuid(String uuid) {
+        String id = Rules.uuid(uuid);
+        return id == null ? null : new UUID(Long.parseUnsignedLong(id.substring(0, 16), 16), Long.parseUnsignedLong(id.substring(16), 16));
+    }
+
+    /** Smoke test, client thread: the change that "account" prepared, then whether it worked (null: yes). */
+    public static String smokeAccountResult() {
+        Runnable change = smokeChange;
+        smokeChange = null;
+        if (change != null) {
+            try {
+                change.run();
+            } catch (RuntimeException | LinkageError e) {
+                smokeProblem = "switching the account: " + e;
+            }
+        }
+        return smokeProblem;
+    }
+
+    /** Once after the smoke test asked for the menu of the account card. */
+    static boolean takeAccountMenu() {
+        boolean menu = accountMenu;
+        accountMenu = false;
+        return menu;
     }
 
     /** Whether the server list shows the server mappings (pretty name, categories, icon, banner) of known servers. */

@@ -256,6 +256,8 @@ public final class FakePlatform implements Platform {
     public String clipboard = "";
     public final List<String> openedSettings = new ArrayList<>();
     public Optional<dev.lumora.core.social.GameSession> gameSession = Optional.empty();
+    /** What switches the account, null: nothing can. */
+    public dev.lumora.core.account.AccountPlatform accounts;
     public final Set<String> mods = new HashSet<>();
     public dev.lumora.api.game.WorldAccess worldAccess = dev.lumora.api.game.WorldAccess.NONE;
 
@@ -318,6 +320,11 @@ public final class FakePlatform implements Platform {
     @Override
     public Optional<dev.lumora.core.social.GameSession> session() {
         return gameSession;
+    }
+
+    @Override
+    public dev.lumora.core.account.AccountPlatform accounts() {
+        return accounts;
     }
 
     @Override

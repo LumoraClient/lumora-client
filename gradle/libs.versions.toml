@@ -75,6 +75,9 @@ mc1122-legacy-fabric-api = "1.13.5+1.12.2"
 gson = { module = "com.google.code.gson:gson", version.ref = "gson" }
 # oldest Gson that Minecraft ships (2.2.4 in 1.8.9 and 1.12.2): lumora-core compiles against it, so it runs on every version
 gson-minecraft-min = { module = "com.google.code.gson:gson", version = "2.2.4" }
+# oldest JNA that Minecraft ships (1.8.9), for Windows' encryption of the launcher's accounts; the tests use a current one
+jna-minecraft-min = { module = "net.java.dev.jna:jna", version = "3.4.0" }
+jna = { module = "net.java.dev.jna:jna", version = "5.17.0" }
 junit-bom = { module = "org.junit:junit-bom", version.ref = "junit" }
 junit-jupiter = { module = "org.junit.jupiter:junit-jupiter" }
 junit-launcher = { module = "org.junit.platform:junit-platform-launcher" }

@@ -65,6 +65,7 @@
     "DisconnectedScreenAccessor",
     "JoinMultiplayerScreenAccessor",
     "SelectWorldScreenAccessor",
+    "AccountAccessor",
     "ButtonStyleMixin",
     "platform.LegacyLifecycleMixin",
     "platform.LegacyHudMixin",

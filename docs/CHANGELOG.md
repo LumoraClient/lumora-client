@@ -2,6 +2,10 @@
 
 ## Unveröffentlicht
 
+### Neu
+
+- **Konto im Spiel wechseln:** Klick oben rechts in der Server- oder Weltliste auf deine Kontokarte. Dort stehen alle Konten aus dem Launcher, und ein Klick wechselt ohne Neustart. Mit „Konto hinzufügen“ meldest du dich im Browser bei Microsoft an, das neue Konto steht danach auch im Launcher. Unter Windows und Linux. Verschlüsselte Chats gehen nur mit dem Konto, mit dem du das Spiel gestartet hast.
+
 ### Geändert
 
 - **Cosmetics-Menü nach Kategorien:** Die Liste „Plätze“ ist weg. Alles steht jetzt in Headwear, Bodywear, Wings, Auras, Pets und der neuen Kategorie NameTags, unter „Alle“ mit Überschriften. Was du trägst, findest du unter „Angelegt“.

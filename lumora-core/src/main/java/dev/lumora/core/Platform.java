@@ -64,6 +64,11 @@ public interface Platform {
         return java.util.Optional.empty();
     }
 
+    /** Switching that account in the running game; null if the adapter cannot do it. */
+    default dev.lumora.core.account.AccountPlatform accounts() {
+        return null;
+    }
+
     // --- Lumora API 1.1; the defaults keep adapters that do not implement a part yet working ---
 
     /** Players, line of sight, action bar and click sound for {@code AddonContext.world()}. */

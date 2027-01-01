@@ -73,6 +73,7 @@
     "DisconnectedScreenAccessor",
     "JoinMultiplayerScreenAccessor",
     "SelectWorldScreenAccessor",
+    "AccountAccessor",
     "ButtonStyleMixin",
     "platform.MinecraftLifecycleMixin",
     "platform.ScreenHooksMixin",
