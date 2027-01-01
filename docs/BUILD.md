@@ -119,7 +119,8 @@ Das erlaubt nur diese eine App. Gatekeeper sollte niemand dafür abschalten. Wer
 ## Linux (Beta)
 
 > **Stand:** Die CI (`.github/workflows/linux.yml`) baut AppImage und `.deb`, installiert sie unter Ubuntu, Debian und Fedora,
-> startet das Fenster und bereitet Minecraft 26.3 und 1.8.9 vor (`packaging/linux/check.sh`). Die Anmeldung, das Spielen mit
+> startet das Fenster und bereitet Minecraft 26.3 und 1.8.9 vor (`packaging/linux/check.sh`). Von Hand gestartet, spielt sie
+> außerdem 1.8.9, 1.12.2 und 26.1.2 im Demo-Modus ohne Grafikkarte an (`--smoke-test`). Die Anmeldung, das Spielen mit
 > Grafikkarte und das Mikrofon sind auf einem echten PC noch nicht erprobt.
 
 ```sh
@@ -136,6 +137,8 @@ baut `launcher-tauri/build/LumoraLauncher-<version>.AppImage` und `.deb`, nur f�
   `~/.local/share/lumora-client`.
 - **Umgebung:** Das AppImage setzt Variablen, die auf seine eigenen Bibliotheken zeigen. `src-tauri/src/child.rs` nimmt sie für
   Java, das Spiel, den Browser und den Dateimanager wieder heraus.
+- **Minecraft bis 1.12.2:** LWJGL 2 verlangt eine Versionskennung in Javas `libjawt.so`, die Java 21 nicht mehr hat. Der
+  Launcher nimmt diese Pflicht beim Entpacken heraus (`src-tauri/src/game/natives.rs`). LWJGL 2 braucht außerdem `xrandr`.
 - **Keine Verschlüsselungsbibliothek:** Es gibt noch keinen sicheren Ort für die Schlüssel (`src-tauri/src/secret.rs`).
 - **Kein Selbst-Update:** wie unter macOS, maßgeblich ist das AppImage im Release.
 
