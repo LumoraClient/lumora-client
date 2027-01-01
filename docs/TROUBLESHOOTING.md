@@ -60,6 +60,18 @@ Die Sitzung wird unter Windows per DPAPI an den Windows-Benutzer gebunden. Nach 
 dem Kopieren des Ordners auf einen anderen PC ist eine neue Anmeldung nötig. Unter macOS ist
 sie mit einem Schlüssel aus dem Schlüsselbund verschlüsselt. Unter Linux ist die Datei nur durch Dateirechte (0600) geschützt.
 
+## macOS und Linux
+
+| Symptom | Lösung |
+|---|---|
+| macOS: „Lumora Launcher“ lässt sich nicht öffnen, der Entwickler kann nicht überprüft werden | einmal freigeben, siehe [README](../README.md#macos-beta) |
+| Linux: das AppImage startet nicht, die Meldung nennt FUSE | mit `--appimage-extract-and-run` starten oder das `.deb` nehmen |
+| Linux: das Fenster bleibt leer | mit `WEBKIT_DISABLE_DMABUF_RENDERER=1` davor starten. Mit dem NVIDIA-Treiber macht der Launcher das selbst |
+| Linux: das Fenster ist weg, der Launcher läuft aber noch | GNOME zeigt ohne Erweiterung keine Tray-Symbole. Den Launcher noch einmal starten, das holt das Fenster zurück |
+| Linux: verschlüsselter Chat nicht verfügbar | geht dort noch nicht, siehe [README](../README.md#linux-beta) |
+
+Die Daten liegen unter macOS in `~/Library/Application Support/LumoraClient`, unter Linux in `~/.local/share/lumora-client`.
+
 ## Downloads
 
 | Symptom | Lösung |
@@ -78,7 +90,7 @@ sie mit einem Schlüssel aus dem Schlüsselbund verschlüsselt. Unter Linux ist 
 
 ## macOS-spezifisch
 
-macOS wird noch nicht offiziell unterstützt, Stand und erstes Öffnen: [BUILD.md](BUILD.md#macos-in-arbeit).
+macOS ist Beta, erstes Öffnen: [README](../README.md#macos-beta), Stand: [BUILD.md](BUILD.md#macos-beta).
 
 - **Pfade:** Statt `%APPDATA%\LumoraClient` liegt alles in `~/Library/Application Support/LumoraClient`.
 - **Fenster geschlossen, Launcher läuft weiter:** So ist es auf dem Mac üblich. Ein Klick auf das Dock-Symbol holt das

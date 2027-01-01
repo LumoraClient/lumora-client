@@ -9,6 +9,7 @@ mod account_commands;
 mod accounts;
 mod auth;
 mod builds;
+mod child;
 mod cli;
 mod clipboard;
 mod content;
@@ -107,7 +108,7 @@ impl From<AuthError> for UiError {
 }
 
 pub(crate) fn open_external(url: &str) -> Result<(), String> {
-    tauri_plugin_opener::open_url(url, None::<&str>).map_err(|e| e.to_string())
+    child::open_url(url)
 }
 
 #[tauri::command]
@@ -273,10 +274,13 @@ fn bundled_dir() -> std::path::PathBuf {
         .unwrap_or_else(|| "bundled".into())
 }
 
-/// Where the launcher's files are: next to the executable, in a macOS app in `Contents/Resources`.
+/// Where the launcher's files are: next to the executable, in a macOS app in `Contents/Resources`, in a Linux package
+/// (also inside the AppImage) in `/usr/lib/<product name>` beside `/usr/bin`.
 fn shipped_dir(exe_dir: &std::path::Path) -> std::path::PathBuf {
     if exe_dir.ends_with("Contents/MacOS") {
         exe_dir.with_file_name("Resources")
+    } else if exe_dir.ends_with("usr/bin") {
+        exe_dir.with_file_name("lib").join("Lumora Launcher")
     } else {
         exe_dir.to_path_buf()
     }
@@ -376,7 +380,7 @@ fn instances_delete(state: State<'_, AppState>, key: String) -> Result<(), UiErr
 #[tauri::command]
 fn instances_open_folder(state: State<'_, AppState>, key: String) -> Result<(), UiError> {
     let dir = state.game.instance_game_dir(&key)?;
-    tauri_plugin_opener::open_path(&dir, None::<&str>).map_err(|e| {
+    child::open_path(&dir).map_err(|e| {
         log::warn!("Open folder failed: {e}");
         UiError { key: "error.open_folder".into(), args: Vec::new() }
     })
@@ -525,6 +529,8 @@ fn play_stop(state: State<'_, AppState>, pid: u32) {
 fn app_quit(app: AppHandle) {
     app.exit(0);
 }
+
+pub use child::prepare_window_system;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
@@ -877,5 +883,7 @@ mod tests {
     fn finds_the_shipped_files() {
         assert_eq!(super::shipped_dir(Path::new("/Applications/Lumora Launcher.app/Contents/MacOS")), Path::new("/Applications/Lumora Launcher.app/Contents/Resources"));
         assert_eq!(super::shipped_dir(Path::new("/x/Lumora Launcher")), Path::new("/x/Lumora Launcher"));
+        assert_eq!(super::shipped_dir(Path::new("/usr/bin")), Path::new("/usr/lib/Lumora Launcher"));
+        assert_eq!(super::shipped_dir(Path::new("/tmp/.mount_x/usr/bin")), Path::new("/tmp/.mount_x/usr/lib/Lumora Launcher"));
     }
 }

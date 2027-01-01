@@ -236,12 +236,14 @@ wenn sich der Launcher selbst geändert hat.
 
 ## Den Launcher selbst veröffentlichen
 
-Der Launcher fragt zuerst den eigenen Server nach einer neuen Version. Antwortet der nicht oder kennt er noch keine Version, fragt
-er GitHub. Auch beim Herunterladen ist GitHub der Ersatz, wenn eine Datei auf dem Server fehlt oder beschädigt ist. An beiden Orten
+Der Launcher fragt zuerst den eigenen Server nach einer neuen Version. Antwortet der nicht oder hat er keine Datei für dieses
+System, fragt er GitHub. Auch beim Herunterladen ist GitHub der Ersatz, wenn eine Datei auf dem Server fehlt oder beschädigt ist. An beiden Orten
 liegen dieselben Dateien, und der Launcher nimmt sie nur mit der Signatur des Release-Schlüssels über `SHA256SUMS.txt` an. Der
 Server prüft sie beim Anmelden ebenfalls.
 
-Nach dem GitHub-Release (`docs/RELEASE.md`), aus demselben `build/release`:
+Nach dem GitHub-Release (`docs/RELEASE.md`), aus demselben Ordner. `builds.mjs launcher` nimmt Setup, Disk-Image, AppImage und
+`.deb`, mit `--release-dir build/release-<v>` aus dem Ordner von `collect`. AppImage und `.deb` bietet ein Server erst an, wenn er
+den Stand nach 0.5.0 hat, bis dahin laden Linux-Spieler von GitHub:
 
 ```bash
 node launcher-tauri/scripts/builds.mjs launcher --notes notes.md --token-file <admin-token>

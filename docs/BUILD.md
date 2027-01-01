@@ -41,7 +41,9 @@ Baut das Release nach `build\release\`: Setup, `LumoraClient.exe`, Social-Server
 `LumoraClient.exe` ist dasselbe Setup unter dem Namen, den der frühere Java-Launcher (bis 0.3.107) bei seinem
 Selbst-Update herunterlädt und startet. So kommen bestehende Spieler ohne eigenes Zutun auf den neuen Launcher.
 
-Linux/macOS: dieselben Befehle mit `./gradlew`. Das Setup entsteht nur unter Windows, das Disk-Image nur unter macOS.
+Linux/macOS: dieselben Befehle mit `./gradlew`. Jedes Paket entsteht nur auf seinem System: das Setup unter Windows, das
+Disk-Image unter macOS, AppImage und `.deb` unter Linux. Alle zusammen baut GitHub, `builds.mjs collect` holt sie
+(siehe [RELEASE.md](RELEASE.md)).
 
 ### Ohne Perl
 
@@ -79,11 +81,11 @@ dort also nichts doppelt veröffentlicht. Zugangsdaten braucht der Ablauf keine.
 - **Nicht auf dem Rechner des Social-Servers:** Ein Build führt Code aus dem Repository aus und braucht viel Leistung.
 - **Nur für eigene Repositories:** Pull Requests von Fremden erst nach einem Blick auf die Änderung freigeben.
 
-## macOS (in Arbeit)
+## macOS (Beta)
 
 > **Stand:** Die CI (`.github/workflows/macos.yml`) baut App und Disk-Image, testet den Launcher auf Apple Silicon und
 > Intel, startet die App und bereitet Minecraft 26.3 und 1.8.9 vor. Ein Spielstart, die Anmeldung und das Mikrofon sind auf einem
-> Mac noch nicht erprobt. Bis dahin gibt es in den Releases kein Disk-Image. Findet GitHub keinen freien Mac, startet
+> Mac noch nicht erprobt, deshalb steht das Disk-Image als Beta in den Releases (ab der Version nach 0.5.0). Findet GitHub keinen freien Mac, startet
 > `retry.yml` die betroffenen Schritte von selbst neu.
 
 ```sh
@@ -113,6 +115,29 @@ baut `launcher-tauri/build/LumoraLauncher-<version>.dmg` (nötig sind auch die X
    bestätigen. Der Knopf erscheint nur etwa eine Stunde lang nach dem Versuch aus Schritt 2.
 
 Das erlaubt nur diese eine App. Gatekeeper sollte niemand dafür abschalten. Wer der Datei nicht traut, baut die App selbst.
+
+## Linux (Beta)
+
+> **Stand:** Die CI (`.github/workflows/linux.yml`) baut AppImage und `.deb`, installiert sie unter Ubuntu, Debian und Fedora,
+> startet das Fenster und bereitet Minecraft 26.3 und 1.8.9 vor (`packaging/linux/check.sh`). Die Anmeldung, das Spielen mit
+> Grafikkarte und das Mikrofon sind auf einem echten PC noch nicht erprobt.
+
+```sh
+sudo apt install build-essential curl file libayatana-appindicator3-dev libgtk-3-dev librsvg2-dev libssl-dev \
+  libwebkit2gtk-4.1-dev libxdo-dev patchelf pkg-config wget xdg-utils
+cd launcher-tauri && npm ci && cd ..
+./gradlew :launcher:setup
+```
+baut `launcher-tauri/build/LumoraLauncher-<version>.AppImage` und `.deb`, nur für x64.
+
+- **Auf einem alten System bauen:** Die Pakete laufen nur dort, wo die Bibliotheken mindestens so neu sind wie beim Bauen.
+  Die CI nimmt deshalb einen Container mit Ubuntu 22.04.
+- **Mitgelieferte Dateien** liegen in `/usr/lib/Lumora Launcher`, beim AppImage an derselben Stelle im Image. Alle Daten liegen in
+  `~/.local/share/lumora-client`.
+- **Umgebung:** Das AppImage setzt Variablen, die auf seine eigenen Bibliotheken zeigen. `src-tauri/src/child.rs` nimmt sie für
+  Java, das Spiel, den Browser und den Dateimanager wieder heraus.
+- **Keine Verschlüsselungsbibliothek:** Es gibt noch keinen sicheren Ort für die Schlüssel (`src-tauri/src/secret.rs`).
+- **Kein Selbst-Update:** wie unter macOS, maßgeblich ist das AppImage im Release.
 
 ## Smoke-Test des fertigen Clients
 

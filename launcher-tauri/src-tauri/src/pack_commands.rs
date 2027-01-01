@@ -391,10 +391,9 @@ pub fn backup_delete(state: State<'_, AppState>, instance: String, name: String)
 }
 
 #[tauri::command]
-pub fn backup_open_folder(app: AppHandle, state: State<'_, AppState>, instance: String) -> CmdResult<()> {
-    use tauri_plugin_opener::OpenerExt;
+pub fn backup_open_folder(state: State<'_, AppState>, instance: String) -> CmdResult<()> {
     let dir = state.game.backup_folder(&instance)?;
-    app.opener().open_path(dir.display().to_string(), None::<&str>).map_err(|_| UiError { key: "error.open_folder".into(), args: vec![] })
+    crate::child::open_path(&dir).map_err(|_| UiError { key: "error.open_folder".into(), args: vec![] })
 }
 
 // ---- instance on instance

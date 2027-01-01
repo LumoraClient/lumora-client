@@ -356,6 +356,26 @@ class ReleaseServiceTest {
         assertEquals(404, get("launcher/0.4.0/" + name, null));
     }
 
+    @Test
+    void aLauncherVersionHasFilesForEverySystem() throws Exception {
+        String ci = pipeline(ReleaseStore.UPLOAD);
+        String founder = account(1, "founder");
+        StringBuilder sums = new StringBuilder();
+        List<String> names = List.of("LumoraLauncher-0.6.0-setup.exe", "LumoraLauncher-0.6.0.dmg", "LumoraLauncher-0.6.0.AppImage", "LumoraLauncher-0.6.0.deb");
+        for (String name : names) {
+            byte[] content = name.getBytes();
+            assertEquals(204, send("PUT", "admin/files/" + sha(content), ci, content).statusCode());
+            sums.append(sha(content)).append("  ").append(name).append('\n');
+        }
+        sums.append(sha("other".getBytes())).append("  LumoraLauncher-0.6.0.rpm\n");
+        assertEquals(204, post("admin/launcher", ci, launcher("0.6.0", sums.toString(), production)).statusCode());
+        assertEquals(204, post("admin/launcher/0.6.0/status", founder, obj("status", "active")).statusCode());
+        for (String name : names) {
+            assertEquals(name, text("launcher/0.6.0/" + name, null));
+        }
+        assertEquals(404, get("launcher/0.6.0/LumoraLauncher-0.6.0.rpm", null));
+    }
+
     private void sql(String sql) throws Exception {
         try (Connection c = DriverManager.getConnection(url, "postgres", null); Statement st = c.createStatement()) {
             st.execute(sql);

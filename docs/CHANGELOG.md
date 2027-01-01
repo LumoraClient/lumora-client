@@ -4,6 +4,7 @@
 
 ### Neu
 
+- **Lumora für macOS und Linux (Beta):** Den Launcher gibt es jetzt auch als Disk-Image für den Mac (Apple Silicon und Intel) und als AppImage und `.deb` für Linux (x64). Beide wurden bisher nur automatisch getestet. Unter Linux fehlen noch der verschlüsselte Chat und die Benachrichtigungen. Wie du sie installierst, steht auf der Projektseite.
 - **Konto im Spiel wechseln:** Klick oben rechts in der Server- oder Weltliste auf deine Kontokarte. Dort stehen alle Konten aus dem Launcher, und ein Klick wechselt ohne Neustart. Mit „Konto hinzufügen“ meldest du dich im Browser bei Microsoft an, das neue Konto steht danach auch im Launcher. Unter dem Namen steht dein Lumora-Rang in seiner Farbe, ohne Rang wie bisher „Premium“. Unter Windows und Linux. Verschlüsselte Chats gehen nur mit dem Konto, mit dem du das Spiel gestartet hast.
 
 ### Geändert

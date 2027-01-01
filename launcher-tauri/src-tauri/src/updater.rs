@@ -7,7 +7,8 @@
 //! The update itself is the new setup in passive mode: it waits for this launcher to end, replaces the files and
 //! starts the launcher again.
 //!
-//! macOS has no self-update yet: a release counts when it carries the disk image, and only its page is opened.
+//! macOS and Linux have no self-update yet: a release counts when it carries the disk image or the AppImage, and only its
+//! page is opened (also for the .deb, which is always next to the AppImage).
 
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -52,6 +53,8 @@ pub fn setup_name(version: &str) -> String {
 fn package_name(version: &str) -> String {
     if cfg!(target_os = "macos") {
         format!("LumoraLauncher-{version}.dmg")
+    } else if cfg!(target_os = "linux") {
+        format!("LumoraLauncher-{version}.AppImage")
     } else {
         setup_name(version)
     }
@@ -213,13 +216,19 @@ async fn small(http: &reqwest::Client, url: &str, max: usize, timeout: u64) -> C
     Ok(b)
 }
 
-/// The newest launcher: from Lumora's server, or from GitHub if that does not answer or has no release at all.
+/// Whether a release of Lumora's server has the file for this system.
+fn for_this_system(r: &Value) -> bool {
+    let Some(name) = r["version"].as_str().map(package_name) else { return false };
+    r["files"].as_array().is_some_and(|l| l.iter().any(|f| f["name"].as_str() == Some(&name)))
+}
+
+/// The newest launcher: from Lumora's server, or from GitHub if that does not answer or has no release for this system.
 async fn find(http: &reqwest::Client, source: &Source, prereleases: bool, current: &str) -> CmdResult<Option<Release>> {
     let own = small(http, &format!("{}launcher", source.own), 2 * 1024 * 1024, 15).await;
     let own = own.and_then(|b| serde_json::from_slice::<Value>(&b).map_err(|e| plain(e.to_string())));
     match own.as_ref().map(|v| v["releases"].as_array()) {
-        Ok(Some(list)) if !list.is_empty() => return Ok(newest(list.iter().filter_map(|r| parse_own(r, prereleases, source)), current)),
-        Ok(_) => log::info!("No launcher version on Lumora's server, asking GitHub"),
+        Ok(Some(list)) if list.iter().any(for_this_system) => return Ok(newest(list.iter().filter_map(|r| parse_own(r, prereleases, source)), current)),
+        Ok(_) => log::info!("No launcher for this system on Lumora's server, asking GitHub"),
         Err(e) => log::warn!("Launcher versions on Lumora's server: {} {:?}, asking GitHub", e.key, e.args),
     }
     let url = format!("{}/releases?per_page=30", source.api);
@@ -496,8 +505,9 @@ mod tests {
         assert!(newest(&[full("9.0.0")], false, "0.4.1", "https://github.com/y/").is_none());
         assert!(newest(&[release("v9/../x", base, &[&package_name("9/../x"), SUMS, SIG])], false, "0.4.1", base).is_none());
         // the file of another system is no update here
-        let other = if cfg!(target_os = "macos") { "LumoraLauncher-9.0.0-setup.exe" } else { "LumoraLauncher-9.0.0.dmg" };
-        assert!(newest(&[release("v9.0.0", base, &[other, SUMS, SIG])], false, "0.4.1", base).is_none());
+        for other in ["LumoraLauncher-9.0.0-setup.exe", "LumoraLauncher-9.0.0.dmg", "LumoraLauncher-9.0.0.AppImage"].into_iter().filter(|n| *n != package_name("9.0.0")) {
+            assert!(newest(&[release("v9.0.0", base, &[other, SUMS, SIG])], false, "0.4.1", base).is_none());
+        }
         let mut pre = full("0.5.0");
         pre["prerelease"] = json!(true);
         assert!(newest(&[pre.clone()], false, "0.4.1", base).is_none() && newest(&[pre], true, "0.4.1", base).is_some());
@@ -576,8 +586,9 @@ mod tests {
         let source = Source { own: format!("{}/api/v1/", s.uri()), api: format!("{}/api", s.uri()), base: format!("{}/", s.uri()), key: public };
         get("/api/releases".into(), answer(json!([release("v0.4.3", &source.base, &[&package_name("0.4.3"), SUMS, SIG])]))).mount(&s).await;
 
-        // no server, an error page and a server without any version: GitHub
-        for r in [ResponseTemplate::new(502), ResponseTemplate::new(200).set_body_string("<html>"), answer(json!({"releases": []}))] {
+        // no server, an error page, a server without any version and one without a file for this system: GitHub
+        let others = json!({"releases": [{"version": "0.4.9", "files": [{"name": "LumoraLauncher-0.4.9.other", "size": 5}]}]});
+        for r in [ResponseTemplate::new(502), ResponseTemplate::new(200).set_body_string("<html>"), answer(json!({"releases": []})), answer(others)] {
             let own = get("/api/v1/launcher".into(), r).mount_as_scoped(&s).await;
             assert_eq!(find(&http, &source, false, "0.4.1").await.unwrap().unwrap().version, "0.4.3");
             drop(own);

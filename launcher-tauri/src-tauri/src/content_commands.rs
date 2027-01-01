@@ -304,7 +304,7 @@ pub async fn content_open_link(state: State<'_, AppState>, platform: Platform, p
 }
 
 fn open(url: &str) -> CmdResult<()> {
-    tauri_plugin_opener::open_url(url, None::<&str>).map_err(|e| {
+    crate::child::open_url(url).map_err(|e| {
         log::warn!("Open link failed: {e}");
         UiError { key: "error.open_link".into(), args: vec![] }
     })
@@ -536,7 +536,7 @@ pub fn content_open_folder(state: State<'_, AppState>, instance: String, section
         (s, None) => t.game_dir.join(section_type(s).and_then(ProjectType::folder).ok_or_else(|| GameError::plain("unknown folder"))?),
     };
     std::fs::create_dir_all(&dir).map_err(crate::content::io_err)?;
-    tauri_plugin_opener::open_path(&dir, None::<&str>).map_err(|e| {
+    crate::child::open_path(&dir).map_err(|e| {
         log::warn!("Open folder failed: {e}");
         UiError { key: "error.open_folder".into(), args: vec![] }
     })

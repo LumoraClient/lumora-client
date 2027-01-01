@@ -24,6 +24,7 @@ import java.sql.SQLException;
 import java.util.Base64;
 import java.util.HashMap;
 import java.util.HexFormat;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.regex.Pattern;
@@ -44,6 +45,8 @@ final class ReleaseService implements AutoCloseable {
     /** How long a file waits for its build. */
     static final long UNUSED_MS = 24 * 3_600_000L;
     private static final String SUMS = "SHA256SUMS.txt";
+    /** How the files of a launcher version end: Windows, macOS and Linux. */
+    private static final List<String> LAUNCHER_FILES = List.of("-setup.exe", ".dmg", ".AppImage", ".deb");
     private static final Pattern VERSION = Pattern.compile("[0-9][A-Za-z0-9.-]{0,39}");
 
     private final RestApi http;
@@ -471,7 +474,7 @@ final class ReleaseService implements AutoCloseable {
             String[] f = line.strip().split("\\s+\\*?", 2);
             // the version is part of the names, so a signed list cannot be passed off as another version
             if (f.length == 2 && ReleaseManifest.SHA256.matcher(f[0]).matches()
-                    && (f[1].equals("LumoraLauncher-" + version + "-setup.exe") || f[1].equals("LumoraLauncher-" + version + ".dmg"))) {
+                    && LAUNCHER_FILES.stream().anyMatch(ending -> f[1].equals("LumoraLauncher-" + version + ending))) {
                 listed.put(f[1], f[0]);
             }
         }

@@ -1,0 +1,210 @@
+name: linux
+
+# The launcher on Linux (x64): an AppImage and a .deb. Separate from build.yml like macos.yml: a failure here never holds
+# back the Windows setup or a snapshot build. Nothing is published, the packages are only an artifact (docs/BUILD.md).
+# A push builds and tries the packages; the unit tests and a start of the game run when it is started by hand, the unit
+# tests also for pull requests.
+on:
+  push:
+    paths:
+      - 'launcher-tauri/**'
+      - 'packaging/linux/**'
+      - 'gradle.properties'
+      - '.github/workflows/linux.yml'
+  pull_request:
+    paths:
+      - 'launcher-tauri/**'
+      - 'packaging/linux/**'
+      - 'gradle.properties'
+      - '.github/workflows/linux.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: linux-${{ github.ref }}
+  cancel-in-progress: true
+
+# with pipefail
+defaults:
+  run:
+    shell: bash
+
+env:
+  CARGO_INCREMENTAL: 0
+  CARGO_PROFILE_DEV_DEBUG: 0
+  DEBIAN_FRONTEND: noninteractive
+
+jobs:
+  # without the encryption library: Linux has no safe place for its keys yet, so nobody there gets it
+  jars:
+    name: Lumora jars
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          validate-wrappers: true
+          # uses what build.yml cached on Linux and adds nothing
+          cache-read-only: true
+          gradle-home-cache-excludes: caches/build-cache-1
+      - uses: actions/cache/restore@v4
+        with:
+          path: ${{ env.GRADLE_USER_HOME }}/caches/build-cache-1
+          key: gradle-compiled-${{ runner.os }}-
+          restore-keys: gradle-compiled-${{ runner.os }}-
+      - run: ./gradlew :launcher:stageBundled --no-daemon --stacktrace
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux-bundled
+          path: launcher-tauri/build/bundled
+          if-no-files-found: error
+          retention-days: 1
+
+  # The packages run on systems that are as new as the one they are built on, or newer: so this is an old one, and it stays
+  # the same when GitHub changes its machines.
+  package:
+    name: AppImage and .deb
+    needs: jars
+    runs-on: ubuntu-latest
+    container: ubuntu:22.04
+    timeout-minutes: 90
+    env:
+      # there is no FUSE in a container: the tools that make the AppImage are AppImages too
+      APPIMAGE_EXTRACT_AND_RUN: 1
+    steps:
+      - name: Libraries and tools
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends build-essential ca-certificates curl desktop-file-utils file git \
+            libayatana-appindicator3-dev libgtk-3-dev librsvg2-dev libssl-dev libwebkit2gtk-4.1-dev libxdo-dev patchelf \
+            pkg-config wget xdg-utils
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 'lts/*'
+          cache: npm
+          cache-dependency-path: launcher-tauri/package-lock.json
+      - name: Rust
+        run: |
+          curl -fsSL --retry 5 -o "$RUNNER_TEMP/rustup-init" https://static.rust-lang.org/rustup/dist/x86_64-unknown-linux-gnu/rustup-init
+          want=$(curl -fsSL --retry 5 https://static.rust-lang.org/rustup/dist/x86_64-unknown-linux-gnu/rustup-init.sha256 | cut -c1-64)
+          echo "$want  $RUNNER_TEMP/rustup-init" | sha256sum -c
+          chmod +x "$RUNNER_TEMP/rustup-init"
+          "$RUNNER_TEMP/rustup-init" -y --no-modify-path --profile minimal --default-toolchain stable
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: launcher-tauri/src-tauri
+          cache-bin: false
+          key: ubuntu-22.04
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: linux-bundled
+          path: launcher-tauri/build/bundled
+      - name: Build the page
+        working-directory: launcher-tauri
+        run: npm ci && npm run build
+      - name: Unit tests
+        if: github.event_name != 'push'
+        working-directory: launcher-tauri/src-tauri
+        # the encryption library has its own job
+        run: cargo test --locked --workspace --exclude lumora-e2ee --exclude lumora-e2ee-jni
+      - name: Build
+        working-directory: launcher-tauri
+        run: npm run setup
+      - uses: actions/upload-artifact@v4
+        with:
+          name: lumora-launcher-linux
+          path: |
+            launcher-tauri/build/LumoraLauncher-*.AppImage
+            launcher-tauri/build/LumoraLauncher-*.deb
+          if-no-files-found: error
+          retention-days: 5
+
+  check:
+    name: Try the ${{ matrix.package }} (${{ matrix.image }})
+    needs: package
+    strategy:
+      fail-fast: false
+      matrix:
+        package: [deb, AppImage]
+        image: ['ubuntu:22.04', 'ubuntu:24.04', 'debian:12', 'fedora:latest']
+        exclude:
+          - { package: deb, image: 'fedora:latest' }
+    runs-on: ubuntu-latest
+    container: ${{ matrix.image }}
+    timeout-minutes: 45
+    env:
+      APPIMAGE_EXTRACT_AND_RUN: 1
+    steps:
+      # an AppImage brings its libraries, but takes those from the system that every desktop has
+      - name: What a desktop has
+        run: |
+          if command -v dnf; then
+            dnf install -y --setopt=install_weak_deps=False ca-certificates dejavu-sans-fonts file git ImageMagick \
+              mesa-dri-drivers mesa-libEGL mesa-libGL mesa-libgbm procps-ng xdg-utils xorg-x11-server-Xvfb
+          else
+            apt-get update
+            apt-get install -y --no-install-recommends ca-certificates file fonts-dejavu-core git imagemagick libegl1 \
+              libgbm1 libgl1 libgl1-mesa-dri procps xdg-utils xvfb
+          fi
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: packaging/linux
+      - uses: actions/download-artifact@v4
+        with:
+          name: lumora-launcher-linux
+          path: packages
+      - run: bash packaging/linux/check.sh packages/LumoraLauncher-*.${{ matrix.package }} reports
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: linux-start-${{ matrix.package }}-${{ strategy.job-index }}
+          path: reports
+          retention-days: 5
+
+  # Minecraft's demo mode on the processor: there is no graphics card here. By hand only, it takes long.
+  game:
+    name: Start Minecraft ${{ matrix.profile }}
+    needs: package
+    if: github.event_name == 'workflow_dispatch'
+    strategy:
+      fail-fast: false
+      matrix:
+        profile: ['1.8.9', '26.1.2']
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      LUMORA_HOME: ${{ github.workspace }}/lumora-home
+      LIBGL_ALWAYS_SOFTWARE: 1
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: lumora-launcher-linux
+      - name: Libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libfuse2t64 libgl1-mesa-dri mesa-vulkan-drivers xvfb
+      # without APPIMAGE_EXTRACT_AND_RUN: mounted, as on the computer of a player
+      - name: Smoke test
+        run: |
+          chmod +x LumoraLauncher-*.AppImage
+          xvfb-run -a -s "-screen 0 1600x1000x24" ./LumoraLauncher-*.AppImage --smoke-test --profile ${{ matrix.profile }} --timeout 1500
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: linux-game-${{ matrix.profile }}
+          path: |
+            lumora-home/logs
+            lumora-home/diagnostics
+            lumora-home/instances/*/logs
+            lumora-home/instances/*/crash-reports
+          retention-days: 5

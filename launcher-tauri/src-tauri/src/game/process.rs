@@ -108,6 +108,7 @@ pub fn start(
     std::fs::create_dir_all(game_dir.join("logs"))?;
     let output_log = game_dir.join("logs").join(format!("lumora-game-output{}.log", slot.suffix()));
     let mut cmd = tokio::process::Command::new(&command[0]);
+    crate::child::clean(cmd.as_std_mut());
     cmd.args(&command[1..]).current_dir(game_dir).envs(env).stdin(if input.is_some() { Stdio::piped() } else { Stdio::null() }).stdout(Stdio::piped()).stderr(Stdio::piped());
     // a process group of its own, so stop() reaches everything the game started and nothing else
     #[cfg(unix)]

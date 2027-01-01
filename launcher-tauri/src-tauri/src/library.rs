@@ -561,7 +561,7 @@ pub fn library_open(state: State<'_, AppState>, instance: String, which: String,
         ("screenshot", Some(n)) => inside(&dir.join("screenshots"), &n)?,
         _ => return Err(GameError::plain(format!("invalid target: {which}")).into()),
     };
-    tauri_plugin_opener::open_path(&path, None::<&str>).map_err(|e| UiError { key: "library.screenshot.open_failed".into(), args: vec![e.to_string()] })
+    crate::child::open_path(&path).map_err(|e| UiError { key: "library.screenshot.open_failed".into(), args: vec![e] })
 }
 
 #[derive(Serialize)]

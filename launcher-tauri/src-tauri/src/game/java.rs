@@ -261,6 +261,7 @@ async fn show_settings(java: &Path) -> GResult<String> {
     }
     let mut cmd = tokio::process::Command::new(&exe);
     cmd.args(["-XshowSettings:properties", "-version"]).kill_on_drop(true);
+    crate::child::clean(cmd.as_std_mut());
     #[cfg(windows)]
     cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
     let out = match tokio::time::timeout(Duration::from_secs(20), cmd.output()).await {

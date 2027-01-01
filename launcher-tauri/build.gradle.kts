@@ -92,12 +92,12 @@ val stageBundled = tasks.register("stageBundled") {
     }
 }
 
-/** build/LumoraLauncher-<version>-setup.exe, on macOS LumoraLauncher-<version>.dmg. Needs Node.js, Rust and `npm ci` in this folder. */
+/** build/LumoraLauncher-<version>-setup.exe, on macOS LumoraLauncher-<version>.dmg, on Linux .AppImage and .deb. Needs Node.js, Rust and `npm ci` in this folder. */
 val setup = tasks.register<Exec>("setup") {
     group = "distribution"
     description = "Builds the setup of the launcher"
     dependsOn(stageBundled)
-    onlyIf { org.gradle.internal.os.OperatingSystem.current().let { it.isWindows || it.isMacOsX } }
+    onlyIf { org.gradle.internal.os.OperatingSystem.current().let { it.isWindows || it.isMacOsX || it.isLinux } }
     workingDir(layout.projectDirectory)
     commandLine("node", "scripts/setup.mjs")
 }

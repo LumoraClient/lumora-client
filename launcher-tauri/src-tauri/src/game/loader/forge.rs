@@ -499,6 +499,7 @@ impl Job<'_> {
         let out = File::create(&log_file)?;
         let mut cmd = tokio::process::Command::new(java);
         cmd.arg("-cp").arg(cp.join(if cfg!(windows) { ";" } else { ":" })).arg(&main).args(args);
+        crate::child::clean(cmd.as_std_mut());
         cmd.current_dir(self.work).stdin(std::process::Stdio::null()).stdout(out.try_clone()?).stderr(out).kill_on_drop(true);
         #[cfg(windows)]
         cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW

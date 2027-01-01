@@ -36,13 +36,54 @@ Java und Minecraft muss niemand selbst installieren: Launcher öffnen, anmelden,
 
 ## Schnellstart (Nutzer)
 
-1. **`LumoraLauncher-<version>-setup.exe`** aus den [Releases](https://github.com/LumoraClient/lumora-client/releases) ausführen
-   (pro Benutzer, ohne Adminrechte, Deinstallation über die Windows-Einstellungen).
+1. Die Datei für dein System aus den [Releases](https://github.com/LumoraClient/lumora-client/releases) laden und installieren:
+
+   | System | Datei | So geht es |
+   |---|---|---|
+   | Windows 10/11 (64 Bit) | `LumoraLauncher-<version>-setup.exe` | ausführen (pro Benutzer, ohne Adminrechte, Deinstallation über die Windows-Einstellungen) |
+   | macOS ab 13.1 (**Beta**) | `LumoraLauncher-<version>.dmg` | siehe [macOS](#macos-beta) |
+   | Linux (x64, **Beta**) | `LumoraLauncher-<version>.deb` oder `.AppImage` | siehe [Linux](#linux-beta) |
 2. Im Launcher auf **Spielen** klicken.
 3. Beim ersten Mal: Downloads abwarten, Code auf microsoft.com/link eingeben.
 
-Voraussetzungen: Windows 10/11 64 Bit, gekaufte Minecraft: Java Edition. Für die Anmeldung muss der Verteiler eine
+Voraussetzung: gekaufte Minecraft: Java Edition. Für die Anmeldung muss der Verteiler eine
 **von Mojang freigeschaltete Azure-Client-ID** hinterlegen ([BUILD.md](docs/BUILD.md#microsoft-anmeldung-einrichten-einmalig-für-verteiler)).
+
+### macOS (Beta)
+
+Eine App für Apple Silicon und Intel. Sie hat kein Zertifikat von Apple, deshalb musst du sie einmal selbst freigeben:
+
+1. Disk-Image öffnen und „Lumora Launcher“ in den Ordner **Programme** ziehen. Nicht direkt aus dem Image starten.
+2. Den Launcher einmal öffnen. macOS meldet, dass es den Entwickler nicht prüfen kann. Den Hinweis schließen.
+3. **Systemeinstellungen → Datenschutz & Sicherheit** öffnen, beim Lumora Launcher **Dennoch öffnen** wählen und bestätigen.
+   Der Knopf erscheint nur etwa eine Stunde lang nach Schritt 2.
+
+Nach jeder neuen Version kann macOS das und die Erlaubnis für Mikrofon und Schlüsselbund erneut verlangen. Versionen vor 1.19
+brauchen auf Apple Silicon Rosetta 2.
+
+### Linux (Beta)
+
+**Ubuntu ab 22.04, Debian ab 12, Linux Mint ab 21:** das Paket installieren, danach steht der Launcher im Startmenü.
+
+```bash
+sudo apt install ./LumoraLauncher-<version>.deb     # entfernen: sudo apt remove lumora-launcher
+```
+
+**Andere Distributionen:** das AppImage läuft ohne Installation.
+
+```bash
+chmod +x LumoraLauncher-<version>.AppImage
+./LumoraLauncher-<version>.AppImage
+```
+
+Das geht unter Linux noch nicht:
+- **Verschlüsselter Chat:** Es gibt noch keinen sicheren Ort für die Schlüssel. Auch die Anmeldung ist dort nur durch Dateirechte
+  geschützt, nicht verschlüsselt.
+- **Benachrichtigungen** auf dem Desktop, Start mit dem System und PCs mit ARM-Prozessor.
+
+Unter macOS und Linux aktualisiert sich der Launcher nicht selbst. Er meldet eine neue Version und öffnet die Release-Seite. Die
+Lumora-Builds für das Spiel lädt er wie unter Windows von allein. Beide Fassungen wurden bisher nur automatisch getestet,
+noch nicht auf echten Geräten gespielt.
 
 ## Schnellstart (Entwickler)
 
@@ -66,7 +107,7 @@ lumora-client/
 ├── examples/             Beispiel-Addon session-timer-addon
 ├── packaging/            Icons + Generatoren, Server-Vorlagen, Windows-README, Lizenztexte
 ├── docs/                 Dokumentation, Screenshots, Testnachweise
-├── .github/workflows/    CI (Linux + Windows, Release-Artefakte; macOS getrennt)
+├── .github/workflows/    CI (Linux + Windows, Release-Artefakte; Pakete für macOS und Linux getrennt)
 └── gradle/               Wrapper (SHA-256-gepinnt) + Versionskatalog
 ```
 
@@ -97,7 +138,7 @@ lumora-client/
   Klartext, wer den Server betreibt, kann sie lesen.
 - Lumora-Keybinds von Addons stehen in den Lumora-Einstellungen (Hub → Klick auf die Karte des Addons), nicht unter Optionen → Steuerung. Addons sind keine Sandbox.
 - EXE nicht code-signiert.
-- macOS wird noch nicht unterstützt: App und CI-Prüfung sind vorbereitet, aber noch nicht auf einem Mac gelaufen ([BUILD.md](docs/BUILD.md#macos-in-arbeit)).
+- macOS und Linux sind Beta: automatisch getestet, aber noch nicht auf echten Geräten gespielt ([BUILD.md](docs/BUILD.md#macos-beta)).
 - Keine belegten FPS-Vergleiche. Das Messwerkzeug ist eingebaut, eine In-World-Messreihe steht aus.
 
 ## Lizenz

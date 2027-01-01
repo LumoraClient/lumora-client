@@ -16,6 +16,13 @@
    gradlew.bat :launcher:releaseDist
    ```
    Baut auch das Setup neu und signiert `SHA256SUMS.txt`, wenn der Release-Schlüssel auf dem Rechner liegt.
+   **Für alle Systeme, ohne Perl auf dem eigenen Rechner** (statt `releaseDist`): auf GitHub `build`, `macos` und `linux` für den
+   Commit von Hand starten. Sind alle drei grün:
+   ```bat
+   node launcher-tauri/scripts/builds.mjs collect
+   java packaging/SignRelease.java sign %USERPROFILE%\.lumora-signing\release-ed25519.key build/release-<v>/SHA256SUMS.txt
+   ```
+   Die Dateien liegen danach in `build/release-<v>`. Disk-Image und Linux-Pakete hebt GitHub nur fünf Tage auf.
 5. Smoke-Test **auf einem Rechner mit GPU** für alle Versionen:
    ```bat
    launcher-tauri\src-tauri\target\release\lumora-launcher.exe --smoke-test --profile 26.1.2
@@ -24,7 +31,9 @@
 7. **Zuerst den Production-Build derselben Version** auf dem Lumora-Server freigeben (`docs/BUILD_UPDATES.md`, „Einen Build
    veröffentlichen“). Der Launcher nimmt den neuesten Production-Build vom Server, auch wenn seine mitgelieferten Dateien neuer
    sind. Fehlt der Build, spielen alle mit dem vorigen.
-8. Aus `build/release/` veröffentlichen: Setup, `LumoraClient.exe`, `SHA256SUMS.txt`, `SHA256SUMS.txt.sig`, Social-Server-ZIP.
+8. Aus `build/release-<v>/` veröffentlichen: Setup, Disk-Image, AppImage, `.deb`, `LumoraClient.exe`, `SHA256SUMS.txt`,
+   `SHA256SUMS.txt.sig`, Social-Server-ZIP. In den Notizen macOS und Linux als **Beta** nennen, mit dem Link auf die Anleitung
+   in der README.
    `LumoraClient.exe` darf nicht fehlen, solange es noch Spieler mit dem Java-Launcher (bis 0.3.107) gibt.
    Den Quellcode zum selben Commit bereitstellen (GPL-3.0).
 9. Dieselben Dateien auf den eigenen Server legen, von dort holen Launcher ab 0.4.0 ihre Updates
@@ -54,6 +63,8 @@ Die erzeugten EXEs sind **nicht signiert**. Windows SmartScreen warnt deshalb be
 ## Manuelle Abnahme-Checkliste
 
 - [ ] Frisches Windows-Benutzerkonto ohne Java: Setup ausführen → Launcher startet
+- [ ] Mac (Apple Silicon und Intel): Disk-Image, „Dennoch öffnen“, Anmeldung, Spielstart, Mikrofon
+- [ ] Linux-PC mit Grafikkarte: `.deb` und AppImage, Anmeldung im Browser, Spielstart, Mikrofon, Ordner öffnen
 - [ ] Rechner mit Java-Launcher: Selbst-Update auf den neuen, Konten, Instanzen, Welten und Einstellungen sind da
 - [ ] Erststart: Fortschrittsanzeige während der Downloads, danach Device-Code-Dialog
 - [ ] Anmeldung mit einem Konto, das Minecraft besitzt → Spiel startet, Button zeigt „Läuft“

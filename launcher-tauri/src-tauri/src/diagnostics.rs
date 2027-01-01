@@ -194,7 +194,7 @@ pub fn diagnostics_open(state: State<'_, AppState>, which: String) -> CmdResult<
 
 pub(crate) fn open_dir(dir: &Path) -> CmdResult<()> {
     std::fs::create_dir_all(dir).map_err(GameError::from)?;
-    tauri_plugin_opener::open_path(dir, None::<&str>).map_err(|e| {
+    crate::child::open_path(dir).map_err(|e| {
         log::warn!("Open folder failed: {e}");
         UiError { key: "error.open_folder".into(), args: Vec::new() }
     })
@@ -260,7 +260,7 @@ pub fn crash_text(state: State<'_, AppState>, instance: String, file: String) ->
 #[tauri::command]
 pub fn crash_open_file(state: State<'_, AppState>, instance: String, file: String) -> CmdResult<()> {
     let (_, path) = locate(&state, &instance, &file)?;
-    if tauri_plugin_opener::open_path(&path, None::<&str>).is_err() {
+    if crate::child::open_path(&path).is_err() {
         return open_dir(path.parent().unwrap_or(&path));
     }
     Ok(())

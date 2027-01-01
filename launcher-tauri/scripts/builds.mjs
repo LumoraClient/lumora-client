@@ -13,6 +13,9 @@
 //        Needs the GitHub CLI (gh), signed in, and a finished run of the workflow `build`.
 //
 // The launcher itself, from build/release (`gradlew :launcher:releaseDist`, signed with the release key):
+//   node scripts/builds.mjs collect                                           puts the setups that GitHub built from this
+//        commit for Windows, macOS and Linux into build/release-<version>, with one SHA256SUMS.txt. Sign that one with
+//        packaging/SignRelease.java (docs/RELEASE.md). Needs gh and green runs of `build`, `macos` and `linux`.
 //   node scripts/builds.mjs launcher [--notes file.md] [--prerelease]         uploads it as a draft
 //   node scripts/builds.mjs launcher-status <version> active|withdrawn
 //   node scripts/builds.mjs launcher-list
@@ -22,8 +25,8 @@
 //   key    LUMORA_BUILD_KEY (base64) or --key <file>; production defaults to ~/.lumora-signing/release-ed25519.key
 import { execFileSync } from "node:child_process";
 import { createHash, createPrivateKey, createPublicKey, randomInt, sign, verify } from "node:crypto";
-import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { homedir } from "node:os";
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { homedir, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -207,7 +210,10 @@ async function upload(list) {
   for (const f of files) await call("PUT", `admin/files/${f.sha256}`, null, readFileSync(f.file));
 }
 
-/** The setup (and the disk image, if there is one) with the signed list that the GitHub release has too. */
+/** The files of the launcher a player downloads: for Windows, macOS and Linux. */
+const packages = (version) => ["-setup.exe", ".dmg", ".AppImage", ".deb"].map((ending) => `LumoraLauncher-${version}${ending}`);
+
+/** The setup and the packages for the other systems with the signed list that the GitHub release has too. */
 async function launcher() {
   const dir = option("release-dir") ?? join(root, "build", "release");
   const read = (name) => (existsSync(join(dir, name)) ? readFileSync(join(dir, name)) : fail(`${name} is missing: run gradlew :launcher:releaseDist with the release key first`));
@@ -218,7 +224,7 @@ async function launcher() {
   const list = [];
   for (const line of sums.toString().split("\n")) {
     const [sha256, name] = line.trim().split(/\s+/);
-    if (name !== `LumoraLauncher-${version}-setup.exe` && name !== `LumoraLauncher-${version}.dmg`) continue;
+    if (!packages(version).includes(name)) continue;
     const data = read(name);
     if (createHash("sha256").update(data).digest("hex") !== sha256) fail(`${name} does not match SHA256SUMS.txt`);
     list.push({ file: join(dir, name), sha256, size: data.length });
@@ -244,15 +250,58 @@ async function promote(id) {
   await register({ ...m, channel: "production", buildId: m.version, created: new Date().toISOString() });
 }
 
-/** The library as GitHub built and tested it from exactly this commit. */
-function natives() {
-  const gh = (...args) => execFileSync("gh", args, { cwd: root, encoding: "utf8", maxBuffer: 1 << 24 });
-  const commit = git("rev-parse", "HEAD");
+const gh = (...args) => execFileSync("gh", args, { cwd: root, encoding: "utf8", maxBuffer: 1 << 24 });
+
+/** The newest successful run of each of these workflows for exactly this commit. */
+function runsOf(commit, ...workflows) {
   const query = `repos/{owner}/{repo}/actions/runs?head_sha=${commit}&status=success&per_page=100`;
   const runs = JSON.parse(gh("api", query)).workflow_runs;
-  // a pull request may come from elsewhere
-  const run = runs.find((r) => r.name === "build" && r.head_sha === commit && ["push", "workflow_dispatch"].includes(r.event));
-  if (!run) fail(`No successful run of the workflow "build" for ${commit}`);
+  return workflows.map((name) => {
+    // a pull request may come from elsewhere
+    const run = runs.find((r) => r.name === name && r.head_sha === commit && ["push", "workflow_dispatch"].includes(r.event));
+    return run ?? fail(`No successful run of the workflow "${name}" for ${commit}`);
+  });
+}
+
+/** The files of a release, all from the same commit. Nothing is signed or uploaded. */
+function collect() {
+  const version = property("lumora.version");
+  const [build, macos, linux] = runsOf(git("rev-parse", "HEAD"), "build", "macos", "linux");
+  const hash = (file) => createHash("sha256").update(readFileSync(file)).digest("hex");
+  const fresh = mkdtempSync(join(tmpdir(), "lumora-release-"));
+  const load = (run, name) => {
+    const dir = join(fresh, name);
+    gh("run", "download", String(run.id), "--name", name, "--dir", dir);
+    return dir;
+  };
+  const windows = load(build, "lumora-launcher-setup");
+  const list = new Map();
+  for (const line of readFileSync(join(windows, "SHA256SUMS.txt"), "utf8").trim().split(/\r?\n/)) {
+    const [sha256, name] = line.trim().split(/\s+/);
+    if (hash(join(windows, name)) !== sha256) fail(`${name} does not match SHA256SUMS.txt`);
+    list.set(name, join(windows, name));
+  }
+  for (const dir of [load(macos, "lumora-launcher-macos"), load(linux, "lumora-launcher-linux")]) {
+    for (const name of readdirSync(dir)) list.set(name, join(dir, name));
+  }
+  const expected = [...packages(version), "LumoraClient.exe", `LumoraSocialServer-${version}.zip`];
+  const missing = expected.filter((n) => !list.has(n));
+  const other = [...list.keys()].filter((n) => !expected.includes(n));
+  if (missing.length || other.length) fail(`Missing: ${missing.join(", ") || "none"}; unexpected: ${other.join(", ") || "none"}`);
+
+  const dir = join(root, "build", `release-${version}`);
+  rmSync(dir, { recursive: true, force: true });
+  mkdirSync(dir, { recursive: true });
+  for (const name of expected) copyFileSync(list.get(name), join(dir, name));
+  writeFileSync(join(dir, "SHA256SUMS.txt"), expected.map((n) => `${hash(join(dir, n))}  ${n}\n`).join(""));
+  rmSync(fresh, { recursive: true, force: true });
+  console.log(`${expected.join("\n")}\nfrom the runs ${build.id}, ${macos.id} and ${linux.id} in ${dir}. Not signed yet: packaging/SignRelease.java`);
+}
+
+/** The library as GitHub built and tested it from exactly this commit. */
+function natives() {
+  const commit = git("rev-parse", "HEAD");
+  const [run] = runsOf(commit, "build");
   const dir = join(app, "build", "native");
   const fresh = `${dir}.new`;
   rmSync(fresh, { recursive: true, force: true });
@@ -297,6 +346,9 @@ switch (command) {
   case "natives":
     natives();
     break;
+  case "collect":
+    collect();
+    break;
   case "launcher":
     await launcher();
     break;
@@ -309,5 +361,5 @@ switch (command) {
     await launcherList();
     break;
   default:
-    fail("publish | promote | status | recommend | texts | list | natives | launcher | launcher-status | launcher-list (see above in this file)");
+    fail("publish | promote | status | recommend | texts | list | natives | collect | launcher | launcher-status | launcher-list (see above in this file)");
 }

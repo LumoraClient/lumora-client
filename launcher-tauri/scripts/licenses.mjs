@@ -13,7 +13,7 @@ const LICENSE = /^(licen[cs]e|copying|notice|copyright|unlicense)/i;
 
 /** Crates that end up in the launcher of this system: normal dependencies, no build scripts or tests. */
 function crates() {
-  const targets = process.platform === "darwin" ? ["aarch64-apple-darwin", "x86_64-apple-darwin"] : ["x86_64-pc-windows-msvc"];
+  const targets = { darwin: ["aarch64-apple-darwin", "x86_64-apple-darwin"], linux: ["x86_64-unknown-linux-gnu"] }[process.platform] ?? ["x86_64-pc-windows-msvc"];
   const args = ["metadata", "--format-version", "1", "--locked", ...targets.flatMap((t) => ["--filter-platform", t]), "--manifest-path", join(app, "src-tauri", "Cargo.toml")];
   const m = JSON.parse(execFileSync("cargo", args, { maxBuffer: 256 * 1024 * 1024, encoding: "utf8" }));
   const nodes = new Map(m.resolve.nodes.map((n) => [n.id, n]));

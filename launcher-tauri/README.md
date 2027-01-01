@@ -44,7 +44,7 @@ Zum Testen mit einem eigenen Datenverzeichnis wird `LUMORA_HOME` gesetzt. Der Or
 ..\gradlew.bat :launcher:setup
 ```
 
-baut `build/LumoraLauncher-<version>-setup.exe` (Node.js, Rust und einmal `npm ci` nötig). Die Versionsnummer kommt für
+baut `build/LumoraLauncher-<version>-setup.exe`, auf einem Mac das `.dmg`, unter Linux `.AppImage` und `.deb` (Node.js, Rust und einmal `npm ci` nötig). Die Versionsnummer kommt für
 Launcher, Client und Release aus `lumora.version` in `gradle.properties`. Ohne Gradle: `npm run setup`, wenn
 `launcher-tauri/build/bundled` schon gebaut ist. Tauri lädt beim ersten Mal NSIS herunter und prüft dessen Prüfsumme.
 
