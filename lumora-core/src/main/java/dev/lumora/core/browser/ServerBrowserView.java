@@ -244,6 +244,11 @@ public final class ServerBrowserView extends BrowserView {
     }
 
     @Override
+    void content(HudGraphics g, int left, int right, int top, int bottom, int mx, int my) {
+        super.content(g, left, right, FriendWorldCards.draw(this, g, left, right, top, mx, my), bottom, mx, my);
+    }
+
+    @Override
     int toolbar(HudGraphics g, int left, int right, int y, int h, int mx, int my) {
         int x = right;
         if (platform.modLoaded("viafabricplus")) {

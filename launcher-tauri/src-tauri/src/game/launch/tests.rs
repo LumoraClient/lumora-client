@@ -199,3 +199,38 @@ fn carries_lumora_settings_into_an_empty_folder_only() {
     assert!(!to.lumora_dir.join("addons/a.jar").exists());
     assert!(carry_settings(&from, &from).unwrap().is_empty());
 }
+
+#[test]
+fn the_world_of_a_friend_is_joined_by_the_game() {
+    const FRIEND: &str = "069a79f444e94726a5befca90e38aaf5";
+    let d = tempfile::tempdir().unwrap();
+    let p = d.path();
+    let v = version(true);
+    let q = QuickPlay::World(FRIEND.into());
+    let identity = Identity { username: "Steve".into(), uuid: "u".into(), access_token: "t".into(), xuid: None, demo: false };
+    let r = Request {
+        version: &v,
+        java: p,
+        libraries: p,
+        client_jar: p,
+        assets: p,
+        game_dir: p,
+        natives: p,
+        logging_config: None,
+        identity: &identity,
+        min_memory_mb: 512,
+        max_memory_mb: 1024,
+        extra_jvm_args: vec![],
+        window: None,
+        system_properties: vec![],
+        loader: None,
+        quick_play: Some(&q),
+    };
+    let cmd = build(&r, &win());
+    let main = cmd.iter().position(|a| *a == v.main_class).unwrap();
+    assert!(cmd[..main].contains(&format!("-Dlumora.joinWorld={FRIEND}")));
+    assert!(!cmd.iter().any(|a| a.starts_with("--quickPlay") || a == "--server"));
+    assert!(q.valid());
+    assert!(!QuickPlay::World("play.example.net".into()).valid());
+    assert!(serde_json::from_value::<QuickPlay>(json!({"kind": "world", "target": FRIEND})).unwrap() == q);
+}

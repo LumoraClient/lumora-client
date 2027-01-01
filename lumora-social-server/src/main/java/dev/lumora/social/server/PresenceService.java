@@ -180,6 +180,7 @@ final class PresenceService {
             });
         }
         hub.cosmetics.tell(uuid, near);
+        hub.worlds.tell(uuid);
         hub.conversations.showReads(uuid);
         hub.devices.tell(uuid);
     }

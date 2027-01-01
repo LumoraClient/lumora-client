@@ -32,6 +32,15 @@ export interface Presence {
   activity: boolean;
 }
 
+/** The world of a friend that can be joined; `players` with the host, `max` guests, `name` "" unless the host shows it. */
+export interface FriendWorld {
+  version: string;
+  players: number;
+  max: number;
+  name: string;
+  invited: boolean;
+}
+
 /** What a player wrote about himself; `emoji` is a gemoji name or "", `until` 0 = stays. */
 export interface StatusText {
   text: string;
@@ -55,6 +64,8 @@ export interface Friend extends Profile {
   /** 0 = unknown or not to be told. */
   lastSeen: number;
   meta: FriendMeta;
+  /** null: no world this player can join. */
+  world: FriendWorld | null;
 }
 
 /** A folder for friends; its name is only in the notes of this computer. */
@@ -106,7 +117,7 @@ export interface Notes {
 }
 
 /** What a server can do beyond the first version; older servers know none of it. */
-export type Cap = "account" | "privacy" | "friend.meta" | "status" | "report" | "profile" | "notify" | "discover" | "e2ee.keys" | "e2ee.chat" | "e2ee.groups" | "files";
+export type Cap = "account" | "privacy" | "friend.meta" | "status" | "report" | "profile" | "notify" | "discover" | "worlds" | "e2ee.keys" | "e2ee.chat" | "e2ee.groups" | "files";
 
 export interface Role {
   id: string;
@@ -1428,6 +1439,12 @@ export const afkText = (p: Presence, now: number) =>
 /** "zuletzt online vor 3 Std.", "" while online or when the friend does not tell it. */
 export const lastSeenText = (f: Friend, now: number) =>
   f.lastSeen && f.presence.state === "offline" ? t("social.last_seen", ago(f.lastSeen, now)) : "";
+
+/** "Welt offen · 1.21.4 · 2/8", with the name if the host shows it. */
+export const worldText = (w: FriendWorld) => [w.name || t("social.world.open"), w.version, `${w.players}/${w.max + 1}`].filter(Boolean).join(" · ");
+
+/** Everybody the host lets in is there. */
+export const worldFull = (w: FriendWorld) => w.players > w.max;
 
 /** The server a friend plays on and shares, else null. */
 export const sharedServer = (p: Presence) => (p.state === "multiplayer" && p.detail ? p.detail : null);

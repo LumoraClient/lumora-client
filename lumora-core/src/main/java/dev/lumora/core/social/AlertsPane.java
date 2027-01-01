@@ -85,6 +85,7 @@ final class AlertsPane {
             case OFFLINE -> ui.t("alerts.kind.offline");
             case SERVER -> ui.t("alerts.kind.server");
             case STATUS -> ui.t("alerts.kind.status");
+            case WORLD_INVITE -> ui.t("alerts.kind.world_invite");
             case PARTY_INVITE -> ui.t("alerts.kind.party_invite");
             case GROUP_INVITE -> ui.t("alerts.kind.group_invite");
             case GROUP -> ui.t("alerts.kind.group");

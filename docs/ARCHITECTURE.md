@@ -159,6 +159,25 @@ Konzept nach LiquidBounce, eigene Umsetzung. Minecraft baut die Verbindung weite
   - 1.8.9 und 1.12.2: Bis der Server läuft, zeichnet Minecraft direkt (`LoadingScreenRenderer`, ohne Bildschirm). Dort zeichnet Lumora seine Ansicht, danach läuft `DownloadingTerrainScreen` darunter.
   - „Vorbereiten…“ (`createWorld.preparing`) zählt nur, wenn es aus dem Menü „Welt erstellen“ kommt: Minecraft zeigt denselben Text auch beim bloßen Öffnen dieses Menüs. Portal- und Dimensionswechsel, Respawn und Server-Beitritte behalten Minecrafts Bildschirme. Ins Log kommen nur Phasen und Zeiten, kein Weltname.
 
+## Welten mit Freunden (`lumora-core/.../worlds`)
+
+```
+Gast: Minecraft → 127.0.0.1:<zufällig> → Lumora ─wss─► Lumora-Server ◄─wss─ Lumora → 127.0.0.1:<Port der Welt> :Gastgeber
+```
+
+Minecraft verbindet sich ganz normal mit einer Adresse auf dem eigenen PC. Der Tunnel steckt im gemeinsamen Code und ist in allen 16 Versionen gleich. Anmeldung und Verschlüsselung macht weiter Minecraft.
+
+- **`WorldTunnel`** (`lumora-social`): ein Port nur auf `127.0.0.1` für genau eine Verbindung und die WebSocket dazu, für beide Seiten.
+- **`FriendWorlds`**: teilen, einladen, beitreten, Gäste prüfen. Die Adresse des Tunnels zeigt nichts an: Status, Discord, Verlauf und Addons bekommen `FriendWorlds.address`, also nichts.
+- **`WorldHostPlatform`**, je Version `McWorldHost`: Welt öffnen, schließen, verlassen.
+- **Drei Mixins je Version:** `LocalWorldMixin` (nur der eigene PC), `LanPingerMixin` (keine Ansage im Heimnetz), `GuestCheckMixin` (nur angekündigte Gäste). Ohne geteilte Welt ändern sie nichts.
+- **Launcher:** `QuickPlay::World` übergibt `-Dlumora.joinWorld=<UUID>`. Das Spiel tritt bei, sobald Lumora Social verbunden ist.
+- **Server:** `WorldService` entscheidet, `RelayServer` verbindet. Protokoll und Grenzen: [SOCIAL.md](SOCIAL.md#5-technik).
+
+## Menü „Welt erstellen“ (`CreateWorldView`)
+
+Die Auswahl ist ein `WorldPlan`. Ab 1.16.5 setzt der Adapter sie in Minecrafts eigenes Menü ein und löst dort „Welt erstellen“ aus, in 1.8.9 und 1.12.2 startet er die Welt direkt. Was eine Version nicht kennt, blendet das Menü aus.
+
 ## Sicherheit
 
 - **Download-Allow-List** (`Downloader.DEFAULT_TRUSTED_HOSTS`): nur HTTPS zu Mojang-, Modrinth- und den offiziellen Loader-Hosts (Fabric, Legacy Fabric, Quilt, Forge, NeoForge) sowie den Hosts, die das .mrpack-Format erlaubt (github.com, raw.githubusercontent.com, gitlab.com) und CurseForge (API nur mit dem eigenen Schlüssel des Spielers, Datei-CDN, Bilder). Jede Datei braucht einen erwarteten Hash. Erst nach erfolgreicher Prüfung wird die Datei an ihren Zielort verschoben.

@@ -129,6 +129,7 @@ final class HistoryPane {
             case OFFLINE -> ui.t("history.offline", who);
             case SERVER -> ui.t("history.server", who);
             case STATUS -> ui.t("history.status", who);
+            case WORLD_INVITE -> ui.t("history.world_invite", who);
             case PARTY_INVITE -> ui.t("history.party_invite", who);
             case GROUP_INVITE -> ui.t("history.group_invite", who);
             case GROUP -> group; // what the server said, with the name of the group in it

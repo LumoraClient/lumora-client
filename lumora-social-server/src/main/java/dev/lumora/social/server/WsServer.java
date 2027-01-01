@@ -229,16 +229,12 @@ final class WsServer implements Closeable {
                 }
                 counted = client;
             }
-            String key = headers.get("sec-websocket-key");
-            if (!"websocket".equalsIgnoreCase(headers.getOrDefault("upgrade", ""))
-                    || !headers.getOrDefault("connection", "").toLowerCase(Locale.ROOT).contains("upgrade")
-                    || !"13".equals(headers.get("sec-websocket-version")) || key == null || key.length() > 64) {
+            String accept = accept(headers);
+            if (accept == null) {
                 respond(out, "426 Upgrade Required", "Lumora Social: WebSocket expected");
                 return;
             }
-            String accept = Base64.getEncoder().encodeToString(sha1((key.strip() + GUID).getBytes(StandardCharsets.US_ASCII)));
-            out.write(("HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
-                    + "Sec-WebSocket-Accept: " + accept + "\r\n\r\n").getBytes(StandardCharsets.US_ASCII));
+            out.write(accept.getBytes(StandardCharsets.US_ASCII));
             out.flush();
             s.setSoTimeout(120_000);
             deadline.cancel(false);
@@ -367,7 +363,19 @@ final class WsServer implements Closeable {
         }
     }
 
-    private static int readByte(InputStream in) throws IOException {
+    /** The answer that opens a WebSocket, or null if the request asks for none. */
+    static String accept(Map<String, String> headers) {
+        String key = headers.get("sec-websocket-key");
+        if (!"websocket".equalsIgnoreCase(headers.getOrDefault("upgrade", ""))
+                || !headers.getOrDefault("connection", "").toLowerCase(Locale.ROOT).contains("upgrade")
+                || !"13".equals(headers.get("sec-websocket-version")) || key == null || key.length() > 64) {
+            return null;
+        }
+        return "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: "
+                + Base64.getEncoder().encodeToString(sha1((key.strip() + GUID).getBytes(StandardCharsets.US_ASCII))) + "\r\n\r\n";
+    }
+
+    static int readByte(InputStream in) throws IOException {
         int b = in.read();
         if (b < 0) {
             throw new EOFException();
@@ -391,7 +399,7 @@ final class WsServer implements Closeable {
         }
     }
 
-    private static String readHead(InputStream in, Map<String, String> headers) throws IOException {
+    static String readHead(InputStream in, Map<String, String> headers) throws IOException {
         ByteArrayOutputStream line = new ByteArrayOutputStream();
         String requestLine = null;
         int total = 0;
@@ -420,7 +428,7 @@ final class WsServer implements Closeable {
         }
     }
 
-    private static void respond(OutputStream out, String status, String body) throws IOException {
+    static void respond(OutputStream out, String status, String body) throws IOException {
         byte[] b = body.getBytes(StandardCharsets.UTF_8);
         out.write(("HTTP/1.1 " + status + "\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Length: " + b.length
                 + "\r\nConnection: close\r\n\r\n").getBytes(StandardCharsets.US_ASCII));
@@ -462,7 +470,7 @@ final class WsServer implements Closeable {
         }
     }
 
-    private static void closeQuietly(Socket s) {
+    static void closeQuietly(Socket s) {
         try {
             s.close();
         } catch (IOException ignored) {
@@ -471,7 +479,7 @@ final class WsServer implements Closeable {
     }
 
     /** Closes the socket after a while unless this is cancelled. */
-    private static Future<?> abortLater(ScheduledThreadPoolExecutor timer, Socket s, int ms) {
+    static Future<?> abortLater(ScheduledThreadPoolExecutor timer, Socket s, int ms) {
         Runnable abort = () -> abort(s);
         try {
             return timer.schedule(abort, ms, TimeUnit.MILLISECONDS);

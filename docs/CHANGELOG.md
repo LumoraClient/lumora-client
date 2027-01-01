@@ -1,5 +1,12 @@
 # Änderungen
 
+## Nächste Version
+
+### Neu
+
+- **Mit Freunden in deiner Welt spielen:** Öffne im Pausemenü „Mit Freunden spielen“ und teile deine Einzelspieler-Welt. Deine Lumora-Freunde mit derselben Minecraft-Version treten mit einem Klick bei, im Spiel oder im Launcher. Am Router stellst du nichts ein, und niemand sieht deine Adresse. Du legst fest, ob alle Freunde oder nur Eingeladene kommen, wie viele es sein dürfen und ob sie Cheats nutzen. Geht in 1.8.9 bis 26.3.
+- **Neues Menü „Welt erstellen“:** Überleben, Kreativ oder Hardcore als große Karten, darunter Name, Schwierigkeit und Cheats, dazu Seed, Welttyp, Strukturen und Bonustruhe. „Mehr Optionen“ öffnet das Menü von Minecraft mit deiner Auswahl. Abschalten kannst du es im Modul „Server- & Weltliste“.
+
 ## 0.5.1 (2027-01-01)
 
 - **Absturz in 1.8.9 und 1.12.2 behoben:** Ohne Umhang von Minecraft stürzte das Spiel beim Betreten einer Welt oder eines Servers ab, wenn das Modul „Cosmetics & Emotes“ an war. Der Mini-Me-Begleiter zeigt dort jetzt auch deinen Skin.

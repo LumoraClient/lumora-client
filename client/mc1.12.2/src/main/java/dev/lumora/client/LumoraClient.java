@@ -39,6 +39,7 @@ public final class LumoraClient implements ClientEntrypoint {
     public static final int HUB_BUTTON_ID = 0x4C554D;
     public static final int SOCIAL_BUTTON_ID = 0x4C5553;
     public static final int SCREENSHOTS_BUTTON_ID = 0x4C5553 + 1;
+    public static final int WORLD_BUTTON_ID = 0x4C5553 + 2;
     private static LumoraConfig config;
     private static KeyBinding benchmarkKey;
     private static KeyBinding hubKey;
@@ -109,6 +110,10 @@ public final class LumoraClient implements ClientEntrypoint {
             buttons.add(new ButtonWidget(HUB_BUTTON_ID, 6, 6, 74, 18, "✦ " + I18n.translate("lumora.menu.hub")));
             buttons.add(new ButtonWidget(SOCIAL_BUTTON_ID, 84, 6, 84, 18, "☻ " + dev.lumora.client.gui.SocialScreen.label().getString()));
             buttons.add(new ButtonWidget(SCREENSHOTS_BUTTON_ID, 172, 6, 80, 18, "Screenshots"));
+            String share = dev.lumora.core.worlds.FriendWorlds.button();
+            if (share != null) {
+                buttons.add(new ButtonWidget(WORLD_BUTTON_ID, 6, 28, 126, 18, share));
+            }
         }
     }
 
@@ -116,6 +121,10 @@ public final class LumoraClient implements ClientEntrypoint {
     public static boolean buttonClicked(Screen screen, ButtonWidget button) {
         if (button.id == SCREENSHOTS_BUTTON_ID) {
             dev.lumora.core.hub.ScreenshotView.open(dev.lumora.client.api.LumoraRuntime.core());
+            return true;
+        }
+        if (button.id == WORLD_BUTTON_ID) {
+            dev.lumora.core.worlds.FriendWorlds.clicked();
             return true;
         }
         if (button.id == SOCIAL_BUTTON_ID) {

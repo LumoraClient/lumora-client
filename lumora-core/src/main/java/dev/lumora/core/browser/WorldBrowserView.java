@@ -2,6 +2,7 @@ package dev.lumora.core.browser;
 
 import dev.lumora.api.render.HudGraphics;
 import dev.lumora.core.Platform;
+import dev.lumora.core.worlds.FriendWorlds;
 
 import java.io.IOException;
 import java.nio.file.Path;
@@ -128,6 +129,16 @@ public final class WorldBrowserView extends BrowserView {
             int size = 14;
             button(g, right - size, y + (h - size) / 2, size, size, "§c✕", Style.GHOST, mx, my, () -> delete(world));
             colW = size;
+            FriendWorlds worlds = FriendWorlds.get();
+            if (worlds != null && worlds.canHost()) {
+                String share = t("Mit Freunden", "With friends");
+                int sw = g.textWidth(share) + 12;
+                button(g, right - size - 4 - sw, y + (h - size) / 2, sw, size, share, Style.SECONDARY, mx, my, () -> {
+                    worlds.shareNext();
+                    activate(index);
+                });
+                colW += 4 + sw;
+            }
         } else {
             String v = world.version().isEmpty() ? "" : "§7" + world.version();
             g.rightText(v, right, y + 25, TEXT, false);
@@ -188,10 +199,18 @@ public final class WorldBrowserView extends BrowserView {
                 }));
     }
 
+    private void create() {
+        if (BrowserModule.createMenuEnabled()) {
+            platform.views().show(new CreateWorldView(platform, game));
+        } else {
+            game.createWorld();
+        }
+    }
+
     @Override
     void bottomButtons(HudGraphics g, int x, int y, int h, int maxX, int mx, int my) {
         int bx = buttonRow(g, List.of(
-                new BarButton(t("Neue Welt", "New world"), t("Neu", "New"), Style.PRIMARY, game::createWorld),
+                new BarButton(t("Neue Welt", "New world"), t("Neu", "New"), Style.PRIMARY, this::create),
                 new BarButton(t("Aktualisieren", "Refresh"), t("Laden", "Reload"), Style.SECONDARY, this::reload)),
                 x, y, h, maxX, mx, my);
         if (error != null) {

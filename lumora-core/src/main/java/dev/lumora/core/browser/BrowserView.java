@@ -297,12 +297,7 @@ abstract class BrowserView implements AddonView {
         background(g, width, height);
         int pad = width < 420 ? 8 : 16;
         header(g, pad, width - pad, 8);
-        int tbY = 40;
-        int searchEnd = toolbar(g, pad, width - pad, tbY, 20, mx, my);
-        field(g, search, pad, tbY, Math.max(60, searchEnd - pad), 20, focus == search && dialog == null, mx, my, () -> focus = search);
-        listTop = tbY + 28;
-        listBottom = height - 34;
-        list(g, pad, listTop, width - 2 * pad, listBottom - listTop, mx, my);
+        content(g, pad, width - pad, 40, height - 34, mx, my);
         int by = height - 27;
         int bw = 80;
         bottomButtons(g, pad, by, 20, width - pad - bw - 8, mx, my);
@@ -311,6 +306,20 @@ abstract class BrowserView implements AddonView {
             hits.clear();
             drawDialog(g, width, height, mouseX, mouseY);
         }
+    }
+
+    /** Everything between header and bottom bar: search, toolbar and list. */
+    void content(HudGraphics g, int left, int right, int top, int bottom, int mx, int my) {
+        int searchEnd = toolbar(g, left, right, top, 20, mx, my);
+        field(g, search, left, top, Math.max(60, searchEnd - left), 20, focus == search && dialog == null, mx, my, () -> focus = search);
+        listTop = top + 28;
+        listBottom = bottom;
+        list(g, left, listTop, right - left, listBottom - listTop, mx, my);
+    }
+
+    /** The field that has the focus while no other was clicked; null for none. */
+    Field defaultFocus() {
+        return search;
     }
 
     void back() {
@@ -654,7 +663,7 @@ abstract class BrowserView implements AddonView {
 
     void closeDialog() {
         dialog = null;
-        focus = search;
+        focus = defaultFocus();
     }
 
     private void drawDialog(HudGraphics g, int width, int height, int mx, int my) {
@@ -725,7 +734,7 @@ abstract class BrowserView implements AddonView {
             Hit h = hits.get(i);
             if (h.contains(x, y)) {
                 if (dialog == null) {
-                    focus = search;
+                    focus = defaultFocus();
                 }
                 h.action().run();
                 return true;

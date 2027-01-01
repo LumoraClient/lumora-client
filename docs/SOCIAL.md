@@ -29,6 +29,7 @@ Adresse.
 | Lumora-Badge | – | ein Lumora-Stern vor dem Namen anderer Lumora-Spieler, über dem Kopf und in der Tab-Liste (Modul „Lumora Badge“) |
 | Profile | ansehen und bearbeiten: Text, Farbe, Muster, Namen bei anderen Diensten, Lieblingsserver, Spielzeit; Link zum Profil | gleich |
 | Entdecken | Spieler suchen, Vorschläge, folgen, Aktivitäten, Interessen, Freundschaftslevel, Profile vergleichen | gleich |
+| Welten mit Freunden | offene Welten in der Freundesliste, „Welt beitreten“ startet Minecraft in der passenden Version | eigene Welt teilen, einladen, Gäste entfernen; offene Welten in der Freundesliste und über der Serverliste |
 | Hinweise | Desktop-Hinweise mit Ton, Verlauf mit Filter, Ruhezeiten, je Art einstellbar; Ungelesen-Zähler je Freund und Gruppe, stummschalten | Einblendungen mit Ton, sonst gleich |
 
 Name, Symbol, Beschreibung und eigene Rollen einer Gruppe bearbeitet man im Launcher. Im Spiel gibt es dafür einen Hinweis. Gruppen aus der Zeit vor der
@@ -70,6 +71,16 @@ Die Ansicht (Taste **U**) hat sechs Bereiche: Freunde, Nachrichten, Party, Entde
 - **Profil, Entdecken und Hinweise:** siehe die drei Abschnitte unten. Das Profil eines Freundes steht in seinen Einzelheiten.
 - **Tasten** (ab Werk ohne Belegung): Lumora-Chat öffnen, Spieler im Fadenkreuz in die Lumora-Party einladen.
 
+### Welten mit Freunden
+
+- **Teilen:** Im Pausemenü einer Einzelspieler-Welt „Mit Freunden spielen“, oder in der Weltliste „Mit Freunden“. Du wählst alle Freunde oder nur Eingeladene, höchstens 7 Gäste
+  (Minecraft lässt acht Spieler in eine geöffnete Welt), den Spielmodus der Gäste und ob sie Cheats nutzen dürfen. Ab Werk spielen sie im Überlebensmodus ohne Cheats. In 26.3 bekommen Gäste den Spielmodus der Welt.
+- **Beitreten:** Freunde mit derselben Minecraft-Version sehen „Welt beitreten“ in der Freundesliste und über der Serverliste. Aus dem Launcher startet Lumora die passende Version und tritt dann bei.
+  Läuft Minecraft schon, sagt der Launcher, dass du im Spiel beitrittst.
+- **Beenden:** „Nicht mehr teilen“ oder die Welt verlassen, dann sind alle Gäste draußen. In 26.2 und 26.3 schließt Minecraft die Welt ganz. Ältere Versionen können das erst beim Verlassen: Bis dahin ist sie nur noch
+  auf deinem PC offen, und Lumora lässt niemanden hinein.
+- **Minecrafts eigenes „Im LAN öffnen“** bleibt, wie es ist. Teilst du eine Welt, die schon im LAN offen ist, bleibt sie dort auch offen.
+
 ### Profile
 
 - **Inhalt:** bis zu 300 Zeichen über dich, eine Farbe, eines von sechs Mustern, bis zu 3 Lieblingsserver und je ein Name bei Discord, YouTube, Twitch, TikTok, Instagram, X und GitHub.
@@ -106,7 +117,7 @@ Ab Werk ist alles aus: Niemand wird vorgeschlagen, niemandem kann man folgen, un
 
 ### Hinweise
 
-- **Arten:** Nachricht, Erwähnung, Freundschaftsanfrage, angenommene Anfrage, beendete Freundschaft, Party-Einladung, Einladung in eine Gruppe, Änderung in einer Gruppe, neue Follower, dazu Freunde, die
+- **Arten:** Nachricht, Erwähnung, Freundschaftsanfrage, angenommene Anfrage, beendete Freundschaft, Einladung in eine Welt, Party-Einladung, Einladung in eine Gruppe, Änderung in einer Gruppe, neue Follower, dazu Freunde, die
   online kommen. Freunde, die offline gehen, den Server wechseln oder ihren Status ändern, sind ab Werk aus. Je Art stellst du Desktop, Spiel und Ton ein.
 - **Ruhezeiten und „Alles stumm“:** Dann erscheint und tönt nichts, der Verlauf läuft weiter. „Beschäftigt“ wirkt genauso.
 - **Privatsphäre:** Hinweise entstehen nur aus dem, was der Server über einen Freund ohnehin schickt. Auf dem Desktop steht nie die Adresse eines Servers, der Text eines Status oder der Inhalt einer
@@ -225,6 +236,15 @@ Ab Werk ist alles aus: Niemand wird vorgeschlagen, niemandem kann man folgen, un
   Strafen, bis sie enden: Eine Sperre lässt sich durch Löschen nicht umgehen. Sicherungen der Datenbank enthalten das Konto noch bis zu
   14 Tage.
 - **Gruppen:** Neue Mitglieder lesen und finden nur, was seit ihrem Beitritt geschrieben wurde.
+- **Welten mit Freunden:** Alles läuft über den Lumora-Server. Weder Gast noch Gastgeber erfahren die Adresse des anderen. Der Server gibt die Daten nur weiter: Er speichert nichts davon und schreibt weder Namen noch
+  Adressen ins Log. Die Verbindung verschlüsselt Minecraft selbst, wie auf jedem Server mit Anmeldung bei Mojang.
+  - **Wer sie sieht:** Bei „Alle Freunde“ nur Freunde, die nach deiner Privatsphäre deinen Online-Status und deinen Server sehen dürfen, sonst nur Eingeladene. „Unsichtbar“ verbirgt die Welt vor allen. Freunde sehen Version und
+    Spielerzahl, den Weltnamen nur, wenn du ihn einschaltest.
+  - **Wer hineinkommt:** Der Server prüft bei jedem Beitritt Freundschaft, Blockierung, Sperre, Einladung und Platz. Jede Verbindung braucht ein eigenes Ticket (256 Bit, 30 Sekunden, einmal gültig, beim Server nur als SHA-256). Zusätzlich
+    lässt das Spiel des Gastgebers nur Konten hinein, die der Server gerade angekündigt hat.
+  - **Wann es endet:** sofort, wenn du jemanden entfernst oder blockierst, die Freundschaft beendest, oder wenn ein Konto gesperrt wird.
+  - **Dein Heimnetz:** Eine über Lumora geteilte Welt ist nur auf deinem eigenen PC offen und wird im LAN nicht angekündigt.
+  - **Bei Gästen** steht für andere Freunde nur „Mehrspieler“, nicht bei wem. Auch Discord und der Launcher erfahren es nicht.
 - **Lumora-Badge:** Das Spiel fragt den Server, welche Spieler in der Tab-Liste und in der Nähe gerade mit Lumora
   spielen. Der Server antwortet nur mit Ja oder Nein und dem Lumora-Rang und lässt Spieler aus, die ihr Badge ausgeschaltet haben oder die
   mit dem Fragenden blockiert sind. Nur Spieler, die gerade im Spiel sind, zählen (der Launcher allein nicht).
@@ -234,7 +254,7 @@ Ab Werk ist alles aus: Niemand wird vorgeschlagen, niemandem kann man folgen, un
   10 Minuten, 500 Freunde, 20 offene Anfragen von und 50 an einen Spieler,
   50 Ordner, 200 Ausnahmen, 5 Meldungen am Tag, 30 Gruppen pro Spieler, 100 Mitglieder und 12 Rollen pro Gruppe, 6 gleichzeitige
   Verbindungen pro Konto, 60 Änderungen an Gruppen pro Minute, 16 Verbindungen pro IP-Adresse (bei IPv6 pro `/64`; hinter dem Proxy aus `X-Real-IP`, nur von Loopback übernommen), 20
-  Nachrichten pro Sekunde je Verbindung, 20 Badge-Abfragen und 60 Party-Aktionen pro Minute, 32 Statuszeilen je Verbindung. Frames über 64 KiB werden abgelehnt.
+  Nachrichten pro Sekunde je Verbindung, 20 Badge-Abfragen und 60 Party-Aktionen pro Minute, 60 Aktionen zu geteilten Welten, davon 20 Einladungen und 20 Beitritte, 32 Statuszeilen je Verbindung. Frames über 64 KiB werden abgelehnt.
   Warten mehr als 4 MB auf einen Client, der nicht liest, endet die Verbindung. Dateien: 8 Übertragungen zugleich pro Konto, je 30 Sekunden und dazu eine Sekunde pro 32 KB.
   Der Handshake hat insgesamt 10 Sekunden, nach 90 Sekunden ohne vollständigen Frame endet die Verbindung, und 5 Sekunden nach dem Schließen ist der
   Socket zu, auch wenn der Client nicht liest. Bis dahin zählt die Verbindung für ihre IP-Adresse.
@@ -250,11 +270,11 @@ Der Server läuft auf Ubuntu (22.04 oder 24.04) hinter nginx. Die Vorlagen liege
 
 | Datei | Zweck |
 |---|---|
-| `lumora-backend.service` | systemd-Dienst als Benutzer `lumora` (ohne Root), lauscht nur auf `127.0.0.1:25600`, `--behind-proxy`, Härtung (`ProtectSystem=strict` u. a.) |
+| `lumora-backend.service` | systemd-Dienst als Benutzer `lumora` (ohne Root), lauscht nur auf `127.0.0.1` (25600 WebSocket, 25601 REST, 25602 Welten), `--behind-proxy`, Härtung (`ProtectSystem=strict` u. a.) |
 | `install.sh` | erste Einrichtung |
 | `update.sh` | jedes spätere Update, siehe unten |
 | `nginx-lumora.conf` | die Seite `lumora.jardateien.de`, wird nur einmal angelegt. certbot ergänzt darin TLS |
-| `nginx-lumora-locations.conf`, `-http.conf`, `-main.conf` | was die Seite tut: WebSocket, `/health`, Anmeldung (mit Grenze), Dateien von Nachrichten (`/api/v1/social/files/`, 30 MB), Log ohne Adressen und Pfade |
+| `nginx-lumora-locations.conf`, `-http.conf`, `-main.conf` | was die Seite tut: WebSocket, Welten mit Freunden (`/api/v1/relay`, ungepuffert), `/health`, Anmeldung (mit Grenze), Dateien von Nachrichten (`/api/v1/social/files/`, 30 MB), Log ohne Adressen und Pfade |
 | `lumora-logrotate` | 14 Tage Log |
 | `lumora-backup.sh`, `.service`, `.timer` | tägliches `pg_dump` um 04:00, 14 Tage aufbewahrt in `/opt/lumora/backups`. Ein Dump zählt erst, wenn er sich ganz lesen ließ |
 | `lumora-backup-releases.sh`, `.service` | danach eine Kopie der Build-Dateien in `/opt/lumora/backup-releases`; Gelöschtes bleibt dort 14 Tage in `removed/`. Liegt auf derselben Platte: schützt vor versehentlichem Löschen, nicht vor einem Plattenausfall |
@@ -313,7 +333,7 @@ kein anderer Server gestartet ist. `--set-role`, `--ban` und `--release-token` g
   meldet einen Fund. Ohne Datenbank schreibt `FileStore` atomar in Dateien.
 - Aufbau: `Hub` hält Verbindungen, Anmeldung, Senden und Speichern. Jede Operation steht in seiner Tabelle, mit ihrem Limit und
   ob sie mit einer Stummschaltung erlaubt ist, und gehört einem Dienst: `FriendService`, `ConversationService`,
-  `GroupService`, `PartyService`, `PresenceService`, `CosmeticsService`, `AccountService` (Namen, Einstellungen, Ränge,
+  `GroupService`, `PartyService`, `WorldService`, `PresenceService`, `CosmeticsService`, `AccountService` (Namen, Einstellungen, Ränge,
   Strafen), `PrivacySettingsService`, `SortingService` (Reihenfolge und Ordner der
   Freunde), `ReportService`, `ProfileService`, `DiscoverService`, `NotificationService`, `DeletionService`, `DeviceService` (Abschnitt 6). Alle teilen eine Sperre. Wer was sehen und tun darf, steht nur in `PrivacyService`. Die
   HTTPS-Anfragen kommen über `SocialAdmin` (Schnittstelle `SocialApi`): erst speichern, dann wirken lassen.
@@ -363,10 +383,13 @@ Protokoll (JSON-Textnachrichten, Feld `op`; Anfragen mit `rid` werden mit `ok`/`
 (`social.server.<code>`, `lumora.social.server.<code>`). Der deutsche Text daneben kommt aus
 `lumora-social-server/src/main/resources/lang/de_de.json` und ist nur für ältere Clients und unbekannte Codes da.
 `rejected` mit `retry` heißt: nur gerade nicht möglich, später selbst neu verbinden.
+**Tunnel:** Gast und Gastgeber öffnen je eine zweite WebSocket zu `/api/v1/relay` mit ihrem Ticket im Kopf `Authorization`. `RelayServer` gibt nur binäre Nachrichten weiter und puffert nicht: Liest eine Seite langsam, wartet die andere.
+Grenzen, im Betrieb änderbar: `worlds.guests.max` (Gäste je Welt), `worlds.tunnels.max` (Gäste insgesamt, 50; 0 schaltet Beitreten ab), `worlds.speed.max` (2048 KB/s je Gast), `worlds.data.day.max` (20 000 MB je Konto und Tag).
 `caps` nennt, was eine Seite über die erste Fassung des Protokolls hinaus kann (`account`, `privacy`, `friend.meta`, `status`,
-`report`, `profile`, `notify`, `discover`, `e2ee.keys`, `e2ee.chat`, `e2ee.groups`); Unbekanntes überlesen beide.
+`report`, `profile`, `notify`, `discover`, `worlds`, `e2ee.keys`, `e2ee.chat`, `e2ee.groups`); Unbekanntes überlesen beide.
 `privacy` und `friend.meta` bekommen nur Clients, die es genannt haben. Ändern sich nur Statustext, AFK oder „zuletzt online“, geht
 `presence` nur an Clients mit `status`.
+Welten mit Freunden gibt es nur, wenn beide `worlds` nennen.
 `presence`, `presence.afk`, `msg.read` und `status.set` ohne `rid` lehnt der Server still ab, wenn es zu viele sind.
 
 | Richtung | Nachrichten |
@@ -401,6 +424,14 @@ Operationen und Felder der zweiten Fassung (alles Weitere ist unverändert):
 | `follow.add`, `follow.remove`, `follow.drop` | `uuid`: folgen, nicht mehr folgen, einen Follower entfernen |
 | `feed.list` | `before` (ms, 0 = neueste); Antwort `list` (`at`, `kind`, `player`, `detail`) und `more`, 50 je Seite |
 | `feed.delete` | `at`: eine eigene Aktivität |
+| `world.open` | `version`, `name` (leer = nicht zeigen), `friends` (alle oder nur Eingeladene), `max`, zum Ändern `id` |
+| `world.close` | die eigene Welt schließen |
+| `world.invite`, `world.kick` | `uuid`: einladen; Einladung zurücknehmen oder Gast entfernen |
+| `world.join` | `uuid` des Gastgebers, `version`; Antwort `ticket` |
+| Push `worlds`, `world` | Welten der Freunde (`uuid`, `world` mit `version`, `players`, `max`, `name`, `invited`), alle oder eine; ohne `world` ist sie zu |
+| Push `world.mine` | die eigene: `id`, `friends`, `max`, `guests`, `invited`, oder `null` |
+| Push `world.guest` | an den Gastgeber: `guest` kommt, dazu sein `ticket` |
+| Push `world.invited` | `uuid` lädt dich ein, dazu `world` |
 | Push `discover` | `feed`, `levels`, `history`, `following`, `followers`, `hidden` (Zahl) |
 | Push `profile` | `profile`: das eigene, dazu `count` |
 | Push `notices` | `list` (neueste zuerst: `id` = Zeit in ms, `kind`, `player`, `read`), immer der ganze Verlauf |
@@ -567,6 +598,7 @@ denselben Spieler.
 - Ein Profil hat keine Webadresse, und niemand prüft die Namen bei anderen Diensten.
 - Freunde aus anderen Quellen einlesen geht nicht: Das wären viele Anfragen auf einmal, und eine Liste von Namen verriete dem Server, wen du kennst. Verabredungen zum Spielen gibt es auch nicht.
 - Beim Cosmetic einer Aktivität nennt der Launcher keinen Namen, er kennt die Cosmetics nicht.
+- Welten mit Freunden: nur mit derselben Minecraft-Version, nur über den Lumora-Server (keine direkte Verbindung), nicht für Spieler ohne Lumora. Startet der Server neu, müssen Gäste neu beitreten.
 - Keine Sprachkanäle (dafür LabyVoice).
 - Eigene Rollen und Gruppendetails bearbeitet man im Launcher, im Spiel nur ansehen.
 - Ohne Mojang-Konto (z. B. Demo-Modus) keine Anmeldung, außer bei einem Testserver mit `--dev-auth`.

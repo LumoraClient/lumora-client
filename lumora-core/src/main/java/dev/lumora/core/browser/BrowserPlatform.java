@@ -15,6 +15,12 @@ public interface BrowserPlatform {
     /** Opens Minecraft's "create world" screen; it returns to the current screen. */
     void createWorld();
 
+    /**
+     * Creates a world with the values from Lumora's menu. With {@code openMenu} Minecraft's "create world" screen opens
+     * with these values filled in instead; it returns to the current screen.
+     */
+    void createWorld(WorldPlan plan, boolean openMenu);
+
     /** Opens Minecraft's own multiplayer or singleplayer screen (once, without the Lumora replacement). */
     void openClassic(boolean multiplayer);
 

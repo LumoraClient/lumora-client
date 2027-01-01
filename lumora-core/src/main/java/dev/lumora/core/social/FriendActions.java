@@ -1,12 +1,14 @@
 package dev.lumora.core.social;
 
 import dev.lumora.core.ui.PopupMenu;
+import dev.lumora.core.worlds.FriendWorlds;
 import dev.lumora.social.LocalNotes;
 import dev.lumora.social.Rules;
 import dev.lumora.social.SocialClient;
 import dev.lumora.social.model.Folder;
 import dev.lumora.social.model.Friend;
 import dev.lumora.social.model.FriendMeta;
+import dev.lumora.social.model.FriendWorld;
 import dev.lumora.social.model.Privacy;
 import dev.lumora.social.model.Profile;
 
@@ -113,6 +115,32 @@ final class FriendActions {
         ui.run(client().inviteToParty(uuid), ui.t("party.invite.sent", name));
     }
 
+    /** The friend's world this game can join, or null. */
+    FriendWorld world(String uuid) {
+        FriendWorlds w = ui.social.worlds();
+        return w != null && w.canJoin() ? client().world(uuid) : null;
+    }
+
+    /** Joins it, or says which version it needs. */
+    void join(String uuid, FriendWorld world) {
+        FriendWorlds w = ui.social.worlds();
+        if (w.fits(world)) {
+            w.join(uuid);
+        } else {
+            ui.toast(ui.t("friend.world.version", world.version()));
+        }
+    }
+
+    /** Whether the friend can be invited into the own world now. */
+    boolean canInviteToWorld(Friend f) {
+        FriendWorlds w = ui.social.worlds();
+        return w != null && w.sharing() && f.presence.online();
+    }
+
+    void inviteToWorld(String uuid, String name) {
+        ui.run(client().inviteToWorld(uuid), ui.t("friend.world.sent", name));
+    }
+
     void block(String uuid, String name) {
         ui.run(client().block(uuid), ui.t("friend.blocked", name));
     }
@@ -137,6 +165,13 @@ final class FriendActions {
         menu.add(PopupMenu.Item.of(ui.t("friend.message"), () -> view.chat(uuid)));
         if (f.presence.online()) {
             menu.add(PopupMenu.Item.of(ui.t("friend.party"), () -> invite(uuid, name)));
+        }
+        FriendWorld world = world(uuid);
+        if (world != null) {
+            menu.add(PopupMenu.Item.of(ui.t("friend.world.join"), () -> join(uuid, world)));
+        }
+        if (canInviteToWorld(f)) {
+            menu.add(PopupMenu.Item.of(ui.t("friend.world.invite"), () -> inviteToWorld(uuid, name)));
         }
         if (c.can("friend.meta")) {
             menu.add(PopupMenu.Item.separator());

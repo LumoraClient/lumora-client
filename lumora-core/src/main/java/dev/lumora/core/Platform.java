@@ -135,6 +135,11 @@ public interface Platform {
         return null;
     }
 
+    /** Opening the own world for friends; null if the adapter cannot. */
+    default dev.lumora.core.worlds.WorldHostPlatform worldHost() {
+        return null;
+    }
+
     /**
      * Uploads pixels (ARGB, row by row) as the texture {@code lumora:<path>} so views can draw it with
      * {@code new TextureRef("lumora", path)}; an existing texture with that path is replaced. Render thread only.

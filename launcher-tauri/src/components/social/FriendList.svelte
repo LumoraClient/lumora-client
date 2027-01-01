@@ -15,6 +15,8 @@
     social,
     symbol,
     upperFirst,
+    worldFull,
+    worldText,
     type Folder,
     type Friend,
     type Presence,
@@ -30,6 +32,7 @@
     onlineFirst,
     onselect,
     onjoin,
+    onworld,
     onmenu,
     onfolder,
   }: {
@@ -38,6 +41,8 @@
     onlineFirst: boolean;
     onselect: (conv: string) => void;
     onjoin: (p: Presence) => void;
+    /** Joins the world of the friend. */
+    onworld: (f: Friend) => void;
     onmenu: (x: number, y: number, f: Friend) => void;
     onfolder: (x: number, y: number, f: Folder) => void;
   } = $props();
@@ -91,6 +96,9 @@
   const fixed = (section: Section) => onlineFirst || byTime(section);
 
   function actions(f: Friend): RowAction[] {
+    if (f.world && !worldFull(f.world)) {
+      return [{ icon: "play", tip: t("social.world.join"), color: "var(--accent-hover)", run: () => onworld(f) }];
+    }
     const server = sharedServer(f.presence);
     if (!server) return [];
     return [{ icon: "play", tip: t("social.join_server", server), color: "var(--accent-hover)", run: () => onjoin(f.presence) }];
@@ -98,7 +106,7 @@
 
   function line(f: Friend): string {
     const now = activity(f.presence);
-    return upperFirst(social.typingText(f.uuid) || lastSeenText(f, social.now) || [now.text, now.server].filter(Boolean).join(" "));
+    return upperFirst(social.typingText(f.uuid) || (f.world && worldText(f.world)) || lastSeenText(f, social.now) || [now.text, now.server].filter(Boolean).join(" "));
   }
 
   function title(section: Section): string {

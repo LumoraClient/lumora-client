@@ -74,6 +74,11 @@ class ProtocolFuzzTest {
             "{'op':'friend.decline','uuid':'$victim'}",
             "{'op':'friend.remove','uuid':'$mate'}",
             "{'op':'party.invite','uuid':'$mate'}",
+            "{'op':'world.open','version':'1.21.4','name':'Meine Welt','friends':true,'max':8,'id':'$group'}",
+            "{'op':'world.invite','uuid':'$mate'}",
+            "{'op':'world.join','uuid':'$mate','version':'1.21.4'}",
+            "{'op':'world.kick','uuid':'$mate'}",
+            "{'op':'world.close'}",
             "{'op':'party.accept','id':'$group'}",
             "{'op':'party.decline','id':'$group'}",
             "{'op':'party.leave'}",
@@ -346,6 +351,7 @@ class ProtocolFuzzTest {
     private void start(Storage storage) throws IOException {
         // behind a proxy, so that the connections of the test count for different addresses
         server = Main.start(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0), storage.open(), null, true, true);
+        server.worlds(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0));
     }
 
     @Test

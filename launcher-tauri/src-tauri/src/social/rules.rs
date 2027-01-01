@@ -8,7 +8,7 @@ use regex::Regex;
 /// Protocol version; a server rejects clients with another major version.
 pub const PROTOCOL: u32 = 1;
 /// What this client understands beyond the first version of the protocol (`hello.caps`).
-pub const CAPS: &[&str] = &["account", PRIVACY, FRIEND_META, STATUS, REPORT, PROFILE, NOTIFY, DISCOVER, KEYS, CHAT, GROUPS, FILES];
+pub const CAPS: &[&str] = &["account", PRIVACY, FRIEND_META, STATUS, REPORT, PROFILE, NOTIFY, DISCOVER, WORLDS, KEYS, CHAT, GROUPS, FILES];
 pub const PRIVACY: &str = "privacy";
 /// Files in encrypted chats.
 pub const FILES: &str = "files";
@@ -20,6 +20,8 @@ pub const PROFILE: &str = "profile";
 pub const NOTIFY: &str = "notify";
 /// Finding and following players, activities, levels of friendships.
 pub const DISCOVER: &str = "discover";
+/// Worlds of friends; the launcher only shows them, joining happens in the game.
+pub const WORLDS: &str = "worlds";
 /// Devices and keys; only said where this computer can store keys safely.
 pub const KEYS: &str = "e2ee.keys";
 /// Encrypted direct chats, only together with [`KEYS`].
@@ -32,6 +34,8 @@ pub const GROUP_NAME_CAP: usize = 64;
 pub const GROUP_DESCRIPTION_CAP: usize = 2000;
 pub const ROLE_NAME_MAX: usize = 20;
 pub const PRESENCE_DETAIL_MAX: usize = 64;
+pub const WORLD_NAME_MAX: usize = 64;
+pub const WORLD_VERSION_MAX: usize = 32;
 pub const HISTORY_PAGE: u32 = 50;
 pub const FRIENDS_CAP: usize = 2000;
 pub const STATUS_TEXT_MAX: usize = 80;

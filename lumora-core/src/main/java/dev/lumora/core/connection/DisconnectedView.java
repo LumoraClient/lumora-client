@@ -6,6 +6,7 @@ import dev.lumora.api.connection.DisconnectKind;
 import dev.lumora.api.render.HudGraphics;
 import dev.lumora.core.Platform;
 import dev.lumora.core.browser.BrowserPlatform;
+import dev.lumora.core.worlds.FriendWorlds;
 
 import java.util.List;
 
@@ -17,6 +18,8 @@ import java.util.List;
 final class DisconnectedView extends ConnectionView {
     private final ConnectionTracker tracker;
     private final ConnectionTracker.Ended ended;
+    /** The friend's world it was, or null. */
+    private final FriendWorlds.Visit visit;
     /** System time of the automatic reconnect, 0 = none (stopped or not planned). */
     private long reconnectAt;
     private boolean gone;
@@ -25,11 +28,12 @@ final class DisconnectedView extends ConnectionView {
         super(platform, module);
         this.tracker = tracker;
         this.ended = ended;
-        this.reconnectAt = ended.reconnectIn() >= 0 && canReconnect() ? System.currentTimeMillis() + ended.reconnectIn() : 0;
+        this.visit = tracker.visit();
+        this.reconnectAt = ended.reconnectIn() >= 0 && canReconnect() && (visit == null || visit.mayReturn()) ? System.currentTimeMillis() + ended.reconnectIn() : 0;
     }
 
     private boolean canReconnect() {
-        return platform.browsers() != null && !ended.connection().address().isEmpty();
+        return platform.browsers() != null && (visit != null || !ended.connection().address().isEmpty());
     }
 
     @Override
@@ -47,7 +51,7 @@ final class DisconnectedView extends ConnectionView {
         if (message.size() > 6) {
             message = message.subList(0, 6);
         }
-        List<String> hint = wrap(g, hint(kind), cw - 28);
+        List<String> hint = wrap(g, visit == null ? hint(kind) : worldHint(kind), cw - 28);
         // title and server line (36), message, hint, then the button row (gap 10 + 18 + 8)
         int ch = 36 + message.size() * 10 + (message.isEmpty() ? 0 : 4) + hint.size() * 10 + 36;
         int y = Math.max(44, (height - ch) / 2 + 10);
@@ -91,7 +95,7 @@ final class DisconnectedView extends ConnectionView {
             String count = t("Neuer Versuch in ", "Retrying in ") + (left / 1000 + 1) + " s";
             button(g, right - 60, by, 60, 18, t("Stopp", "Stop"), Style.GHOST, mx, my, () -> reconnectAt = 0);
             g.rightText(count, right - 66, by + 5, LumoraTheme.accentHover(), false);
-        } else if (canReconnect() && kind.retryable()) {
+        } else if (canReconnect() && kind.retryable() && (visit == null || visit.mayReturn())) {
             toggle(g, right, by + 4, t("Automatisch", "Automatic"), module.autoReconnect(), mx, my, () -> {
                 module.setAutoReconnect(!module.autoReconnect());
                 if (module.autoReconnect()) {
@@ -149,6 +153,16 @@ final class DisconnectedView extends ConnectionView {
         };
     }
 
+    private String worldHint(DisconnectKind k) {
+        FriendWorlds w = FriendWorlds.get();
+        String why = w == null ? null : w.why(visit);
+        return why != null ? why : switch (k) {
+            case USER, KICKED, BANNED, WHITELIST, FULL, OUTDATED, AUTH, DUPLICATE_LOGIN -> hint(k);
+            default -> t("Die Verbindung zur Welt deines Freundes ist abgebrochen. Meist hilft es, erneut zu verbinden.",
+                    "The connection to your friend's world dropped. Reconnecting usually helps.");
+        };
+    }
+
     private String hint(DisconnectKind k) {
         return switch (k) {
             case USER -> "";
@@ -195,6 +209,10 @@ final class DisconnectedView extends ConnectionView {
         String address = ended.connection().address();
         String name = ended.connection().name();
         platform.views().close(this);
+        if (visit != null) { // its tunnel is good for one connection only
+            FriendWorlds.get().join(visit.host);
+            return;
+        }
         game.join(address, name.isEmpty() ? address : name);
     }
 

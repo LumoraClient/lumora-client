@@ -12,6 +12,7 @@ Ein Rahmen: links die Chats, rechts der gewählte Chat, daneben die Infospalte (
 - **„Spieler entdecken“** steht über den Chats: suchen, Vorschläge, Aktivitäten, Folgen und was du teilst.
 - **„Freunde“** (Knopf mit dem Plus): hinzufügen über den Namen, dazu offene Anfragen und Einladungen in Gruppen. Die Zahl am Knopf zählt, was auf eine Antwort wartet.
 - **Glocke:** der Verlauf der Hinweise und ihre Einstellungen. Die Zahl zählt, was noch nicht gelesen ist, ohne Nachrichten und ohne das, was Freunde gerade tun.
+- **Welt beitreten:** Hat ein Freund seine Welt geöffnet, steht das in seiner Zeile, mit Version und Spielerzahl. Der Pfeil daneben, das Rechtsklick-Menü und die Infospalte starten Minecraft in dieser Version. Gibt es sie im Launcher nicht oder läuft Minecraft schon, sagt ein Hinweis, was zu tun ist.
 - **Verbindung:** Nur wenn sie fehlt, steht oben eine Anzeige. Ein Klick verbindet neu.
 
 ## Mein Social-Konto

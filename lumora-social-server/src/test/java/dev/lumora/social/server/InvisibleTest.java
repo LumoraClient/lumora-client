@@ -110,6 +110,9 @@ class InvisibleTest {
         QUIET.put("discover.unhide", List.of("{'op':'discover.unhide'}"));
         QUIET.put("feed.list", List.of("{'op':'feed.list'}"));
 
+        QUIET.put("world.close", List.of("{'op':'world.close'}"));
+        QUIET.put("world.open", List.of("{'op':'world.open','version':'1.21.4','name':'Secret world','friends':true,'max':4}"));
+
         // the signatures are made in Story.signed
         QUIET.put("device.hello", List.of("{'op':'device.hello'}"));
         QUIET.put("device.all", List.of("{'op':'device.all'}"));
@@ -138,7 +141,7 @@ class InvisibleTest {
         for (String op : List.of("friend.request", "friend.accept", "friend.decline", "friend.remove", "block", "unblock", "msg.send",
                 "msg.edit", "msg.delete", "group.create", "group.update", "group.delete", "group.add", "group.kick", "group.leave",
                 "group.accept", "group.decline", "group.uninvite", "group.link.join", "group.role.save", "group.role.delete", "group.member.role", "party.invite", "party.accept", "party.decline", "party.leave",
-                "party.kick", "mls.create", "mls.commit", "mls.send", "follow.add", "follow.remove", "follow.drop", "feed.delete")) {
+                "party.kick", "world.invite", "world.join", "world.kick", "mls.create", "mls.commit", "mls.send", "follow.add", "follow.remove", "follow.drop", "feed.delete")) {
             OPEN.put(op, others);
         }
         for (String op : List.of("privacy.set", "privacy.exception", "privacy.reset", "profile.count", "discover.set")) {
@@ -171,6 +174,7 @@ class InvisibleTest {
         ASKED.put("emote.stop", List.of("{'op':'emote.stop','targets':['$target']}"));
         ASKED.put("party.invite", List.of("{'op':'party.invite','uuid':'$target'}"));
         ASKED.put("party.kick", List.of("{'op':'party.kick','uuid':'$target'}"));
+        ASKED.put("world.join", List.of("{'op':'world.join','uuid':'$target','version':'1.21.4'}"));
         ASKED.put("msg.history", List.of("{'op':'msg.history','conv':'$dm','before':0,'limit':50}",
                 "{'op':'msg.history','conv':'$group','before':0,'limit':50}"));
         ASKED.put("msg.search", List.of("{'op':'msg.search','q':'hello'}", "{'op':'msg.search','q':'hello','conv':'$dm'}"));
@@ -218,6 +222,9 @@ class InvisibleTest {
         for (String op : List.of("file.new", "file.open", "file.drop")) {
             NOT_ASKED.put(op, "the answer depends on the file only, see FileTest");
         }
+        for (String op : List.of("world.open", "world.close", "world.invite", "world.kick")) {
+            NOT_ASKED.put(op, "about the viewer's own world; what an invitation tells is part of WorldTest");
+        }
         for (String op : List.of("party.accept", "party.decline", "party.leave")) {
             NOT_ASKED.put(op, "about a party the viewer is in or was invited to");
         }
@@ -253,6 +260,7 @@ class InvisibleTest {
 
     private void start(Path dir) throws IOException {
         server = Main.start(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0), new FileStore(dir), null, true, true);
+        server.worlds(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0));
         TestLimits.raise(server.hub());
     }
 
@@ -523,6 +531,7 @@ class InvisibleTest {
                     + "'servers':['mc.example.net']}");
             viewer(Viewer.FRIEND).ok("{'op':'presence','presence':{'state':'MULTIPLAYER','detail':'mc.example.net','version':'26.1.2'}}");
             t.ok("{'op':'status.set','key':'spotify','text':'Song','scope':'all'}");
+            t.ok("{'op':'world.open','version':'1.21.4','name':'World','friends':true,'max':4}");
             t.ok("{'op':'cosmetics.set','loadout':[{'id':'halo'}],'scope':'all'}");
             group = id(t.ok("{'op':'group.create','name':'Common'}"));
             for (Viewer v : Viewer.values()) {

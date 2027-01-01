@@ -109,6 +109,7 @@ class BrowserViewTest {
 
     static final class FakeGame implements BrowserPlatform {
         final List<String> calls = new ArrayList<>();
+        final List<WorldPlan> plans = new ArrayList<>();
 
         @Override
         public void join(String address, String name) {
@@ -126,6 +127,12 @@ class BrowserViewTest {
         }
 
         @Override
+        public void createWorld(WorldPlan plan, boolean openMenu) {
+            calls.add((openMenu ? "menu " : "create ") + plan.name());
+            plans.add(plan);
+        }
+
+        @Override
         public void openClassic(boolean multiplayer) {
             calls.add("classic " + multiplayer);
         }
@@ -138,9 +145,12 @@ class BrowserViewTest {
 
     /** Clipboard of the fake views platform. */
     static final String[] CLIP = {""};
+    /** The view opened last through the fake views platform. */
+    static dev.lumora.api.screen.AddonView shown;
     static final dev.lumora.core.screen.ViewManager.Platform VIEWS = new dev.lumora.core.screen.ViewManager.Platform() {
         @Override
         public void show(dev.lumora.api.screen.AddonView view) {
+            shown = view;
         }
 
         @Override
@@ -430,6 +440,110 @@ class BrowserViewTest {
         v.keyPressed(Keys.ENTER, false, false);
         click(v, g.find("Neue Welt") != null ? g.find("Neue Welt") : g.find("Neu"));
         assertNull(g.find("Klassisch"), "no classic button any more");
-        assertEquals(List.of("play w1 Meine Welt", "create"), game.calls);
+        assertEquals(List.of("play w1 Meine Welt"), game.calls);
+        assertTrue(shown instanceof CreateWorldView, "the new world button opens Lumora's menu");
+    }
+
+    /** Lumora's create world menu with the mouse: cards, settings, both buttons at the bottom. */
+    @Test
+    void createWorldWithTheMouse(@TempDir Path dir) throws IOException {
+        FakeGame game = new FakeGame();
+        CreateWorldView v = new CreateWorldView(platform(Files.createDirectories(dir.resolve("config"))), game);
+        FakeGraphics g = render(v);
+        click(v, g.find("Welt erstellen"));
+        assertEquals(new WorldPlan("Neue Welt", WorldPlan.Mode.SURVIVAL, WorldPlan.Difficulty.NORMAL, false, "",
+                WorldPlan.Type.NORMAL, true, false), game.plans.get(0), "Minecraft's defaults");
+        click(v, g.find("§lKreativ"));
+        assertTrue(v.plan().cheats(), "creative has cheats unless chosen otherwise");
+        click(v, render(v).find("Cheats"));
+        assertFalse(v.plan().cheats());
+        click(v, render(v).find("Schwierigkeit: Normal"));
+        assertEquals(WorldPlan.Difficulty.HARD, v.plan().difficulty());
+        click(v, render(v).find("Schwierigkeit: Schwer"));
+        assertEquals(WorldPlan.Difficulty.PEACEFUL, v.plan().difficulty());
+        assertNull(render(v).find("Strukturen"), "rare settings are hidden first");
+        click(v, render(v).find("Weitere Einstellungen ▾"));
+        click(v, render(v).find("Seed (leer = zufällig)"));
+        "lumora".chars().forEach(c -> v.charTyped((char) c));
+        click(v, render(v).find("Welttyp: Standard"));
+        click(v, render(v).find("Strukturen"));
+        click(v, render(v).find("Bonustruhe"));
+        click(v, render(v).find("Neue Welt"));
+        "Burg".chars().forEach(c -> v.charTyped((char) c));
+        click(v, render(v).find("Mehr Optionen"));
+        assertEquals(new WorldPlan("Burg", WorldPlan.Mode.CREATIVE, WorldPlan.Difficulty.PEACEFUL, false, "lumora",
+                WorldPlan.Type.FLAT, false, true), game.plans.get(1));
+        assertEquals(List.of("create Neue Welt", "menu Burg"), game.calls);
+    }
+
+    /** Arrow keys choose the game mode, typing goes to the name, Tab and up/down move on, Enter creates. */
+    @Test
+    void createWorldWithTheKeyboard(@TempDir Path dir) throws IOException {
+        FakeGame game = new FakeGame();
+        CreateWorldView v = new CreateWorldView(platform(Files.createDirectories(dir.resolve("config"))), game);
+        render(v);
+        v.keyPressed(Keys.LEFT, false, false);
+        assertEquals(WorldPlan.Mode.HARDCORE, v.plan().mode());
+        v.keyPressed(Keys.RIGHT, false, false);
+        v.keyPressed(Keys.RIGHT, false, false);
+        assertEquals(WorldPlan.Mode.CREATIVE, v.plan().mode());
+        "ab".chars().forEach(c -> v.charTyped((char) c));
+        v.keyPressed(Keys.LEFT, false, false); // now the text cursor
+        v.charTyped('x');
+        assertEquals("axb", v.plan().name());
+        v.keyPressed(Keys.UP, false, false);
+        v.keyPressed(Keys.RIGHT, false, false);
+        assertEquals(WorldPlan.Mode.HARDCORE, v.plan().mode());
+        v.keyPressed(Keys.TAB, false, false);
+        v.charTyped('c'); // Tab selected the old name
+        v.keyPressed(Keys.ENTER, false, false);
+        assertEquals(List.of("create c"), game.calls);
+        WorldPlan p = game.plans.get(0);
+        assertEquals(WorldPlan.Difficulty.HARD, p.difficulty());
+        assertFalse(p.cheats());
+    }
+
+    /** Nothing overlaps or leaves the window, also in the smallest window Minecraft allows. */
+    @Test
+    void createWorldFitsEveryWindow(@TempDir Path dir) throws IOException {
+        for (int[] size : new int[][]{{320, 240}, {W, H}, {640, 360}, {960, 540}, {1920, 1080}}) {
+            for (String card : new String[]{"§lÜberleben", "§lHardcore"}) {
+                CreateWorldView v = new CreateWorldView(platform(Files.createDirectories(dir.resolve("config"))), new FakeGame());
+                v.render(new FakeGraphics(), size[0], size[1], -1, -1);
+                v.mouseClicked(size[0] / 2, size[1] / 2, 0);
+                FakeGraphics g = new FakeGraphics();
+                v.render(g, size[0], size[1], -1, -1);
+                if (g.find(card) != null) {
+                    click(v, g.find(card));
+                }
+                g = new FakeGraphics();
+                v.render(g, size[0], size[1], -1, -1);
+                if (g.find("Weitere Einstellungen ▾") != null) {
+                    click(v, g.find("Weitere Einstellungen ▾"));
+                }
+                g = new FakeGraphics();
+                v.render(g, size[0], size[1], -1, -1);
+                for (int i = 0; i < v.hits.size(); i++) {
+                    BrowserView.Hit a = v.hits.get(i);
+                    assertTrue(a.x1() >= 0 && a.y1() >= 36 && a.x2() <= size[0] && a.y2() <= size[1], size[0] + ": " + a);
+                    for (int k = i + 1; k < v.hits.size(); k++) {
+                        BrowserView.Hit b = v.hits.get(k);
+                        assertFalse(a.x1() < b.x2() && b.x1() < a.x2() && a.y1() < b.y2() && b.y1() < a.y2(),
+                                size[0] + "x" + size[1] + ": " + a + " overlaps " + b);
+                    }
+                }
+            }
+        }
+    }
+
+    @Test
+    void worldPlanReadsSeedsLikeMinecraft() {
+        assertTrue(seed(" ").isEmpty());
+        assertEquals(-42, seed("-42").getAsLong());
+        assertEquals("lumora".hashCode(), seed("lumora").getAsLong());
+    }
+
+    private static java.util.OptionalLong seed(String s) {
+        return new WorldPlan("w", WorldPlan.Mode.SURVIVAL, WorldPlan.Difficulty.EASY, false, s, WorldPlan.Type.NORMAL, true, false).seedValue();
     }
 }

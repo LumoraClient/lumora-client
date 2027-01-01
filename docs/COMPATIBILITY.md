@@ -69,6 +69,8 @@ Weitere Unterschiede, die bei der Portierung wichtig waren:
   auf 1.8.9/1.12.2 direkt in der Paketliste. Auf manchen Versionen schaltet der Launcher das Theme beim ersten Start
   einmal ein (`themePackApplied`); späteres Ausschalten bleibt erhalten.
 
+- **Welten mit Freunden:** in allen 16 Versionen. Schließen ohne die Welt zu verlassen kann Minecraft erst ab 26.2. Den Spielmodus der Gäste wählt man bis 26.2, in 26.3 gilt der Modus der Welt.
+
 Vor jedem Spieltest prüft `.t/check-mixins.pl` alle Mixin-Ziele gegen das echte Minecraft-JAR der Version
 (Methoden, Aufrufe, Ordinals, Parametertypen).
 
@@ -110,5 +112,6 @@ Siehe [RELEASE.md](RELEASE.md#teststatus-dieses-standes).
   Servern, die ihr Protokoll sprechen (viele Server übersetzen selbst, z. B. mit ViaVersion).
 - Lumora-API 1.1: Plugin-Kanäle auf 1.8.9/1.12.2 nur mit Namen bis 20 Zeichen; Namensschild-Symbole dort nur als Text;
   die Zeile unter dem Namensschild nur auf 26.x und 1.21.11.
+- Welten mit Freunden gehen nur zwischen gleichen Minecraft-Versionen.
 - Welten werden pro Version getrennt gespeichert. Eine Welt aus einer neueren Version in einer älteren zu
   öffnen (Downgrade) unterstützt Minecraft nicht.

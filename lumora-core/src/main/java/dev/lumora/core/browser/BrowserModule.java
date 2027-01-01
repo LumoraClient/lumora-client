@@ -20,6 +20,7 @@ public final class BrowserModule implements LumoraAddon {
     private final Platform platform;
     BooleanSetting multiplayer;
     BooleanSetting singleplayer;
+    BooleanSetting createMenu;
     BooleanSetting mappings;
     BooleanSetting gamemodes;
 
@@ -32,6 +33,8 @@ public final class BrowserModule implements LumoraAddon {
         SettingsGroup s = context.configuration().settings();
         multiplayer = s.toggle("multiplayer", true).name("lumora.extras.browser.multiplayer").section("lumora.extras.browser.section.menus");
         singleplayer = s.toggle("singleplayer", true).name("lumora.extras.browser.singleplayer");
+        createMenu = s.toggle("createworld", true).name("lumora.extras.browser.createworld")
+                .description("lumora.extras.browser.createworld.description").requires(singleplayer);
         mappings = s.toggle("mappings", true).name("lumora.extras.browser.mappings")
                 .description("lumora.extras.browser.mappings.description").requires(multiplayer);
         gamemodes = s.toggle("gamemodes", true).name("lumora.extras.browser.gamemodes")
@@ -71,6 +74,12 @@ public final class BrowserModule implements LumoraAddon {
         } else if (action.startsWith("join:")) {
             game.join(action.substring(5), "Lumora Smoke");
         }
+    }
+
+    /** Whether "Neue Welt" opens Lumora's menu (otherwise Minecraft's). */
+    static boolean createMenuEnabled() {
+        BrowserModule m = active;
+        return m == null || m.createMenu == null || m.createMenu.get();
     }
 
     /** Whether the server list shows the server mappings (pretty name, categories, icon, banner) of known servers. */

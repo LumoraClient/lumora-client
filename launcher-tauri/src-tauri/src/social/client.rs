@@ -21,8 +21,8 @@ use tokio_tungstenite::tungstenite::{Error as WsError, Message};
 use tokio_util::sync::CancellationToken;
 
 use super::model::{
-    flag, list, num, text, Account, Card, ChatMessage, Circle, Conversation, Deed, Deletion, Discover, Failure, Folder, Friend, FriendMeta, FriendRequest, Group, GroupInvite,
-    Limits, Notice, Privacy, Profile, ProfileInfo, StatusText, Suggestion,
+    flag, list, num, text, Account, Card, ChatMessage, Circle, Conversation, Deed, Deletion, Discover, Failure, Folder, Friend, FriendMeta, FriendRequest, FriendWorld, Group,
+    GroupInvite, Limits, Notice, Privacy, Profile, ProfileInfo, StatusText, Suggestion,
 };
 use super::alerts::{Alert, Entry, Log, Watch};
 use super::chats::{self, Chats};
@@ -116,6 +116,8 @@ struct State {
     circles: HashMap<String, Circle>,
     /// The oldest first.
     invites: Vec<GroupInvite>,
+    /// The worlds of friends this player can join, by friend.
+    worlds: HashMap<String, FriendWorld>,
     convs: HashMap<String, Conversation>,
     messages: HashMap<String, Vec<ChatMessage>>,
     complete: HashSet<String>,
@@ -135,6 +137,8 @@ pub struct FriendRow {
     #[serde(flatten)]
     friend: Friend,
     meta: FriendMeta,
+    /// The world of the friend, if it is open for this player.
+    world: Option<FriendWorld>,
 }
 
 /// Everything the Social page shows except the messages.
@@ -302,6 +306,7 @@ impl Client {
                 groups: HashMap::new(),
                 circles: HashMap::new(),
                 invites: Vec::new(),
+                worlds: HashMap::new(),
                 convs: HashMap::new(),
                 messages: HashMap::new(),
                 complete: HashSet::new(),
@@ -712,6 +717,28 @@ impl Client {
                     alerts.into_iter().for_each(|a| self.fire(Event::Alert(a)));
                 }
             }
+            "worlds" => {
+                let world = |w: &Value| Some((rules::uuid(text(w, "uuid"))?, FriendWorld::read(w.get("world")?)?));
+                self.state().worlds = list(&o, "worlds", world).into_iter().collect();
+                self.fire(Event::State);
+            }
+            "world" => {
+                if let Some(uuid) = rules::uuid(text(&o, "uuid")) {
+                    let mut s = self.state();
+                    match o.get("world").and_then(FriendWorld::read) {
+                        Some(w) => s.worlds.insert(uuid, w),
+                        None => s.worlds.remove(&uuid),
+                    };
+                    drop(s);
+                    self.fire(Event::State);
+                }
+            }
+            "world.invited" => {
+                let host = rules::uuid(text(&o, "uuid")).and_then(|u| self.state().friends.get(&u).map(|f| f.profile.clone()));
+                if let Some(host) = host {
+                    self.fire(Event::Alert(Alert { kind: "world_invite", player: Some(host) }));
+                }
+            }
             "group" if o["group"]["encrypted"] == true => {
                 if let Some(c) = o.get("group").and_then(Circle::read) {
                     self.state().circles.insert(c.id.clone(), c);
@@ -867,6 +894,7 @@ impl Client {
             if !s.can(rules::PRIVACY) {
                 s.privacy = None;
             }
+            s.worlds.clear();
             s.own_status = None;
             s.profile = None;
             s.discover = None;
@@ -1250,7 +1278,7 @@ impl Client {
 
     pub fn snapshot(&self) -> Snapshot {
         let s = self.state();
-        let row = |f: &Friend| FriendRow { friend: f.clone(), meta: s.metas.get(&f.profile.uuid).cloned().unwrap_or_default() };
+        let row = |f: &Friend| FriendRow { friend: f.clone(), meta: s.metas.get(&f.profile.uuid).cloned().unwrap_or_default(), world: s.worlds.get(&f.profile.uuid).cloned() };
         let mut friends: Vec<FriendRow> = s.friends.values().map(row).collect();
         friends.sort_by_cached_key(|f| (std::cmp::Reverse(f.friend.presence.state), f.friend.profile.name.to_lowercase()));
         let mut groups: Vec<Group> = s.groups.values().cloned().collect();

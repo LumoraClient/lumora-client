@@ -8,6 +8,7 @@ import dev.lumora.api.event.connection.ConnectionPhaseEvent;
 import dev.lumora.api.event.connection.ServerConnectingEvent;
 import dev.lumora.api.event.connection.ServerDisconnectedEvent;
 import dev.lumora.api.event.connection.ServerJoinedEvent;
+import dev.lumora.core.worlds.FriendWorlds;
 
 import java.util.EnumMap;
 import java.util.List;
@@ -44,6 +45,8 @@ public final class ConnectionTracker {
     private String name = "";
     private String address = "";
     private String remote = "";
+    /** Set if it leads to the world of a friend, whose address is never shown. */
+    private FriendWorlds.Visit visit;
     private ConnectionPhase phase;
     private long started;
     private long phaseSince;
@@ -93,6 +96,7 @@ public final class ConnectionTracker {
         name = "";
         address = "";
         remote = "";
+        visit = null;
         durations.clear();
         started = clock.getAsLong();
         phaseSince = started;
@@ -169,7 +173,7 @@ public final class ConnectionTracker {
             move(next);
         }
         String r = attempt.remoteAddress();
-        if (r != null && !r.isEmpty()) {
+        if (r != null && !r.isEmpty() && visit == null) {
             remote = r;
         }
         // stuck before the world: configuration can wait for resource pack prompts, so it has no timeout
@@ -260,7 +264,8 @@ public final class ConnectionTracker {
             name = n;
         }
         if (a != null && !a.isEmpty()) {
-            address = a;
+            visit = FriendWorlds.visit(a);
+            address = visit == null ? a : "";
         }
     }
 
@@ -302,6 +307,11 @@ public final class ConnectionTracker {
 
     public String remoteAddress() {
         return remote;
+    }
+
+    /** The friend's world of the current or last connection, or null. */
+    public FriendWorlds.Visit visit() {
+        return visit;
     }
 
     public int attemptNumber() {
