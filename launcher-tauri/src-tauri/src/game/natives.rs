@@ -32,6 +32,9 @@ pub fn extract(natives: &[NativeLibrary], libraries: &Path, target: &Path) -> GR
             }
             let mut data = Vec::with_capacity(entry.size() as usize);
             entry.read_to_end(&mut data)?;
+            if cfg!(target_os = "linux") && allow_any_version(&mut data, "SUNWprivate_1.1").is_some_and(|n| n > 0) {
+                log::info!("{name}: loads with every Java version");
+            }
             if in_use && std::fs::read(&out).is_ok_and(|old| old == data) {
                 kept += 1;
                 continue;
@@ -44,6 +47,50 @@ pub fn extract(natives: &[NativeLibrary], libraries: &Path, target: &Path) -> GR
     }
     log::info!("Extracted {files} native files from {} jars ({kept} in use kept)", natives.len());
     Ok(())
+}
+
+/// LWJGL 2 (up to Minecraft 1.12.2) asks for the version `SUNWprivate_1.1` of Java's libjawt.so. Java 21 has the same
+/// functions without that version, and Linux then refuses to load LWJGL. Marks the requirement `version` as weak in a
+/// 64-bit library (VER_FLG_WEAK: no error if it is missing). Returns the number of changes, None if `lib` is not such a file.
+fn allow_any_version(lib: &mut [u8], version: &str) -> Option<usize> {
+    fn bytes<const N: usize>(lib: &[u8], at: usize) -> Option<[u8; N]> {
+        lib.get(at..at.checked_add(N)?)?.try_into().ok()
+    }
+    let u16_at = |lib: &[u8], at| bytes(lib, at).map(u16::from_le_bytes);
+    let u32_at = |lib: &[u8], at| bytes(lib, at).map(|b| u32::from_le_bytes(b) as usize);
+    let u64_at = |lib: &[u8], at| bytes(lib, at).and_then(|b| usize::try_from(u64::from_le_bytes(b)).ok());
+    const VERNEED: usize = 0x6fff_fffe;
+    const WEAK: u16 = 2;
+    // 64 bit, little endian
+    if !lib.starts_with(b"\x7fELF\x02\x01") {
+        return None;
+    }
+    let (table, size, count) = (u64_at(lib, 0x28)?, usize::from(u16_at(lib, 0x3a)?), usize::from(u16_at(lib, 0x3c)?));
+    let section = |i: usize| table.checked_add(i.checked_mul(size)?);
+    let mut changes = 0;
+    for i in 0..count {
+        let s = section(i)?;
+        if u32_at(lib, s + 4)? != VERNEED {
+            continue;
+        }
+        let names = u64_at(lib, section(u32_at(lib, s + 0x28)?)? + 0x18)?;
+        // one entry per library it needs, each with a list of versions
+        let mut need = u64_at(lib, s + 0x18)?;
+        for _ in 0..u32_at(lib, s + 0x2c)? {
+            let mut aux = need.checked_add(u32_at(lib, need + 8)?)?;
+            for _ in 0..u16_at(lib, need + 2)? {
+                let name = lib.get(names.checked_add(u32_at(lib, aux + 8)?)?..)?;
+                if name.strip_prefix(version.as_bytes()).is_some_and(|rest| rest.first() == Some(&0)) {
+                    let flags = u16_at(lib, aux + 4)? | WEAK;
+                    lib.get_mut(aux + 4..aux + 6)?.copy_from_slice(&flags.to_le_bytes());
+                    changes += 1;
+                }
+                aux = aux.checked_add(u32_at(lib, aux + 12)?)?;
+            }
+            need = need.checked_add(u32_at(lib, need + 12)?)?;
+        }
+    }
+    Some(changes)
 }
 
 fn clear(dir: &Path) -> std::io::Result<()> {
@@ -65,6 +112,37 @@ fn clear(dir: &Path) -> std::io::Result<()> {
 mod tests {
     use super::*;
     use std::io::Write;
+
+    /// A library that needs two versions: only the named one becomes weak.
+    #[test]
+    fn a_required_version_becomes_weak() {
+        let mut lib = vec![0u8; 0x200];
+        let mut put = |at: usize, b: &[u8]| lib[at..at + b.len()].copy_from_slice(b);
+        put(0, b"\x7fELF\x02\x01");
+        put(0x28, &0x40u64.to_le_bytes());
+        put(0x3a, &0x40u16.to_le_bytes());
+        put(0x3c, &2u16.to_le_bytes());
+        // section 0: the names, section 1: the versions
+        put(0x40 + 0x18, &0x180u64.to_le_bytes());
+        put(0x80 + 4, &0x6fff_fffeu32.to_le_bytes());
+        put(0x80 + 0x18, &0x100u64.to_le_bytes());
+        put(0x80 + 0x2c, &1u32.to_le_bytes());
+        put(0x100 + 2, &2u16.to_le_bytes());
+        put(0x100 + 8, &16u32.to_le_bytes());
+        put(0x110 + 8, &1u32.to_le_bytes());
+        put(0x110 + 12, &16u32.to_le_bytes());
+        put(0x120 + 8, &13u32.to_le_bytes());
+        put(0x180, b"\0GLIBC_2.2.5\0SUNWprivate_1.1\0");
+        let before = lib.clone();
+        assert_eq!(allow_any_version(&mut lib, "SUNWprivate_1"), Some(0));
+        assert_eq!(lib, before);
+        assert_eq!(allow_any_version(&mut lib, "SUNWprivate_1.1"), Some(1));
+        let changed: Vec<usize> = (0..lib.len()).filter(|i| lib[*i] != before[*i]).collect();
+        assert_eq!((changed, lib[0x124]), (vec![0x124], 2));
+        // other files and broken ones stay as they are
+        assert_eq!(allow_any_version(&mut b"MZ".to_vec(), "x"), None);
+        assert_eq!(allow_any_version(&mut before[..0x118].to_vec(), "SUNWprivate_1.1"), None);
+    }
 
     #[test]
     fn extracts_with_excludes_and_refuses_traversal() {

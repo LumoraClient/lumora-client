@@ -231,7 +231,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends libegl1 libfuse2t64 libgl1-mesa-dri libgles2 mesa-vulkan-drivers \
-            imagemagick shared-mime-info xvfb
+            imagemagick shared-mime-info x11-xserver-utils xvfb
       # without APPIMAGE_EXTRACT_AND_RUN: mounted, as on the computer of a player
       - name: Smoke test
         run: |

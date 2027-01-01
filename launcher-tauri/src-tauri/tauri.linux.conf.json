@@ -8,7 +8,7 @@
     "linux": {
       "deb": {
         "section": "games",
-        "depends": ["libssl3", "xdg-utils"]
+        "depends": ["libssl3", "x11-xserver-utils", "xdg-utils"]
       }
     }
   }

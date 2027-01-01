@@ -68,6 +68,7 @@ sie mit einem Schlüssel aus dem Schlüsselbund verschlüsselt. Unter Linux ist 
 | Linux: das AppImage startet nicht, die Meldung nennt FUSE | mit `--appimage-extract-and-run` starten oder das `.deb` nehmen |
 | Linux: das Fenster bleibt leer | mit `WEBKIT_DISABLE_DMABUF_RENDERER=1` davor starten. Mit dem NVIDIA-Treiber macht der Launcher das selbst |
 | Linux: das Fenster ist weg, der Launcher läuft aber noch | GNOME zeigt ohne Erweiterung keine Tray-Symbole. Den Launcher noch einmal starten, das holt das Fenster zurück |
+| Linux: Minecraft 1.12.2 und älter stürzt beim Start ab (`XRandR` im Log) | das Programm `xrandr` installieren (Fedora: `xrandr`, Arch: `xorg-xrandr`). Das `.deb` bringt es mit |
 | Linux: verschlüsselter Chat nicht verfügbar | geht dort noch nicht, siehe [README](../README.md#linux-beta) |
 
 Die Daten liegen unter macOS in `~/Library/Application Support/LumoraClient`, unter Linux in `~/.local/share/lumora-client`.
