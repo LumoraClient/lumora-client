@@ -34,7 +34,7 @@ class BrowserViewTest {
 
     /** Records the drawn texts with their position. */
     static final class FakeGraphics implements HudGraphics {
-        record Text(String text, int x, int y) {
+        record Text(String text, int x, int y, int color) {
         }
 
         final List<Text> texts = new ArrayList<>();
@@ -51,7 +51,7 @@ class BrowserViewTest {
 
         @Override
         public void text(String text, int x, int y, int color, boolean shadow) {
-            texts.add(new Text(text, x, y));
+            texts.add(new Text(text, x, y, color));
         }
 
         @Override

@@ -167,6 +167,12 @@ public final class LumoraSocial {
         return now != null && client != null && !now.equals(client.self().uuid);
     }
 
+    /** The rank the server gave the account {@code uuid}, if that is the one signed in here; else {@link dev.lumora.social.model.Rank#USER}. */
+    public dev.lumora.social.model.Rank ownRank(String uuid) {
+        Profile me = client == null ? null : client.self();
+        return me != null && me.uuid.equals(Rules.uuid(uuid)) ? me.rank : dev.lumora.social.model.Rank.USER;
+    }
+
     /** The client, or null when disabled. */
     public SocialClient client() {
         return client;

@@ -5,6 +5,7 @@ import dev.lumora.core.LanguageFiles;
 import dev.lumora.core.LumoraCore;
 import dev.lumora.social.e2ee.DeviceKeys;
 import dev.lumora.social.e2ee.Library;
+import dev.lumora.social.model.Rank;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -48,6 +49,7 @@ class SwitchedAccountTest {
             assertEquals(Library.Reason.ACCOUNT, keys.status().reason());
             core.tick();
             assertSame(second, core.social());
+            assertEquals(Rank.USER, second.ownRank("22222222-2222-4222-8222-222222222222"), "not confirmed by the server");
         } finally {
             core.stopping();
             System.clearProperty("lumora.social.server");

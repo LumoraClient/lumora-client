@@ -9,12 +9,15 @@ import dev.lumora.core.Platform;
 import dev.lumora.core.account.Accounts;
 import dev.lumora.core.social.GameSession;
 import dev.lumora.core.social.Faces;
+import dev.lumora.core.social.Ranks;
+import dev.lumora.social.model.Rank;
 
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
 import java.util.function.Consumer;
+import java.util.function.Function;
 
 /**
  * Shared layout of the Lumora multiplayer and singleplayer screens: logo and account card at the top, a toolbar with
@@ -224,6 +227,8 @@ abstract class BrowserView implements AddonView {
     Dialog dialog;
     /** The menu of the account card; null where the account cannot be switched. */
     private final AccountMenu accountMenu;
+    /** The Lumora rank of the account in the game. */
+    Function<String, Rank> ranks = BrowserModule::rank;
     int selected = -1;
     double scroll;
     int listTop;
@@ -370,7 +375,9 @@ abstract class BrowserView implements AddonView {
         String name = s.map(GameSession::name).orElse("Spieler");
         String uuid = s.map(GameSession::uuid).orElse("");
         boolean premium = premium(uuid);
-        String status = premium ? "Premium" : t("Offline-Konto", "Offline account");
+        Rank rank = premium ? ranks.apply(uuid) : Rank.USER;
+        String status = rank.shown() && platform.translations() != null ? Ranks.name(platform.translations(), rank)
+                : premium ? "Premium" : t("Offline-Konto", "Offline account");
         int w = Math.max(g.textWidth(name), g.textWidth(status)) + (accountMenu == null ? 40 : 46);
         int x = right - w;
         boolean hover = accountMenu != null && (menuOpen() || mx >= x && mx < right && my >= y && my < y + 26);
@@ -383,7 +390,7 @@ abstract class BrowserView implements AddonView {
         }
         Faces.draw(g, uuid, name, x + 5, y + 5, 16);
         g.text(name, x + 26, y + 4, TEXT, false);
-        g.text(status, x + 26, y + 14, premium ? OK : WARN, false);
+        g.text(status, x + 26, y + 14, rank.shown() ? 0xFF000000 | rank.color : premium ? OK : WARN, false);
     }
 
     /** Microsoft accounts have random (version 4) profile UUIDs; offline accounts name based (version 3). */

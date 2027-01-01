@@ -60,7 +60,7 @@ public final class Extras {
                 AddonCandidate.of(LumoraCore.builtInDescriptor("lumora-browser", "Server & World List",
                         "Own multiplayer and singleplayer menus: search, filter, ping, server and world cards",
                         dev.lumora.core.browser.BrowserModule.class),
-                        () -> new dev.lumora.core.browser.BrowserModule(platform)),
+                        () -> new dev.lumora.core.browser.BrowserModule(platform, social)),
                 AddonCandidate.of(LumoraCore.builtInDescriptor(dev.lumora.core.browser.ServerInfoModule.ID, "Server Info",
                         "A card for the server you play on in the pause menu: icon, name, message of the day, players, ping, game modes",
                         dev.lumora.core.browser.ServerInfoModule.class),

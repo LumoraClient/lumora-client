@@ -4,7 +4,7 @@
 
 ### Neu
 
-- **Konto im Spiel wechseln:** Klick oben rechts in der Server- oder Weltliste auf deine Kontokarte. Dort stehen alle Konten aus dem Launcher, und ein Klick wechselt ohne Neustart. Mit „Konto hinzufügen“ meldest du dich im Browser bei Microsoft an, das neue Konto steht danach auch im Launcher. Unter Windows und Linux. Verschlüsselte Chats gehen nur mit dem Konto, mit dem du das Spiel gestartet hast.
+- **Konto im Spiel wechseln:** Klick oben rechts in der Server- oder Weltliste auf deine Kontokarte. Dort stehen alle Konten aus dem Launcher, und ein Klick wechselt ohne Neustart. Mit „Konto hinzufügen“ meldest du dich im Browser bei Microsoft an, das neue Konto steht danach auch im Launcher. Unter dem Namen steht dein Lumora-Rang in seiner Farbe, ohne Rang wie bisher „Premium“. Unter Windows und Linux. Verschlüsselte Chats gehen nur mit dem Konto, mit dem du das Spiel gestartet hast.
 
 ### Geändert
 

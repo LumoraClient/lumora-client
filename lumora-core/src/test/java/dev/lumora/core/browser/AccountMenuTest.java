@@ -3,6 +3,7 @@ package dev.lumora.core.browser;
 import dev.lumora.core.FakePlatform;
 import dev.lumora.core.LanguageFiles;
 import dev.lumora.core.social.GameSession;
+import dev.lumora.social.model.Rank;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -85,6 +86,24 @@ class AccountMenuTest {
             assertTrue(t.x() > W / 2 && t.x() + g.textWidth(label) < W - 8 && t.y() > 36 && t.y() < H - 8, label + " is in the menu");
         }
         assertEquals(1, g.texts.stream().filter(t -> t.text().equals("×")).count(), "the account in use cannot be removed");
+    }
+
+    @Test
+    void theCardNamesTheLumoraRankInItsColour() {
+        assertNotNull(draw().find("Premium"), "no rank, or the server has not answered yet");
+        for (Rank rank : Rank.values()) {
+            view.ranks = uuid -> uuid.equals(ALEX) ? rank : Rank.USER;
+            BrowserViewTest.FakeGraphics g = draw();
+            assertEquals(rank.shown(), g.find("Premium") == null);
+            if (rank.shown()) {
+                BrowserViewTest.FakeGraphics.Text t = g.find(platform.translations.translate("lumora.rank." + rank.id));
+                assertNotNull(t, rank.id);
+                assertEquals(0xFF000000 | rank.color, t.color());
+            }
+        }
+        view.ranks = uuid -> Rank.FOUNDER;
+        platform.gameSession = Optional.of(new GameSession("Alex", "11111111111131118111111111111111", () -> "t"));
+        assertNotNull(draw().find("Offline account"));
     }
 
     @Test

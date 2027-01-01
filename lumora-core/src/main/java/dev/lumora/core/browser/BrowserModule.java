@@ -8,9 +8,12 @@ import dev.lumora.api.screen.AddonView;
 import dev.lumora.core.Platform;
 import dev.lumora.core.account.AccountPlatform;
 import dev.lumora.core.social.GameSession;
+import dev.lumora.core.social.LumoraSocial;
 import dev.lumora.social.Rules;
+import dev.lumora.social.model.Rank;
 
 import java.util.UUID;
+import java.util.function.Supplier;
 
 /**
  * Built-in module "Server- & Weltliste": Lumora's own multiplayer and singleplayer screens instead of Minecraft's
@@ -26,13 +29,15 @@ public final class BrowserModule implements LumoraAddon {
     private static volatile String smokeProblem;
 
     private final Platform platform;
+    private final Supplier<LumoraSocial> social;
     BooleanSetting multiplayer;
     BooleanSetting singleplayer;
     BooleanSetting mappings;
     BooleanSetting gamemodes;
 
-    public BrowserModule(Platform platform) {
+    public BrowserModule(Platform platform, Supplier<LumoraSocial> social) {
         this.platform = platform;
+        this.social = social;
     }
 
     @Override
@@ -131,6 +136,13 @@ public final class BrowserModule implements LumoraAddon {
             }
         }
         return smokeProblem;
+    }
+
+    /** The Lumora rank of the account in the game; {@link Rank#USER} as long as the Lumora server has not confirmed one. */
+    static Rank rank(String uuid) {
+        BrowserModule m = active;
+        LumoraSocial s = m == null ? null : m.social.get();
+        return s == null ? Rank.USER : s.ownRank(uuid);
     }
 
     /** Once after the smoke test asked for the menu of the account card. */
