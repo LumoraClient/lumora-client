@@ -9,6 +9,9 @@ publish = false
 default = ["cipher", "identity"]
 # SQLCipher. Without it everything compiles (no Perl needed on Windows), but no database is ever opened.
 cipher = ["dep:libsqlite3-sys"]
+# With an OpenSSL of its own instead of the one of the system: the library of the game for Linux, which has to run on every
+# distribution. Windows always has it, macOS needs none.
+vendored = ["libsqlite3-sys?/bundled-sqlcipher-vendored-openssl"]
 # The private identity key: launcher only, never in the library of the game.
 identity = ["dep:subtle"]
 
@@ -32,7 +35,8 @@ sha2 = "0.11.3"
 subtle = { version = "2.6.1", optional = true }
 zeroize = "1.9.2"
 
-# the crypto of SQLCipher: our own OpenSSL on Windows, the one of the system elsewhere (Apple's CommonCrypto on macOS)
+# the crypto of SQLCipher: our own OpenSSL on Windows, the one of the system elsewhere (Apple's CommonCrypto on macOS);
+# on Linux our own one, too, with the feature `vendored`
 [target.'cfg(windows)'.dependencies]
 libsqlite3-sys = { version = "0.39.1", optional = true, features = ["bundled-sqlcipher-vendored-openssl"] }
 

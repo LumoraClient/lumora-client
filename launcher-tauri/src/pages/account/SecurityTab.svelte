@@ -4,6 +4,7 @@
   // sessions table lists every account signed in here and can switch to or sign out each one.
   import { t, te } from "../../lib/i18n";
   import { invoke } from "@tauri-apps/api/core";
+  import { api } from "../../lib/api";
   import { account, type SessionRow } from "../../lib/account";
   import { ago } from "../../lib/instanceUi";
   import DataTable, { type Row } from "../../components/DataTable.svelte";
@@ -12,6 +13,9 @@
 
   let sessions = $state<SessionRow[]>([]);
   let error = $state<string | null>(null);
+  let encrypted = $state(true);
+
+  api.appInfo().then((i) => (encrypted = i.encrypted)).catch(() => {});
 
   $effect(() => {
     void stamp;
@@ -67,7 +71,7 @@
     ]}
     {rows}
     empty={t("security.sessions.empty")} />
-  <p class="storage muted">{t("security.storage")}</p>
+  <p class="storage muted">{encrypted ? t("security.storage") : t("security.storage.open")}</p>
 </div>
 
 <style>

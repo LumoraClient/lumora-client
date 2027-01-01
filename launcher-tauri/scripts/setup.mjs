@@ -26,9 +26,8 @@ for (const jar of Object.keys(JSON.parse(readFileSync(bundled, "utf8")))) {
   if (!existsSync(join(dirname(bundled), jar))) throw new Error(`Bundled jar missing: ${jar}`);
 }
 
-// Linux has none: there is no safe place for the keys yet
-const native = { win32: "lumora-e2ee-windows-x64.dll", darwin: "lumora-e2ee-macos.dylib" }[process.platform];
-if (native && !(native in JSON.parse(readFileSync(bundled, "utf8")))) {
+const native = { win32: "lumora-e2ee-windows-x64.dll", darwin: "lumora-e2ee-macos.dylib", linux: "lumora-e2ee-linux-x64.so" }[process.platform];
+if (!(native in JSON.parse(readFileSync(bundled, "utf8")))) {
   throw new Error(`${native} is missing: put it into build/native (docs/BUILD.md), then gradlew :launcher:stageBundled`);
 }
 

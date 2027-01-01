@@ -22,6 +22,8 @@ pub const E2EE: Option<&str> = if cfg!(windows) {
     Some("lumora-e2ee-windows-x64.dll")
 } else if cfg!(target_os = "macos") {
     Some("lumora-e2ee-macos.dylib")
+} else if cfg!(all(target_os = "linux", target_arch = "x86_64")) {
+    Some("lumora-e2ee-linux-x64.so")
 } else {
     None
 };

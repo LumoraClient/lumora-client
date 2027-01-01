@@ -76,10 +76,12 @@ chmod +x LumoraLauncher-<version>.AppImage
 ./LumoraLauncher-<version>.AppImage
 ```
 
-Das geht unter Linux noch nicht:
-- **Verschlüsselter Chat:** Es gibt noch keinen sicheren Ort für die Schlüssel. Auch die Anmeldung ist dort nur durch Dateirechte
-  geschützt, nicht verschlüsselt.
-- **Benachrichtigungen** auf dem Desktop, Start mit dem System und PCs mit ARM-Prozessor.
+**Schlüsselbund:** Der Launcher verschlüsselt die Anmeldung und die Schlüssel der verschlüsselten Chats. Den Schlüssel dafür
+legt er in den Schlüsselbund des Desktops (GNOME Keyring, KWallet oder ein anderer mit „Secret Service“). GNOME und KDE bringen
+ihn mit. Ohne Schlüsselbund läuft der Launcher auch, aber **ohne verschlüsselten Chat**, und die Anmeldung ist nur durch
+Dateirechte geschützt. Getestet ist bisher GNOME Keyring.
+
+Das geht unter Linux noch nicht: **Benachrichtigungen** auf dem Desktop, Start mit dem System und PCs mit ARM-Prozessor.
 
 Unter macOS und Linux aktualisiert sich der Launcher nicht selbst. Er meldet eine neue Version und öffnet die Release-Seite. Die
 Lumora-Builds für das Spiel lädt er wie unter Windows von allein. Beide Fassungen wurden bisher nur automatisch getestet,

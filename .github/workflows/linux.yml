@@ -2,8 +2,8 @@ name: linux
 
 # The launcher on Linux (x64): an AppImage and a .deb. Separate from build.yml like macos.yml: a failure here never holds
 # back the Windows setup or a snapshot build. Nothing is published, the packages are only an artifact (docs/BUILD.md).
-# A push builds and tries the packages; the unit tests and a start of the game run when it is started by hand, the unit
-# tests also for pull requests.
+# A push builds and tries the packages, with a keyring and without one; the unit tests and a start of the game run when it
+# is started by hand, the unit tests also for pull requests.
 on:
   push:
     paths:
@@ -37,9 +37,16 @@ env:
   DEBIAN_FRONTEND: noninteractive
 
 jobs:
-  # without the encryption library: Linux has no safe place for its keys yet, so nobody there gets it
+  # the encryption library for Windows, macOS and Linux: every build of Lumora contains all three
+  e2ee:
+    name: Encryption library
+    uses: ./.github/workflows/e2ee.yml
+
   jars:
     name: Lumora jars
+    needs: e2ee
+    # a push leaves out jobs of the library, and that must not stop this one
+    if: ${{ !failure() && !cancelled() }}
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
@@ -59,6 +66,10 @@ jobs:
           path: ${{ env.GRADLE_USER_HOME }}/caches/build-cache-1
           key: gradle-compiled-${{ runner.os }}-
           restore-keys: gradle-compiled-${{ runner.os }}-
+      - uses: actions/download-artifact@v4
+        with:
+          name: lumora-e2ee
+          path: launcher-tauri/build/native
       - run: ./gradlew :launcher:stageBundled --no-daemon --stacktrace
       - uses: actions/upload-artifact@v4
         with:
@@ -99,12 +110,46 @@ jobs:
         working-directory: launcher-tauri/src-tauri
         # the encryption library has its own job
         run: cargo test --locked --workspace --exclude lumora-e2ee --exclude lumora-e2ee-jni
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: true
+          gradle-home-cache-excludes: caches/build-cache-1
+      - name: System without a keyring
+        working-directory: launcher-tauri/src-tauri
+        run: |
+          if command -v gnome-keyring-daemon; then echo "this system has one already"; exit 1; fi
+          one() { cargo test --locked -p lumora-launcher --lib -- --ignored "$1" | tee one.txt; grep -q '^test result: ok. 1 passed' one.txt; }
+          export -f one
+          # no bus at all, then one on which nobody offers a keyring
+          env -u DBUS_SESSION_BUS_ADDRESS XDG_RUNTIME_DIR=/nonexistent bash -eo pipefail -c 'one real_system_without_a_keyring'
+          dbus-run-session -- bash -eo pipefail -c 'one real_system_without_a_keyring'
+      # the game reads what the launcher has left in the keyring; the last test locks it
+      - name: System with a keyring, for the launcher and the game
+        working-directory: launcher-tauri/src-tauri
+        run: |
+          sudo apt-get install -y --no-install-recommends gnome-keyring libsecret-1-0
+          one() { cargo test --locked -p lumora-launcher --lib -- --ignored "$1" | tee one.txt; grep -q '^test result: ok. 1 passed' one.txt; }
+          export -f one
+          export LUMORA_TEST_KEYRING="$RUNNER_TEMP/auth"
+          dbus-run-session -- bash -eo pipefail -c '
+            printf test | gnome-keyring-daemon --unlock --components=secrets
+            one real_keyring_for_the_game
+            (cd ../.. && ./gradlew :lumora-core:test --rerun --tests "*AccountStoreTest" --configure-on-demand --no-daemon --stacktrace)
+            one real_keyring_keeps_the_keys'
+          # skipped is not proven
+          grep '<testsuite ' ../../lumora-core/build/test-results/test/TEST-dev.lumora.core.account.AccountStoreTest.xml | tee suite.txt
+          if grep -A1 'name="readsAndWritesWithTheRealKeyring' ../../lumora-core/build/test-results/test/TEST-dev.lumora.core.account.AccountStoreTest.xml | grep skipped; then exit 1; fi
 
   # The packages run on systems that are as new as the one they are built on, or newer: so this is an old one, and it stays
   # the same when GitHub changes its machines.
   package:
     name: AppImage and .deb
     needs: jars
+    if: ${{ !failure() && !cancelled() }}
     runs-on: ubuntu-latest
     container: ubuntu:22.04
     timeout-minutes: 90
@@ -160,6 +205,7 @@ jobs:
   check:
     name: Try the ${{ matrix.package }} (${{ matrix.image }})
     needs: package
+    if: ${{ !cancelled() && needs.package.result == 'success' }}
     strategy:
       fail-fast: false
       matrix:
@@ -203,7 +249,7 @@ jobs:
   game:
     name: Start Minecraft ${{ matrix.profile }}
     needs: package
-    if: github.event_name == 'workflow_dispatch'
+    if: ${{ !cancelled() && needs.package.result == 'success' && github.event_name == 'workflow_dispatch' }}
     strategy:
       fail-fast: false
       matrix:

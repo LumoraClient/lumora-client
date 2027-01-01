@@ -42,11 +42,11 @@ pub fn known(key: &str) -> bool {
     t.main.contains_key(key) || t.english.contains_key(key)
 }
 
-/// Text for `key` with `{0}`, `{1}` … replaced; on macOS `key.macos` comes first where it exists. English, then the key
-/// itself as fallback.
+/// Text for `key` with `{0}`, `{1}` … replaced; on macOS `key.macos` and on Linux `key.linux` come first where they exist.
+/// English, then the key itself as fallback.
 pub fn t(key: &str, args: &[&str]) -> String {
     let t = tables();
-    let own = if cfg!(target_os = "macos") { t.main.get(&format!("{key}.macos")) } else { None };
+    let own = t.main.get(&format!("{key}.{}", std::env::consts::OS));
     let raw = own.or_else(|| t.main.get(key)).or_else(|| t.english.get(key)).map(String::as_str).unwrap_or(key);
     format_args_into(raw, args)
 }

@@ -55,7 +55,9 @@ class LibraryTest {
         assertEquals(home.resolve("native/lumora-e2ee.dll").toRealPath(), Library.file(p::get));
         p.put("os.name", "Mac OS X");
         assertNotNull(Library.file(p::get));
-        refused(Library.Reason.SYSTEM, p, "os.name", "Linux");
+        p.put("os.name", "Linux");
+        assertNotNull(Library.file(p::get));
+        refused(Library.Reason.SYSTEM, p, "os.name", "FreeBSD");
         refused(Library.Reason.SYSTEM, p, "os.name", null);
         for (String key : List.of("lumora.e2ee.dir", "lumora.e2ee.keys")) {
             refused(Library.Reason.LAUNCHER, p, key, null);

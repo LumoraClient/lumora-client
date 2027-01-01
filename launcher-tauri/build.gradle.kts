@@ -49,7 +49,7 @@ fun sha(file: File, algorithm: String): String {
 
 /** build/native: the encryption library for every system, built on GitHub (docs/BUILD.md). */
 val nativeDir = layout.buildDirectory.dir("native")
-val nativeNames = listOf("lumora-e2ee-windows-x64.dll", "lumora-e2ee-macos.dylib")
+val nativeNames = listOf("lumora-e2ee-windows-x64.dll", "lumora-e2ee-macos.dylib", "lumora-e2ee-linux-x64.so")
 
 /** build/bundled: the Lumora jars, the encryption library + bundled-mods.json (file name -> SHA-512). */
 val stageBundled = tasks.register("stageBundled") {

@@ -93,7 +93,7 @@ jobs:
           name: test-reports-server-java21
           path: lumora-social-server/build/reports/tests/**
 
-  # the encryption library for Windows and macOS: every build of Lumora contains both
+  # the encryption library for Windows, macOS and Linux: every build of Lumora contains all three
   e2ee:
     name: Encryption library
     uses: ./.github/workflows/e2ee.yml

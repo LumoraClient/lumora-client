@@ -168,7 +168,7 @@ Direktnachrichten. Formate: [social-e2ee/README.md](social-e2ee/README.md), Prot
 | `identity.old`, `identity.old2` … | frühere Identitäten, versiegelt |
 | `unreadable/` | ersetzte Dateien, die nicht mehr lesbar waren |
 
-- Die `.bin`-Dateien schützt unter Windows DPAPI, unter macOS der Schlüsselbund. Unter **Linux** gibt es beides nicht, dort speichert der Launcher nichts und zeigt
+- Die `.bin`-Dateien schützt unter Windows DPAPI, unter macOS und **Linux** der Schlüsselbund. Hat ein Linux keinen, speichert der Launcher nichts und zeigt
   den Bereich als nicht verfügbar.
 - **Erst auf die Platte, dann zum Server.** Neues entsteht in `next/`. Übernommen wird es erst, wenn der Server es zeigt. Nach jeder Anmeldung vergleicht
   `pc::look` beides, so schadet weder ein Absturz noch eine verlorene Antwort.

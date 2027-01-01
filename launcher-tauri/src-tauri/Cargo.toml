@@ -75,6 +75,12 @@ arboard = { version = "3.7.0", default-features = false }
 chacha20poly1305 = "0.11.0"
 security-framework = "3.7.0"
 
+# the keyring of the desktop; zbus is the D-Bus that tauri-plugin-opener brings anyway
+[target.'cfg(target_os = "linux")'.dependencies]
+chacha20poly1305 = "0.11.0"
+secret-service = { version = "5.2.0", features = ["rt-async-io-crypto-rust"] }
+zbus = { version = "5.19.1", default-features = false, features = ["async-io", "blocking-api"] }
+
 [target.'cfg(unix)'.dependencies]
 libc = "0.2.191"
 

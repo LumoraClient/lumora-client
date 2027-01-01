@@ -58,7 +58,8 @@ Tipp) und sammelt alle Berichte auf der Seite **Abstürze**:
 
 Die Sitzung wird unter Windows per DPAPI an den Windows-Benutzer gebunden. Nach einem Benutzerwechsel oder
 dem Kopieren des Ordners auf einen anderen PC ist eine neue Anmeldung nötig. Unter macOS ist
-sie mit einem Schlüssel aus dem Schlüsselbund verschlüsselt. Unter Linux ist die Datei nur durch Dateirechte (0600) geschützt.
+sie mit einem Schlüssel aus dem Schlüsselbund verschlüsselt. Unter Linux
+liegt dieser Schlüssel im Schlüsselbund des Desktops. Nur wenn es keinen gibt, schützen allein Dateirechte (0600) die Datei.
 
 ## macOS und Linux
 
@@ -69,7 +70,9 @@ sie mit einem Schlüssel aus dem Schlüsselbund verschlüsselt. Unter Linux ist 
 | Linux: das Fenster bleibt leer | mit `WEBKIT_DISABLE_DMABUF_RENDERER=1` davor starten. Mit dem NVIDIA-Treiber macht der Launcher das selbst |
 | Linux: das Fenster ist weg, der Launcher läuft aber noch | GNOME zeigt ohne Erweiterung keine Tray-Symbole. Den Launcher noch einmal starten, das holt das Fenster zurück |
 | Linux: Minecraft 1.12.2 und älter stürzt beim Start ab (`XRandR` im Log) | das Programm `xrandr` installieren (Fedora: `xrandr`, Arch: `xorg-xrandr`). Das `.deb` bringt es mit |
-| Linux: verschlüsselter Chat nicht verfügbar | geht dort noch nicht, siehe [README](../README.md#linux-beta) |
+| Linux: verschlüsselter Chat nicht verfügbar, im Log `no keyring` | Der Launcher findet keinen Schlüsselbund. GNOME Keyring (`gnome-keyring`) oder KWallet installieren, am PC neu anmelden, Launcher neu starten. Unter Fenstermanagern wie i3 oder Sway muss der Dienst beim Anmelden mitstarten |
+| Linux: ein Fenster fragt nach dem Passwort des Schlüsselbunds | Er ist gesperrt, meist wegen automatischer Anmeldung am PC. Das Passwort ist in der Regel das vom Benutzerkonto. Wer abbricht, muss sich im Launcher neu anmelden oder ihn neu starten |
+| Linux: im Spiel fehlt der Kontowechsel | Die Bibliothek `libsecret` installieren (Debian/Ubuntu: `libsecret-1-0`), das Spiel liest damit den Schlüsselbund |
 
 Die Daten liegen unter macOS in `~/Library/Application Support/LumoraClient`, unter Linux in `~/.local/share/lumora-client`.
 

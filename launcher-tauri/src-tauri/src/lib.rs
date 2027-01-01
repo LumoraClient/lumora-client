@@ -80,6 +80,8 @@ struct Login {
 struct AppInfo {
     version: &'static str,
     data_dir: String,
+    /// The sign-in is stored encrypted; on Linux only with a keyring.
+    encrypted: bool,
 }
 
 /// Error for the UI: a language key plus its arguments (never a token).
@@ -111,9 +113,10 @@ pub(crate) fn open_external(url: &str) -> Result<(), String> {
     child::open_url(url)
 }
 
-#[tauri::command]
+/// Async: the keyring may take a moment.
+#[tauri::command(async)]
 fn app_info(state: State<'_, AppState>) -> AppInfo {
-    AppInfo { version: crate::VERSION, data_dir: state.paths.root().display().to_string() }
+    AppInfo { version: crate::VERSION, data_dir: state.paths.root().display().to_string(), encrypted: secret::encrypts() }
 }
 
 #[tauri::command]
@@ -139,7 +142,7 @@ fn accounts_remove(app: AppHandle, state: State<'_, AppState>, uuid: String) -> 
     Ok(state.accounts.list())
 }
 
-/// Whether the active account's stored session can be decrypted by this Windows user.
+/// Whether the active account's stored session can be decrypted by this user.
 #[tauri::command]
 fn accounts_session_readable(state: State<'_, AppState>) -> bool {
     state.accounts.active_session().is_some()
@@ -583,6 +586,17 @@ pub fn run() {
             taken_over.iter().for_each(|n| log::info!("From the old launcher: {n}"));
             legacy::remove_program(&launcher_dir);
             discord::start(app.handle());
+            // the keyring may ask the player for its password first, and the window does not wait for that
+            #[cfg(target_os = "linux")]
+            {
+                let handle = app.handle().clone();
+                std::thread::spawn(move || {
+                    handle.state::<AppState>().accounts.protect();
+                    log::info!("Sign-in and keys: {}", if secret::encrypts() { "in the keyring" } else { "no keyring, no encrypted chat" });
+                    social::apply(&handle);
+                });
+            }
+            #[cfg(not(target_os = "linux"))]
             social::apply(app.handle());
             builds::stay_signed_in(app.handle());
             Ok(())

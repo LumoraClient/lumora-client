@@ -242,7 +242,7 @@ Eine Panic in der Bibliothek wird abgefangen (`unavailable`), die Sitzung ist da
 - Ein Freund kann erkennen, dass ein Gerät nach „nur noch das Notfall-Paket“ wieder normale Pakete hat, also gerade da war, auch bei „Unsichtbar“.
 - „Gelöscht“ gilt in der Datenbank. SSDs und Sicherungen des Systems können alte, verschlüsselte Blöcke behalten.
 - Der Server kann eine neue Liste zurückhalten. Der Kontakt merkt das nicht sofort ([PRUEFUNG.md](PRUEFUNG.md), „Schlüsselverzeichnis“).
-- Unter Linux gibt es keinen sicheren Ort für die Schlüssel. Die Bibliothek wird dort nur getestet, nicht ausgeliefert.
+- Unter Linux gibt ein offener Schlüsselbund seine Schlüssel jedem Programm desselben Benutzers, das danach fragt. Ohne Schlüsselbund gibt es dort keinen verschlüsselten Chat.
 
 ## In Phase 4 gelöst
 
@@ -257,7 +257,7 @@ Einzelheiten in [CHAT.md](CHAT.md):
 
 | Wo | Was |
 |---|---|
-| `e2ee.yml` (Teil von `build.yml` und `macos.yml`) | baut die Bibliothek, führt die Tests auf Windows, macOS und Linux aus, benutzt danach jede Funktion aus Java 21 und 25 |
+| `e2ee.yml` (Teil von `build.yml`, `macos.yml` und `linux.yml`) | baut die Bibliothek, führt die Tests auf Windows, macOS und Linux aus, benutzt danach jede Funktion aus Java 21 und 25 |
 | `mls-vectors.yml` (bei neuer `Cargo.lock` und monatlich) | alle Tests von OpenMLS und die offiziellen Testvektoren der MLS-Arbeitsgruppe, auf Windows und beiden Arten von Mac |
 | `audit.yml` (bei jedem Push und wöchentlich) | bekannte Lücken in den Bibliotheken. Ausnahmen stehen mit Grund in `launcher-tauri/src-tauri/.cargo/audit.toml` |
 

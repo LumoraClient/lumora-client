@@ -109,7 +109,7 @@ public final class Library {
     static Path file(UnaryOperator<String> property) throws Unavailable {
         String os = property.apply("os.name");
         String system = os == null ? "" : os.toLowerCase(Locale.ROOT);
-        if (!system.startsWith("windows") && !system.startsWith("mac")) {
+        if (!system.startsWith("windows") && !system.startsWith("mac") && !system.startsWith("linux")) {
             throw new Unavailable(Reason.SYSTEM);
         }
         String name = property.apply("lumora.e2ee.library");

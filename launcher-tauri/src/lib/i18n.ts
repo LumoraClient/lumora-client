@@ -15,12 +15,18 @@ function pick(): Table {
 
 const table = pick();
 
-/** The launcher runs on a Mac (set by Rust like the language). */
-export const isMac = (window as { __LUMORA_OS?: string }).__LUMORA_OS === "macos";
+/** "windows", "macos" or "linux" (set by Rust like the language). */
+const os = (window as { __LUMORA_OS?: string }).__LUMORA_OS ?? "windows";
 
-/** The unfilled text; on a Mac `key.macos` comes first where it exists. English, then the key itself as fallback. */
+/** The launcher runs on a Mac. */
+export const isMac = os === "macos";
+
+/**
+ * The unfilled text; on a Mac `key.macos` and on Linux `key.linux` come first where they exist. English, then the key
+ * itself as fallback.
+ */
 function text(key: string): string {
-  const own = isMac ? `${key}.macos` : key;
+  const own = `${key}.${os}`;
   return table[own] ?? table[key] ?? tables.en_us[key] ?? key;
 }
 

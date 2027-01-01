@@ -130,7 +130,7 @@ impl AccountStore {
         AccountList { active: i.active, accounts: i.accounts }
     }
 
-    /// Session of the active account, or `None` (none, or not decryptable for this Windows user).
+    /// Session of the active account, or `None` (none, or not decryptable for this user).
     pub fn active_session(&self) -> Option<Session> {
         let _g = self.lock.lock().unwrap_or_else(|e| e.into_inner());
         let active = self.read_index().active?;
@@ -147,6 +147,18 @@ impl AccountStore {
             Err(e) => {
                 log::warn!("Stored session unreadable, sign-in required: {e}");
                 None
+            }
+        }
+    }
+
+    /// Encrypts the sessions of all accounts that are still only protected by file permissions, when this system has a
+    /// keyring by now ([`secret::load`] does it). The launcher itself reads only the one of the active account.
+    #[cfg(target_os = "linux")]
+    pub fn protect(&self) {
+        for a in self.list().accounts {
+            let _g = self.lock.lock().unwrap_or_else(|e| e.into_inner());
+            if let Err(e) = self.session_file(&a.uuid).and_then(|f| secret::load(&f, &secret::SESSION)) {
+                log::warn!("A stored session is unreadable: {e}");
             }
         }
     }
@@ -230,6 +242,25 @@ mod tests {
         s.remove(U1).unwrap();
         assert_eq!(s.list().active.as_deref(), Some(U2));
         assert!(!d.path().join("accounts").join(format!("{U1}.bin")).exists());
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn an_old_sign_in_moves_to_the_keyring_for_every_account() {
+        let d = tempfile::tempdir().unwrap();
+        let s = AccountStore::new(d.path());
+        let magic = |uuid: &str| fs::read(s.session_file(uuid).unwrap()).unwrap()[..4].to_vec();
+        for (uuid, name) in [(U1, "Alex"), (U2, "Steve")] {
+            s.save(&session(uuid, name)).unwrap();
+            // as the launcher wrote it before it used the keyring
+            let plain = serde_json::to_vec(&session(uuid, name)).unwrap();
+            fs::write(s.session_file(uuid).unwrap(), [&b"LMP1"[..], &plain].concat()).unwrap();
+        }
+        s.protect();
+        assert_eq!((magic(U1), magic(U2)), (b"LMK1".to_vec(), b"LMK1".to_vec()));
+        assert_eq!(s.active_session().unwrap().username, "Steve");
+        s.set_active(U1).unwrap();
+        assert_eq!(s.active_session().unwrap().access_token.as_deref(), Some("token"));
     }
 
     #[test]

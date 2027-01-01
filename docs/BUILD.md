@@ -58,14 +58,14 @@ bricht mit `compile_error!` ab. `releaseDist` und `:launcher:setup` brauchen des
 
 ### Bibliothek für das Spiel
 
-`lumora-e2ee-windows-x64.dll` und `lumora-e2ee-macos.dylib` baut GitHub (`.github/workflows/e2ee.yml`, aufgerufen von `build.yml` und `macos.yml`). Für ein Setup oder
+`lumora-e2ee-windows-x64.dll`, `lumora-e2ee-macos.dylib` und `lumora-e2ee-linux-x64.so` baut GitHub (`.github/workflows/e2ee.yml`, aufgerufen von `build.yml`, `macos.yml` und `linux.yml`). Für ein Setup oder
 einen Build auf dem eigenen Rechner:
 
 ```bash
 node launcher-tauri/scripts/builds.mjs natives   # lädt sie aus dem grünen Lauf genau dieses Commits (braucht gh)
 gradlew :launcher:stageBundled
 ```
-`natives` prüft die `SHA256SUMS.txt` und legt beide nach `launcher-tauri/build/native`. Fehlen sie, warnt `stageBundled` nur, Setup, `publish` und `promote`
+`natives` prüft die `SHA256SUMS.txt` und legt alle drei nach `launcher-tauri/build/native`. Fehlen sie, warnt `stageBundled` nur, Setup, `publish` und `promote`
 brechen ab. Daneben steht in `COMMIT.txt`, von welchem Commit sie sind: `publish` nimmt nur die von `HEAD`, und nur, wenn `stageBundled` genau sie eingesammelt hat.
 
 ## Eigener Git-Server (Forgejo)
@@ -119,14 +119,15 @@ Das erlaubt nur diese eine App. Gatekeeper sollte niemand dafür abschalten. Wer
 ## Linux (Beta)
 
 > **Stand:** Die CI (`.github/workflows/linux.yml`) baut AppImage und `.deb`, installiert sie unter Ubuntu, Debian und Fedora,
-> startet das Fenster und bereitet Minecraft 26.3 und 1.8.9 vor (`packaging/linux/check.sh`). Von Hand gestartet, spielt sie
+> startet das Fenster, mit GNOME Keyring und ohne Schlüsselbund, und bereitet Minecraft 26.3 und 1.8.9 vor (`packaging/linux/check.sh`). Von Hand gestartet, spielt sie
 > außerdem 1.8.9, 1.12.2 und 26.1.2 im Demo-Modus ohne Grafikkarte an (`--smoke-test`). Die Anmeldung, das Spielen mit
-> Grafikkarte und das Mikrofon sind auf einem echten PC noch nicht erprobt.
+> Grafikkarte, das Mikrofon und KWallet sind auf einem echten PC noch nicht erprobt.
 
 ```sh
 sudo apt install build-essential curl file libayatana-appindicator3-dev libgtk-3-dev librsvg2-dev libssl-dev \
   libwebkit2gtk-4.1-dev libxdo-dev patchelf pkg-config wget xdg-utils
 cd launcher-tauri && npm ci && cd ..
+node launcher-tauri/scripts/builds.mjs natives   # die Verschlüsselungsbibliothek, siehe oben
 ./gradlew :launcher:setup
 ```
 baut `launcher-tauri/build/LumoraLauncher-<version>.AppImage` und `.deb`, nur für x64.
@@ -139,7 +140,13 @@ baut `launcher-tauri/build/LumoraLauncher-<version>.AppImage` und `.deb`, nur f�
   Java, das Spiel, den Browser und den Dateimanager wieder heraus.
 - **Minecraft bis 1.12.2:** LWJGL 2 verlangt eine Versionskennung in Javas `libjawt.so`, die Java 21 nicht mehr hat. Der
   Launcher nimmt diese Pflicht beim Entpacken heraus (`src-tauri/src/game/natives.rs`). LWJGL 2 braucht außerdem `xrandr`.
-- **Keine Verschlüsselungsbibliothek:** Es gibt noch keinen sicheren Ort für die Schlüssel (`src-tauri/src/secret.rs`).
+- **Schlüsselbund:** `src-tauri/src/secret.rs` legt je Dateiart einen Schlüssel über D-Bus in den Secret Service (Schema
+  `dev.lumora.launcher.Key`). Anmeldungen von früher verschlüsselt der Launcher beim nächsten Start. Gibt es keinen Schlüsselbund,
+  bleiben sie unverschlüsselt mit `0600`, und Schlüssel für den Chat nimmt er nicht an. Ist er gesperrt, gibt es einen Fehler und
+  nie Klartext. Der Kontowechsel im Spiel liest denselben Schlüssel mit `libsecret` (`lumora-core/account/Keyring.java`).
+- **Test mit echtem Schlüsselbund:** Die Tests mit `real_` im Namen laufen nur von Hand oder in `linux.yml`, siehe dort.
+- **Verschlüsselungsbibliothek:** Sie entsteht unter Ubuntu 22.04 mit eigenem OpenSSL (Feature `vendored`) und braucht vom System
+  nur die C-Bibliothek.
 - **Kein Selbst-Update:** wie unter macOS, maßgeblich ist das AppImage im Release.
 
 ## Smoke-Test des fertigen Clients

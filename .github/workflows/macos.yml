@@ -34,7 +34,7 @@ env:
   CARGO_PROFILE_DEV_DEBUG: 0
 
 jobs:
-  # the encryption library for Windows and macOS: every build of Lumora contains both
+  # the encryption library for Windows, macOS and Linux: every build of Lumora contains all three
   e2ee:
     name: Encryption library
     uses: ./.github/workflows/e2ee.yml

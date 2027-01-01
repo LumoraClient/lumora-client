@@ -33,7 +33,7 @@ const PACKAGES_KEPT: usize = 1000;
 /// Encryption works on this computer.
 fn ready() -> Result<()> {
     static WORKS: OnceLock<bool> = OnceLock::new();
-    if crate::secret::ENCRYPTS && *WORKS.get_or_init(self_test) {
+    if crate::secret::encrypts() && *WORKS.get_or_init(self_test) {
         Ok(())
     } else {
         Err(Error::Unavailable)
@@ -831,7 +831,7 @@ mod tests {
 
     #[test]
     fn a_lost_answer_is_made_good() {
-        if !crate::secret::ENCRYPTS {
+        if !crate::secret::encrypts() {
             return;
         }
         let d = tempfile::tempdir().unwrap();
@@ -853,7 +853,7 @@ mod tests {
 
     #[test]
     fn a_second_pc_joins_with_its_code_only() {
-        if !crate::secret::ENCRYPTS {
+        if !crate::secret::encrypts() {
             return;
         }
         let (d1, d2) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
@@ -885,7 +885,7 @@ mod tests {
     /// A server that hides the identity must not get the player to overwrite it.
     #[test]
     fn a_hidden_identity_is_not_a_missing_one() {
-        if !crate::secret::ENCRYPTS {
+        if !crate::secret::encrypts() {
             return;
         }
         let d = tempfile::tempdir().unwrap();
@@ -913,7 +913,7 @@ mod tests {
 
     #[test]
     fn a_first_identity_survives_another_one_from_the_server() {
-        if !crate::secret::ENCRYPTS {
+        if !crate::secret::encrypts() {
             return;
         }
         let (d1, d2) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
@@ -927,7 +927,7 @@ mod tests {
 
     #[test]
     fn a_new_identity_that_was_withdrawn_does_not_come_back() {
-        if !crate::secret::ENCRYPTS {
+        if !crate::secret::encrypts() {
             return;
         }
         let d = tempfile::tempdir().unwrap();
@@ -947,7 +947,7 @@ mod tests {
     /// The server calls every PC blocked, and one of them lets itself in again.
     #[test]
     fn a_removed_pc_keeps_its_identity_until_the_player_decides() {
-        if !crate::secret::ENCRYPTS {
+        if !crate::secret::encrypts() {
             return;
         }
         let (d1, d2) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
@@ -984,7 +984,7 @@ mod tests {
 
     #[test]
     fn unreadable_keys_are_no_dead_end() {
-        if !crate::secret::ENCRYPTS {
+        if !crate::secret::encrypts() {
             return;
         }
         for broken in ["keys.bin", "identity.bin", LAUNCHER_DB, TRUST_DB] {
@@ -1010,7 +1010,7 @@ mod tests {
 
     #[test]
     fn an_identity_that_can_be_read_is_enough_for_the_way_back() {
-        if !crate::secret::ENCRYPTS {
+        if !crate::secret::encrypts() {
             return;
         }
         for broken in ["keys.bin", LAUNCHER_DB, GAME_DB, TRUST_DB] {
@@ -1047,7 +1047,7 @@ mod tests {
     /// The answer that notices the attack must not destroy the key of the right identity.
     #[test]
     fn no_to_the_code_keeps_the_identity_and_the_way_back_to_it() {
-        if !crate::secret::ENCRYPTS {
+        if !crate::secret::encrypts() {
             return;
         }
         for typed in [false, true] {
@@ -1090,7 +1090,7 @@ mod tests {
 
     #[test]
     fn the_recovery_key_ends_a_rollback_of_a_replaced_identity() {
-        if !crate::secret::ENCRYPTS {
+        if !crate::secret::encrypts() {
             return;
         }
         let d: Vec<_> = (0..3).map(|_| tempfile::tempdir().unwrap()).collect();
@@ -1118,7 +1118,7 @@ mod tests {
     /// The database of the server came from an older backup.
     #[test]
     fn a_new_identity_ends_a_rollback_for_everybody() {
-        if !crate::secret::ENCRYPTS {
+        if !crate::secret::encrypts() {
             return;
         }
         let (d1, d2) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
@@ -1142,7 +1142,7 @@ mod tests {
 
     #[test]
     fn a_pc_that_came_without_this_one_is_reported_until_the_player_knows_it() {
-        if !crate::secret::ENCRYPTS {
+        if !crate::secret::encrypts() {
             return;
         }
         let (d1, d2) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
@@ -1177,7 +1177,7 @@ mod tests {
 
     #[test]
     fn a_pc_let_in_here_is_no_stranger() {
-        if !crate::secret::ENCRYPTS {
+        if !crate::secret::encrypts() {
             return;
         }
         let (d1, d2) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
@@ -1194,7 +1194,7 @@ mod tests {
     /// The new identity of this PC counts, a game still runs, and the server shows the old one once more.
     #[test]
     fn the_own_new_identity_is_not_refused_by_itself() {
-        if !crate::secret::ENCRYPTS {
+        if !crate::secret::encrypts() {
             return;
         }
         for keeps in [false, true] {
@@ -1223,7 +1223,7 @@ mod tests {
 
     #[test]
     fn a_blocked_pc_with_the_identity_comes_back() {
-        if !crate::secret::ENCRYPTS {
+        if !crate::secret::encrypts() {
             return;
         }
         let d = tempfile::tempdir().unwrap();
@@ -1248,7 +1248,7 @@ mod tests {
 
     #[test]
     fn a_new_identity_is_never_taken_over_by_itself() {
-        if !crate::secret::ENCRYPTS {
+        if !crate::secret::encrypts() {
             return;
         }
         let (d1, d2) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
@@ -1270,7 +1270,7 @@ mod tests {
     /// A server that shows a wrong identity for a moment must not lock the owner out.
     #[test]
     fn the_own_key_decides_which_identity_is_right() {
-        if !crate::secret::ENCRYPTS {
+        if !crate::secret::encrypts() {
             return;
         }
         let d: Vec<_> = (0..4).map(|_| tempfile::tempdir().unwrap()).collect();
@@ -1305,7 +1305,7 @@ mod tests {
 
     #[test]
     fn the_player_can_stay_with_the_known_identity_of_a_friend() {
-        if !crate::secret::ENCRYPTS {
+        if !crate::secret::encrypts() {
             return;
         }
         const STEVE: &str = "8667ba71b85a4004af54457a9734eed7";
@@ -1334,7 +1334,7 @@ mod tests {
 
     #[test]
     fn approving_drops_blocked_pcs_but_never_the_own_one() {
-        if !crate::secret::ENCRYPTS {
+        if !crate::secret::encrypts() {
             return;
         }
         let d: Vec<_> = (0..3).map(|_| tempfile::tempdir().unwrap()).collect();
@@ -1357,7 +1357,7 @@ mod tests {
 
     #[test]
     fn the_recovery_key_brings_the_identity_back() {
-        if !crate::secret::ENCRYPTS {
+        if !crate::secret::encrypts() {
             return;
         }
         let (d1, d2) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());

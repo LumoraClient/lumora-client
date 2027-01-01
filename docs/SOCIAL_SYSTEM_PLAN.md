@@ -223,8 +223,8 @@ Wiederherstellungsschlüssel (zufällig, 256 Bit, nur beim Spieler) ► verschl�
 
 - Private Schlüssel verlassen das Gerät nie. Einzige Ausnahme ist die Sicherung der Identität, und die ist mit dem
   Wiederherstellungsschlüssel verschlüsselt, den der Server nicht kennt.
-- **Speicher:** `lumora-e2ee` legt je Konto eine Datenbank an. Der Datenbankschlüssel liegt unter Windows in DPAPI, unter macOS im
-  Schlüsselbund. **Linux bekommt erst verschlüsselten Chat, wenn dort ein Schlüsselbund angebunden ist.**
+- **Speicher:** `lumora-e2ee` legt je Konto eine Datenbank an. Der Datenbankschlüssel liegt unter Windows in DPAPI, unter macOS und
+  Linux im Schlüsselbund. **Ein Linux ohne Schlüsselbund hat keinen verschlüsselten Chat.**
 - Launcher und Spiel teilen sich auf demselben PC die Identität, **nie** aber den MLS-Zustand.
 - Spieler sehen einen PC als ein Gerät, auch wenn Launcher und Spiel darauf zwei Schlüssel haben.
 

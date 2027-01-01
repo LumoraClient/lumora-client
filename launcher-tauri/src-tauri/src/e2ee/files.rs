@@ -475,7 +475,7 @@ mod tests {
 
     #[test]
     fn keys_belong_to_their_account() {
-        if !secret::ENCRYPTS {
+        if !secret::encrypts() {
             return;
         }
         let d = tempfile::tempdir().unwrap();
@@ -556,7 +556,7 @@ mod tests {
     fn a_game_gets_the_keys_of_its_account_only() {
         let d = tempfile::tempdir().unwrap();
         assert!(for_game(d.path(), ALEX, true).is_none());
-        if !secret::ENCRYPTS {
+        if !secret::encrypts() {
             return;
         }
         let f = Folder::of(d.path(), ALEX).unwrap();
@@ -587,7 +587,7 @@ mod tests {
 
     #[test]
     fn an_identity_that_loses_its_place_stays() {
-        if !secret::ENCRYPTS {
+        if !secret::encrypts() {
             return;
         }
         let d = tempfile::tempdir().unwrap();

@@ -104,7 +104,7 @@ function trusted(channel) {
 }
 
 /** The encryption library (crates/lumora-e2ee-jni) for each system, as the launcher asks for it (lumora-builds, PLATFORM). */
-const NATIVES = { "lumora-e2ee-windows-x64.dll": "windows-x64", "lumora-e2ee-macos.dylib": "macos" };
+const NATIVES = { "lumora-e2ee-windows-x64.dll": "windows-x64", "lumora-e2ee-macos.dylib": "macos", "lumora-e2ee-linux-x64.so": "linux-x64" };
 
 /** Next to the libraries: the commit they were built from. */
 const NATIVES_COMMIT = "COMMIT.txt";

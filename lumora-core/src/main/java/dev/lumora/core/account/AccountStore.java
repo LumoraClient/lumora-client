@@ -6,9 +6,13 @@ import dev.lumora.social.Js;
 import dev.lumora.social.Rules;
 
 import java.io.IOException;
+import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.DirectoryIteratorException;
+import java.nio.file.DirectoryStream;
 import java.nio.file.Files;
 import java.nio.file.InvalidPathException;
+import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.nio.file.attribute.PosixFilePermissions;
 import java.util.ArrayList;
@@ -19,7 +23,7 @@ import java.util.Locale;
 /**
  * The accounts of the Lumora launcher, in its files and format ({@code accounts.rs}, {@code secret.rs}): names and UUIDs in
  * {@code auth/accounts.json}, each session with its tokens in {@code auth/accounts/<uuid>.bin}, encrypted for the
- * Windows user. An account added here is also there in the launcher and the other way round. Which account the launcher
+ * Windows user or on Linux with a key from the keyring; a Linux system without a keyring has them unencrypted. An account added here is also there in the launcher and the other way round. Which account the launcher
  * starts next is left alone.
  */
 final class AccountStore {
@@ -30,21 +34,36 @@ final class AccountStore {
         }
     }
 
+    /** Where the key for the sessions comes from on Linux; may ask the player for the password of the keyring. */
+    interface Keys {
+        byte[] get() throws IOException;
+    }
+
     private static final byte[] ENCRYPTED = {'L', 'M', 'D', '1'};
+    private static final byte[] KEYRING = {'L', 'M', 'K', '1'};
     private static final byte[] PLAIN = {'L', 'M', 'P', '1'};
     private static final byte[] ENTROPY = "dev.lumora.launcher.session".getBytes(StandardCharsets.UTF_8);
 
     private final Path dir;
     private final Path index;
     private final boolean windows;
+    private final Keys keys;
 
     AccountStore(Path auth, boolean windows) {
+        this(auth, windows, Keyring::sessions);
+    }
+
+    AccountStore(Path auth, boolean windows, Keys keys) {
         this.dir = auth.resolve("accounts");
         this.index = auth.resolve("accounts.json");
         this.windows = windows;
+        this.keys = keys;
     }
 
-    /** The store of the launcher that started this game, or null: another launcher, or macOS (keys in the Keychain). */
+    /**
+     * The store of the launcher that started this game, or null: another launcher, macOS (keys in the Keychain), or a
+     * Linux system whose keyring the game cannot read.
+     */
     static AccountStore ofLauncher() {
         String os = System.getProperty("os.name", "").toLowerCase(Locale.ROOT);
         String diagnostics = System.getProperty("lumora.diagnosticsDir", "");
@@ -53,9 +72,45 @@ final class AccountStore {
         }
         try {
             Path auth = Path.of(diagnostics).toAbsolutePath().resolveSibling("auth");
-            return Files.isDirectory(auth) ? new AccountStore(auth, os.startsWith("windows")) : null;
+            if (!Files.isDirectory(auth)) {
+                return null;
+            }
+            AccountStore store = new AccountStore(auth, os.startsWith("windows"));
+            return store.windows || !store.usesKeyring() || Keyring.usable() ? store : null;
         } catch (InvalidPathException e) {
             return null;
+        }
+    }
+
+    /** The launcher has encrypted a session here with a key from the keyring: then nothing is written without one. */
+    private boolean usesKeyring() {
+        try (DirectoryStream<Path> files = Files.newDirectoryStream(dir, "*.bin")) {
+            for (Path f : files) {
+                try (InputStream in = Files.newInputStream(f)) {
+                    if (Arrays.equals(in.readNBytes(4), KEYRING)) {
+                        return true;
+                    }
+                }
+            }
+        } catch (NoSuchFileException e) {
+            return false; // no account yet
+        } catch (IOException | DirectoryIteratorException e) {
+            return true;
+        }
+        return false;
+    }
+
+    private static byte[] boundTo() {
+        byte[] b = Arrays.copyOf(KEYRING, KEYRING.length + ENTROPY.length);
+        System.arraycopy(ENTROPY, 0, b, KEYRING.length, ENTROPY.length);
+        return b;
+    }
+
+    private byte[] key() throws LoginException {
+        try {
+            return keys.get();
+        } catch (IOException e) {
+            throw new LoginException("Der Schlüsselbund ist gesperrt oder nicht erreichbar.", "The keyring is locked or not available.");
         }
     }
 
@@ -103,16 +158,26 @@ final class AccountStore {
         return dir.resolve(id + ".bin");
     }
 
-    /** The session of an account, or null if there is none or this Windows user cannot read it. */
-    synchronized StoredSession load(String uuid) {
+    /**
+     * The session of an account, or null if there is none or this user cannot read it.
+     *
+     * @throws LoginException the keyring is locked: the session may be fine
+     */
+    synchronized StoredSession load(String uuid) throws LoginException {
         try {
             byte[] data = Files.readAllBytes(file(uuid));
-            if (data.length < 5 || !Arrays.equals(Arrays.copyOf(data, 4), windows ? ENCRYPTED : PLAIN)) {
+            byte[] magic = Arrays.copyOf(data, 4);
+            boolean keyring = !windows && Arrays.equals(magic, KEYRING);
+            if (data.length < 5 || !keyring && !Arrays.equals(magic, windows ? ENCRYPTED : PLAIN)) {
                 return null;
             }
             byte[] plain = Arrays.copyOfRange(data, 4, data.length);
             if (windows) {
                 plain = Dpapi.unprotect(plain, ENTROPY);
+            } else if (keyring) {
+                byte[] key = key();
+                plain = Sealed.open(key, boundTo(), plain);
+                Arrays.fill(key, (byte) 0);
             }
             JsonObject o = Js.object(new String(plain, StandardCharsets.UTF_8));
             Arrays.fill(plain, (byte) 0);
@@ -125,9 +190,10 @@ final class AccountStore {
         }
     }
 
-    /** Adds or updates an account. */
+    /** Adds or updates an account. Without a keyring the session stays unencrypted until the launcher has one. */
     synchronized void save(StoredSession s) throws IOException {
         JsonObject before = read();
+        byte[] key = !windows && usesKeyring() ? keys.get() : null;
         Js.Obj o = Js.obj().put("username", s.name()).put("uuid", s.uuid()).put("accessTokenExpiresAt", s.expiresAt());
         if (s.xuid() != null) {
             o.put("xuid", s.xuid());
@@ -139,10 +205,13 @@ final class AccountStore {
             o.put("msRefreshToken", s.refreshToken());
         }
         byte[] plain = o.toString().getBytes(StandardCharsets.UTF_8);
-        byte[] body = windows ? Dpapi.protect(plain, ENTROPY, "Lumora session") : plain;
-        byte[] out = Arrays.copyOf(windows ? ENCRYPTED : PLAIN, 4 + body.length);
+        byte[] body = windows ? Dpapi.protect(plain, ENTROPY, "Lumora session") : key != null ? Sealed.seal(key, boundTo(), plain) : plain;
+        byte[] out = Arrays.copyOf(windows ? ENCRYPTED : key != null ? KEYRING : PLAIN, 4 + body.length);
         System.arraycopy(body, 0, out, 4, body.length);
         Arrays.fill(plain, (byte) 0);
+        if (key != null) {
+            Arrays.fill(key, (byte) 0);
+        }
         Path file = file(s.uuid());
         if (!windows) { // readable for this user only from the first byte on: what is there is written into and moved
             Path tmp = file.resolveSibling(file.getFileName() + ".tmp");

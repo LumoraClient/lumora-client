@@ -51,7 +51,7 @@ pub struct Place {
 impl Place {
     /// None where keys cannot be stored safely: this client then does not offer encryption at all.
     pub fn new(data: &Path, uuid: &str, playing: Playing) -> Option<Self> {
-        if !crate::secret::ENCRYPTS || !cfg!(feature = "cipher") {
+        if !crate::secret::encrypts() || !cfg!(feature = "cipher") {
             return None;
         }
         Some(Self { folder: Folder::of(data, uuid)?, playing })

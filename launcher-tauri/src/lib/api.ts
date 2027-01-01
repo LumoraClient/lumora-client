@@ -25,6 +25,8 @@ export interface Appearance {
 export interface AppInfo {
   version: string;
   dataDir: string;
+  /** The sign-in is stored encrypted; on Linux only with a keyring. */
+  encrypted: boolean;
 }
 
 /** Code sign-in: open `verificationUri` and enter `userCode`. */

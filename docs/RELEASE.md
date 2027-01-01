@@ -64,7 +64,7 @@ Die erzeugten EXEs sind **nicht signiert**. Windows SmartScreen warnt deshalb be
 
 - [ ] Frisches Windows-Benutzerkonto ohne Java: Setup ausführen → Launcher startet
 - [ ] Mac (Apple Silicon und Intel): Disk-Image, „Dennoch öffnen“, Anmeldung, Spielstart, Mikrofon
-- [ ] Linux-PC mit Grafikkarte: `.deb` und AppImage, Anmeldung im Browser, Spielstart, Mikrofon, Ordner öffnen
+- [ ] Linux-PC mit Grafikkarte, einmal GNOME und einmal KDE (KWallet): `.deb` und AppImage, Anmeldung im Browser, verschlüsselter Chat, Kontowechsel im Spiel, Spielstart, Mikrofon, Ordner öffnen
 - [ ] Rechner mit Java-Launcher: Selbst-Update auf den neuen, Konten, Instanzen, Welten und Einstellungen sind da
 - [ ] Erststart: Fortschrittsanzeige während der Downloads, danach Device-Code-Dialog
 - [ ] Anmeldung mit einem Konto, das Minecraft besitzt → Spiel startet, Button zeigt „Läuft“

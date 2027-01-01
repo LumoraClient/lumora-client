@@ -722,7 +722,7 @@ async fn keys_are_only_offered_where_they_can_be_kept() {
 #[cfg(feature = "cipher")]
 #[tokio::test]
 async fn a_first_pc_sets_up_its_keys() {
-    if !crate::secret::ENCRYPTS {
+    if !crate::secret::encrypts() {
         return;
     }
     const CHALLENGE: &str = "AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=";
@@ -774,7 +774,7 @@ async fn a_first_pc_sets_up_its_keys() {
 async fn the_identity_proves_itself_and_refuses_another() {
     use crate::e2ee::{files::Folder, pc};
     use base64::{engine::general_purpose::STANDARD as B64, Engine};
-    if !crate::secret::ENCRYPTS {
+    if !crate::secret::encrypts() {
         return;
     }
     const CHALLENGE: [u8; 32] = [1; 32];
@@ -882,7 +882,7 @@ fn shows(s: &crate::e2ee::pc::Signed) -> lumora_e2ee::IdentityData {
 async fn no_to_the_code_works_on_the_last_pc_and_keeps_the_identity() {
     use crate::e2ee::{files::Folder, pc};
     use lumora_e2ee::{DeviceKind, DeviceList, PendingPc};
-    if !crate::secret::ENCRYPTS {
+    if !crate::secret::encrypts() {
         return;
     }
     const CHALLENGE: [u8; 32] = [1; 32];
@@ -922,7 +922,7 @@ async fn no_to_the_code_works_on_the_last_pc_and_keeps_the_identity() {
 #[tokio::test]
 async fn a_new_pc_is_named_until_the_player_knows_it() {
     use crate::e2ee::{files::Folder, pc};
-    if !crate::secret::ENCRYPTS {
+    if !crate::secret::encrypts() {
         return;
     }
     const CHALLENGE: [u8; 32] = [1; 32];
@@ -953,7 +953,7 @@ async fn a_new_pc_is_named_until_the_player_knows_it() {
 async fn an_old_identity_only_goes_with_the_recovery_key_when_the_page_said_so() {
     use crate::e2ee::{files::Folder, pc};
     use zeroize::Zeroizing;
-    if !crate::secret::ENCRYPTS {
+    if !crate::secret::encrypts() {
         return;
     }
     let dir = tempfile::tempdir().unwrap();
@@ -987,7 +987,7 @@ async fn a_message_leaves_this_pc_only_encrypted() {
     use super::chats::Write;
     use crate::e2ee::{files, files::Folder, pc};
     use base64::{engine::general_purpose::STANDARD as B64, Engine};
-    if !crate::secret::ENCRYPTS {
+    if !crate::secret::encrypts() {
         return;
     }
     const TEXT: &str = "Treffen am alten Leuchtturm";
@@ -1113,7 +1113,7 @@ async fn a_message_leaves_this_pc_only_encrypted() {
 async fn a_withdrawn_identity_leaves_nothing_that_waits() {
     use crate::e2ee::{files::Folder, pc};
     use base64::{engine::general_purpose::STANDARD as B64, Engine};
-    if !crate::secret::ENCRYPTS {
+    if !crate::secret::encrypts() {
         return;
     }
     const CHALLENGE: [u8; 32] = [1; 32];

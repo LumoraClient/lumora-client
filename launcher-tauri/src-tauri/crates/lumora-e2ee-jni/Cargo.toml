@@ -12,6 +12,8 @@ crate-type = ["cdylib"]
 [features]
 default = ["cipher"]
 cipher = ["lumora-e2ee/cipher"]
+# needs nothing of the system but the C library (Linux, .github/workflows/e2ee.yml)
+vendored = ["cipher", "lumora-e2ee/vendored"]
 
 [dependencies]
 jni = "0.22.5"
