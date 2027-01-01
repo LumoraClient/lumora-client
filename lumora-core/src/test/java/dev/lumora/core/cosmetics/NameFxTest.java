@@ -111,7 +111,65 @@ class NameFxTest {
             }
             int[] colors = NameFx.colors(line, style(e), 12.3);
             assertEquals(0xAA0000, colors[0]);
-            assertNotEquals(0xAA0000, colors[7], e + " has no colour in the tab list");
+            if (e != NameFx.Effect.OUTLINE && !style(e).palette().keepsLetters()) { // the colour of an outline is for the border
+                assertNotEquals(0xAA0000, colors[7], e + " has no colour in the tab list");
+            }
+        }
+    }
+
+    /** Without a chosen colour only the effects that are about colours change the one of the server. */
+    @Test
+    void lettersKeepTheColourOfTheServer() {
+        NameFx.Line line = line("[VIP] Lazy", "Lazy");
+        // light falls on the letters now and then, the rest of the time they are as the server wants them
+        java.util.Set<NameFx.Effect> light = java.util.EnumSet.of(NameFx.Effect.SHIMMER, NameFx.Effect.NEON, NameFx.Effect.METALLIC,
+                NameFx.Effect.GLITCH, NameFx.Effect.RADAR, NameFx.Effect.BINARY, NameFx.Effect.ITERATING, NameFx.Effect.FLIPPING,
+                NameFx.Effect.HOLOGRAM, NameFx.Effect.MATRIX, NameFx.Effect.ELECTRIC, NameFx.Effect.DECODE, NameFx.Effect.FIREWORK_GLOW,
+                NameFx.Effect.FIREWORKS, NameFx.Effect.SPARKLER, NameFx.Effect.COUNTDOWN);
+        for (NameFx.Effect e : NameFx.Effect.values()) {
+            NameFx.Style plain = NameFx.Style.of(e, null, CosmeticsState.Options.DEFAULT);
+            int same = 0;
+            int other = 0;
+            for (double t = 0; t < 20; t += 0.07) {
+                for (Glyph g : draw(line, plain, t)) {
+                    if (g.index >= 6 && g.layer == NameFx.MAIN) {
+                        if ((g.argb & 0xFFFFFF) == 0xAA0000) {
+                            same++;
+                        } else {
+                            other++;
+                        }
+                    }
+                }
+            }
+            if (e.recolors()) {
+                assertTrue(other > same, e + " has no colours");
+            } else if (light.contains(e)) {
+                assertTrue(same > 0 || e == NameFx.Effect.METALLIC || e == NameFx.Effect.RADAR, e + " never shows the colour of the server");
+            } else {
+                assertEquals(0, other, e + " changes the colour of the server");
+            }
+            // a picked colour still counts
+            if (e != NameFx.Effect.OUTLINE) {
+                NameFx.Style picked = NameFx.Style.of(e, null, CosmeticsState.Options.DEFAULT.withColor(0xFF00C040));
+                assertTrue(draw(line, picked, 1.3).stream().noneMatch(g -> g.index >= 6 && g.layer == NameFx.MAIN && (g.argb & 0xFFFFFF) == 0xAA0000), e + " ignores the picked colour");
+            }
+        }
+    }
+
+    /** Blinking leaves the colours of the style worn with it alone, too. */
+    @Test
+    void effectsWithoutColoursKeepThoseOfTheStyle() {
+        NameFx.Line line = line("Lazy", "Lazy");
+        NameFx.Style blink = NameFx.Style.of(NameFx.Effect.BLINKING, "server", CosmeticsState.Options.DEFAULT);
+        NameFx.Style wave = style(NameFx.Effect.WAVE);
+        NameFx.Style still = NameFx.Style.of(NameFx.Effect.WAVE, "server", CosmeticsState.Options.DEFAULT);
+        for (double t = 0; t < 3; t += 0.31) {
+            List<Glyph> alone = draw(line, wave, t);
+            List<Glyph> both = draw(line, NameFx.Style.of(blink, wave), t);
+            for (int i = 0; i < 4; i++) {
+                assertEquals(alone.get(i).argb & 0xFFFFFF, both.get(i).argb & 0xFFFFFF);
+            }
+            assertTrue(draw(line, NameFx.Style.of(blink, still), t).stream().allMatch(g -> (g.argb & 0xFFFFFF) == 0xAA0000));
         }
     }
 

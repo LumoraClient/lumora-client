@@ -571,6 +571,11 @@ class CosmeticsTest {
             assertNotNull(d, "no cosmetic for " + e);
             assertEquals(e, d.nameStyle().effect());
             assertEquals((e.colorsOnly() ? CosmeticSlot.NAME_EFFECT : CosmeticSlot.NAME_STYLE).id(), d.slot());
+            if (!d.variants().isEmpty()) {
+                assertEquals(e.recolors(), !d.variants().get(0).id().equals("server"), e + ": the colour of the server comes first");
+            }
+            NameFx.Style normal = NameFx.Style.of(d, CosmeticsState.Options.DEFAULT);
+            assertEquals(e.recolors(), !normal.palette().keepsLetters(), e + " as it comes");
             for (CosmeticDefinition.Variant v : d.variants()) {
                 assertEquals(v.id(), NameFx.Palette.of(v.id()).name().toLowerCase(java.util.Locale.ROOT), e + " has an unknown palette");
             }

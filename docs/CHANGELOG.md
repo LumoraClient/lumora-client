@@ -1,5 +1,11 @@
 # Änderungen
 
+## Unveröffentlicht
+
+### Geändert
+
+- **NameTags behalten die Serverfarbe:** Effekte und Styles wie „Blinken“ oder „Welle“ färben deinen Namen nicht mehr um. Er bleibt so, wie ihn der Server zeigt, auch in Tabliste und Chat. Nur Effekte, bei denen es um Farbe geht (z. B. Farbverlauf, Regenbogen, Lava oder Feuer), ändern sie. Eine Farbe, die du selbst ausgewählt hast, bleibt.
+
 ## 0.5.0 (2027-01-01)
 
 Die bisher größte Version: das neue Lumora Social, ein neu gestalteter Launcher und das Silvester-Set. Spiel-Funktionen gelten für 1.8.9 bis 26.3.

@@ -149,7 +149,12 @@ gemischten Farben, und lassen sich mit Symbol und Titel kombinieren. Ein solches
 | Technik | `typewriter`, `glitch`, `chromatic`, `hologram`, `radar`, `binary`, `matrix`, `electric` |
 | Natur und Magie | `fire`, `ice`, `dragon`, `magic`, `galaxy`, `sakura`, `snowfall` |
 
-- **Farben:** Die Variante ist eine Palette: `lumora`, `mint`, `crimson`, `forest`, `sunrise`, `aqua`, `sunset`, `galaxy`,
+- **Serverfarbe:** Ab Werk behält der Name die Farbe, die der Server ihm gibt (Rang, Team), in der Welt, in Tabliste und Chat.
+  Nur was von Farben lebt, färbt ihn (`NameFx.Effect.recolors`): `gradient`, `scrolling`, `rainbow`, `stripes`, `aurora`,
+  `lava`, `opal`, `disco`, `midnight`, `golden_shine`, `fire`, `ice` und `dragon`. Bei allen anderen ist die erste Variante
+  `server`. Wer eine Palette oder eine eigene Farbe wählt, bekommt sie weiterhin. Trägt man einen Effekt ohne eigene Farben
+  (z. B. `blinking`) zu einem Style mit Farben (z. B. `fire`), bleiben die des Styles.
+- **Farben:** Die Variante ist eine Palette: `server`, `lumora`, `mint`, `crimson`, `forest`, `sunrise`, `aqua`, `sunset`, `galaxy`,
   `candy`, `ocean`, `toxic`, `silver`, `gold`. Eigene feste Farben haben `rainbow`, `golden_shine`, `fire`, `ice`,
   `dragon`, `sakura`, `aurora`, `lava`, `opal`, `disco`, `hearts`, `midnight` und `champagne`.
 - **Tempo und Stärke:** 25–400 % und 10–100 %, Standard 100 % und 50 %. Sie stehen in den ersten beiden Zahlen des
