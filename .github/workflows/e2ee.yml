@@ -2,7 +2,8 @@ name: e2ee
 
 # The native library of the encrypted chat (docs/social-e2ee/README.md): built and tested for every system, then loaded
 # by Java like in the game. The artifact `lumora-e2ee` has the files for the builds and their SHA256SUMS.txt.
-# Part of build.yml (every push) and macos.yml, so it has no push of its own.
+# Part of build.yml (every push) and macos.yml, so it has no push of its own. A push only builds it; the tests run when one
+# of these workflows is started by hand, and for pull requests.
 on:
   workflow_call:
   workflow_dispatch:
@@ -31,6 +32,7 @@ jobs:
   # Players get no library for Linux: there is no safe place for the keys yet
   linux:
     name: Linux (tests only)
+    if: github.event_name != 'push'
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -126,6 +128,7 @@ jobs:
           cache-bin: false
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Tests
+        if: github.event_name != 'push'
         working-directory: launcher-tauri/src-tauri
         run: cargo test --locked -p lumora-e2ee -p lumora-e2ee-jni --target "$TARGET"
       - name: Build
@@ -165,6 +168,7 @@ jobs:
           cache-bin: false
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Tests
+        if: github.event_name != 'push'
         working-directory: launcher-tauri/src-tauri
         run: cargo test --locked -p lumora-e2ee -p lumora-e2ee-jni
       - name: Build
@@ -226,6 +230,7 @@ jobs:
   load:
     name: Load in Java (${{ matrix.os }})
     needs: [linux, files]
+    if: github.event_name != 'push'
     strategy:
       fail-fast: false
       matrix:

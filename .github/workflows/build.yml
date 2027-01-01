@@ -1,5 +1,8 @@
 name: build
 
+# A push only builds: the setup, and on main the snapshot. The tests take long on the machines of GitHub, so they run when
+# someone starts this workflow by hand (before a release) and for pull requests. The own Git server runs all tests that need
+# nothing but Linux on every push (.forgejo/workflows/build.yml).
 on:
   push:
   pull_request:
@@ -15,13 +18,14 @@ concurrency:
   cancel-in-progress: true
 
 # Caches (10 GB in all, the least recently used go first), written only on main:
-# - Gradle home without the build cache (Minecraft jars, dependencies): by `test`, when the build files change
-# - Gradle build cache (compiled classes): by `test`, when the sources change
+# - Gradle home without the build cache (Minecraft jars, dependencies): by `setup`, when the build files change
+# - Gradle build cache (compiled classes): by `setup`, when the sources change
 # - Rust: crates from crates.io only, our own are always compiled
 # The setup, the staged jars and build/release are never cached.
 jobs:
   test:
     name: Build & test (${{ matrix.os }})
+    if: github.event_name != 'push'
     strategy:
       fail-fast: false
       matrix:
@@ -65,6 +69,7 @@ jobs:
   # The real server runs on Java 21 (packaging/server/install.sh); the job above tests with the Java of the build.
   server-java21:
     name: Social server on Java 21
+    if: github.event_name != 'push'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -95,6 +100,7 @@ jobs:
 
   launcher-test:
     name: Launcher tests
+    if: github.event_name != 'push'
     runs-on: windows-latest
     env:
       # OpenSSL needs a complete Perl; the one of Git for Windows comes first in bash and is not
@@ -120,13 +126,15 @@ jobs:
           npm run build
       - name: Unit tests
         working-directory: launcher-tauri/src-tauri
-        run: cargo test --locked --workspace
+        # the encryption library has its own job
+        run: cargo test --locked --workspace --exclude lumora-e2ee --exclude lumora-e2ee-jni
         shell: bash
 
-  # runs next to the tests and waits only for the library; only `snapshot` waits for all of them
+  # waits only for the library. Jobs that a push leaves out must not stop it, so it says itself when it runs
   setup:
     name: Launcher (setup, release files)
     needs: e2ee
+    if: ${{ !failure() && !cancelled() }}
     runs-on: windows-latest
     env:
       # OpenSSL needs a complete Perl; the one of Git for Windows comes first in bash and is not
@@ -140,14 +148,19 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 'lts/*'
+      # setup-gradle writes one cache per commit; with this key only when the build files change
+      - name: Key of the Gradle home cache
+        run: echo "GRADLE_BUILD_ACTION_CACHE_KEY_JOB_EXECUTION=${{ hashFiles('gradle/**', '**/*.gradle.kts', '!launcher-tauri/**') }}" >> "$GITHUB_ENV"
+        shell: bash
       - uses: gradle/actions/setup-gradle@v4
         with:
-          cache-read-only: true
+          validate-wrappers: true
           gradle-home-cache-excludes: caches/build-cache-1
       - uses: actions/cache/restore@v4
+        id: compiled
         with:
           path: ${{ env.GRADLE_USER_HOME }}/caches/build-cache-1
-          key: gradle-compiled-${{ runner.os }}-
+          key: gradle-compiled-${{ runner.os }}-${{ hashFiles('gradle.properties', 'gradle/**', '**/*.gradle.kts', 'client/**', 'lumora-*/**', 'examples/**') }}
           restore-keys: gradle-compiled-${{ runner.os }}-
       - name: Rust
         run: rustup toolchain install stable --profile minimal && rustup default stable
@@ -168,6 +181,11 @@ jobs:
       - name: Build the setup and the release folder
         run: ./gradlew :launcher:releaseDist --no-daemon
         shell: bash
+      - uses: actions/cache/save@v4
+        if: github.ref == 'refs/heads/main' && steps.compiled.outputs.cache-hit != 'true'
+        with:
+          path: ${{ env.GRADLE_USER_HOME }}/caches/build-cache-1
+          key: ${{ steps.compiled.outputs.cache-primary-key }}
       - name: Install silently, check the files and uninstall
         shell: pwsh
         run: |
@@ -204,12 +222,12 @@ jobs:
           path: launcher-tauri/build/bundled
           retention-days: 3
 
-  # Every tested commit on main becomes a snapshot build (docs/BUILD_UPDATES.md). Off until the repository variable
+  # Every commit on main whose setup was built, installed and prepared a version becomes a snapshot build (docs/BUILD_UPDATES.md). Off until the repository variable
   # LUMORA_SNAPSHOTS is "true" and both secrets exist. Production builds are never published from here.
   snapshot:
     name: Publish the snapshot build
-    needs: [test, launcher-test, setup]
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.LUMORA_SNAPSHOTS == 'true'
+    needs: setup
+    if: ${{ !failure() && !cancelled() && needs.setup.result == 'success' && github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.LUMORA_SNAPSHOTS == 'true' }}
     runs-on: ubuntu-latest
     concurrency: snapshot
     steps:
@@ -224,6 +242,13 @@ jobs:
         with:
           name: bundled
           path: launcher-tauri/build/bundled
+      # publish compares the library in the jars' folder with the one this run has built, and asks for its commit
+      - uses: actions/download-artifact@v4
+        with:
+          name: lumora-e2ee
+          path: launcher-tauri/build/native
+      - name: Commit of the library
+        run: git rev-parse HEAD > launcher-tauri/build/native/COMMIT.txt
       - name: Publish
         run: node launcher-tauri/scripts/builds.mjs publish --channel snapshot --description "$(git log -1 --format=%s)"
         env:

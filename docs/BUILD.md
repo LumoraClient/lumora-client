@@ -74,6 +74,8 @@ GitHub (`.github/workflows`). Solange es den Ordner `.forgejo/workflows` gibt, b
 dort also nichts doppelt veröffentlicht. Zugangsdaten braucht der Ablauf keine.
 
 - **Nötig:** ein Forgejo Runner unter Linux (x64) mit Docker und dem Label `docker`, mindestens 8 GB Arbeitsspeicher und 30 GB Platz.
+- **Tests:** Hier laufen bei jedem Push alle Tests, die nur Linux brauchen. GitHub baut bei einem Push nur. Die Tests für Windows und macOS
+  startet man dort von Hand: *Actions → build* oder *macos → Run workflow*, auf jeden Fall vor einem Release.
 - **Nicht auf dem Rechner des Social-Servers:** Ein Build führt Code aus dem Repository aus und braucht viel Leistung.
 - **Nur für eigene Repositories:** Pull Requests von Fremden erst nach einem Blick auf die Änderung freigeben.
 

@@ -175,7 +175,7 @@ dann in einem Schritt (nie zurück auf eine niedrigere Nummer) und wartet damit,
 `launcher-tauri/scripts/builds.mjs` sammelt `bundled/`, bildet die Hashes, signiert das Manifest, lädt nur fehlende Dateien
 hoch und meldet den Build an.
 
-- **Snapshot:** GitHub Actions nach jedem Push auf `main`, erst nach bestandenen Tests.
+- **Snapshot:** GitHub Actions nach jedem Push auf `main`, sobald das Setup gebaut, installiert und eine Version vorbereitet ist. Die Tests laufen dort nur von Hand (*Actions → build → Run workflow*), vor einem Release gehören sie dazu.
 - **Production:** von Hand auf dem Rechner mit dem Release-Schlüssel, als `draft`, danach Freigabe. Ein getesteter Snapshot
   lässt sich übernehmen: gleiche Dateien, neues signiertes Manifest, kein erneuter Upload.
 

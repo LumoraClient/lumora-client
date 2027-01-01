@@ -2,6 +2,7 @@ name: macos
 
 # The launcher on macOS. Separate from build.yml: a failure here never holds back the Windows setup or a snapshot build,
 # and it can be started alone. Nothing is published, the disk image is only an artifact (docs/BUILD.md).
+# A push builds and tries the app; the unit tests run when it is started by hand, and for pull requests.
 on:
   push:
     paths:
@@ -42,6 +43,7 @@ jobs:
   jars:
     name: Lumora jars
     needs: e2ee
+    if: ${{ !failure() && !cancelled() }}
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
@@ -77,6 +79,7 @@ jobs:
   # (retry.yml starts jobs again that got none)
   test:
     name: Unit tests (Intel)
+    if: github.event_name != 'push'
     runs-on: macos-15-intel
     timeout-minutes: 60
     steps:
@@ -101,8 +104,9 @@ jobs:
         run: cargo test --locked --workspace
 
   package:
-    name: Unit tests, app and disk image (Apple Silicon)
+    name: App and disk image (Apple Silicon)
     needs: jars
+    if: ${{ !failure() && !cancelled() }}
     runs-on: macos-latest
     timeout-minutes: 60
     steps:
@@ -129,6 +133,7 @@ jobs:
         working-directory: launcher-tauri
         run: npm ci && npm run build
       - name: Unit tests
+        if: github.event_name != 'push'
         working-directory: launcher-tauri/src-tauri
         run: cargo test --locked --workspace
       - name: Build
@@ -144,6 +149,7 @@ jobs:
   check:
     name: Try the app (${{ matrix.os }})
     needs: package
+    if: ${{ !failure() && !cancelled() }}
     strategy:
       fail-fast: false
       matrix:
